@@ -12,6 +12,7 @@ import { isServiceFull, isBlockedByOtherService } from '../domain/serviceCapacit
 import { bookingEntitlementStateSql } from '../domain/prebooking';
 import { PLACE_HOLDING_STATUSES_SQL, holdsPlace } from '../domain/bookingStatus';
 import { loadServiceOccupancy, loadOccupyingServiceIds } from './service-capacity';
+import { isAdHocBookable } from '../domain/calendarEventType';
 // Late-imported by callers to avoid a cycle (package-credits imports registerBookingAccessHook).
 let serviceConsumptionModule: typeof import('./service-consumption') | null = null;
 async function serviceConsumption() {
@@ -44,7 +45,8 @@ const SELECT = `
          m.name AS member_name, m.email AS member_email,
          ce.starts_at AS session_starts_at, ce.ends_at AS session_ends_at,
          ce.status AS session_status,
-         at.name AS class_type_name,
+         -- #4496: an ad-hoc event (no Activity Type) is named by its own title.
+         COALESCE(at.name, ce.title) AS class_type_name,
          ${effectiveEventCapacitySql()} AS effective_capacity,
          -- #1382: what the refund action is offered from. A ledger row exists
          -- only when this booking spent a Professional Service session
@@ -56,7 +58,7 @@ const SELECT = `
   FROM calendar_event_bookings ceb
   JOIN members m ON m.id = ceb.member_id
   JOIN calendar_events ce ON ce.id = ceb.calendar_event_id
-  JOIN activity_types at ON at.id = ce.activity_type_id
+  LEFT JOIN activity_types at ON at.id = ce.activity_type_id
 `;
 
 // Hook point for P2.7 (plan-access) and P3.3 (packages). Called inside the
@@ -64,7 +66,8 @@ const SELECT = `
 // the router can surface as a translated string.
 export interface AccessHook {
   (
-    tx: Tx, gymId: string, memberId: number, activityTypeId: number, centerId?: number | null,
+    // #4496: `activityTypeId` is null for an ad-hoc Professional Services event.
+    tx: Tx, gymId: string, memberId: number, activityTypeId: number | null, centerId?: number | null,
     // #980 stage 3: the occurrence being booked, so a gate that is answered
     // per occurrence (its own Eligible Professional Services) can read it.
     opts?: {
@@ -157,22 +160,27 @@ export async function bookMemberOnSession(
 ) {
   const run = async (tx: Tx) => {
     const { rows: session } = await tx.query(
-      `SELECT ce.id, ce.activity_type_id, ce.status, ce.center_id,
+      `SELECT ce.id, ce.activity_type_id, ce.status, ce.center_id, ce.event_type,
               ${effectiveEventCapacitySql()} AS effective_capacity,
               COALESCE(ce.waitlist_mode, at.waitlist_mode) AS effective_waitlist_mode
        FROM calendar_events ce
-       JOIN activity_types at ON at.id = ce.activity_type_id
+       LEFT JOIN activity_types at ON at.id = ce.activity_type_id
        WHERE ce.id = ? AND ce.gym_id = ? AND ce.deleted_at IS NULL FOR UPDATE`,
       [sessionId, gymId],
     );
-    if (session.length === 0) throw Object.assign(new Error('Session not found'), { status: 404 });
+    // #4496: an ad-hoc event (no Activity Type) takes bookings only when it is a
+    // Professional Services Based event; any other ad-hoc entry stays unbookable.
+    if (session.length === 0 || (session[0].activity_type_id == null && !isAdHocBookable(session[0].event_type))) {
+      throw Object.assign(new Error('Session not found'), { status: 404 });
+    }
+    const activityTypeId: number | null = session[0].activity_type_id == null ? null : Number(session[0].activity_type_id);
     if (session[0].status !== 'scheduled') throw Object.assign(new Error('Session is not open for bookings'), { status: 400 });
 
     // Only a caller that passes the argument (the member's own booking) is asked to choose.
     const serviceChoice: { requested?: number | null; resolved?: number | null } | undefined =
       professionalServiceId === undefined ? undefined : { requested: professionalServiceId };
     for (const hook of accessHooks) {
-      await hook(tx, gymId, memberId, session[0].activity_type_id, session[0].center_id, { overrideAccess, calendarEventId: Number(session[0].id), serviceChoice, prebook: prebookWhenNoBalance });
+      await hook(tx, gymId, memberId, activityTypeId, session[0].center_id, { overrideAccess, calendarEventId: Number(session[0].id), serviceChoice, prebook: prebookWhenNoBalance });
     }
     let chosenServiceId = serviceChoice?.resolved ?? null;
     // #1986: a staff override skips the gate, so settle the service here; the
@@ -182,7 +190,7 @@ export async function bookMemberOnSession(
       // Lazy: activity-eligibility imports this module to register its hook.
       const { resolveStaffServiceChoice } = await import('./activity-eligibility');
       const staff = await resolveStaffServiceChoice(
-        tx, gymId, memberId, session[0].activity_type_id, Number(session[0].id), professionalServiceId,
+        tx, gymId, memberId, activityTypeId, Number(session[0].id), professionalServiceId,
       );
       chosenServiceId = staff.serviceId;
       negativeBalanceOk = staff.negativeBalanceOk;
@@ -247,19 +255,19 @@ export async function bookMemberOnSession(
       if (reserveService && !negativeBalanceOk) {
         if (prebookWhenNoBalance && prebookAhead && !overrideAccess && !force) {
           const { markPrebookedIfExpected } = await import('./prebookings');
-          if (await markPrebookedIfExpected(tx, gymId, memberId, insertId, Number(session[0].id), Number(session[0].activity_type_id), chosenServiceId, prebookAnySource)) {
+          if (await markPrebookedIfExpected(tx, gymId, memberId, insertId, Number(session[0].id), activityTypeId, chosenServiceId, prebookAnySource)) {
             return { id: insertId, status: 'pre_booked', waitlist_position: null, over_capacity: false, prebooked: true };
           }
         }
         const sr = await serviceReservation();
         const outcome = await sr.reserveForBooking(
-          tx, gymId, memberId, insertId, Number(session[0].id), Number(session[0].activity_type_id),
+          tx, gymId, memberId, insertId, Number(session[0].id), activityTypeId,
           chosenServiceId, actor,
         );
         if (outcome === 'no_available' && !overrideAccess && !force) {
           if (prebookWhenNoBalance) {
             const { markPrebookedIfExpected } = await import('./prebookings');
-            if (await markPrebookedIfExpected(tx, gymId, memberId, insertId, Number(session[0].id), Number(session[0].activity_type_id), chosenServiceId)) {
+            if (await markPrebookedIfExpected(tx, gymId, memberId, insertId, Number(session[0].id), activityTypeId, chosenServiceId)) {
               return { id: insertId, status: 'pre_booked', waitlist_position: null, over_capacity: false, prebooked: true };
             }
           }
@@ -384,7 +392,7 @@ export async function cancelBooking(
     );
     const { rows: capRows } = await tx.query(
       `SELECT ${effectiveEventCapacitySql()} AS effective_capacity
-         FROM calendar_events ce JOIN activity_types at ON at.id = ce.activity_type_id WHERE ce.id = ?`,
+         FROM calendar_events ce LEFT JOIN activity_types at ON at.id = ce.activity_type_id WHERE ce.id = ?`,
       [b.calendar_event_id],
     );
     const waitRows: any[] = [];
@@ -541,10 +549,10 @@ bookingsRouter.delete('/:id', requireModuleWrite('MEMBERS'), async (req, res, ne
   const { gymId, gymMembershipId } = getTenantContext(req);
   try {
     const { rows: sessionRows } = await db.query<{ calendar_event_id: number; title: string; starts_at: string }>(
-      `SELECT ceb.calendar_event_id, ce.starts_at, at.name AS title
+      `SELECT ceb.calendar_event_id, ce.starts_at, COALESCE(at.name, ce.title) AS title
          FROM calendar_event_bookings ceb
          JOIN calendar_events ce ON ce.id = ceb.calendar_event_id
-         JOIN activity_types at ON at.id = ce.activity_type_id
+         LEFT JOIN activity_types at ON at.id = ce.activity_type_id
         WHERE ceb.id = ? AND ceb.gym_id = ?`,
       [req.params.id, gymId],
     );

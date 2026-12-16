@@ -210,11 +210,12 @@ async function loadMandatoryProductCard(gymId: string) {
  */
 async function loadReleasedPrebookings(gymId: string): Promise<HomeTask> {
   const { rows } = await db.query<{ member_id: number; member_name: string; activity_name: string; image_url: string | null; image_thumbnail_url: string | null }>(
-    `SELECT m.id AS member_id, m.name AS member_name, at.name AS activity_name,
+    `SELECT m.id AS member_id, m.name AS member_name, COALESCE(at.name, ce.title) AS activity_name,
             m.image_url, m.image_thumbnail_url
        FROM calendar_event_bookings ceb
        JOIN calendar_events ce ON ce.id = ceb.calendar_event_id AND ce.gym_id = ceb.gym_id
-       JOIN activity_types at ON at.id = ce.activity_type_id
+       -- #4496: an ad-hoc Professional Services event (no Activity) is named by its title.
+       LEFT JOIN activity_types at ON at.id = ce.activity_type_id
        JOIN members m ON m.id = ceb.member_id AND m.gym_id = ceb.gym_id AND m.deleted_at IS NULL
       WHERE ceb.gym_id = ? AND ceb.status = 'cancelled' AND ceb.prebooking_released_at IS NOT NULL
         AND ce.deleted_at IS NULL AND ce.starts_at > UTC_TIMESTAMP()
@@ -322,9 +323,10 @@ const INCOMPLETE_LIST_LIMIT = 20;
  */
 async function loadIncompleteClasses(gymId: string, now: string): Promise<{ count: number; items: IncompleteServiceRow[] }> {
   const { rows: events } = await db.query<any>(
-    `SELECT ce.id, ce.starts_at, at.name AS name
+    `SELECT ce.id, ce.starts_at, COALESCE(at.name, ce.title) AS name
        FROM calendar_events ce
-       JOIN activity_types at ON at.id = ce.activity_type_id
+       -- #4496: an ad-hoc Professional Services event can be incomplete too.
+       LEFT JOIN activity_types at ON at.id = ce.activity_type_id
       WHERE ${LIVE_SESSION} AND ce.starts_at > ?
         AND EXISTS (SELECT 1 FROM calendar_event_bookings eb
                      WHERE eb.calendar_event_id = ce.id AND eb.status IN ('booked','pre_booked') AND eb.professional_service_id IS NOT NULL)

@@ -29,7 +29,7 @@ export async function markPrebookedIfExpected(
   memberId: number,
   bookingId: number,
   eventId: number,
-  activityTypeId: number,
+  activityTypeId: number | null,
   chosenServiceId: number | null,
   anySource = false,
 ): Promise<boolean> {
@@ -104,7 +104,7 @@ export async function confirmPrebookings(
       if (lock.length === 0) return false;
       const outcome = await reserveForBooking(
         tx, r.gym_id, Number(r.member_id), Number(r.id), Number(r.calendar_event_id),
-        Number(r.activity_type_id), r.professional_service_id == null ? null : Number(r.professional_service_id), SYSTEM_ACTOR,
+        r.activity_type_id == null ? null : Number(r.activity_type_id), r.professional_service_id == null ? null : Number(r.professional_service_id), SYSTEM_ACTOR,
       );
       if (outcome === 'no_available') return false;
       await tx.query(
@@ -148,10 +148,10 @@ export async function releaseUnduePrebookings(
   if (scope.memberId != null) { where.push('ceb.member_id = ?'); params.push(scope.memberId); }
   const { rows } = await db.query(
     `SELECT ceb.id, ceb.gym_id, ceb.member_id, ceb.calendar_event_id, ceb.professional_service_id,
-            ce.activity_type_id, at.name AS title, ce.starts_at, g.timezone
+            ce.activity_type_id, COALESCE(at.name, ce.title) AS title, ce.starts_at, g.timezone
        FROM calendar_event_bookings ceb
        JOIN calendar_events ce ON ce.id = ceb.calendar_event_id
-       JOIN activity_types at ON at.id = ce.activity_type_id
+       LEFT JOIN activity_types at ON at.id = ce.activity_type_id
        JOIN gyms g ON g.id = ceb.gym_id
       WHERE ${where.join(' AND ')}
       ORDER BY ceb.gym_id, ceb.member_id, ce.starts_at, ceb.id
@@ -169,7 +169,7 @@ export async function releaseUnduePrebookings(
     if (!grantsByMember.has(key)) {
       grantsByMember.set(key, await loadMemberProfessionalServiceGrants(r.gym_id, Number(r.member_id)));
     }
-    const required = await loadRequiredServices(db, r.gym_id, Number(r.activity_type_id), Number(r.calendar_event_id));
+    const required = await loadRequiredServices(db, r.gym_id, r.activity_type_id == null ? null : Number(r.activity_type_id), Number(r.calendar_event_id));
     const serviceId = r.professional_service_id == null ? null : Number(r.professional_service_id);
     const stillDue = prebookingStillDue(grantsByMember.get(key)!, required.map((s) => s.id), serviceId);
     if (stillDue) continue;
