@@ -47,6 +47,9 @@ export const ASSIGNED_PLAN_SECTION_ORDER = [
   // may grow into the other.
   'section_fee_simulation',
   'section_billing_forecast',
+  // #4479 — the assignment's earlier versions, each as it was saved, at the very bottom (below
+  // the Billing Simulation Details, which close the forecast above). Read-only.
+  'section_plan_history',
 ] as const;
 
 export type AssignedPlanSectionKey = (typeof ASSIGNED_PLAN_SECTION_ORDER)[number];

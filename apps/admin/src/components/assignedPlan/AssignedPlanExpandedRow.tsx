@@ -28,6 +28,7 @@ import {
 import { cardSurfaceStyle, primaryBtnSmall } from '@/components/ui';
 import { AssignedPlanDetailsModal } from './AssignedPlanDetailsModal';
 import { AssignedPlanConfiguration } from './AssignedPlanConfiguration';
+import { AssignedPlanHistory } from './AssignedPlanHistory';
 import { ExampleTimeline } from '@/components/ExampleTimeline';
 import { BillingEventSimulationPanel } from '@/components/BillingEventSimulationPanel';
 import {
@@ -676,6 +677,17 @@ export function AssignedPlanExpandedRow({
       </CardSection>
         </>
       )}
+
+      {/* #4479 — PLAN HISTORY, at the very bottom: the assignment's earlier versions (same anchor,
+          the current one excluded), newest end first, each expanding into its own saved details.
+          Read-only, and absent when there is no earlier version. */}
+      <AssignedPlanHistory
+        assignedPlanId={assignedPlanId}
+        planStatus={detail.status}
+        label={t('section_plan_history')}
+        refreshKey={detail}
+        viewAsMemberId={viewAsMemberId}
+      />
 
       {/* #1240: a Draft in Edit mode closes with Save | Save & Pay in
           place of Done Editing. */}
