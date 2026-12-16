@@ -181,7 +181,7 @@ export function AssignedPlanExpandedRow({
     performedSeqRef.current = actionRequest.seq;
     // Edit toggles, so its own item is always valid to ask for here.
     const offered = actionRequest.key === 'edit'
-      || assignedPlanActionKeys(detail.status, { editing: isEditing, embedded, addedToCart: !!(detail as any).added_to_cart }).includes(actionRequest.key);
+      || assignedPlanActionKeys(detail.status, { editing: isEditing, embedded }).includes(actionRequest.key);
     if (!offered) return;
     switch (actionRequest.key) {
       case 'edit': setIsEditing((v) => !v); break;
@@ -374,8 +374,7 @@ export function AssignedPlanExpandedRow({
   // it has not been committed, so it keeps the full body, `⋮` and Edit mode.
   const hostEmbedded = embedded && detail.status !== 'in_cart';
   const editing = !hostEmbedded && isEditing;
-  // #4434: a plan added beside its cart's own has no status move of its own; Delete takes it off the cart.
-  const statusToggle = (detail as any).added_to_cart ? null : assignedPlanStatusToggle(detail.status);
+  const statusToggle = assignedPlanStatusToggle(detail.status);
 
   return (
     <div style={panel}>

@@ -104,8 +104,6 @@ export interface AssignedPlanTableRow {
   lifecycle_status: string;
   /** #4073: the stored status, which decides the plan's own `⋮` (gym scope). */
   status?: string;
-  /** #4434: a plan added beside its In Cart set's own — never configured, saved or paid on its own. */
-  added_to_cart?: boolean | number;
   /** #4073: the Member, for the plan's own *View Billing Events*. */
   member_id?: number | null;
   /** #1191 — present on a member-scoped list. */
@@ -246,7 +244,7 @@ export function AssignedPlansTable<T extends AssignedPlanTableRow>({
   function planActionItems(row: T): ContextMenuItem[] {
     const editing = editingIds.has(row.id);
     const write = { disabled: !canWritePayments, title: readOnlyTitle };
-    return assignedPlanActionKeys(row.status ?? '', { editing, embedded, addedToCart: !!row.added_to_cart }).map((key) => {
+    return assignedPlanActionKeys(row.status ?? '', { editing, embedded }).map((key) => {
       const label = key === 'edit' && editing ? t('action_done_editing') : t(PLAN_ACTION_LABELS[key] as never);
       const onClick = () => requestAction(row, key);
       switch (key) {
@@ -389,7 +387,7 @@ export function AssignedPlansTable<T extends AssignedPlanTableRow>({
             }
           } : undefined}
         >
-          <AssignedPlanExpandedRow assignedPlanId={row.id} onChanged={onChanged} embedded={embedded} viewAsMemberId={viewAsMemberId} startEditing={row.id === openInEditId && !row.added_to_cart} editToken={editTokens[row.id] ?? 0}
+          <AssignedPlanExpandedRow assignedPlanId={row.id} onChanged={onChanged} embedded={embedded} viewAsMemberId={viewAsMemberId} startEditing={row.id === openInEditId} editToken={editTokens[row.id] ?? 0}
             actionRequest={actionRequests[row.id] ?? null}
             onEditingChange={(editing) => setRowEditing(row.id, editing)}
             focusGrantId={row.id === focusPlanId ? focusPlan?.grantId ?? null : null} />
