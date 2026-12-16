@@ -29,7 +29,7 @@ import {
 } from '../../financials/products/ProductLayout';
 import { ProductFlagRow } from '../../financials/products/ProductFlagRow';
 import {
-  EMPTY_VALUE, visibleProductSections, onePerMemberChange, sharingTypeLockedToIndividual, type VisibleProductField,
+  EMPTY_VALUE, visibleProductSections, onePerMemberChange, sharingTypeLockedToIndividual, sharingTypeFollowsService, productSharingLabelKey, type VisibleProductField,
 } from '../../financials/products/productProfile';
 import {
   formControlStyle, formErrorStyle, formFieldLabelStyle, formHelpTextStyle, inlineActionsRowStyle, inlineEditorStyle,
@@ -145,7 +145,8 @@ function payloadFor(f: Form) {
     validity_days: f.validity_days.trim() ? Number(f.validity_days) : null,
     one_time_purchase: f.one_time_purchase,
     one_per_member: f.one_per_member,
-    sharing_type: sharingTypeLockedToIndividual(f) ? 'individual' : f.sharing_type,
+    // #4493 stage 3: a sessions template other than One per Member is Family (its sharing is each service's).
+    sharing_type: sharingTypeLockedToIndividual(f) ? 'individual' : sharingTypeFollowsService(f) ? 'shared' : f.sharing_type,
     description: f.description.trim() || null,
     notes: f.notes.trim() || null,
     package_information: f.package_information.trim() || null,
@@ -462,7 +463,12 @@ export default function BaseProductsPage() {
         </ProductFlagRow>
         <div>
           <label style={formFieldLabelStyle}>{t('sharing_type')}</label>
-          {f ? (
+          {f && sharingTypeFollowsService(f) ? (
+            <>
+              <div style={productValueStyle}>{tp('sharing_by_service')}</div>
+              <div style={formHelpTextStyle}>{tp('sharing_follows_service_help')}</div>
+            </>
+          ) : f ? (
             <>
               <select
                 style={formControlStyle}
@@ -478,7 +484,7 @@ export default function BaseProductsPage() {
               )}
             </>
           ) : (
-            <div style={productValueStyle}>{p?.sharing_type === 'shared' ? t('sharing_shared') : t('sharing_individual')}</div>
+            <div style={productValueStyle}>{p && productSharingLabelKey(p) === 'sharing_by_service' ? tp('sharing_by_service') : p?.sharing_type === 'shared' ? t('sharing_shared') : t('sharing_individual')}</div>
           )}
         </div>
       </div>
@@ -708,7 +714,7 @@ export default function BaseProductsPage() {
             <p><strong>{t('mandatory')}:</strong> {details.mandatory ? t('yes') : t('no')}</p>
             <p><strong>{t('one_time_purchase')}:</strong> {details.one_time_purchase ? t('yes') : t('no')}</p>
             <p><strong>{t('one_per_member')}:</strong> {details.one_per_member ? t('yes') : t('no')}</p>
-            <p><strong>{t('sharing_type')}:</strong> {details.sharing_type === 'shared' ? t('sharing_shared') : t('sharing_individual')}</p>
+            <p><strong>{t('sharing_type')}:</strong> {productSharingLabelKey(details) === 'sharing_by_service' ? tp('sharing_by_service') : details.sharing_type === 'shared' ? t('sharing_shared') : t('sharing_individual')}</p>
             <p><strong>{t('created_at')}:</strong> {when(details.created_at)}</p>
             <p><strong>{t('created_by')}:</strong> {details.created_by ?? dash}</p>
             <p><strong>{t('modified_at')}:</strong> {when(details.modified_at)}</p>
