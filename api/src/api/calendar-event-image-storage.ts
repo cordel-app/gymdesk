@@ -71,6 +71,24 @@ async function sweepReplacedEventImage(
   }
 }
 
+/**
+ * #4498: deletes a purged event's own image objects (the cleanup job hard-deletes
+ * events past retention). Best effort, like every sweep here: a failure is logged
+ * and leaves an orphaned object, never a failed purge. Only the gym's own event
+ * key is ever deleted, and only once no surviving event points at the same URL.
+ */
+export async function sweepPurgedEventImage(
+  folderPrefix: string | null,
+  eventId: number | string,
+  imageUrl: string | null,
+  imageThumbnailUrl: string | null,
+): Promise<void> {
+  if (!imageUrl) return;
+  const { rows } = await db.query('SELECT 1 FROM calendar_events WHERE image_url = ? LIMIT 1', [imageUrl]);
+  if (rows.length > 0) return;
+  await sweepReplacedEventImage(folderPrefix, eventId, imageUrl, imageThumbnailUrl, null, null);
+}
+
 /** Uploads under the event's own key, then points the row at it, then sweeps. A failed upload leaves the row untouched. */
 export async function storeEventImage(args: {
   gymId: string;
