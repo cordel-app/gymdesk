@@ -40,7 +40,7 @@ import { isNewMemberStatus } from './new-member-eligibility';
 import {
   PLAN_PROMOTION_TARGET, firstCycleFinalPrice, isOfferableFeeBenefit,
 } from '../domain/memberPlanCatalogue';
-import { assignmentCoversMemberSql, isCurrentAssignmentSnapshotSql, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
+import { assignmentCoversMemberSql, isCurrentAssignmentSnapshotSql, productSetFirstCarriedAssignmentSql } from '../domain/planAssignments';
 import { promotionWindowSql } from '../domain/promotionWindow';
 import { planDescriptionSql, planNameSql } from '../domain/planDisplayName';
 
@@ -481,7 +481,7 @@ meMembershipPlansRouter.post('/:id/assign', async (req, res, next) => {
     // In Cart Draft does not — the plan is added to it (below), never to a
     // competing cart, and nothing the member holds is replaced.
     const { rows: inFlight } = await db.query<{ id: number; status: string; linked_user_membership_id: number | null }>(
-      `SELECT ps.id, ps.status, ${productSetPrimaryAssignmentSql('ps')} AS linked_user_membership_id FROM product_sets ps
+      `SELECT ps.id, ps.status, ${productSetFirstCarriedAssignmentSql('ps')} AS linked_user_membership_id FROM product_sets ps
       WHERE ps.gym_id = ? AND ps.owner_member_id = ? AND ps.status IN ('in_cart','pending_payment')
         AND NOT ${setCartExpiredSql('ps')} LIMIT 1`,
       [gymId, memberId],

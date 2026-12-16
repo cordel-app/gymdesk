@@ -60,7 +60,8 @@ export function staffPreparesCart(cart: { status: string; channel?: unknown } | 
 /**
  * #2895 / #3305 — whether an In Cart Product Set is one staff are still preparing: its cart is
  * staff-created (`staffPreparesCart()` over `cart_channel`, the set's purchase's channel). A Draft
- * linked to an assignment (`linked_user_membership_id`: `createDraftSetForAssignment()` / `⋮ → Edit`)
+ * linked to an assignment (`linked_user_membership_id`: `createDraftSetForAssignment()` / `⋮ → Edit`,
+ * read over every plan of the set by `productSetFirstCarriedAssignmentSql()` since #4471 stage 9)
  * also answers yes, as it did under #2895, for a staff Draft that belongs to no staff-created cart
  * (one opened before #3278 recorded a channel, or one added to a cart the member opened): the
  * member's own Draft never links one (#2743, #2496). Pure.
