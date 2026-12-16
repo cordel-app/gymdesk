@@ -1,4 +1,3 @@
-import { productSetPrimaryAssignmentSql } from '../domain/planAssignments';
 import { planSnapshotInheritedSql } from './plan-snapshot-lines';
 
 /**
@@ -17,15 +16,18 @@ import { planSnapshotInheritedSql } from './plan-snapshot-lines';
  * the set itself added: not inherited from the previous set
  * (`planSnapshotInheritedSql()`, the one derivation of "carried over") and
  * naming no assignment (`anchor_plan_snapshot_id`), since an assignment is
- * already a row of the history. Used by both readers of that list — the Member
+ * already a row of the history. #4471 stage 7: that is asked of each plan
+ * the set links (not for entitlement only), never of its first plan as the
+ * set's own: a set whose first plan is an assignment and whose second never
+ * became one still ended that second plan. Used by both readers of that list — the Member
  * card's configuration read and the Members App's `GET /me/membership` — so the
  * two cannot disagree. Bind nothing; it expects the set aliased `ps`.
  */
 export const CANCELLED_PLAN_SET_SQL = `ps.status = 'cancelled'
-        AND ps.membership_plan_id IS NOT NULL AND ${productSetPrimaryAssignmentSql('ps')} IS NULL
+        AND ps.membership_plan_id IS NOT NULL
         AND EXISTS (
           SELECT 1 FROM product_set_plan_snapshots cpj_
             JOIN plan_snapshots cps_ ON cps_.id = cpj_.plan_snapshot_id
-           WHERE cpj_.product_set_id = ps.id
+           WHERE cpj_.product_set_id = ps.id AND cpj_.entitlement_only = 0
              AND cps_.anchor_plan_snapshot_id IS NULL
              AND NOT ${planSnapshotInheritedSql('cps_', 'ps.id')})`;

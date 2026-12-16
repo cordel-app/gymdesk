@@ -264,6 +264,15 @@ export const productSetCarriedAssignmentsSql = (alias = 'ps'): string =>
        AND ${setCarriesAssignmentRowSql('pcd_j', alias)})`;
 
 /**
+ * #4471 stage 7 — predicate: the Product Set `alias` carries no assignment at all
+ * (`productSetCarriedAssignmentsSql()` is empty) — a plain set of Products, or a Draft that only links
+ * plans another version holds. Read over **every** plan of the set, never its first one, so a set whose
+ * first plan is a shared link and whose second is its own assignment is not "plain".
+ */
+export const productSetCarriesNoAssignmentSql = (alias = 'ps'): string =>
+  `NOT EXISTS ${productSetCarriedAssignmentsSql(alias)}`;
+
+/**
  * #4401 / #4471 stage 3 — the running assignment the assignment whose anchor snapshot is `anchorExpr`
  * edits: an `⋮ → Edit` Draft owns a copy of the edited assignment's snapshot and is anchored on it, so
  * the copy's `copied_from_plan_snapshot_id` names a snapshot of the edited assignment. NULL for an

@@ -5,7 +5,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { productSetPrimaryAssignmentSql } from '../domain/planAssignments';
+import { productSetCarriesNoAssignmentSql, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
 import { awaitsStaffSetup } from '../domain/shoppingCart';
 import { editableDraftSql } from '../api/editable-draft';
 
@@ -35,9 +35,9 @@ describe('a Product Set\'s link to an assignment is read from the plans it carri
     expect(offenders).toEqual([]);
   });
 
-  it('adopting a plain Draft for an edit guards on its anchor', () => {
+  it('adopting a plain Draft for an edit guards on every plan it carries (#4471 stage 7)', () => {
     const src = readFileSync(join(API_SRC, 'api/assignment-draft-set.ts'), 'utf8');
-    expect(src).toContain("ps.status = 'in_cart' AND ${productSetPrimaryAssignmentSql('ps')} IS NULL");
+    expect(src).toContain("ps.status = 'in_cart' AND ${productSetCarriesNoAssignmentSql('ps')}");
     expect(src).not.toMatch(/AND user_membership_id IS NULL/);
   });
 

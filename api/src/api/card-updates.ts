@@ -5,7 +5,7 @@ import { payerCheckoutUrl } from './checkout-url';
 import { db, type Tx } from '../infra/db';
 import { getPaymentProvider } from '../payments';
 import { payerMemberSql } from './payer-resolution';
-import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL, isCurrentAssignmentSnapshotSql, OWNED_ASSIGNMENT_ROWS_SQL, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
+import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL, isCurrentAssignmentSnapshotSql, OWNED_ASSIGNMENT_ROWS_SQL, productSetCarriesNoAssignmentSql } from '../domain/planAssignments';
 import {
   CARD_UPDATE_SOURCE,
   cardRemovalBlock,
@@ -239,11 +239,12 @@ export async function loadCardRemovalBlock(
   // #2126 stage 4: an Active set with no Membership Plan assignment (recurring
   // Products only) has no assignment for the read above to find, yet
   // the nightly run charges its obligations from the payer's card all the same.
+  // #4471 stage 7: "no assignment" is read over every plan of the set, never its first one.
   const { rows: productOnly } = await db.query<{ n: number }>(
     `SELECT COUNT(*) AS n
        FROM billing_events be JOIN product_sets ps ON ps.id = be.product_set_id
       WHERE be.gym_id = ? AND ${payerMemberSql('ps.owner_member_id', 'be.gym_id')} = ? AND ps.status = 'active'
-        AND ${productSetPrimaryAssignmentSql('ps')} IS NULL
+        AND ${productSetCarriesNoAssignmentSql('ps')}
         AND (${onScheduleSql('be')} OR (be.event_type = 'failed_billing'
              AND NOT EXISTS (SELECT 1 FROM payment_requests pr
                               WHERE pr.billing_event_id = be.id AND pr.status = 'completed')))`,
