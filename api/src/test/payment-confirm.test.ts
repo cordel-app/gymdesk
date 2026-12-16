@@ -292,7 +292,7 @@ describe('POST /billing/cleanup — asks MONEI before writing a payment off', ()
 
     const res = await cleanup();
     expect(res.status).toBe(200);
-    expect(res.body.reconciled).toBeGreaterThanOrEqual(1);
+    expect(res.body['Payment Requests reconciled']).toBeGreaterThanOrEqual(1);
 
     expect(await requestRow(c.requestId)).toMatchObject({ status: 'completed', provider_status: 'SUCCEEDED' });
     // Before #2087 the request was expired and the set returned to Draft,

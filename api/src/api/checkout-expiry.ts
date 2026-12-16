@@ -144,7 +144,12 @@ async function expireOne(row: DueCheckoutEventRow, log: Log): Promise<CheckoutEx
  */
 export async function expireDueCheckouts(
   log?: Log,
-  opts: { gymId?: string | null; onOutcome?: (row: DueCheckoutEventRow, outcome: CheckoutExpiryOutcome) => void | Promise<void> } = {},
+  opts: {
+    gymId?: string | null;
+    onOutcome?: (row: DueCheckoutEventRow, outcome: CheckoutExpiryOutcome) => void | Promise<void>;
+    /** #4523: one whose expiry threw; logged and left for the next run, the rest carry on. */
+    onFailed?: (row: DueCheckoutEventRow, err: Error) => void | Promise<void>;
+  } = {},
 ): Promise<number> {
   const lg = log ?? (await import('../lib/logger')).logger;
   const rows = await selectDueCheckoutEvents(opts.gymId ?? null);
@@ -155,6 +160,7 @@ export async function expireDueCheckouts(
       out = await expireOne(r, lg);
     } catch (err) {
       lg.error({ billingEventId: r.id, err: (err as Error).message }, 'Checkout expiry: failed');
+      if (opts.onFailed) await opts.onFailed(r, err as Error);
       continue;
     }
     if (out.kind === 'expired') n += 1;

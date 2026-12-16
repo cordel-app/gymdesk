@@ -339,10 +339,10 @@ describe('a purchase is not a membership cycle (the money paths)', () => {
     expect(read(REPO, 'api', 'src', 'api', 'billing.ts')).toContain('runBillingCleanup');
     const billing = read(REPO, 'api', 'src', 'api', 'billing-cleanup.ts');
     expect(billing).toContain('cancelAbandonedPurchases');
-    // `expired` stays the total the workflow parses (#778/#780), and the
+    // `Payment Requests expired` is the total the workflow parses (#778/#780, #4523), and the
     // purchases are reported beside it rather than folded into it.
-    expect(billing).toContain('const expired = unopened + abandoned;');
-    expect(billing).toContain('purchases_cancelled: purchasesCancelled,');
+    expect(billing).toContain('const expired = unopened.length + abandoned.length;');
+    expect(billing).toContain("actions['Purchases cancelled'] = await cancelAbandonedPurchases(");
   });
 
   // #1235 reversed the Members list's `payment_status` from "the membership
