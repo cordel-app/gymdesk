@@ -6,7 +6,7 @@
  */
 import type { Tx } from '../infra/db';
 import { syncProductSnapshotsOfVersion } from './product-snapshot-sync';
-import { stampAssignmentIds, syncAddedPlanAssignments, syncPlanAssignment } from './plan-assignment-sync';
+import { stampAssignmentIds, syncPlanAssignment } from './plan-assignment-sync';
 import { settleSharedPlanLifecycle } from './plan-assignment-lifecycle';
 import { isPlanSnapshotShared, planSnapshotSharedSql, primaryPlanSnapshotId } from './plan-snapshot-lines';
 import { productSetLegacyAssignmentIdSql, productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
@@ -46,8 +46,6 @@ export async function syncPlanSnapshot(tx: Tx, gymId: string, productSetId: numb
   await syncPlanSnapshotConfiguration(tx, gymId, productSetId);
   // M6b-1: the assignment's identity and assignment-level facts follow every re-derivation.
   await syncPlanAssignment(tx, gymId, productSetId);
-  // #4434: a plan staff added to the cart as an assignment of its own follows the checkout's status.
-  await syncAddedPlanAssignments(tx, gymId, productSetId);
 }
 
 async function syncPlanSnapshotConfiguration(tx: Tx, gymId: string, productSetId: number): Promise<void> {
