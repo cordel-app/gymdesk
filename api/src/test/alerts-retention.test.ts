@@ -123,7 +123,12 @@ describe('POST /alerts-retention/run — the 30-day rule', () => {
     expect(rows[0]).toMatchObject({ status: 'completed', http_status: 200 });
     const details = typeof rows[0].details === 'string' ? JSON.parse(rows[0].details) : rows[0].details;
     expect(details).toMatchObject({ retention_days: 30, alerts_deleted: expect.any(Number) });
-    expect(details.metrics).toMatchObject({ updated: details.alerts_deleted, skipped: 0 });
+    // #3804 (reopened): the standard counters, one Alert each, every one of them deleted.
+    expect(details.metrics).toEqual({
+      processed: details.alerts_deleted, created: 0, updated: 0, skipped: 0, failed: 0, deleted: details.alerts_deleted,
+    });
+    const m = details.metrics;
+    expect(m.processed).toBe(m.created + m.updated + m.skipped + m.failed + m.deleted);
   });
 });
 

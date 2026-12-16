@@ -41,7 +41,7 @@ export interface JobRun {
   /** The API's derived outcome; `null` when it cannot be told (never invented here). */
   result?: JobRunResult | null;
   issues?: JobRunIssue[];
-  /** #3009: `processed = updated + skipped`; `null` when the run stored nothing to count from. */
+  /** #3009, #3804: `processed = created + updated + skipped + failed + deleted`; `null` when the run stored nothing to count from. */
   metrics?: JobMetrics | null;
   /** #3808: `debug` | `sandbox` for a diagnostic run; `null` / absent for an ordinary one. */
   mode?: 'debug' | 'sandbox' | null;
@@ -55,22 +55,33 @@ export interface JobMetrics {
   processed: number;
   updated: number;
   skipped: number;
+  /** #3804: the API always sends these three; optional only for a response from before them. */
+  created?: number;
+  failed?: number;
+  deleted?: number;
 }
+
+export type JobMetricKey = 'processed' | 'created' | 'updated' | 'skipped' | 'failed' | 'deleted';
 
 /** The Updated Items cell: the updated count, or an em dash where the run kept no metrics. */
 export function updatedItemsLabel(run: Pick<JobRun, 'metrics'>): string {
   return run.metrics ? String(run.metrics.updated) : '—';
 }
 
-/** The summary shown at the top of an expanded run; `null` when there is nothing to show. */
-export function metricsSummary(run: Pick<JobRun, 'metrics'>): Array<{ key: 'processed' | 'updated' | 'skipped'; value: number }> | null {
+/**
+ * The summary shown at the top of an expanded run, in the standard order; `null` when there is
+ * nothing to show. Processed, Updated and Skipped always show; Created, Failed and Deleted
+ * (#3804) only when the run counted any, so a job whose unit never has that outcome is not
+ * shown a 0 that reads like a claim about its own counters.
+ */
+export function metricsSummary(run: Pick<JobRun, 'metrics'>): Array<{ key: JobMetricKey; value: number }> | null {
   const m = run.metrics;
   if (!m) return null;
-  return [
-    { key: 'processed', value: m.processed },
-    { key: 'updated', value: m.updated },
-    { key: 'skipped', value: m.skipped },
-  ];
+  const always: JobMetricKey[] = ['processed', 'updated', 'skipped'];
+  const order: JobMetricKey[] = ['processed', 'created', 'updated', 'skipped', 'failed', 'deleted'];
+  return order
+    .map((key) => ({ key, value: m[key] ?? 0 }))
+    .filter((e) => always.includes(e.key) || e.value > 0);
 }
 
 /** The grid of the table header and every row, so the columns stay aligned. */
