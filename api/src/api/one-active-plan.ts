@@ -43,7 +43,7 @@ export async function findLiveAssignmentsForMembers(
   tx: Tx,
   gymId: string,
   memberIds: readonly number[],
-  opts?: { excludeUserMembershipId?: number },
+  opts?: { excludeUserMembershipIds?: readonly number[] },
 ): Promise<LiveAssignment[]> {
   if (memberIds.length === 0) return [];
   const idPlaceholders = memberIds.map(() => '?').join(',');

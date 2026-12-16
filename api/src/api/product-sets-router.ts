@@ -1,6 +1,6 @@
 import { localizeCatalogueNames } from './catalogue-names';
 import { namesDirectAdjustment } from '../domain/lineDirectAdjustment';
-import { productSetFirstCarriedAssignmentSql, productSetLegacyAssignmentIdSql } from '../domain/planAssignments';
+import { productSetCarriedAssignmentsSql, productSetFirstCarriedAssignmentSql } from '../domain/planAssignments';
 import { savedMethodChoiceOfCaller } from './saved-method-payment';
 import { loadPendingInitialPayment } from './pending-initial-payment';
 import { centerAccessWarnings } from './plan-center-access';
@@ -222,12 +222,13 @@ productSetsRouter.post('/', requireModuleWrite('PAYMENTS'), async (req, res) => 
     if (ownPlan.length > 0) return res.status(409).json(addPlanUnsupportedBody());
   }
   if (planId !== null && parseConflictResolution(req.body) !== 'add') {
-    const { rows: own } = await db.query<{ user_membership_id: number | null }>(
-      `SELECT ${productSetLegacyAssignmentIdSql()} AS user_membership_id FROM product_sets ps
-        WHERE ps.gym_id = ? AND ps.owner_member_id = ? AND ps.status = 'active' LIMIT 1`, [gymId, memberId]);
-    const ownUmId = own[0]?.user_membership_id != null ? Number(own[0].user_membership_id) : null;
+    // #4471 stage 10: every assignment the owner's Active version carries, not only its first plan's —
+    // the new version replaces the whole set, so no plan of it is somebody else's conflict.
+    const { rows: own } = await db.query<{ id: number }>(
+      `SELECT a.id FROM product_sets ps JOIN plan_snapshots a ON a.id IN ${productSetCarriedAssignmentsSql('ps')} AND a.gym_id = ps.gym_id
+        WHERE ps.gym_id = ? AND ps.owner_member_id = ? AND ps.status = 'active'`, [gymId, memberId]);
     const conflicts = await findLiveAssignmentsForMembers(db, gymId, [memberId],
-      ownUmId != null ? { excludeUserMembershipId: ownUmId } : {});
+      { excludeUserMembershipIds: own.map((r) => Number(r.id)) });
     if (conflicts.length > 0) {
       const { rows: planRows } = await db.query<{ name: string }>(
         `SELECT ${planNameSql('mp')} AS name FROM membership_plans mp WHERE mp.id = ? AND mp.gym_id = ?`, [planId, gymId]);
