@@ -32,6 +32,10 @@ describe('the allowlist', () => {
       '/billing/maintain-window',
       // #3804: the daily alerts retention cleanup.
       '/alerts-retention/run',
+      // #4525: the 30-minute payment transaction reconciliation.
+      '/payment-transactions/reconcile',
+      // #4498: the calendar event cleanup.
+      '/calendar-event-cleanup/run',
     ]);
   });
 

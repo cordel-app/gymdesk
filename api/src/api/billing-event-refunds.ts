@@ -442,7 +442,7 @@ type Log = Pick<typeof logger, 'info' | 'warn' | 'error'>;
 /** At most this many refunded payments are looked up per cleanup run. */
 export const REFUND_RECONCILE_BATCH_SIZE = 100;
 /** A refund younger than this may still be inside its own refund call. */
-const REFUND_RECONCILE_MIN_AGE_MINUTES = 10;
+export const REFUND_RECONCILE_MIN_AGE_MINUTES = 10;
 
 export interface RefundReconcileResult { completed: number; failed: number }
 
@@ -511,53 +511,76 @@ export async function reconcilePendingProviderRefunds(
       await note(o, { completed: 0, failed: 0, providerStatus: null, error: (err as Error).message });
       continue;
     }
-    const settled = await db.transaction(async (tx) => {
-      await tx.query('SELECT id FROM billing_events WHERE id = ? AND gym_id = ? FOR UPDATE', [o.billing_event_id, o.gym_id]);
-      const { rows } = await tx.query<any>(
-        `SELECT id, amount, status, method, TIMESTAMPDIFF(MINUTE, created_at, UTC_TIMESTAMP()) AS age_minutes
-           FROM payment_requests
-          WHERE refund_of_payment_request_id = ? AND transaction_type = 'refund'`,
-        [o.id],
-      );
-      const completedCents = rows.filter((r: any) => r.status === 'completed' && r.method === 'provider')
-        .reduce((sum: number, r: any) => sum + toCents(r.amount), 0);
-      const pending = rows.filter((r: any) => r.status === 'pending' && r.method === 'provider'
-        && Number(r.age_minutes) >= REFUND_RECONCILE_MIN_AGE_MINUTES)
-        .map((r: any) => ({ id: Number(r.id), cents: toCents(r.amount), ageMinutes: Number(r.age_minutes) }));
-      const decision = allocateProviderRefunds(answer.refundedAmount, completedCents, pending);
-      for (const id of decision.completed) {
-        await tx.query(
-          `UPDATE payment_requests
-              SET status = 'completed', provider_status = ?, provider_refund_ref = COALESCE(provider_refund_ref, ?),
-                  completed_at = UTC_TIMESTAMP(), modified_at = UTC_TIMESTAMP(), modified_by = ?
-            WHERE id = ? AND status = 'pending'`,
-          [answer.providerStatus, o.provider_ref, SYSTEM_ACTOR, id],
-        );
-      }
-      for (const id of decision.failed) {
-        await tx.query(
-          `UPDATE payment_requests
-              SET status = 'failed', provider_status = ?, failure_message = ?,
-                  modified_at = UTC_TIMESTAMP(), modified_by = ?
-            WHERE id = ? AND status = 'pending'`,
-          [answer.providerStatus, 'The payment provider has no record of this refund.', SYSTEM_ACTOR, id],
-        );
-      }
-      return decision;
-    });
+    const settled = await applyProviderRefundAnswer(o, answer, log);
     result.completed += settled.completed.length;
     result.failed += settled.failed.length;
     await note(o, { completed: settled.completed.length, failed: settled.failed.length, providerStatus: answer.providerStatus ?? null });
-    for (const id of settled.completed) {
-      // As in the refund call: the money moved, so a receipt failure is logged, never undone.
-      try {
-        await db.transaction((tx) => issueRefundReceipt(tx, o.gym_id, id, SYSTEM_ACTOR));
-      } catch (err) {
-        log.error({ refundId: id, err: (err as Error).message }, 'Refund reconcile: refund receipt could not be issued');
-      }
-      await issueRefundRectificationSafely(o.gym_id, id, SYSTEM_ACTOR,
-        (msg, err) => log.error({ refundId: id, err: (err as Error)?.message }, msg));
-    }
   }
   return result;
+}
+
+/** #4525: what one provider answer did to a payment's pending refunds. */
+export interface RefundAnswerOutcome {
+  /** The pending provider refunds past their own call that the answer was applied to. */
+  considered: number[];
+  completed: number[];
+  failed: number[];
+}
+
+/**
+ * Applies MONEI's answer about one refunded payment to its pending provider refunds, under the
+ * Billing Event's row lock, and issues each completed refund's receipt and rectification. Shared
+ * by the cleanup's step above and the 30-minute reconciliation job (#4525,
+ * `api/payment-transaction-reconcile.ts`), so there is one rule for when a refund is settled.
+ */
+export async function applyProviderRefundAnswer(
+  o: Pick<PendingRefundOriginal, 'id' | 'gym_id' | 'billing_event_id' | 'provider_ref'>,
+  answer: { providerStatus?: string | null; refundedAmount: number | null },
+  log: Log,
+): Promise<RefundAnswerOutcome> {
+  const settled = await db.transaction(async (tx) => {
+    await tx.query('SELECT id FROM billing_events WHERE id = ? AND gym_id = ? FOR UPDATE', [o.billing_event_id, o.gym_id]);
+    const { rows } = await tx.query<any>(
+      `SELECT id, amount, status, method, TIMESTAMPDIFF(MINUTE, created_at, UTC_TIMESTAMP()) AS age_minutes
+         FROM payment_requests
+        WHERE refund_of_payment_request_id = ? AND transaction_type = 'refund'`,
+      [o.id],
+    );
+    const completedCents = rows.filter((r: any) => r.status === 'completed' && r.method === 'provider')
+      .reduce((sum: number, r: any) => sum + toCents(r.amount), 0);
+    const pending = rows.filter((r: any) => r.status === 'pending' && r.method === 'provider'
+      && Number(r.age_minutes) >= REFUND_RECONCILE_MIN_AGE_MINUTES)
+      .map((r: any) => ({ id: Number(r.id), cents: toCents(r.amount), ageMinutes: Number(r.age_minutes) }));
+    const decision = allocateProviderRefunds(answer.refundedAmount, completedCents, pending);
+    for (const id of decision.completed) {
+      await tx.query(
+        `UPDATE payment_requests
+            SET status = 'completed', provider_status = ?, provider_refund_ref = COALESCE(provider_refund_ref, ?),
+                completed_at = UTC_TIMESTAMP(), modified_at = UTC_TIMESTAMP(), modified_by = ?
+          WHERE id = ? AND status = 'pending'`,
+        [answer.providerStatus, o.provider_ref, SYSTEM_ACTOR, id],
+      );
+    }
+    for (const id of decision.failed) {
+      await tx.query(
+        `UPDATE payment_requests
+            SET status = 'failed', provider_status = ?, failure_message = ?,
+                modified_at = UTC_TIMESTAMP(), modified_by = ?
+          WHERE id = ? AND status = 'pending'`,
+        [answer.providerStatus, 'The payment provider has no record of this refund.', SYSTEM_ACTOR, id],
+      );
+    }
+    return { considered: pending.map((p: { id: number }) => p.id), completed: decision.completed, failed: decision.failed };
+  });
+  for (const id of settled.completed) {
+    // As in the refund call: the money moved, so a receipt failure is logged, never undone.
+    try {
+      await db.transaction((tx) => issueRefundReceipt(tx, o.gym_id, id, SYSTEM_ACTOR));
+    } catch (err) {
+      log.error({ refundId: id, err: (err as Error).message }, 'Refund reconcile: refund receipt could not be issued');
+    }
+    await issueRefundRectificationSafely(o.gym_id, id, SYSTEM_ACTOR,
+      (msg, err) => log.error({ refundId: id, err: (err as Error)?.message }, msg));
+  }
+  return settled;
 }

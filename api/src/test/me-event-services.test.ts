@@ -105,3 +105,40 @@ describe('professional_services on the member reads (#2500)', () => {
     expect((await request.get('/me/bookings').set('x-gym-id', gymId)).status).toBe(401);
   });
 });
+
+// #4537 — the image preview a booking's Professional Service opens shows the
+// service's name and description; both arrive in the Member's language (the
+// `x-locale` the Members App sends from the profile), English being the fallback.
+describe("professional_services in the member's language (#4537)", () => {
+  let baseName: string;
+
+  beforeAll(async () => {
+    const { rows } = await db.query('SELECT name FROM professional_services WHERE id = ?', [duo]);
+    baseName = rows[0].name;
+    await db.query(
+      `INSERT INTO professional_service_translations (professional_service_id, locale, name, description) VALUES (?, 'es', 'Dúo', 'Sobre el servicio'), (?, 'ca', 'Duet', NULL)`,
+      [duo, duo],
+    );
+  });
+
+  const duoIn = async (path: '/me/schedule' | '/me/bookings', locale: string) => {
+    const res = await request.get(path).set({ ...asMember(), 'x-locale': locale });
+    expect(res.status).toBe(200);
+    const row = res.body.find((r: any) => (r.class_session_id ?? r.id) === sessionId);
+    return row.professional_services.find((s: any) => s.id === duo);
+  };
+
+  for (const path of ['/me/schedule', '/me/bookings'] as const) {
+    it(`${path} names and describes the service in Spanish for a Spanish profile`, async () => {
+      expect(await duoIn(path, 'es')).toMatchObject({ name: 'Dúo', description: 'Sobre el servicio' });
+    });
+
+    it(`${path} keeps the English texts for an English profile`, async () => {
+      expect(await duoIn(path, 'en')).toMatchObject({ name: baseName, description: 'About' });
+    });
+
+    it(`${path} falls back to English for a field the language leaves blank`, async () => {
+      expect(await duoIn(path, 'ca')).toMatchObject({ name: 'Duet', description: 'About' });
+    });
+  }
+});

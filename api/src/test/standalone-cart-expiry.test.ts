@@ -141,7 +141,7 @@ describe('a cart reports its one expiry', () => {
     await age(d, 121);
     const res = await request.post('/billing/cleanup').set('x-internal-secret', SECRET);
     expect(res.status).toBe(200);
-    expect(res.body.carts_expired).toBeGreaterThanOrEqual(1);
+    expect(res.body['Carts expired']).toBeGreaterThanOrEqual(1);
     expect(await exists(d)).toBe(false);
     const { rows: sets } = await db.query<any>('SELECT id FROM product_sets WHERE id = ?', [add.body.product_set_id]);
     expect(sets).toHaveLength(0);
@@ -247,7 +247,7 @@ describe('an expired cart', () => {
 
     const res = await request.post('/billing/cleanup').set('x-internal-secret', SECRET);
     expect(res.status).toBe(200);
-    expect(res.body.purchase_drafts_expired).toBeGreaterThanOrEqual(1);
+    expect(res.body['Purchase Drafts expired']).toBeGreaterThanOrEqual(1);
     expect(await exists(old)).toBe(false);
     expect(await exists(fresh)).toBe(true);
     expect(await exists(pendingId)).toBe(true);

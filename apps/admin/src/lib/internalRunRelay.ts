@@ -53,6 +53,10 @@ export const INTERNAL_RUN_API_PATHS = [
   '/billing/maintain-window',
   // #3804: the daily retention cleanup of members' alerts older than 30 days.
   '/alerts-retention/run',
+  // #4525: every 30 minutes, pending payment transactions read back from MONEI.
+  '/payment-transactions/reconcile',
+  // #4498: the hourly calendar event status consolidation and two-year purge.
+  '/calendar-event-cleanup/run',
 ] as const;
 
 /**

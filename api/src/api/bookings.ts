@@ -174,6 +174,16 @@ export async function bookMemberOnSession(
       throw Object.assign(new Error('Session not found'), { status: 404 });
     }
     const activityTypeId: number | null = session[0].activity_type_id == null ? null : Number(session[0].activity_type_id);
+    // #4498: a booking recorded on an ended slot the cleanup job filed as `not_used`
+    // (a late walk-in) reopens it to `scheduled`, so the next run decides it again —
+    // `completed` now that someone is on it. Any other status stays closed.
+    if (session[0].status === 'not_used') {
+      await tx.query(
+        "UPDATE calendar_events SET status = 'scheduled', modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ? AND status = 'not_used'",
+        [actor, session[0].id],
+      );
+      session[0].status = 'scheduled';
+    }
     if (session[0].status !== 'scheduled') throw Object.assign(new Error('Session is not open for bookings'), { status: 400 });
 
     // Only a caller that passes the argument (the member's own booking) is asked to choose.

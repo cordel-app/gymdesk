@@ -201,8 +201,8 @@ describe('POST /class-sessions/:id/reactivate — the transition (#979)', () => 
     const res = await reactivate(id);
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('scheduled');
-    // Nobody on it, and it has ended — #977 says `not_used`, not `scheduled`.
-    expect(res.body.execution_status).toBe('not_used');
+    // Nobody on it and it has ended: `scheduled` until the cleanup job decides it (#4498).
+    expect(res.body.execution_status).toBe('scheduled');
   });
 
   it('refuses an event that is not cancelled, and is idempotent under a second call', async () => {

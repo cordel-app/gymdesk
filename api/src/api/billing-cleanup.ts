@@ -1,22 +1,30 @@
 import { SYSTEM_ACTOR } from '../domain/auditActor';
 import { db } from '../infra/db';
 import { JobReport } from '../infra/job-run-log';
-import type { JobReportProcessStatus, JobRunOptions } from '../domain/jobDiagnostics';
+import { ORDINARY_RUN, type JobReportProcessStatus, type JobRunOptions } from '../domain/jobDiagnostics';
+import type { JobMetricOutcome, JobMetrics } from '../domain/jobRuns';
+import {
+  billingCleanupDetails, emptyBillingCleanupTally,
+  type BillingCleanupActionCounter, type BillingCleanupEntity,
+} from '../domain/billingCleanupMetrics';
 import { abandonedRequestHours } from '../domain/paymentRequestExpiry';
 import { billingAuditState, recordPaymentOutcomeAudit } from './billing-event-audit';
 import { cancelAbandonedPurchases, selectAbandonedPurchases } from './me-products';
-import { expireCartInTx, expireCarts, selectExpiredCarts } from './cart-expiry';
+import { expireCartInTx, selectExpiredCarts } from './cart-expiry';
 import { expireDueCheckouts, selectDueCheckoutEvents } from './checkout-expiry';
 import { reconcileAbandonedRequests, selectAbandonedForReconcile } from './payment-settlement';
-import { reconcilePendingProviderRefunds, selectPendingRefundOriginals } from './billing-event-refunds';
 import type { logger } from '../lib/logger';
 
 type Log = typeof logger;
 
 /**
- * `POST /billing/cleanup` (#789, #2087, #1121, #3274, #3307, #2480) — the steps, in the order the
+ * `POST /billing/cleanup` (#789, #2087, #1121, #3274, #3307) — the steps, in the order the
  * route has always run them. Extracted by #3808 stage 7 so the Debug / Sandbox run takes the very
- * same selections (each step's own selector, narrowed to the gym scope in its query).
+ * same selections (each step's own selector, narrowed to the gym scope in its query); since #4523
+ * the scheduled run and both diagnostic runs are one code path, so they count with one definition.
+ *
+ * #4523: the job no longer settles provider refunds left pending; that is not a cleanup of an
+ * abandoned checkout, and the 30-minute payment-transaction reconciliation (#4525) owns it.
  */
 
 /** The rows of a pending request the cleanup expires, with what a report names. */
@@ -82,77 +90,10 @@ async function expireRequestsAudited(where: string, params: unknown[]): Promise<
   });
 }
 
-export interface BillingCleanupResult {
-  expired: number;
-  expired_unopened: number;
-  expired_abandoned: number;
-  reconciled: number;
-  purchases_cancelled: number;
-  carts_expired: number;
-  drafts_expired: number;
-  purchase_drafts_expired: number;
-  pending_payments_expired: number;
-  refunds_completed: number;
-  refunds_failed: number;
-}
 
-/** The records a cleanup result counts as changed (#3009: every step selects what it changes). */
-export function cleanupChangedCount(r: BillingCleanupResult): number {
-  return r.expired + r.reconciled + r.purchases_cancelled + r.drafts_expired + r.purchase_drafts_expired
-    + r.pending_payments_expired + r.refunds_completed + r.refunds_failed;
-}
-
-/** The scheduled (and plain manual) cleanup: every step, for the whole deployment. */
-export async function runBillingCleanup(log: Log): Promise<BillingCleanupResult> {
-  const u = unopenedWhere(null);
-  const unopened = (await expireRequestsAudited(u.where, u.params)).length;
-
-  const hours = abandonedRequestHours();
-  // #2087: the provider is asked first. A request it reports as settled is
-  // settled from its answer instead of being written off; one it still
-  // reports pending is in `writeOff` and expires below as before; one it
-  // could not be asked about stays pending for the next run. A request with
-  // no provider payment id has nothing to ask and expires as before.
-  const { reconciled, writeOff } = await reconcileAbandonedRequests(hours, log);
-  const a = abandonedWhere(hours, writeOff, null);
-  const abandoned = (await expireRequestsAudited(a.where, a.params)).length;
-
-  // #1121 stage 2: a product purchase whose payment is over has to stop being
-  // `pending_payment`, or its UNIQUE pending key blocks the member from ever
-  // buying that Product again. Keyed on the request's status — including the
-  // rows just expired above — so there is no second definition of when an
-  // attempt is finished.
-  const purchasesCancelled = await cancelAbandonedPurchases();
-
-  // #3274: a cart (purchase) past its two hours is expired as a whole — its Product Set Draft and
-  // its one-time lines together — re-checked under its locks, so one changed or paid in between survives.
-  const cartsExpired = await expireCarts();
-  // #3307 stage 3 / #3865: a checkout not paid within 24 hours of its Billing Event's deadline
-  // (`billing_events.expires_at`) expires — a Product Set's or a standalone purchase's — reading
-  // *Expired 24h*.
-  const pendingExpired = await expireDueCheckouts(log);
-  // #2480 follow-up: a provider refund left pending is settled from the provider's own record.
-  const refunds = await reconcilePendingProviderRefunds(log);
-
-  const expired = unopened + abandoned;
-  log.info(
-    { expired, unopened, abandoned, reconciled, abandonedAfterHours: hours, purchasesCancelled },
-    'payment_requests cleanup: expired rows',
-  );
-  return {
-    expired,
-    expired_unopened: unopened,
-    expired_abandoned: abandoned,
-    reconciled,
-    purchases_cancelled: purchasesCancelled,
-    carts_expired: cartsExpired.carts,
-    drafts_expired: cartsExpired.productSets,
-    purchase_drafts_expired: cartsExpired.lines.length,
-    pending_payments_expired: pendingExpired,
-    refunds_completed: refunds.completed,
-    refunds_failed: refunds.failed,
-  };
-}
+/** What a cleanup run answers and stores: the per-entity outcomes, the action counters and `metrics` (#4523). */
+export type BillingCleanupResult = Record<string, number | JobMetrics> & { metrics: JobMetrics };
+export type BillingCleanupDiagnosis = Record<string, number | string | JobMetrics> & { metrics: JobMetrics; mode: string };
 
 /** Gym and member names for report rows, read once each. */
 class NameCache {
@@ -179,33 +120,76 @@ class NameCache {
 
 const num = (v: string | number | null | undefined): number | null => (v == null ? null : Number(v));
 
-export interface BillingCleanupDiagnosis extends BillingCleanupResult { mode: string; examined: number; updated: number }
+/** A report row's status for an item's outcome: a change is `processed`, the other two are themselves. */
+function reportStatus(outcome: JobMetricOutcome): JobReportProcessStatus {
+  return outcome === 'skipped' || outcome === 'failed' ? outcome : 'processed';
+}
+
+/** The scheduled (and plain manual) cleanup: every step, for the whole deployment. */
+export async function runBillingCleanup(log: Log): Promise<BillingCleanupResult> {
+  return executeBillingCleanup(ORDINARY_RUN, null, log);
+}
 
 /**
  * #3808 stage 7: the Debug / Sandbox run of the cleanup. Every step takes its own selection,
  * limited to the gym scope in the query, and writes one report row per record it evaluated —
- * a payment request, a purchase, a cart, a Pending Payment checkout or a refunded payment.
+ * a payment request, a purchase, a cart or a Pending Payment checkout.
  *
  * Debug runs the steps exactly as the scheduled run does (the provider is asked, records are
  * expired, settled and cancelled under their locks) and reports what each did. Sandbox runs the
  * same selections and has no write path and no provider call: a request or checkout whose fate
  * depends on the provider's answer is reported as one the run would ask about, and a purchase is
- * counted as abandoned when a request the earlier steps would expire is its payment.
+ * counted as abandoned when a request the earlier steps would expire is its payment. Sandbox counts
+ * each record with the outcome the run would give it, so its metrics read like a real run's.
  */
 export async function diagnoseBillingCleanup(options: JobRunOptions, report: JobReport, log: Log): Promise<BillingCleanupDiagnosis> {
+  const result = await executeBillingCleanup(options, report, log);
+  return { ...result, mode: options.mode ?? 'ordinary' };
+}
+
+/**
+ * The cleanup's steps, shared by the scheduled run (`report` null: nothing is reported, no names
+ * are read) and the Debug / Sandbox run. Each record a step evaluates is tallied once, under its
+ * entity and one outcome (#4523, `domain/billingCleanupMetrics.ts`):
+ *
+ *  - a Payment Request expired or settled from the provider's answer is *updated*; one the provider
+ *    could not be asked about is *failed*; one it reports still in flight, or one a webhook settled
+ *    between the provider's answer and the write-off, is *skipped*;
+ *  - a Purchase cancelled is *updated*, one moved off pending in between *skipped*;
+ *  - an expired Cart is *deleted* (its emptied purchase row goes), and so is each Product Set Draft
+ *    and Purchase Draft (one-time line) it held, each counted under its own entity; a Cart changed
+ *    or paid in between is *skipped* and one whose expiry threw *failed* (its contents untouched,
+ *    so not counted);
+ *  - a Billing Event expired (Expired 24h) is *updated*; one a settled or in-flight payment kept is
+ *    *skipped*, one whose expiry threw *failed*. The attempts and purchases its expiry closes are
+ *    part of that one item, not items of their own.
+ */
+async function executeBillingCleanup(options: JobRunOptions, report: JobReport | null, log: Log): Promise<BillingCleanupResult> {
   const sandbox = options.mode === 'sandbox';
   const gymId = options.gymId;
   const names = new NameCache();
-  let examined = 0;
-  let updated = 0;
-  const add = async (row: {
+  const tally = emptyBillingCleanupTally();
+  const actions: Record<BillingCleanupActionCounter, number> = {
+    'Payment Requests expired': 0,
+    'Payment Requests expired unopened': 0,
+    'Payment Requests expired abandoned': 0,
+    'Payment Requests reconciled': 0,
+    'Purchases cancelled': 0,
+    'Carts expired': 0,
+    'Product Set Drafts expired': 0,
+    'Purchase Drafts expired': 0,
+    'Billing Events expired': 0,
+  };
+  const count = (entity: BillingCleanupEntity, outcome: JobMetricOutcome, n = 1) => { tally[entity][outcome] += n; };
+
+  /** Tallies one item and, on a diagnostic run, reports it. */
+  const item = async (entity: BillingCleanupEntity, outcome: JobMetricOutcome, row: {
     gym_id: string; member_id: number | null; entity_name: string; entity_id: number | string;
     related_entity_name?: string | null; related_entity_id?: number | string | null;
-    process_status: JobReportProcessStatus; amount: number | null;
-    provider_status?: string | null; provider_message?: string | null; internal_message: string;
+    amount: number | null; provider_status?: string | null; provider_message?: string | null; internal_message: string;
   }) => {
-    examined += 1;
-    if (row.process_status === 'processed') updated += 1;
+    count(entity, outcome);
+    if (!report) return;
     await report.add({
       gym_id: row.gym_id,
       gym_name: await names.gym(row.gym_id),
@@ -215,41 +199,39 @@ export async function diagnoseBillingCleanup(options: JobRunOptions, report: Job
       entity_id: row.entity_id,
       related_entity_name: row.related_entity_name ?? null,
       related_entity_id: row.related_entity_id ?? null,
-      process_status: row.process_status,
+      process_status: reportStatus(outcome),
       amount: row.amount,
       provider_status: row.provider_status ?? null,
       provider_message: row.provider_message ?? null,
       internal_message: row.internal_message,
     });
   };
-  const requestRow = (r: ExpirableRequestRow, message: string, status: JobReportProcessStatus = 'processed') => add({
+  const requestItem = (r: ExpirableRequestRow, outcome: JobMetricOutcome, message: string) => item('Payment Requests', outcome, {
     gym_id: r.gym_id, member_id: num(r.member_id), entity_name: 'Payment request', entity_id: r.id,
     related_entity_name: r.billing_event_id != null ? 'Billing Event' : null, related_entity_id: r.billing_event_id,
-    process_status: status, amount: num(r.amount), internal_message: message,
+    amount: num(r.amount), internal_message: message,
   });
 
   const hours = abandonedRequestHours();
-  const result: BillingCleanupResult = {
-    expired: 0, expired_unopened: 0, expired_abandoned: 0, reconciled: 0, purchases_cancelled: 0,
-    carts_expired: 0, drafts_expired: 0, purchase_drafts_expired: 0, pending_payments_expired: 0,
-    refunds_completed: 0, refunds_failed: 0,
-  };
 
   // 1. Never-opened checkout links.
   const u = unopenedWhere(gymId);
   const unopened = sandbox ? await selectExpirableRequests(u.where, u.params) : await expireRequestsAudited(u.where, u.params);
   for (const r of unopened) {
-    await requestRow(r, `${sandbox ? 'Would expire' : 'Expired'}: the checkout link was never opened before its deadline`);
+    await requestItem(r, 'updated', `${sandbox ? 'Would expire' : 'Expired'}: the checkout link was never opened before its deadline`);
   }
-  result.expired_unopened = unopened.length;
+  actions['Payment Requests expired unopened'] = unopened.length;
 
-  // 2. Opened requests past the abandonment window: the provider is asked first.
+  // 2. Opened requests past the abandonment window: the provider is asked first (#2087). A request
+  //    it reports as settled is settled from its answer instead of being written off; one it still
+  //    reports pending is in `writeOff` and expires in step 3, where it is counted; one it could not
+  //    be asked about stays pending for the next run.
   let writeOff: number[] = [];
   if (sandbox) {
     for (const r of await selectAbandonedForReconcile(hours, gymId)) {
-      await add({
+      await item('Payment Requests', 'updated', {
         gym_id: r.gym_id, member_id: num(r.member_id), entity_name: 'Payment request', entity_id: r.id,
-        process_status: 'processed', amount: num(r.amount),
+        amount: num(r.amount),
         internal_message: `Would ask the provider (not asked in a Sandbox): settled from its answer, or expired if it reports no outcome (opened, pending more than ${hours} h)`,
       });
     }
@@ -257,20 +239,23 @@ export async function diagnoseBillingCleanup(options: JobRunOptions, report: Job
     const rec = await reconcileAbandonedRequests(hours, log, {
       gymId,
       onOutcome: async (r, outcome) => {
-        // A request written off is reported when step 3 expires it.
+        // A request written off is counted when step 3 expires it.
         if (outcome.result === 'write_off') return;
-        await add({
+        const kept = outcome.result === 'kept';
+        await item('Payment Requests', !kept ? 'updated' : outcome.error ? 'failed' : 'skipped', {
           gym_id: r.gym_id, member_id: num(r.member_id), entity_name: 'Payment request', entity_id: r.id,
-          process_status: outcome.result === 'settled' ? 'processed' : 'skipped', amount: num(r.amount),
+          amount: num(r.amount),
           provider_status: outcome.providerStatus,
-          provider_message: outcome.result === 'kept' ? outcome.error ?? null : null,
-          internal_message: outcome.result === 'settled'
+          provider_message: kept ? outcome.error ?? null : null,
+          internal_message: !kept
             ? 'Settled from the provider\'s answer instead of being expired'
-            : 'Left pending: the provider could not be asked or reports it still in flight; retried next run',
+            : outcome.error
+              ? 'Left pending: the provider could not be asked; retried next run'
+              : 'Left pending: the provider reports it still in flight; retried next run',
         });
       },
     });
-    result.reconciled = rec.reconciled;
+    actions['Payment Requests reconciled'] = rec.reconciled;
     writeOff = rec.writeOff;
   }
 
@@ -281,111 +266,108 @@ export async function diagnoseBillingCleanup(options: JobRunOptions, report: Job
     const why = writeOff.includes(Number(r.id))
       ? 'the provider reports no outcome'
       : 'no provider payment to ask about';
-    await requestRow(r, `${sandbox ? 'Would expire' : 'Expired'}: opened and abandoned for more than ${hours} h, ${why}`);
+    await requestItem(r, 'updated', `${sandbox ? 'Would expire' : 'Expired'}: opened and abandoned for more than ${hours} h, ${why}`);
   }
-  result.expired_abandoned = abandoned.length;
-  result.expired = result.expired_unopened + result.expired_abandoned;
+  // A written-off request a webhook settled in between was evaluated and left alone.
+  const expiredIds = new Set(abandoned.map((r) => Number(r.id)));
+  for (const id of writeOff.filter((w) => !expiredIds.has(Number(w)))) {
+    const { rows } = await db.query<ExpirableRequestRow>(
+      'SELECT id, gym_id, member_id, amount, billing_event_id FROM payment_requests WHERE id = ?', [id]);
+    if (rows[0]) await requestItem(rows[0], 'skipped', 'Skipped: settled in between, no longer pending');
+    else count('Payment Requests', 'skipped');
+  }
+  actions['Payment Requests expired abandoned'] = abandoned.length;
+  const expired = unopened.length + abandoned.length;
+  actions['Payment Requests expired'] = expired;
 
-  // 4. Purchases whose payment is over.
-  const purchaseRow = (p: { id: number; gym_id: string; member_id: number | null; product_name: string | null; amount: string | number | null; payment_request_id: number }, message: string) => add({
+  // 4. Purchases whose payment is over (#1121 stage 2): a product purchase left `pending_payment`
+  //    would block the member from buying that Product again. Keyed on the request's status —
+  //    including the rows just expired above — so there is no second definition of when an
+  //    attempt is finished.
+  const purchaseItem = (outcome: JobMetricOutcome, p: { id: number; gym_id: string; member_id: number | null; product_name: string | null; amount: string | number | null; payment_request_id: number }, message: string) => item('Purchases', outcome, {
     gym_id: p.gym_id, member_id: num(p.member_id), entity_name: p.product_name ?? 'Purchase', entity_id: p.id,
     related_entity_name: 'Payment request', related_entity_id: p.payment_request_id,
-    process_status: 'processed', amount: num(p.amount), internal_message: message,
+    amount: num(p.amount), internal_message: message,
   });
   if (sandbox) {
     const over = [...unopened, ...abandoned].map((r) => Number(r.id));
     const purchases = await selectAbandonedPurchases(db, { gymId, alsoRequestIds: over });
-    for (const p of purchases) await purchaseRow(p, 'Would cancel: its payment is over (expired or failed)');
-    result.purchases_cancelled = purchases.length;
+    for (const p of purchases) await purchaseItem('updated', p, 'Would cancel: its payment is over (expired or failed)');
+    actions['Purchases cancelled'] = purchases.length;
   } else {
-    result.purchases_cancelled = await cancelAbandonedPurchases(db, {
-      gymId, onCancelled: (p) => purchaseRow(p, 'Cancelled: its payment is over (expired or failed)'),
+    actions['Purchases cancelled'] = await cancelAbandonedPurchases(db, {
+      gymId,
+      onCancelled: (p) => purchaseItem('updated', p, 'Cancelled: its payment is over (expired or failed)'),
+      onSkipped: (p) => purchaseItem('skipped', p, 'Skipped: no longer pending payment'),
     });
   }
 
-  // 5. Carts past their two hours, expired as a whole.
+  // 5. Carts past their two hours (#3274), expired as a whole — its Product Set Drafts and its
+  //    one-time lines together — re-checked under their locks, so one changed or paid in between survives.
   for (const c of await selectExpiredCarts(gymId)) {
-    const base = { gym_id: c.gym_id, member_id: num(c.owner_member_id), entity_name: c.name ?? 'Cart', entity_id: c.id };
+    const base = { gym_id: c.gym_id, member_id: num(c.owner_member_id), entity_name: c.name ?? 'Cart', entity_id: c.id, amount: null };
+    let sets: number;
+    let lines: number;
     if (sandbox) {
       const { rows } = await db.query<{ draft_sets: number; cart_lines: number }>(
         `SELECT (SELECT COUNT(*) FROM product_sets WHERE gym_id = ? AND purchase_id = ? AND status = 'in_cart') AS draft_sets,
                 (SELECT COUNT(*) FROM product_session_snapshots WHERE gym_id = ? AND purchase_id = ? AND status = 'in_cart' AND source_id IS NOT NULL)
               + (SELECT COUNT(*) FROM product_oneoff_snapshots WHERE gym_id = ? AND purchase_id = ? AND status = 'in_cart' AND source_id IS NOT NULL) AS cart_lines`,
         [c.gym_id, c.id, c.gym_id, c.id, c.gym_id, c.id]);
-      const sets = Number(rows[0]?.draft_sets ?? 0);
-      const lines = Number(rows[0]?.cart_lines ?? 0);
-      await add({ ...base, process_status: 'processed', amount: null,
-        internal_message: `Would expire the cart: ${sets} Product Set Draft(s) and ${lines} one-time line(s)` });
-      result.carts_expired += 1;
-      result.drafts_expired += sets;
-      result.purchase_drafts_expired += lines;
-      continue;
+      sets = Number(rows[0]?.draft_sets ?? 0);
+      lines = Number(rows[0]?.cart_lines ?? 0);
+      await item('Carts', 'deleted', { ...base, internal_message: `Would expire the cart: ${sets} Product Set Draft(s) and ${lines} one-time line(s)` });
+    } else {
+      let one;
+      try {
+        one = await db.transaction((tx) => expireCartInTx(tx, c.gym_id, Number(c.id)));
+      } catch (err) {
+        log.error({ purchaseId: c.id, err: (err as Error).message }, 'billing cleanup: cart expiry failed');
+        await item('Carts', 'failed', { ...base, internal_message: `Failed: ${(err as Error).message}` });
+        continue;
+      }
+      if (!one.expired) {
+        await item('Carts', 'skipped', { ...base, internal_message: 'Skipped: the cart was changed, paid or emptied in between' });
+        continue;
+      }
+      sets = one.productSets;
+      lines = one.lines.length;
+      await item('Carts', 'deleted', { ...base, internal_message: `Expired the cart: ${sets} Product Set Draft(s) and ${lines} one-time line(s)` });
     }
-    let one;
-    try {
-      one = await db.transaction((tx) => expireCartInTx(tx, c.gym_id, Number(c.id)));
-    } catch (err) {
-      await add({ ...base, process_status: 'failed', amount: null, internal_message: `Failed: ${(err as Error).message}` });
-      continue;
-    }
-    if (!one.expired) {
-      await add({ ...base, process_status: 'skipped', amount: null, internal_message: 'Skipped: the cart was changed, paid or emptied in between' });
-      continue;
-    }
-    result.carts_expired += 1;
-    result.drafts_expired += one.productSets;
-    result.purchase_drafts_expired += one.lines.length;
-    await add({ ...base, process_status: 'processed', amount: null,
-      internal_message: `Expired the cart: ${one.productSets} Product Set Draft(s) and ${one.lines.length} one-time line(s)` });
+    count('Product Set Drafts', 'deleted', sets);
+    count('Purchase Drafts', 'deleted', lines);
+    actions['Carts expired'] += 1;
+    actions['Product Set Drafts expired'] += sets;
+    actions['Purchase Drafts expired'] += lines;
   }
 
-  // 6. Checkouts past their 24-hour deadline (#3865: due Billing Events, `expires_at`).
-  const eventRow = (e: { id: number; gym_id: string; member_id: number | null; product_set_id: number | null; amount: string | number | null }, status: JobReportProcessStatus, message: string) => add({
+  // 6. Checkouts past their 24-hour deadline (#3307 stage 3 / #3865: due Billing Events,
+  //    `expires_at`) — a Product Set's or a standalone purchase's — reading *Expired 24h*.
+  const eventItem = (outcome: JobMetricOutcome, e: { id: number; gym_id: string; member_id: number | null; product_set_id: number | null; amount: string | number | null }, message: string) => item('Billing Events', outcome, {
     gym_id: e.gym_id, member_id: num(e.member_id), entity_name: 'Billing Event', entity_id: e.id,
     related_entity_name: e.product_set_id != null ? 'Product Set' : null, related_entity_id: e.product_set_id,
-    process_status: status, amount: num(e.amount), internal_message: message,
+    amount: num(e.amount), internal_message: message,
   });
   if (sandbox) {
     const events = await selectDueCheckoutEvents(gymId);
     for (const e of events) {
-      await eventRow(e, 'processed', 'Would ask the provider about its attempts (not asked in a Sandbox), then expire the checkout (Expired 24h) unless a payment settled or is still in flight');
+      await eventItem('updated', e, 'Would ask the provider about its attempts (not asked in a Sandbox), then expire the checkout (Expired 24h) unless a payment settled or is still in flight');
     }
-    result.pending_payments_expired = events.length;
+    actions['Billing Events expired'] = events.length;
   } else {
-    result.pending_payments_expired = await expireDueCheckouts(log, {
+    actions['Billing Events expired'] = await expireDueCheckouts(log, {
       gymId,
       onOutcome: (e, out) => out.kind === 'expired'
-        ? eventRow(e, 'processed', 'Expired the checkout (Expired 24h): its Billing Event, open attempts and linked purchases closed')
-        : eventRow(e, 'skipped', `Skipped: ${out.kind.replace(/_/g, ' ')}`),
+        ? eventItem('updated', e, 'Expired the checkout (Expired 24h): its Billing Event, open attempts and linked purchases closed')
+        : eventItem('skipped', e, `Skipped: ${out.kind.replace(/_/g, ' ')}`),
+      onFailed: (e, err) => eventItem('failed', e, `Failed: ${err.message}`),
     });
   }
 
-  // 7. Provider refunds left pending.
-  if (sandbox) {
-    for (const o of await selectPendingRefundOriginals(gymId)) {
-      await add({
-        gym_id: o.gym_id, member_id: num(o.member_id), entity_name: 'Refunded payment', entity_id: o.id,
-        related_entity_name: 'Billing Event', related_entity_id: o.billing_event_id,
-        process_status: 'processed', amount: num(o.pending_amount),
-        internal_message: 'Would ask the provider for the refunded total (not asked in a Sandbox) and complete the pending refunds it covers',
-      });
-    }
-  } else {
-    const refunds = await reconcilePendingProviderRefunds(log, {
-      gymId,
-      onOutcome: (o, out) => add({
-        gym_id: o.gym_id, member_id: num(o.member_id), entity_name: 'Refunded payment', entity_id: o.id,
-        related_entity_name: 'Billing Event', related_entity_id: o.billing_event_id,
-        process_status: out.completed + out.failed > 0 ? 'processed' : 'skipped', amount: num(o.pending_amount),
-        provider_status: out.providerStatus, provider_message: out.error ?? null,
-        internal_message: out.completed + out.failed > 0
-          ? `Settled from the provider's record: ${out.completed} refund(s) completed, ${out.failed} failed`
-          : 'Left pending: not yet covered by the provider\'s refunded total, or the provider could not be asked',
-      }),
-    });
-    result.refunds_completed = refunds.completed;
-    result.refunds_failed = refunds.failed;
-  }
-
-  return { ...result, mode: options.mode ?? 'ordinary', examined, updated };
+  const result = billingCleanupDetails(tally, actions) as BillingCleanupResult;
+  log.info(
+    { expired, unopened: unopened.length, abandoned: abandoned.length, abandonedAfterHours: hours, metrics: result.metrics },
+    'billing cleanup: done',
+  );
+  return result;
 }
