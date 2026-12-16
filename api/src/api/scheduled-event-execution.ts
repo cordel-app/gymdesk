@@ -1,6 +1,6 @@
 import { isRunningAssignmentStatus } from '../domain/assignmentStatus';
 import { SYSTEM_ACTOR } from '../domain/auditActor';
-import { assignmentOfAnchorSql, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
+import { assignmentOfAnchorSql, productSetCarriedAssignmentsSql } from '../domain/planAssignments';
 import { recordPaymentAttempt } from './payment-attempt';
 import { billingAuditState, recordPaymentOutcomeAudit, withBillingEventAudit } from './billing-event-audit';
 import crypto from 'crypto';
@@ -177,11 +177,15 @@ async function loadAttempts(tx: Tx, eventId: number) {
 
 /**
  * #785's escalation, on the event's own attempts: once this event has failed on
- * `MAX_FAILED_DAYS` distinct UTC days, the assignment the set projects is paused
+ * `MAX_FAILED_DAYS` distinct UTC days, the assignments the set carries are paused
  * — inside the transaction that closes the attempt, so the failure and the pause
  * land together. Decided from the rows under the lock, never from a stored
  * counter. Only an `active` assignment is ours to pause; the audit row is how
  * it is explicable afterwards, and reactivating stays explicit.
+ *
+ * #4471 stage 4: the event is the set's money, so every plan the set carries is
+ * paused, not only its first one (`productSetCarriedAssignmentsSql()`). `true`
+ * when at least one assignment was paused.
  */
 async function pauseAfterFailedDays(tx: Tx, event: DueEvent): Promise<boolean> {
   const { rows: days } = await tx.query<{ n: number | string }>(
@@ -191,27 +195,33 @@ async function pauseAfterFailedDays(tx: Tx, event: DueEvent): Promise<boolean> {
   );
   if (Number(days[0]?.n ?? 0) < MAX_FAILED_DAYS) return false;
 
-  // #2125 M6b-47: the assignment the set projects is read off the set's anchor
-  // (`assignmentOfAnchorSql()`), never from `user_memberships`; the pause is written on the
-  // anchor (`writeAssignmentLifecycle()`), guarded on `active`, which serialises two pauses.
+  // #2125 M6b-47: each assignment is read off its anchor (`assignmentOfAnchorSql()`), never from
+  // `user_memberships`; the pause is written on the anchor (`writeAssignmentLifecycle()`), guarded on
+  // `active`, which serialises two pauses.
   const { rows } = await tx.query<{ id: number; member_id: number; status: string }>(
     `SELECT pa.anchor_plan_snapshot_id AS id, pa.member_id, pa.status
-       FROM product_sets ps JOIN plan_snapshots pa ON ${assignmentOfAnchorSql(productSetPrimaryAssignmentSql('ps'), 'pa')} AND pa.gym_id = ps.gym_id
-      WHERE ps.id = ? AND ps.gym_id = ?`,
+       FROM product_sets ps JOIN plan_snapshots pa ON pa.gym_id = ps.gym_id
+        AND pa.anchor_plan_snapshot_id IN ${productSetCarriedAssignmentsSql('ps')}
+        AND ${assignmentOfAnchorSql('pa.anchor_plan_snapshot_id', 'pa')}
+      WHERE ps.id = ? AND ps.gym_id = ?
+      ORDER BY pa.anchor_plan_snapshot_id`,
     [event.product_set_id, event.gym_id],
   );
-  const um = rows[0];
-  if (!um || um.id == null || !isRunningAssignmentStatus(um.status)) return false;
-  // A pause the nightly run decided is the system's act (#1182).
-  const rowCount = await writeAssignmentLifecycle(tx, event.gym_id, Number(um.id), {
-    status: 'paused', from: 'active', actor: SYSTEM_ACTOR,
-  });
-  if (rowCount === 0) return false;
-  await recordStatusChange(tx, {
-    gymId: event.gym_id, userMembershipId: Number(um.id), memberId: Number(um.member_id),
-    previousStatus: um.status, newStatus: 'paused', source: 'system', actorUserId: null,
-  });
-  return true;
+  let paused = false;
+  for (const um of rows) {
+    if (um.id == null || !isRunningAssignmentStatus(um.status)) continue;
+    // A pause the nightly run decided is the system's act (#1182).
+    const rowCount = await writeAssignmentLifecycle(tx, event.gym_id, Number(um.id), {
+      status: 'paused', from: 'active', actor: SYSTEM_ACTOR,
+    });
+    if (rowCount === 0) continue;
+    await recordStatusChange(tx, {
+      gymId: event.gym_id, userMembershipId: Number(um.id), memberId: Number(um.member_id),
+      previousStatus: um.status, newStatus: 'paused', source: 'system', actorUserId: null,
+    });
+    paused = true;
+  }
+  return paused;
 }
 
 async function chargeTypeId(): Promise<number | null> {

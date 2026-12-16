@@ -10,6 +10,7 @@ import {
   type JobReportResponse, jobReportFileName, jobReportPath, jobReportSheets,
 } from '@/lib/jobReport';
 import type { JobRun } from '@/lib/jobRuns';
+import { JOBS_ERROR_TEXT } from './jobsTableChrome';
 
 /**
  * #3808 — Download on an expanded Debug / Sandbox run: reads that execution's report (never
@@ -57,7 +58,7 @@ export function JobReportDownload({ run, t }: { run: JobRun; t: (k: string, v?: 
       >
         {busy ? t('report_downloading') : t('report_download')}
       </button>
-      {failed && <span role="alert" style={{ color: '#b42318', fontSize: 13 }}>{t('report_download_failed')}</span>}
+      {failed && <span role="alert" style={{ color: JOBS_ERROR_TEXT, fontSize: 13 }}>{t('report_download_failed')}</span>}
     </span>
   );
 }

@@ -1308,8 +1308,9 @@ committed and in one of its own, with any failure logged and swallowed (see
 - One attempt per UTC day on the same Billing Event: a rejection on a date the event was
   already attempted on is not retried, so the retry is the **next run day** — which is also
   why #781's 10:00 attempt becomes the day's real run whenever the 06:00 one crashed.
-- After `MAX_FAILED_DAYS = 2` distinct failed days the automatic retries stop, and the
-  assignment the ProductSet projects is **paused**: `pauseAfterFailedDays()` runs inside the
+- After `MAX_FAILED_DAYS = 2` distinct failed days the automatic retries stop, and every
+  assignment the ProductSet carries — its first plan and any further one alike, since the
+  event is the whole set's money (#4471 stage 4) — is **paused**: `pauseAfterFailedDays()` runs inside the
   transaction that closes the failed attempt, decides from the attempt rows under the lock
   (never from a stored counter — `user_memberships.failed_attempts` / `last_failed_at` are
   dropped by migration 252) and writes `recordStatusChange(… 'active' → 'paused', source

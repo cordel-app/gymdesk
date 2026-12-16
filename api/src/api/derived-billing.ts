@@ -1,13 +1,13 @@
 import { db } from '../infra/db';
-import { productSetPrimaryAssignmentSql } from '../domain/planAssignments';
+import { productSetCarriedAssignmentsSql } from '../domain/planAssignments';
 import { AttemptFact, DerivedBilling, EventFact, deriveBilling } from '../domain/derivedBilling';
 import { onScheduleSql } from '../domain/billingEventPersistedStatus';
 
 /**
  * #1325 PR 3c — the four billing values of an assignment are derived from the
- * ledger of the Active ProductSet that projects it (`product_sets.
- * user_membership_id`, `domain/derivedBilling.ts`); `user_memberships` no longer
- * stores them (migrations 252 and 255). A row no set projects reports them empty
+ * ledger of the Active ProductSet that carries it (`domain/derivedBilling.ts`; #4471
+ * stage 4: any plan of the set, each one reporting the set's values);
+ * `user_memberships` no longer stores them (migrations 252 and 255). A row no set carries reports them empty
  * (`null` / 0), so a reader switches to `withDerivedBilling()` once.
  */
 
@@ -29,18 +29,26 @@ export async function loadDerivedBilling(gymId: string, assignmentIds: number[])
   const ids = [...new Set(assignmentIds.filter((n) => Number.isInteger(n) && n > 0))];
   if (ids.length === 0) return out;
 
+  // #4471 stage 4: the billing of an Active set is the billing of every plan it carries, so each
+  // assignment of a multi-plan set reports the set's values, not only its first plan.
   const { rows: sets } = await db.query<{ user_membership_id: number; owner_member_id: number }>(
-    `SELECT anc.anchor_plan_snapshot_id AS user_membership_id, ps.owner_member_id FROM product_sets ps
-       JOIN plan_snapshots anc ON anc.id = ${productSetPrimaryAssignmentSql('ps')} AND anc.gym_id = ps.gym_id
+    `SELECT DISTINCT pcs.anchor_plan_snapshot_id AS user_membership_id, ps.owner_member_id FROM product_sets ps
+       JOIN plan_snapshots pcs ON pcs.gym_id = ps.gym_id AND pcs.id = pcs.anchor_plan_snapshot_id
+        AND pcs.id IN ${productSetCarriedAssignmentsSql('ps')}
       WHERE ps.gym_id = ? AND ps.status = 'active'
-        AND anc.anchor_plan_snapshot_id IN (${ids.map(() => '?').join(',')})`,
+        AND pcs.id IN (${ids.map(() => '?').join(',')})`,
     [gymId, ...ids]);
   if (sets.length === 0) return out;
 
   // #2125 M5d-2: the events of an assignment are those of its owner's Product Sets (one Active per
   // owner), keyed here by the owner as they were by the chain root.
-  const rootToUm = new Map<number, number>(sets.map((s) => [Number(s.owner_member_id), Number(s.user_membership_id)]));
-  const roots = [...rootToUm.keys()];
+  const rootToUms = new Map<number, number[]>();
+  for (const s of sets) {
+    const list = rootToUms.get(Number(s.owner_member_id)) ?? [];
+    list.push(Number(s.user_membership_id));
+    rootToUms.set(Number(s.owner_member_id), list);
+  }
+  const roots = [...rootToUms.keys()];
   const { rows: events } = await db.query<any>(
     `SELECT be.id, be.billing_date, ${onScheduleSql('be')} AS on_schedule, be.event_type, ps.owner_member_id AS root
        FROM billing_events be JOIN product_sets ps ON ps.id = be.product_set_id
@@ -76,8 +84,9 @@ export async function loadDerivedBilling(gymId: string, assignmentIds: number[])
     attemptsByRoot.set(root, list);
   }
 
-  for (const [root, umId] of rootToUm) {
-    out.set(umId, deriveBilling(eventsByRoot.get(root) ?? [], attemptsByRoot.get(root) ?? []));
+  for (const [root, umIds] of rootToUms) {
+    const derived = deriveBilling(eventsByRoot.get(root) ?? [], attemptsByRoot.get(root) ?? []);
+    for (const umId of umIds) out.set(umId, derived);
   }
   return out;
 }

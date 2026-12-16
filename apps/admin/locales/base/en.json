@@ -2974,7 +2974,8 @@
     "default_conflict_title": "Cannot apply by default",
     "default_conflict_message": "This Promotion cannot be applied by default because it is incompatible with the following Promotion(s), already applied by default to this Plan:",
     "default_conflict_open": "Open {name}",
-    "default_conflict_check_failed": "Could not check the other default Promotions. Try again."
+    "default_conflict_check_failed": "Could not check the other default Promotions. Try again.",
+    "drag_to_reorder": "Drag to reorder"
   },
   "audit": {
     "title": "Audit log",

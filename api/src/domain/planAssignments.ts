@@ -235,7 +235,7 @@ export const productSetPrimaryAssignmentSql = (alias = 'ps'): string =>
  *     own anchor, and those writers target that assignment's own snapshot in the set
  *     (`planSnapshotOfAssignment()`);
  *   - any other set is found through its primary plan (`productSetPrimaryAssignmentSql()`): the callers
- *     still cancel or retire the whole Active set they find (#4471 stage 4). The edit paths, which act
+ *     still cancel or retire the whole Active set they find (#4471 stage 5). The edit paths, which act
  *     on one assignment of the set, find it through any plan (`productSetCarryingAssignmentSql()`,
  *     stage 3).
  */
@@ -259,6 +259,18 @@ export const productSetCarryingAssignmentSql = (legacyIdExpr: string, alias = 'p
              JOIN plan_snapshots pcy_s ON pcy_s.id = pcy_j.plan_snapshot_id
             WHERE pcy_j.product_set_id = ${alias}.id AND pcy_s.anchor_plan_snapshot_id = ${legacyIdExpr}
               AND ${setCarriesAssignmentRowSql('pcy_j', alias)})`;
+
+/**
+ * #4471 stage 4 — every assignment the Product Set `alias` carries (`setCarriesAssignmentRowSql()`), as
+ * a subquery of assignment ids (`anchor_plan_snapshot_id`) for `x IN ${...}`. For the readers that act
+ * on the whole set's money and so on all of its plans alike — the set's derived billing values, the
+ * pause the nightly run writes after failed days — with no plan of the set treated as the primary one.
+ */
+export const productSetCarriedAssignmentsSql = (alias = 'ps'): string =>
+  `(SELECT pcd_s.anchor_plan_snapshot_id FROM product_set_plan_snapshots pcd_j
+      JOIN plan_snapshots pcd_s ON pcd_s.id = pcd_j.plan_snapshot_id
+     WHERE pcd_j.product_set_id = ${alias}.id AND pcd_s.anchor_plan_snapshot_id IS NOT NULL
+       AND ${setCarriesAssignmentRowSql('pcd_j', alias)})`;
 
 /**
  * #4401 / #4471 stage 3 — the running assignment the assignment whose anchor snapshot is `anchorExpr`
