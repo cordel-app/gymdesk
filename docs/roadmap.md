@@ -37,7 +37,7 @@ Every open issue, with what is left. An issue appears once.
 - [#4435](https://github.com/cordel-app/gymdesk/issues/4435) Live Final Price while editing a manual adjustment. PR #4457 open.
 - [#4453](https://github.com/cordel-app/gymdesk/issues/4453) Payments Dashboard money KPIs, drill-down, member debt ranking.
 - [#4454](https://github.com/cordel-app/gymdesk/issues/4454) Cordel → Payment Providers follows the theme.
-- [#4493](https://github.com/cordel-app/gymdesk/issues/4493) Sharing Type moves from Products to Professional Services. Stage 1 (the service's `sharing_type`, configuration only) in review. Left: stage 2, the booking spend/reservation and the Recurring Bookings job count a `family` session once and an `individual` one per participant; stage 3, session Products stop carrying their own value.
+- [#4493](https://github.com/cordel-app/gymdesk/issues/4493) Sharing Type moves from Products to Professional Services. Merged: stage 1 (the service's `sharing_type`); stage 2 (the reservation, the spend and the Recurring Bookings job count a `family_only` + `family` session once per family and an `individual` one per participant) in review. Left: stage 3, session Products stop carrying their own value.
 
 **Mobile app**
 - [#1077](https://github.com/cordel-app/gymdesk/issues/1077) WP5 release: Android is on Google Play. App Review refused iOS 1.0.0 (build 52) over the Sign in with Apple button; the fix is merged (#4313) and the iOS approval is pending.
