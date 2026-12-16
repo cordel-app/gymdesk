@@ -583,7 +583,7 @@ export function applyPromotionMutator(gymId: string, actor: string | null, promo
     const { applyPromotionToProductSet, validatePromotionSelection } = await import('./membership-promotions');
     const { assignmentBeingEdited } = await import('./membership-promotions');
     const refusal = await validatePromotionSelection(gymId, draft.membership_plan_id, [promotionId], draft.owner_member_id,
-      await assignmentBeingEdited(tx, draft.id));
+      await assignmentBeingEdited(tx, draft.id, draft.plan_snapshot_id));
     if (refusal) return { kind: 'invalid', message: refusal.error };
     try {
       await applyPromotionToProductSet(tx, gymId, actor, draft.id, promotionId,

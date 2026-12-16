@@ -1,4 +1,4 @@
-import { planSnapshotInheritedSql, planSnapshotSharedSql, promotionHolderSql } from './plan-snapshot-lines';
+import { planSnapshotInheritedSql, planSnapshotSharedSql, primaryPlanSnapshotSql, promotionHolderSql } from './plan-snapshot-lines';
 import { redirectEditToProductSet } from './assignment-edit-redirect';
 import { syncPlanSnapshot } from './plan-snapshot-sync';
 import { confirmProductPromotionReferences, insertProductPromotionReference, standingLineApplications } from './product-promotion-writer';
@@ -30,7 +30,7 @@ import { toProductBenefit } from '../domain/productBenefitActions';
 import { productBenefitPrices } from './product-benefit-pricing';
 import { ASSIGNMENT_AUTO_RENEW, ASSIGNMENT_ENDS_AFTER_CYCLE, ASSIGNMENT_CADENCE, loadPlanPromotionGrantSnapshots } from './assigned-plan-snapshot';
 import { ASSIGNMENT_CONFIG_JOIN, assignmentConfig, assignmentVersionId } from './assignment-config';
-import { assignmentOfLegacyIdSql, GYM_ASSIGNMENT_ROWS_SQL, productSetLegacyAssignmentIdSql } from '../domain/planAssignments';
+import { assignmentOfLegacyIdSql, GYM_ASSIGNMENT_ROWS_SQL, productSetCarryingAssignmentSql, setCarriesAssignmentRowSql } from '../domain/planAssignments';
 import {
   isNewMember,
   isNewMemberForNewAssignment,
@@ -628,14 +628,37 @@ export async function applyPromotionToMembership(
  * from its frozen configuration, and the ledger has no assignment to adjust.
  */
 /**
- * The assignment a version is the edit of: its own link, else the one its
- * previous version still carries while the edit is being written.
+ * The assignment the plan of a version being configured is the edit of, for the New Member check (the
+ * assignment the rule leaves out of the Member's history). `planSnapshotId` is the plan the edit is
+ * addressed to (a further plan of a cart, #2966 stage 7); absent = the version's first plan.
+ *
+ * #4471 stage 12 — read off that plan's own snapshot, never the set's first plan: the assignment the
+ * snapshot names when the version carries it (`setCarriesAssignmentRowSql()`), else the one the previous
+ * version still carries under that anchor while the edit is being written (a Draft linking or copying a
+ * running plan). Only the version's first plan falls back to the previous version's first plan (the
+ * pairing the projection continues, `projectVersionAssignment()`); a further plan that names no
+ * assignment either version carries is a new assignment, so a further plan added to a cart is never
+ * read as the edit of the running first plan.
  */
-export async function assignmentBeingEdited(tx: Tx, productSetId: number): Promise<number | null> {
+export async function assignmentBeingEdited(
+  tx: Tx, productSetId: number, planSnapshotId?: number | null,
+): Promise<number | null> {
+  const target = planSnapshotId != null ? '?' : primaryPlanSnapshotSql('ps.id', 'ps.gym_id');
   const { rows } = await tx.query<any>(
-    `SELECT COALESCE(${productSetLegacyAssignmentIdSql()}, ${productSetLegacyAssignmentIdSql('prev')}) AS um
+    `SELECT COALESCE(
+              (SELECT t.anchor_plan_snapshot_id FROM product_set_plan_snapshots tj
+                 JOIN plan_snapshots t ON t.id = tj.plan_snapshot_id
+                WHERE tj.product_set_id = ps.id AND t.id = ${target} AND t.gym_id = ps.gym_id
+                  AND ${setCarriesAssignmentRowSql('tj', 'ps')}),
+              (SELECT t.anchor_plan_snapshot_id FROM plan_snapshots t
+                WHERE t.id = ${target} AND t.gym_id = ps.gym_id
+                  AND ${productSetCarryingAssignmentSql('t.anchor_plan_snapshot_id', 'prev')}),
+              CASE WHEN ${target} <=> ${primaryPlanSnapshotSql('ps.id', 'ps.gym_id')}
+                   THEN (SELECT fp.anchor_plan_snapshot_id FROM plan_snapshots fp
+                          WHERE fp.id = ${primaryPlanSnapshotSql('prev.id', 'prev.gym_id')}) END) AS um
        FROM product_sets ps LEFT JOIN product_sets prev ON prev.id = ps.previous_product_set_id
-      WHERE ps.id = ?`, [productSetId]);
+      WHERE ps.id = ?`,
+    planSnapshotId != null ? [planSnapshotId, planSnapshotId, planSnapshotId, productSetId] : [productSetId]);
   return rows[0]?.um != null ? Number(rows[0].um) : null;
 }
 
@@ -742,7 +765,7 @@ export async function applyPromotionToProductSet(
     }
   }
 
-  const editedUm = await assignmentBeingEdited(tx, productSetId);
+  const editedUm = await assignmentBeingEdited(tx, productSetId, opts.planSnapshotId);
   if (promo.only_applicable_for_new_members
       && !(editedUm != null
         ? await isNewMember(tx, gymId, Number(set.owner_member_id), editedUm)
