@@ -1,5 +1,5 @@
 import React from 'react';
-import { secondaryActionColors } from './ui';
+import { secondaryActionColors, tertiaryActionColors } from './ui';
 
 // #929 — the chrome a card draws around its *fields*, in one place.
 //
@@ -431,20 +431,40 @@ export const rowRemoveBtnStyle: React.CSSProperties = {
 };
 
 /**
- * An `+ Add …` affordance that opens a section-level editor below itself.
- *
- * #971: its hairline is the Theme's input border rather than a grey of its own,
- * so a gym that themes its controls themes this one too — the literal stays as
- * the `var()` fallback, so nothing looks different until a gym changes it.
+ * A tertiary action — the dashed auxiliary affordance (`+ Add …`, `+ Block`),
+ * lighter than a Secondary Button. #4476: its colours are the Theme's Tertiary
+ * Button (background, text and Border Color — `tertiaryActionColors`) and its
+ * border is always dashed. The regular size matches `secondaryBtnStyle`, the
+ * small one `secondaryBtnSmall`.
  */
-export const dashedAddBtnStyle: React.CSSProperties = {
-  background: 'none',
-  border: '1px dashed var(--gd-input-border, #c8c8d0)',
+export const tertiaryBtnStyle: React.CSSProperties = {
+  ...tertiaryActionColors,
+  borderRadius: 6,
+  padding: '9px 18px',
+  cursor: 'pointer',
+  fontSize: 15,
+  fontWeight: 500,
+};
+
+/** The same, sized for inside a card or a section. */
+export const tertiaryBtnSmall: React.CSSProperties = {
+  ...tertiaryActionColors,
   borderRadius: 6,
   padding: '6px 12px',
-  fontSize: 13,
   cursor: 'pointer',
-  color: '#444',
+  fontSize: 13,
+};
+
+/**
+ * An `+ Add …` affordance that opens a section-level editor below itself: the
+ * small Tertiary Button with its own 2px offset from what is above it.
+ *
+ * #971 put its hairline on the Theme's input border; #4476 moved its colours to
+ * the Theme's Tertiary Button, whose border follows that same Input Border
+ * until set, so nothing looks different until a gym changes it.
+ */
+export const dashedAddBtnStyle: React.CSSProperties = {
+  ...tertiaryBtnSmall,
   marginTop: 2,
 };
 
