@@ -964,7 +964,7 @@ meRouter.get('/bookings', requireRole('member'), requireFeatureEnabled('calendar
     );
     // #1162 — `booked_on` is the row's own `booked_at`, and whether the booking
     // can still be cancelled is decided from the same numbers the DELETE uses.
-    const services = await loadMemberEventServices(db, gymId, rows.map((r: any) => Number(r.class_session_id)));
+    const services = await loadMemberEventServices(db, gymId, rows.map((r: any) => Number(r.class_session_id)), getRequestLocale(req));
     res.json(rows.map((r: any) => ({
       ...withoutCancellationTiming(r),
       professional_service: !!Number(r.professional_service),
@@ -1192,7 +1192,7 @@ meRouter.get('/schedule', requireRole('member'), requireFeatureEnabled('calendar
       [memberId, memberId, memberId, memberId, memberId, memberId, memberId, memberId, memberId, memberId, ...params],
     );
     const now = new Date();
-    const eventServices = await loadMemberEventServices(db, gymId, rows.map((r: any) => Number(r.id)));
+    const eventServices = await loadMemberEventServices(db, gymId, rows.map((r: any) => Number(r.id)), getRequestLocale(req));
     const shaped = rows.map((r: any) => {
       const booked = Number(r.booked_count);
       const cap = Number(r.effective_capacity);

@@ -1,10 +1,10 @@
 // #977 — the Admin app's event execution status, end to end.
 //
-// The rule itself is unit-tested (`event-execution-status.unit.test.ts`); what
-// this file covers is that the two admin-facing routers actually report it,
-// over real rows and real booking aggregates, and that the two explicit
-// transitions (`Mark as completed`, `Cancel event`) land where the ticket says
-// they do.
+// Since #4498 the status is stored: the `calendar_event_cleanup` job writes
+// `completed` / `not_used` for ended events (`calendar-event-cleanup.test.ts`),
+// and what this file covers is that the two admin-facing routers report the
+// stored value — never one derived from the clock — and that the two explicit
+// transitions (`Mark as completed`, `Cancel event`) land where #977 says.
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
@@ -140,29 +140,33 @@ describe('GET /class-sessions reports the execution status (#977)', () => {
     expect(res.body.execution_status).toBe('scheduled');
   });
 
-  it('reports a passed, unbooked slot as not_used with no staff action', async () => {
+  it('reports the stored status, not one derived from the clock (#4498)', async () => {
     const id = await createSession({ startsHours: -3, endsHours: -2 });
-    const res = await fetchSession(id);
-    expect(res.status).toBe(200);
-    // Nothing was written to get here: the stored status is untouched.
-    expect(res.body.status).toBe('scheduled');
-    expect(res.body.execution_status).toBe('not_used');
-    expect(Number(res.body.booked_count)).toBe(0);
+    // Ended and empty, but undecided until the cleanup job runs: the read derives nothing.
+    const before = await fetchSession(id);
+    expect(before.status).toBe(200);
+    expect(before.body.execution_status).toBe('scheduled');
+    expect(Number(before.body.booked_count)).toBe(0);
+
+    await db.query(`UPDATE calendar_events SET status = 'not_used' WHERE id = ?`, [id]);
+    const after = await fetchSession(id);
+    expect(after.body.status).toBe('not_used');
+    expect(after.body.execution_status).toBe('not_used');
   });
 
-  it('keeps a passed, booked session awaiting confirmation', async () => {
+  it('reads an ended, booked session as scheduled until it is decided', async () => {
     const id = await createSession({ startsHours: -3, endsHours: -2 });
     await book(await createMember(), id);
     const res = await fetchSession(id);
     expect(res.body.execution_status).toBe('scheduled');
   });
 
-  it('does not count a waitlisted or cancelled booking as participation', async () => {
+  it('counts the waitlist apart from the bookings', async () => {
     const id = await createSession({ startsHours: -3, endsHours: -2 });
     await book(await createMember(), id, 'waitlisted');
     await book(await createMember(), id, 'cancelled');
     const res = await fetchSession(id);
-    expect(res.body.execution_status).toBe('not_used');
+    expect(Number(res.body.booked_count)).toBe(0);
     expect(Number(res.body.waitlist_count)).toBe(1);
   });
 
@@ -178,7 +182,7 @@ describe('GET /class-sessions reports the execution status (#977)', () => {
   });
 
   it('carries the field on the list read too', async () => {
-    const id = await createSession({ startsHours: -5, endsHours: -4 });
+    const id = await createSession({ startsHours: -5, endsHours: -4, status: 'not_used' });
     const res = await request.get(`/class-sessions?from=${FROM}&to=${TO}`).set(headers());
     expect(res.status).toBe(200);
     const row = res.body.find((r: any) => r.id === id);
@@ -216,7 +220,7 @@ describe('Explicit transitions outrank the clock (#977)', () => {
   it('allows Completed with zero attendees, overriding not_used', async () => {
     // §5 — the teacher may have held the session with nobody there, and that
     // is a different fact from a slot that simply passed unbooked.
-    const id = await createSession({ startsHours: -3, endsHours: -2 });
+    const id = await createSession({ startsHours: -3, endsHours: -2, status: 'not_used' });
     expect((await fetchSession(id)).body.execution_status).toBe('not_used');
 
     const res = await request.post(`/class-sessions/${id}/complete`).set(headers());
@@ -282,8 +286,9 @@ describe('Explicit transitions outrank the clock (#977)', () => {
 });
 
 describe('GET /calendar-events reports it for manual entries too (#977)', () => {
-  it('classifies a passed, unbooked manual slot as not_used', async () => {
+  it('reports a manual slot the job filed as not_used', async () => {
     const id = await createManualEvent({ startsHours: -3, endsHours: -2 });
+    await db.query(`UPDATE calendar_events SET status = 'not_used' WHERE id = ?`, [id]);
     const res = await request.get(`/calendar-events/${id}`).set(headers());
     expect(res.status).toBe(200);
     expect(res.body.execution_status).toBe('not_used');
@@ -308,8 +313,23 @@ describe('GET /calendar-events reports it for manual entries too (#977)', () => 
 
   it('carries the field on the list read', async () => {
     const id = await createManualEvent({ startsHours: -7, endsHours: -6 });
+    await db.query(`UPDATE calendar_events SET status = 'not_used' WHERE id = ?`, [id]);
     const res = await request.get(`/calendar-events?from=${FROM}&to=${TO}`).set(headers());
     const row = res.body.find((r: any) => r.id === id);
     expect(row.execution_status).toBe('not_used');
+  });
+
+  it('lets an edit carry a stored not_used back unchanged, but never set it (#4498)', async () => {
+    const stored = await createManualEvent({ startsHours: -9, endsHours: -8 });
+    await db.query(`UPDATE calendar_events SET status = 'not_used' WHERE id = ?`, [stored]);
+    const kept = await request.put(`/calendar-events/${stored}`).set(headers())
+      .send({ title: 'Renamed slot', status: 'not_used' });
+    expect(kept.status).toBe(200);
+    expect(kept.body.status).toBe('not_used');
+
+    const open = await createManualEvent({ startsHours: -11, endsHours: -10 });
+    const refused = await request.put(`/calendar-events/${open}`).set(headers())
+      .send({ status: 'not_used' });
+    expect(refused.status).toBe(400);
   });
 });

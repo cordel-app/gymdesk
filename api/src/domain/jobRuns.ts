@@ -26,6 +26,7 @@ export const JOB_RUN_JOBS = [
   'assignment_lifecycle',
   'billing_window_maintenance',
   'alerts_retention_cleanup',
+  'calendar_event_cleanup',
 ] as const;
 export type JobRunJob = (typeof JOB_RUN_JOBS)[number];
 
@@ -43,6 +44,7 @@ export const JOB_RUN_SOURCES = {
   assignment_lifecycle: 'job_run_log',
   billing_window_maintenance: 'job_run_log',
   alerts_retention_cleanup: 'job_run_log',
+  calendar_event_cleanup: 'job_run_log',
 } as const satisfies Record<JobRunJob, string>;
 
 export const JOB_RUN_RESULTS = ['success', 'warning', 'error'] as const;
