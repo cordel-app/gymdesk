@@ -36,7 +36,7 @@ describe('a Product Set finds its assignment through the plans it carries (#2125
 
   it('the moved readers ask the anchor', () => {
     for (const [file, expr] of [
-      ['api/product-set-bridge.ts', "assignmentOfAnchorSql(productSetPrimaryAssignmentSql('ps'), 'pa')"],
+      ['api/product-set-bridge.ts', "assignmentOfAnchorSql('?', 'pa')"], // #4471 stage 5: the cancelled assignment's own
       ['api/member-membership-configuration.ts', "assignmentOfAnchorSql(productSetPrimaryAssignmentSql('ps'), 'pa')"],
       ['api/assignment-config.ts', "assignmentOfAnchorSql(productSetPrimaryAssignmentSql('p9'), 'u9')"],
     ] as const) {
