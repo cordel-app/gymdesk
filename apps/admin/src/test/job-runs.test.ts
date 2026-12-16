@@ -84,10 +84,18 @@ describe('Jobs table metrics (#3009)', () => {
     ]);
     expect(metricsSummary({ metrics: null })).toBeNull();
   });
+  it('adds Created, Failed and Deleted in the standard order only when the run counted any (#3804)', () => {
+    expect(metricsSummary({ metrics: { processed: 9, created: 0, updated: 0, skipped: 0, failed: 0, deleted: 9 } })).toEqual([
+      { key: 'processed', value: 9 }, { key: 'updated', value: 0 }, { key: 'skipped', value: 0 }, { key: 'deleted', value: 9 },
+    ]);
+    expect(metricsSummary({ metrics: { processed: 6, created: 1, updated: 1, skipped: 1, failed: 1, deleted: 2 } })!.map((e) => e.key))
+      .toEqual(['processed', 'created', 'updated', 'skipped', 'failed', 'deleted']);
+  });
   it('words the columns and the summary in every locale', () => {
     for (const l of [en, es, ca] as any[]) {
       for (const k of ['col_job', 'col_description', 'col_updated', 'col_date', 'col_duration', 'col_status',
-        'summary_processed', 'summary_updated', 'summary_skipped']) {
+        'summary_processed', 'summary_updated', 'summary_skipped',
+        'summary_created', 'summary_failed', 'summary_deleted']) {
         expect(typeof l.job_runs[k]).toBe('string');
       }
     }

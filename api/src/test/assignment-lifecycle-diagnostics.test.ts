@@ -129,7 +129,7 @@ describe('Assignment Lifecycle diagnostics (#3808 stage 2)', () => {
     expect(res.status).toBe(200);
     const latest = res.body.latest_run;
     expect(latest).toMatchObject({ mode: 'sandbox', gym_scope: { id: gymA }, report_available: true });
-    expect(latest.metrics).toEqual({ processed: 2, updated: 1, skipped: 1 });
+    expect(latest.metrics).toEqual({ processed: 2, created: 0, updated: 1, skipped: 1, failed: 0, deleted: 0 });
 
     expect(await statusOf(dueA)).toBe(CANCELS_AT_PERIOD_END_STATUS);
     expect(await statusOf(runningA)).toBe(CANCELS_AT_PERIOD_END_STATUS);

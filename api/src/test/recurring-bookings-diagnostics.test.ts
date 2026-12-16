@@ -172,7 +172,7 @@ describe('Recurring Bookings diagnostics (#3808 stage 5)', () => {
     expect(skipped[0].entity_name).toContain(a.skipDate);
     expect(skipped[0].internal_message).toBe('Skipped: no session is scheduled on this date; would alert the member');
 
-    expect(latest.metrics).toEqual({ processed: rows.length, updated: processed.length, skipped: 1 });
+    expect(latest.metrics).toEqual({ processed: rows.length, created: 0, updated: processed.length, skipped: 1, failed: 0, deleted: 0 });
   });
 
   it('Debug books and alerts within the scope only, and a second run finds the dates already held', async () => {

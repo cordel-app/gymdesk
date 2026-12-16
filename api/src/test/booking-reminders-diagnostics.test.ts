@@ -85,7 +85,7 @@ describe('Booking Reminders diagnostics (#3808 stage 6)', () => {
     expect(res.status).toBe(200);
     const latest = res.body.latest_run;
     expect(latest).toMatchObject({ mode: 'sandbox', gym_scope: { id: gymA }, report_available: true });
-    expect(latest.metrics).toEqual({ processed: 1, updated: 1, skipped: 0 });
+    expect(latest.metrics).toEqual({ processed: 1, created: 0, updated: 1, skipped: 0, failed: 0, deleted: 0 });
 
     expect(await reminderCount(a.memberId)).toBe(0);
     expect(await reminderCount(b.memberId)).toBe(0);
