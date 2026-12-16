@@ -1,6 +1,7 @@
 'use client';
 import type { EventLocationType } from '../../../lib/eventLocation';
 import type { MultilingualTexts } from '@/lib/multilingualText';
+import type { WaitlistMode } from '@/lib/waitlistModes';
 
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
@@ -32,8 +33,8 @@ export interface CalendarEventForm {
   trainer_membership_id: string;
   /** #1891: the Professional Service a custom event delivers (empty = none). */
   professional_service_id: string;
-  /** #2559: Public | Private | Professional Services Based. */
-  event_type: EventType;
+  /** #2559: Open (`public`) | Private | Professional Services Based; `''` = not chosen yet (#4544). */
+  event_type: EventType | '';
   /** Max Capacity of a Public or Private event (empty = none). */
   capacity: string;
   /** The Professional Services of a Professional Services Based event. */
@@ -44,6 +45,10 @@ export interface CalendarEventForm {
   all_day: boolean;
   description: string;
   status: string;
+  /** #4544: a standalone event's own intensity (`''` = N/A, else 1–5). */
+  intensity_level: string;
+  /** #4544: a standalone event's own Waitlist. */
+  waitlist_mode: WaitlistMode;
   /** #4062: the other languages of the Name (`title`) and Description. */
   tr?: MultilingualTexts['tr'];
 }
@@ -223,6 +228,8 @@ export function toDateLocal(d: Date): string {
 
 export const EMPTY_FORM: CalendarEventForm = {
   title: '', activity_type_id: '', space_id: '', location_type: 'physical', center_id: '', trainer_membership_id: '', professional_service_id: '',
-  event_type: 'public', capacity: '', eligible_professional_service_ids: [],
+  // #4544: a new event starts with no type, intensity or Waitlist of its own.
+  event_type: '', capacity: '', eligible_professional_service_ids: [],
   color: '', starts_at: '', ends_at: '', all_day: false, description: '', status: 'scheduled',
+  intensity_level: '', waitlist_mode: 'disabled',
 };

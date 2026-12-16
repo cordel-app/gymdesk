@@ -17,7 +17,7 @@ const fmt: EventTimeFormat = {
 const form = (over: Partial<CalendarEventForm> = {}): CalendarEventForm => ({
   title: 'Open day', activity_type_id: '', space_id: '', location_type: 'physical', center_id: '', trainer_membership_id: '',
   professional_service_id: '', event_type: 'public', capacity: '', eligible_professional_service_ids: [], color: '', starts_at: '2026-10-24T10:00', ends_at: '2026-10-24T11:30',
-  all_day: false, description: '', status: 'scheduled', ...over,
+  all_day: false, description: '', status: 'scheduled', intensity_level: '', waitlist_mode: 'disabled', ...over,
 });
 
 const lookups = {

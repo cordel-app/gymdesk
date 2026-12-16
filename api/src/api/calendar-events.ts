@@ -1616,6 +1616,42 @@ async function parseEventTypeFields(gymId: string, body: any):
   return { fields: { type: t.type, capacity: t.type ? cap.capacity : null, serviceIds: [], primaryServiceId: null } };
 }
 
+/**
+ * #4544: a standalone event's Space and Trainer are judged by the rules an
+ * Activity occurrence's are (`validateSessionRefs()`): the Space exists in this
+ * gym and is active, and the Trainer is an assignable one (#986). A gym-wide
+ * entry may hold no Center, so the Center rule is the Admin form's own: a Space
+ * that belongs to a Center is refused beside a different Center (a Space with
+ * no Center goes anywhere). Only a value the write changes is judged — a Space
+ * or Trainer the event already holds never 400s an unrelated edit after it has
+ * since been deactivated.
+ */
+async function validateStandaloneRefs(
+  gymId: string,
+  next: { spaceId: unknown; trainerId: unknown; centerId: unknown },
+  current: { spaceId: unknown; trainerId: unknown; centerId: unknown } | null,
+): Promise<string | null> {
+  const same = (a: unknown, b: unknown) => (a == null ? null : Number(a)) === (b == null ? null : Number(b));
+  if (next.trainerId != null && !(current && same(next.trainerId, current.trainerId))) {
+    if (!(await isAssignableTrainer(gymId, Number(next.trainerId)))) return 'Trainer not found';
+  }
+  if (next.spaceId != null) {
+    const { rows } = await db.query<{ status: string; center_id: number | null }>(
+      'SELECT status, center_id FROM spaces WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
+      [next.spaceId, gymId],
+    );
+    if (rows.length === 0) return 'Space not found';
+    const spaceChanged = !(current && same(next.spaceId, current.spaceId));
+    if (spaceChanged && rows[0].status !== 'active') return 'Space is inactive';
+    const centerChanged = !(current && same(next.centerId, current.centerId));
+    if ((spaceChanged || centerChanged) && next.centerId != null && rows[0].center_id != null
+        && Number(rows[0].center_id) !== Number(next.centerId)) {
+      return "Space does not belong to this event's center";
+    }
+  }
+  return null;
+}
+
 /** Validates that a center_id (when provided) belongs to the current gym and isn't soft-deleted. */
 async function isValidCenterId(gymId: string, centerId: number): Promise<boolean> {
   const { rows } = await db.query(
@@ -1719,6 +1755,21 @@ calendarEventsRouter.post('/', requireModuleWrite('CALENDAR'), async (req, res, 
   if ('error' in typed) return res.status(400).json({ error: typed.error });
   const tf = typed.fields;
 
+  // #4544: a standalone event configures its own intensity and Waitlist; an
+  // entry naming an Activity copies the Activity's intensity unless one is sent.
+  const intensityInput = parseEventIntensityInput(req.body);
+  if ('error' in intensityInput) return res.status(400).json({ error: intensityInput.error });
+  let waitlistMode: WaitlistMode | null = null;
+  if ('waitlist_mode' in req.body) {
+    const parsedWaitlist = parseWaitlistModeInput(req.body.waitlist_mode);
+    if ('error' in parsedWaitlist) return res.status(400).json({ error: parsedWaitlist.error });
+    waitlistMode = parsedWaitlist.mode;
+  }
+  const refsErr = await validateStandaloneRefs(
+    gymId, { spaceId: spaceId, trainerId: trainer_membership_id ?? null, centerId: req.body.center_id ?? null }, null,
+  );
+  if (refsErr) return res.status(400).json({ error: refsErr });
+
   // #4152: an entry naming an Activity reserves that Activity's Buffer Time after it.
   let newBuffer = 0;
   if (activity_type_id && (spaceId || trainer_membership_id)) {
@@ -1742,14 +1793,15 @@ calendarEventsRouter.post('/', requireModuleWrite('CALENDAR'), async (req, res, 
         `INSERT INTO calendar_events
          (gym_id, title, activity_type_id, space_id, location_type, center_id, trainer_membership_id, color,
           starts_at, ends_at, all_day, description, status, professional_service_id,
-          event_type, capacity, eligible_services_override, intensity_level, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                 (SELECT at.intensity_level FROM activity_types at WHERE at.id = ? AND at.gym_id = ?), ?)`,
+          event_type, capacity, eligible_services_override, waitlist_mode, intensity_level, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                 IF(?, ?, (SELECT at.intensity_level FROM activity_types at WHERE at.id = ? AND at.gym_id = ?)), ?)`,
         [gymId, title.trim(), activity_type_id ?? null, spaceId, location.locationType, req.body.center_id ?? null,
          trainer_membership_id ?? null, color ?? null,
          starts_at, ends_at, all_day ? 1 : 0,
          description ?? null, status ?? 'scheduled', tf ? tf.primaryServiceId : parsedService.id,
-         tf ? tf.type : null, tf ? tf.capacity : null, tf?.type === 'professional_services' ? 1 : 0,
+         tf ? tf.type : null, tf ? tf.capacity : null, tf?.type === 'professional_services' ? 1 : 0, waitlistMode,
+         intensityInput.value !== undefined ? 1 : 0, intensityInput.value ?? null,
          activity_type_id ?? null, gymId, actor],
       );
       if (tf?.type === 'professional_services') await writeEligibleServices(tx, gymId, String(newId), tf.serviceIds);
@@ -1827,9 +1879,27 @@ calendarEventsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res
   const tf = typed.fields;
   if (tf) serviceId = tf.primaryServiceId;
 
+  // #4544: absent keeps the event's intensity and Waitlist; `null` clears them.
+  const intensityInput = parseEventIntensityInput(req.body);
+  if ('error' in intensityInput) return res.status(400).json({ error: intensityInput.error });
+  let waitlistMode: WaitlistMode | null | undefined;
+  if ('waitlist_mode' in req.body) {
+    const parsedWaitlist = parseWaitlistModeInput(req.body.waitlist_mode);
+    if ('error' in parsedWaitlist) return res.status(400).json({ error: parsedWaitlist.error });
+    waitlistMode = parsedWaitlist.mode;
+  }
+
   const resolvedSpaceId   = 'space_id'              in req.body ? (req.body.space_id ?? null)     : existing[0].space_id;
   const resolvedTrainerId = 'trainer_membership_id' in req.body ? (trainer_membership_id ?? null) : existing[0].trainer_membership_id;
+  const resolvedCenterId  = 'center_id'             in req.body ? (req.body.center_id ?? null)    : existing[0].center_id;
   const selfId = Number(req.params.id);
+
+  const refsErr = await validateStandaloneRefs(
+    gymId,
+    { spaceId: resolvedSpaceId, trainerId: resolvedTrainerId, centerId: resolvedCenterId },
+    { spaceId: existing[0].space_id, trainerId: existing[0].trainer_membership_id, centerId: existing[0].center_id },
+  );
+  if (refsErr) return res.status(400).json({ error: refsErr });
 
   if (resolvedSpaceId) {
     const conflict = await checkConflict(gymId, 'space_id', resolvedSpaceId, newStartsAt, newEndsAt, selfId);
@@ -1859,6 +1929,8 @@ calendarEventsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res
         event_type = IF(?, ?, event_type),
         capacity = IF(?, ?, capacity),
         eligible_services_override = IF(?, ?, eligible_services_override),
+        intensity_level = IF(?, ?, intensity_level),
+        waitlist_mode = IF(?, ?, waitlist_mode),
         modified_at = UTC_TIMESTAMP(),
         modified_by = ?
        WHERE id = ? AND gym_id = ? AND activity_type_id IS NULL AND deleted_at IS NULL`,
@@ -1879,20 +1951,33 @@ calendarEventsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res
         tf ? 1 : 0, tf?.type ?? null,
         tf ? 1 : 0, tf?.capacity ?? null,
         tf ? 1 : 0, tf?.type === 'professional_services' ? 1 : 0,
+        intensityInput.value !== undefined ? 1 : 0, intensityInput.value ?? null,
+        waitlistMode !== undefined ? 1 : 0, waitlistMode ?? null,
         actor,
         req.params.id, gymId,
       ],
     );
-    if (tf || translations) {
+    // #4544: disabling the Waitlist empties the queue and alerts whoever it
+    // removed, as on an Activity occurrence (#980 stage 2); an ad-hoc event has
+    // no Activity to inherit from, so a NULL mode is already `disabled`.
+    const closesQueue = waitlistMode !== undefined && waitlistModeClosesQueue(waitlistMode ?? 'disabled')
+      && !waitlistModeClosesQueue(existing[0].waitlist_mode ?? 'disabled');
+    let removed: number[] = [];
+    if (tf || translations || closesQueue) {
       await db.transaction(async (tx) => {
         if (tf) await writeEligibleServices(tx, gymId, String(req.params.id), tf.type === 'professional_services' ? tf.serviceIds : null);
         if (translations) {
           await writeProductTranslations('calendar_event', tx, Number(req.params.id), translations, clearedTranslations);
         }
+        if (closesQueue) removed = await emptyWaitlistQueue(tx, gymId, String(req.params.id), actor);
       });
     }
     const { rows } = await db.query(`${EVENT_SELECT} WHERE ce.id = ?`, [req.params.id]);
-    recordAudit(req, { action: 'update', entityType: 'calendar_event', entityId: req.params.id, entityName: rows[0].title, next: translations ? { ...rows[0], translations } : rows[0] });
+    alertWaitlistClosed(gymId, removed, Number(req.params.id), { activity_name: rows[0].title, starts_at: rows[0].starts_at });
+    recordAudit(req, {
+      action: 'update', entityType: 'calendar_event', entityId: req.params.id, entityName: rows[0].title,
+      next: { ...rows[0], ...(translations ? { translations } : {}), ...(waitlistAuditExtra(removed) ?? {}) },
+    });
     res.json((await shapeEventResponse(rows))[0]);
   } catch (e: any) {
     next(e);
