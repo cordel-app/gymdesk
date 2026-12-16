@@ -17,7 +17,7 @@ import { ASSIGNMENT_CONFIG_JOIN, assignmentConfig, assignmentPlanSnapshotId, ass
 import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL, ASSIGNMENT_HISTORY_ROWS_SQL, assignmentOfLegacyIdSql, GYM_ASSIGNMENT_ROWS_SQL, editedAssignmentSql, isCurrentAssignmentSnapshotSql, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
 import { lockAssignmentRecord, writeAssignmentReplacement } from './plan-assignment-sync';
 import { loadAssignmentAssigneeOptions, parseSection as parseUnitSection, writeUnitAssignees } from './plan-unit-assignees';
-import { activeSetCarryingAssignment, projectedSetFor, pendingSetIdForAssignment, setLinksAssignment, linkInitialPaymentToSet, openInitialEventForAssignment, productSetIdForAssignment } from './product-set-bridge';
+import { activeSetCarryingAssignment, pendingSetIdForAssignment, setLinksAssignment, linkInitialPaymentToSet, openInitialEventForAssignment, productSetIdForAssignment } from './product-set-bridge';
 import { setBillingDuration as psSetBillingDuration, setMembershipFeePrice as psSetMembershipFeePrice, setFeeBenefit as psSetFeeBenefit, writeBenefitSection as psWriteBenefitSection, setBillingCadence as psSetBillingCadence, addCoveredMember as psAddCoveredMember, removeCoveredMember as psRemoveCoveredMember, setPlanBeneficiaries as psSetPlanBeneficiaries, syncMandatoryQuantities } from './product-set-draft';
 import { beneficiarySelectionError, parseBeneficiaryIds, parseMemberLimitInput, toPlanMemberLimit } from '../domain/planBeneficiaries';
 import { ownerFamilyMemberIds } from './owner-family';
