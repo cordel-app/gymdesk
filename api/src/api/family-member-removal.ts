@@ -53,6 +53,7 @@ export async function loadFamilyMemberRemoval(
     seen.add(assignmentId);
     plans.push({
       assignmentId,
+      snapshotId: Number(r.snapshot_id),
       productSetId: Number(r.product_set_id),
       productSetOwnerId: Number(r.owner_member_id),
       membershipPlanId: r.membership_plan_id != null ? Number(r.membership_plan_id) : null,
@@ -63,7 +64,7 @@ export async function loadFamilyMemberRemoval(
   }
 
   const { rows: lineRows } = await q.query<any>(
-    `SELECT COALESCE(l.source_id, l.id) AS line_id, ps.id AS product_set_id, ps.owner_member_id,
+    `SELECT COALESCE(l.source_id, l.id) AS line_id, l.id AS line_snapshot_id, ps.id AS product_set_id, ps.owner_member_id,
             l.product_id, l.product_name AS name, p.image_thumbnail_url,
             l.assigned_member_id, (p.sharing_type = 'shared') AS shared,
             EXISTS (SELECT 1 FROM product_professional_services pps WHERE pps.product_id = l.product_id) AS linked_ps
@@ -78,6 +79,7 @@ export async function loadFamilyMemberRemoval(
     [familyId, gymId]);
   const productLines: RemovalProductLine[] = lineRows.map((r) => ({
     lineId: Number(r.line_id),
+    lineSnapshotId: Number(r.line_snapshot_id),
     productSetId: Number(r.product_set_id),
     productSetOwnerId: Number(r.owner_member_id),
     productId: r.product_id != null ? Number(r.product_id) : null,
