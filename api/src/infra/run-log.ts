@@ -54,8 +54,17 @@ export const RUN_LOG_TABLES: readonly RunLogTable[] = [
 export const RUN_LOG_COUNTERS: Record<RunLogTable, readonly string[]> = {
   // #4522 (migration 576): `created` / `updated` / `deleted` complete the standard outcomes.
   billing_run_log: ['processed', 'succeeded', 'failed', 'waived', 'skipped', 'created', 'updated', 'deleted'],
-  recurring_booking_run_log: ['processed', 'created', 'skipped', 'failed', 'notified'],
+  // #4521: `updated` (migration 575) is NULL on a run written before the counters
+  // counted booking occurrences; every run since writes it.
+  recurring_booking_run_log: ['processed', 'created', 'updated', 'skipped', 'failed', 'notified'],
 };
+
+/**
+ * #4521: the logs that record the HTTP status of each execution (migration 575). The
+ * billing log does not yet (#4522), so `finishRun` refuses a status for it rather than
+ * writing a column that does not exist.
+ */
+const RUN_LOG_HTTP_STATUS: readonly RunLogTable[] = ['recurring_booking_run_log'];
 
 export type ClaimResult =
   | { claimed: true; runId: number; runDate: string }
@@ -147,14 +156,50 @@ export async function finishRun(
   runId: number,
   status: Extract<RunLogStatus, 'completed' | 'failed'>,
   counters: Record<string, number> = {},
+  opts: { httpStatus?: number } = {},
 ): Promise<void> {
   assertKnownTable(table);
 
   const columns = RUN_LOG_COUNTERS[table].filter((c) => typeof counters[c] === 'number');
   const assignments = ['status = ?', 'finished_at = UTC_TIMESTAMP()', ...columns.map((c) => `${c} = ?`)];
-  const params: Array<string | number> = [status, ...columns.map((c) => counters[c]), runId];
+  const params: Array<string | number> = [status, ...columns.map((c) => counters[c])];
+  if (opts.httpStatus !== undefined) {
+    if (!RUN_LOG_HTTP_STATUS.includes(table)) throw new Error(`${table} stores no HTTP status`);
+    assignments.push('http_status = ?');
+    params.push(opts.httpStatus);
+  }
+  params.push(runId);
 
   await db.query(`UPDATE ${table} SET ${assignments.join(', ')} WHERE id = ?`, params);
+}
+
+/** #4521: why a scheduled call did no work and was recorded as a `skipped` run. */
+export type SkippedRunReason = 'feature_disabled' | 'already_completed_today' | 'in_progress';
+
+/**
+ * #4521: records a scheduled call that did no work — refused because the feature is off,
+ * today's run already completed or another run holds the lock — as one `skipped` row with
+ * the HTTP status the endpoint answered. Only `recurring_booking_run_log` accepts the status
+ * (migration 575). The run guard reads only `completed` and `in_progress` rows, so this row
+ * never changes what the next claim decides. Never throws: failing to log a refusal must not
+ * change the answer.
+ */
+export async function recordSkippedRun(
+  table: 'recurring_booking_run_log',
+  reason: SkippedRunReason,
+  httpStatus: number,
+  now: Date = new Date(),
+): Promise<void> {
+  assertKnownTable(table);
+  try {
+    await db.query(
+      `INSERT INTO ${table} (run_date, status, started_at, finished_at, http_status, skipped_reason)
+       VALUES (?, 'skipped', UTC_TIMESTAMP(), UTC_TIMESTAMP(), ?, ?)`,
+      [utcDateString(now), httpStatus, reason],
+    );
+  } catch {
+    // The refusal still answers; only its history row is lost.
+  }
 }
 
 /**

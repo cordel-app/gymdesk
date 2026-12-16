@@ -115,8 +115,10 @@ describe('job processing metrics (#3009)', () => {
     // #4522: a failed Billing Event is `failed`, never updated nor skipped.
     expect(jobRunMetrics('billing_run', { processed: 10, succeeded: 6, failed: 2, waived: 1 }))
       .toEqual({ processed: 10, created: 0, updated: 7, skipped: 1, failed: 2, deleted: 0 });
-    expect(jobRunMetrics('recurring_bookings', { processed: 8, created: 5, skipped: 2, failed: 1 }))
-      .toEqual(m(8, 5, 3));
+    // #4521: a recurring bookings run before migration 575 counted Members in `processed`
+    // and booking occurrences in the rest; the two units do not reconcile, so no metrics.
+    expect(jobRunMetrics('recurring_bookings', { processed: 8, created: 5, skipped: 2, failed: 1 })).toBeNull();
+    expect(jobRunMetrics('recurring_bookings', { processed: 8, created: 5, updated: null, skipped: 2, failed: 1 })).toBeNull();
     // #3597: a run that stored `skipped` counts every other successful transition as updated.
     expect(jobRunMetrics('billing_run', { processed: 10, succeeded: 1, failed: 2, waived: 0, skipped: 3 }))
       .toEqual({ processed: 10, created: 0, updated: 5, skipped: 3, failed: 2, deleted: 0 });
@@ -131,6 +133,16 @@ describe('job processing metrics (#3009)', () => {
     expect(jobRunMetrics('billing_run', { processed: 2, succeeded: 0, waived: 0, failed: 0, skipped: 5 })).toBeNull();
     expect(jobRunMetrics('billing_run', { processed: 2, succeeded: 5, waived: 0, failed: 0 })).toBeNull();
     expect(jobRunMetrics('promotion_lifecycle', { expired: 2 })).toBeNull();
+  });
+  it('reads a recurring bookings run since #4521 as booking-occurrence outcomes that reconcile', () => {
+    expect(jobRunMetrics('recurring_bookings', { processed: 10, created: 4, updated: 2, skipped: 3, failed: 1, notified: 7 }))
+      .toEqual({ processed: 10, created: 4, updated: 2, skipped: 3, failed: 1, deleted: 0 });
+    // `notified` is a count of alerts, never an outcome; a total that does not add up is no metrics.
+    expect(jobRunMetrics('recurring_bookings', { processed: 17, created: 4, updated: 2, skipped: 3, failed: 1, notified: 7 }))
+      .toBeNull();
+    // A skipped run (feature off, already completed, in progress) counts nothing.
+    expect(jobRunMetrics('recurring_bookings', { processed: 0, created: 0, updated: 0, skipped: 0, failed: 0, skipped_reason: 'feature_disabled' }))
+      .toEqual({ processed: 0, created: 0, updated: 0, skipped: 0, failed: 0, deleted: 0 });
   });
   it('is reported on the normalized run', () => {
     const run = normalizeJobRun({

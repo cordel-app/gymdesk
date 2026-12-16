@@ -11,8 +11,9 @@ import { billingRunLogMetrics } from './billingRunMetrics';
  * exist, which statuses a run can have and how a filter value is judged.
  *
  * `details` is each source's own counters, unchanged. `http_status` is the
- * status the endpoint answered with and is never an exit code; only
- * `job_run_log` stores one, the two nightly logs report `null`.
+ * status the endpoint answered with and is never an exit code; `job_run_log`
+ * and, since #4521, `recurring_booking_run_log` store one; `billing_run_log`
+ * reports `null`.
  */
 
 export const JOB_RUN_JOBS = [
@@ -165,7 +166,18 @@ export function jobRunMetrics(
   if (job === 'billing_run') return billingRunLogMetrics(details);
   let updated: number | null = null;
   if (job === 'recurring_bookings') {
-    updated = count(details.created);
+    // #4521: a run since migration 575 stores `updated`, and every counter counts booking
+    // occurrences, so they are the outcomes themselves and must add up to `processed`. An
+    // older row counted Members in `processed` and occurrences in the rest: two units that
+    // cannot be reconciled, so it reports no metrics rather than a derived estimate.
+    if (count(details.updated) === null) return null;
+    const outcomes = {
+      created: count(details.created), updated: count(details.updated),
+      skipped: count(details.skipped), failed: count(details.failed),
+    };
+    if (Object.values(outcomes).some((n) => n === null)) return null;
+    const metrics = buildOutcomeMetrics(outcomes as Record<'created' | 'updated' | 'skipped' | 'failed', number>);
+    return metrics.processed === processed ? metrics : null;
   }
   if (updated === null || updated > processed) return null;
   return buildJobMetrics(updated, processed - updated);
