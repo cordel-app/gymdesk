@@ -107,9 +107,11 @@ describe('Remove member — shared plan or shared product', () => {
     expect(r.can_remove).toBe(false);
     expect(r.blocking.plans).toEqual([expect.objectContaining({
       anchor_plan_snapshot_id: duo, name: 'Duo', image_thumbnail_url: 'https://img/Duo.jpg',
+      product_set_owner_member_id: owner,
     })]);
     expect(r.blocking.products).toEqual([expect.objectContaining({
       line_id: familyLine, name: 'Family towels', image_thumbnail_url: 'https://img/Family towels.jpg',
+      product_set_owner_member_id: owner,
     })]);
     expect(r.moving.plans.map((p: any) => p.anchor_plan_snapshot_id)).toEqual([single]);
     expect(r.moving.products.map((p: any) => p.line_id)).toEqual([line]);

@@ -91,14 +91,20 @@ export async function loadFamilyMemberRemoval(
   return analyseFamilyMemberRemoval({ departingMemberId, plans, productLines });
 }
 
-/** The API's shape of an analysis (snake_case, the fields the Admin's modals draw). */
+/**
+ * The API's shape of an analysis (snake_case, the fields the Admin's modals draw).
+ * `product_set_owner_member_id` (#4483 stage 3) is the member whose Products tab holds the item,
+ * which is where the Admin's modal links a plan or Product to.
+ */
 export function removalAnalysisJson(a: RemovalAnalysis) {
   const plan = (p: RemovalPlan) => ({
     anchor_plan_snapshot_id: p.assignmentId, product_set_id: p.productSetId, membership_plan_id: p.membershipPlanId,
+    product_set_owner_member_id: p.productSetOwnerId,
     name: p.name, image_thumbnail_url: p.imageThumbnailUrl, beneficiary_member_ids: [...p.beneficiaryIds],
   });
   const product = (l: RemovalProductLine) => ({
     line_id: l.lineId, product_set_id: l.productSetId, product_id: l.productId,
+    product_set_owner_member_id: l.productSetOwnerId,
     name: l.name, image_thumbnail_url: l.imageThumbnailUrl,
   });
   return {
