@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
-import { readFileSync, readdirSync, statSync } from 'fs';
+import { readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
 import { COLOR_GROUPS } from '../components/ThemeTokensEditor';
 import {
@@ -123,9 +123,10 @@ describe('Button settings (#4237)', () => {
     const root = join(__dirname, '..');
     const offenders: string[] = [];
     const walk = (dir: string) => {
-      for (const name of readdirSync(dir)) {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const name = entry.name;
         const full = join(dir, name);
-        if (statSync(full).isDirectory()) { if (name !== 'test') walk(full); continue; }
+        if (entry.isDirectory()) { if (name !== 'test') walk(full); continue; }
         if (!/\.tsx?$/.test(name) || full.endsWith(join('components', 'ui.tsx'))) continue;
         if (/border[A-Za-z]*:\s*['"`][^'"`]*dashed/.test(readFileSync(full, 'utf8'))) offenders.push(full);
       }
