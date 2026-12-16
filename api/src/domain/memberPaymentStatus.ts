@@ -19,7 +19,7 @@
  * #3816 stage 5 the event's own status is its persisted `billing_events.status`.
  */
 
-import { eventAssignmentSql } from './billingEventOwnership';
+import { eventOfAssignmentInSql } from './billingEventOwnership';
 import { ASSIGNMENT_BENEFICIARIES } from './assignmentBeneficiaries';
 
 /** Sources that carry no fee: a card verification moves no money (#788). Kept for callers. */
@@ -66,9 +66,10 @@ export function memberPaymentStatusSql(memberAlias: string): string {
            WHERE be.gym_id = ${memberAlias}.gym_id
              AND (be.member_id = ${memberAlias}.id
                   -- #640: a covered Member follows the Membership they are covered by.
-                  OR ${eventAssignmentSql('be')} IN (
+                  -- #4471 stage 4: by whichever plan of the owner's set covers them.
+                  OR ${eventOfAssignmentInSql('be', `
                        SELECT umm.user_membership_id FROM ${ASSIGNMENT_BENEFICIARIES} umm
-                       WHERE umm.member_id = ${memberAlias}.id AND umm.gym_id = ${memberAlias}.gym_id))
+                       WHERE umm.member_id = ${memberAlias}.id AND umm.gym_id = ${memberAlias}.gym_id`)})
              AND be.event_type NOT IN (${excluded})
              AND ${COUNTED_EVENT_SQL}
            ORDER BY (be.status = 'paid'), be.created_at DESC, be.id DESC

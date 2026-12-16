@@ -23,7 +23,7 @@
  * snapshot's `anchor_plan_snapshot_id`, because every caller still names an
  * assignment by it.
  */
-import { productSetPrimaryAssignmentSql } from './planAssignments';
+import { productSetCarriedAssignmentsSql, productSetCarryingAssignmentSql, productSetPrimaryAssignmentSql, setCarriesAssignmentRowSql } from './planAssignments';
 
 /**
  * Scalar subquery: the assignment id (`anchor_plan_snapshot_id`) of the owner of `<alias>.product_set_id`, or NULL (a purchase, a verification with no set, a chain whose
@@ -42,16 +42,37 @@ export function eventAssignmentSql(alias = 'be'): string {
 }
 
 /**
- * Predicate: the event is on a Product Set of the owner whose Product Sets project assignment `?`. Binds
- * three parameters, in this order: `gymId, gymId, userMembershipId`.
+ * Predicate: the event is on a Product Set of the owner whose Product Sets carry assignment `?` — on any
+ * of their plans (#4471 stage 4: a set's further plan is the owner's as much as its first one,
+ * `productSetCarryingAssignmentSql()`). Binds three parameters, in this order: `gymId, gymId, userMembershipId`.
  */
 export function eventsOfAssignmentSql(alias = 'be'): string {
   return `${alias}.product_set_id IN (
             SELECT ps.id FROM product_sets ps
              WHERE ps.gym_id = ? AND ps.owner_member_id IN (
                      SELECT p2.owner_member_id FROM product_sets p2
-                       JOIN plan_snapshots anc ON anc.id = ${productSetPrimaryAssignmentSql('p2')} AND anc.gym_id = p2.gym_id
-                      WHERE p2.gym_id = ? AND anc.anchor_plan_snapshot_id = ?))`;
+                      WHERE p2.gym_id = ? AND ${productSetCarryingAssignmentSql('?', 'p2')}))`;
+}
+
+/**
+ * #4471 stage 4 — predicate: the event belongs to one of the assignments `assignmentIdsSql` lists (a
+ * subquery of assignment ids). An event is its owner's, so it belongs to every assignment that the owner's
+ * latest Product Set carrying any assignment carries — the same set `eventAssignmentSql()` reads, but
+ * on all of its plans rather than one. For a covered Member following the Membership they are covered by
+ * (#640), whichever plan of the set covers them.
+ */
+export function eventOfAssignmentInSql(alias: string, assignmentIdsSql: string): string {
+  return `EXISTS (SELECT 1 FROM product_set_plan_snapshots eoa_j
+                    JOIN product_sets eoa_p ON eoa_p.id = eoa_j.product_set_id
+                    JOIN plan_snapshots eoa_s ON eoa_s.id = eoa_j.plan_snapshot_id
+                   WHERE eoa_p.id = (SELECT eoa_p2.id FROM product_sets eoa_p1
+                                       JOIN product_sets eoa_p2
+                                         ON eoa_p2.owner_member_id = eoa_p1.owner_member_id AND eoa_p2.gym_id = eoa_p1.gym_id
+                                      WHERE eoa_p1.id = ${alias}.product_set_id
+                                        AND EXISTS ${productSetCarriedAssignmentsSql('eoa_p2')}
+                                      ORDER BY eoa_p2.id DESC LIMIT 1)
+                     AND ${setCarriesAssignmentRowSql('eoa_j', 'eoa_p')}
+                     AND eoa_s.anchor_plan_snapshot_id IN (${assignmentIdsSql}))`;
 }
 
 export function eventsOfAssignmentParams(gymId: string, userMembershipId: number): [string, string, number] {
