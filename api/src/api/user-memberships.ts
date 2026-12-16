@@ -1,6 +1,7 @@
 import { planNameSql } from '../domain/planDisplayName';
 import { localizeCatalogueNames } from './catalogue-names';
 import { localizeSnapshotPlanNames } from './plan-snapshot-names';
+import { loadAssignmentPlanHistory } from './assignment-plan-history';
 import { primaryPlanSnapshotId, promotionHolderSql, setOwnerIsBeneficiary } from './plan-snapshot-lines';
 import { planAssignabilityRefusal, type PlanAssignmentChannel } from '../domain/planAssignability';
 import { purchaseOfSet, stampEventPurchase } from './purchases';
@@ -816,6 +817,21 @@ userMembershipsRouter.get('/:id/billing-events', async (req, res) => {
   );
   if (rows.length === 0) return res.status(404).json({ error: 'Membership not found' });
   res.json(await computeBillingEventsView(gymId, rows[0]));
+});
+
+// #4479 — Plan History: the earlier versions of this assignment (its other plan snapshots that a
+// Product Set ran with), each as it was saved, newest end first. The current version is the card
+// above and is never listed. Read-only, like the card it closes; a Linked context reads it too,
+// since it reads the contract and no Billing Event (`assignment-plan-history.ts`).
+userMembershipsRouter.get('/:id/plan-history', localizeCatalogueNames({ kinds: ['product'] }), async (req, res) => {
+  const { gymId } = getTenantContext(req);
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) return res.status(404).json({ error: 'Membership not found' });
+  const { rows } = await db.query(`SELECT um.id FROM ${GYM_ASSIGNMENT_ROWS_SQL} um WHERE um.id = ?`, [gymId, id]);
+  if (rows.length === 0) return res.status(404).json({ error: 'Membership not found' });
+  const ctx = await viewContext(gymId, req, id);
+  if (ctx.status === 'invalid') return res.status(404).json({ error: 'Membership not found' });
+  res.json({ entries: await loadAssignmentPlanHistory(gymId, id) });
 });
 
 // #634 §2 / #3818 — which Membership Plans may be assigned depends on who is
