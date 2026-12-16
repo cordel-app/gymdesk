@@ -52,9 +52,9 @@ export function removalStep(preview: RemovalPreview | null): RemovalStep {
  * The blocking items of a `DELETE` refused with 409 `removal_blocked` (the family changed between
  * the preview and the confirm), or `null` for any other failure.
  */
-export function blockingFromRefusal(err: unknown): RemovalItems | null {
+export function blockingFromRefusal(err: unknown, code: 'removal_blocked' | 'join_blocked' = 'removal_blocked'): RemovalItems | null {
   const e = err as { status?: number; body?: { code?: string; blocking?: RemovalItems } } | null;
-  if (e?.body?.code !== 'removal_blocked') return null;
+  if (e?.body?.code !== code) return null;
   const b = e.body.blocking;
   const items = { plans: b?.plans ?? [], products: b?.products ?? [] };
   return hasItems(items) ? items : null;
@@ -68,4 +68,39 @@ export function removalPlanHref(item: RemovalPlanItem, locale: string): string {
 /** A recurring Product's place: its owner's Products tab. */
 export function removalProductHref(item: RemovalProductItem, locale: string): string {
   return `/${locale}/members?member=${item.product_set_owner_member_id}&tab=products_services`;
+}
+
+/**
+ * #4485 — the Admin's Add member flow on the Family tab, the inverse of a removal. The API decides
+ * (`GET /members/:id/family/members/joining/:otherId` previews, `POST /members/:id/family/members`
+ * enforces with 409 `join_blocked` and, until `confirm_transfer: true` is sent, 409
+ * `join_confirmation_required`); this only picks the dialog. `confirm` here means no dialog at
+ * all: a member with nothing to hand over joins as before.
+ */
+export interface JoinPreview {
+  member_id: number;
+  name: string;
+  image_url: string | null;
+  image_thumbnail_url: string | null;
+  modified_at: string | null;
+  can_join: boolean;
+  requires_confirmation: boolean;
+  blocking: RemovalItems;
+  moving: RemovalItems;
+}
+
+export function joinStep(preview: JoinPreview | null): RemovalStep {
+  if (!preview) return { kind: 'confirm' };
+  if (hasItems(preview.blocking)) return { kind: 'blocked', items: preview.blocking };
+  if (hasItems(preview.moving)) return { kind: 'move', items: preview.moving };
+  return { kind: 'confirm' };
+}
+
+/** The moving items of a `POST` refused with 409 `join_confirmation_required`, or `null`. */
+export function movingFromJoinRefusal(err: unknown): RemovalItems | null {
+  const e = err as { body?: { code?: string; moving?: RemovalItems } } | null;
+  if (e?.body?.code !== 'join_confirmation_required') return null;
+  const m = e.body.moving;
+  const items = { plans: m?.plans ?? [], products: m?.products ?? [] };
+  return hasItems(items) ? items : null;
 }

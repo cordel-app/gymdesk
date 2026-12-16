@@ -15,8 +15,8 @@ import { memberImagePreviewSrc } from '@/components/MemberImageField';
 import { SAFE_IMAGE_SRC } from '@/lib/exerciseImageUpload';
 import { overlayStyle, modalStyle } from '@/components/ui';
 import {
-  blockingFromRefusal, removalPlanHref, removalProductHref, removalStep,
-  type RemovalItems, type RemovalPreview, type RemovalStep,
+  blockingFromRefusal, joinStep, movingFromJoinRefusal, removalPlanHref, removalProductHref, removalStep,
+  type JoinPreview, type RemovalItems, type RemovalPreview, type RemovalStep,
 } from '@/lib/familyMemberRemoval';
 
 interface FamilyMember { member_id: number; name: string; email: string; is_owner: boolean; is_viewer?: boolean;
@@ -25,7 +25,13 @@ interface Family { id: number; name: string; owner_member_id: number | null; mem
 interface Candidate { id: number; name: string }
 
 // #4483 stage 3: a Remove opens the dialog its preview decides — blocked, confirm-what-moves or plain.
-type Pending = { kind: 'remove'; member: FamilyMember; step: RemovalStep } | null;
+// #4485: an Add member whose preview lists anything opens the join's blocked or confirm-the-transfer dialog.
+type JoiningMember = { member_id: number; name: string; image_url?: string | null;
+  image_thumbnail_url?: string | null; modified_at?: string | null };
+type Pending =
+  | { kind: 'remove'; member: FamilyMember; step: RemovalStep }
+  | { kind: 'join'; member: JoiningMember; step: RemovalStep }
+  | null;
 
 /** The plans and Products a removal dialog lists, each a link to its place with its thumbnail. */
 function RemovalItemList({ items, locale, plansLabel, productsLabel }: {
@@ -152,6 +158,43 @@ export function MemberFamily({ memberId, canWrite }: { memberId: number | string
     }
   }
 
+  // #4485: the preview decides whether Add member asks first. Nothing to hand over adds straight
+  // away, as before; a failed preview also adds straight away, and the server's 409 then opens the dialog.
+  async function askJoin(c: Candidate) {
+    setBusy(true);
+    setError(null);
+    let preview: JoinPreview | null = null;
+    try {
+      preview = (await apiFetch<{ join: JoinPreview }>(`${base}/members/joining/${c.id}`)).join;
+    } catch { preview = null; }
+    setBusy(false);
+    const step = joinStep(preview);
+    const who: JoiningMember = preview ?? { member_id: c.id, name: c.name };
+    if (step.kind === 'confirm') confirmJoin(who, false);
+    else setPending({ kind: 'join', member: who, step });
+  }
+
+  async function confirmJoin(m: JoiningMember, transfer: boolean) {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await apiFetch<{ family: Family | null }>(`${base}/members`, {
+        method: 'POST', body: JSON.stringify(transfer ? { member_id: m.member_id, confirm_transfer: true } : { member_id: m.member_id }),
+      });
+      setFamily(r.family);
+      setSearch('');
+      setPending(null);
+    } catch (err: any) {
+      const blocking = blockingFromRefusal(err, 'join_blocked');
+      const moving = movingFromJoinRefusal(err);
+      if (blocking) setPending({ kind: 'join', member: m, step: { kind: 'blocked', items: blocking } });
+      else if (moving) setPending({ kind: 'join', member: m, step: { kind: 'move', items: moving } });
+      else { setError(err?.body?.error ?? t('members.family_action_error')); setPending(null); }
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (failed) return <p style={formErrorStyle}>{t('members.family_error')}</p>;
   if (family === undefined) return <p style={cardMutedTextStyle}>{t('members.family_loading')}</p>;
 
@@ -234,7 +277,7 @@ export function MemberFamily({ memberId, canWrite }: { memberId: number | string
             <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <span>{c.name}</span>
               <button style={primaryBtnSmall()} disabled={busy}
-                onClick={() => run(() => apiFetch(`${base}/members`, { method: 'POST', body: JSON.stringify({ member_id: c.id }) }))}>
+                onClick={() => askJoin(c)}>
                 {t('members.family_add_member')}
               </button>
             </div>
@@ -255,7 +298,47 @@ export function MemberFamily({ memberId, canWrite }: { memberId: number | string
           </div>
         </div>
       )}
-      {pending?.step.kind === 'blocked' ? (
+      {pending?.kind === 'join' ? (
+        pending.step.kind === 'blocked' ? (
+          <ConfirmDialog
+            open
+            title={t('members.family_join_blocked_title')}
+            message={t('members.family_join_blocked', { name: pending.member.name })}
+            details={<RemovalItemList items={pending.step.items} locale={locale}
+              plansLabel={t('members.family_remove_plans')} productsLabel={t('members.family_remove_products')} />}
+            cancelLabel={t('members.family_remove_close')}
+            onCancel={() => setPending(null)}
+          />
+        ) : (
+          <ConfirmDialog
+            open
+            title={t('members.family_join_title')}
+            message={t('members.family_join_transfer', {
+              name: pending.member.name, owner: owner?.name ?? t('members.family_owner_badge'),
+            })}
+            details={(
+              <>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
+                  <MemberAvatar name={pending.member.name}
+                    imageUrl={pending.member.image_thumbnail_url ?? pending.member.image_url ?? null}
+                    stamp={pending.member.modified_at} />
+                  <span style={{ fontWeight: 600 }}>{pending.member.name}</span>
+                </div>
+                {pending.step.kind === 'move' && (
+                  <RemovalItemList items={pending.step.items} locale={locale}
+                    plansLabel={t('members.family_remove_plans')} productsLabel={t('members.family_remove_products')} />
+                )}
+              </>
+            )}
+            confirmLabel={t('members.family_confirm_action')}
+            cancelLabel={t('members.family_cancel')}
+            busy={busy}
+            tone="primary"
+            onCancel={() => setPending(null)}
+            onConfirm={() => confirmJoin(pending.member, true)}
+          />
+        )
+      ) : pending?.step.kind === 'blocked' ? (
         <ConfirmDialog
           open
           title={t('members.family_remove_blocked_title')}

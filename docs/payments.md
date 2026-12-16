@@ -1727,6 +1727,15 @@ Removing a non-owner member from their family (`DELETE /members/:id/family/membe
 - **The day a charge is due**: `replaceFutureScheduledEvents()` keeps an event due today (and a later one already attempted, cancelled or paid up front, such as an initial payment for a period that has not started). That charge still bills the moving item to the old payer, and the new payer's schedule is a different row, so materialising it would bill the same period a second time. The removal is therefore refused (`409 removal_billing_due`, with the dates) while any such event of a moving item's schedule, dated today or later, exists; once the date has passed it goes through and the next period is the new payer's. *Decision taken (#4483 stage 2): refuse and retry, rather than re-attributing a charged period's lines to the new schedule, because a Billing Event line does not record which plan of a set it bills.*
 - **Guards**: an involved payer with an unresolved past-due charge (`loadEditLock()`, `409 edit_locked`) or an open cart (`409 in_flight`) refuses the removal, and the payer-change check runs after the move, so a departing member who now owes recurring charges and has no stored card is refused (`409 payer_without_card`).
 
+### B11. A member joining a family hands their costs to its owner (#4485)
+
+The inverse of B10. Adding a member to a family (`POST /members/:id/family/members`) with running individual plans or standalone recurring Products of their own moves them to the destination family's owner (`moveJoiningMemberItems()`, the same writer as B10 with the owner as recipient), in the join's one transaction and only with `confirm_transfer: true`:
+
+- **The joining member**: a new Active version of their own set without the moving items (empty, since anything else refuses the join). Its regeneration deletes their obsolete future events; nothing is left to bill.
+- **The owner**: a new Active version of their set (v1 when they hold none) linking the moved plan snapshots and line rows unchanged, re-pointed at the owner (`member_id`; `owner_is_beneficiary` is false, the joining member stays the only beneficiary and the line's assignee) and at the owner's schedules with the same anchor and cadence. Its window is materialised again, so every billing date is kept.
+- **Nothing already in the ledger moves**, and the same day-of-charge refusal applies (`409 join_billing_due`), as do `edit_locked` and `in_flight`. The payer-change check runs after the move for the joining member and the owner, so an owner without a stored card who would now owe recurring charges refuses it (`409 payer_without_card`).
+- *Decisions taken (#4485):* a Family (`shared`) Product line in the joining member's own set blocks the join even when it is linked to a Professional Service, because the solo family it would stay with is dissolved by the join (the Professional Services wallet itself follows #2670 stage 2's re-pointing and is never moved by this); a plan in their set covering anybody else blocks as a shared plan.
+
 ## D. Product purchase (member, one-off)
 
 A member buying a Product from the Members App (#1121 stage 2, §5/§6; Promotions on it
