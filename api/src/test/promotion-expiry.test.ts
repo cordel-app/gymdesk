@@ -16,6 +16,7 @@ import {
   createTestMembership,
   request,
 } from './helpers';
+import { JOB_GYM_SCOPE_HEADER, JOB_RUN_MODE_HEADER } from '../domain/jobDiagnostics';
 
 const SECRET = 'test-promotion-lifecycle-secret';
 
@@ -357,5 +358,141 @@ describe('saving a Promotion re-decides its date-driven status (#3751)', () => {
 
     expect(res.status).toBe(404);
     expect(await statusOf(id)).toBe('expired');
+  });
+});
+
+// ─── #4526: reactivation, and the standard metrics ────────────────────────────
+//
+// The job's unit is one Promotion: every `active` or `expired` one is evaluated
+// and lands in exactly one counter — `updated` when it is expired or
+// reactivated, `skipped` when it is left alone. `inactive` and `deleted` ones
+// are outside the job and are neither touched nor counted.
+
+describe('reactivating an expired Promotion whose End Date moved past today (#4526)', () => {
+  it("an expired Promotion whose End Date is later than today becomes 'active'", async () => {
+    const id = await createPromo({ name: 'Extended By Hand', status: 'expired', endsAt: dayOffset(10) });
+
+    const res = await sweep();
+
+    expect(res.status).toBe(200);
+    expect(res.body.reactivated).toBe(1);
+    expect(res.body.expired).toBe(0);
+    expect(await statusOf(id)).toBe('active');
+  });
+
+  it('an expired Promotion whose End Date is today or in the past stays expired', async () => {
+    const today = await createPromo({ name: 'Ends Today', status: 'expired', endsAt: dayOffset(0) });
+    const past = await createPromo({ name: 'Ended', status: 'expired', endsAt: dayOffset(-4) });
+
+    const res = await sweep();
+
+    expect(res.body.reactivated).toBe(0);
+    expect(await statusOf(today)).toBe('expired');
+    expect(await statusOf(past)).toBe('expired');
+  });
+
+  it('an inactive or deleted Promotion with a future End Date is left alone', async () => {
+    const inactive = await createPromo({ name: 'Off, Future', status: 'inactive', endsAt: dayOffset(10) });
+    const deleted = await createPromo({ name: 'Binned, Future', status: 'deleted', endsAt: dayOffset(10) });
+
+    const res = await sweep();
+
+    expect(res.body.reactivated).toBe(0);
+    expect(await statusOf(inactive)).toBe('inactive');
+    expect(await statusOf(deleted)).toBe('deleted');
+  });
+
+  it('is idempotent — a reactivated Promotion is not updated again by the next run', async () => {
+    const id = await createPromo({ name: 'Reactivated Once', status: 'expired', endsAt: dayOffset(7) });
+
+    const first = await sweep();
+    const second = await sweep();
+
+    expect(first.body.reactivated).toBe(1);
+    expect(second.body.reactivated).toBe(0);
+    expect(second.body.expired).toBe(0);
+    expect(await statusOf(id)).toBe('active');
+  });
+});
+
+describe('the standard metrics of a run (#4526)', () => {
+  async function latestScheduledMetrics() {
+    const { rows } = await db.query<{ details: unknown }>(
+      `SELECT details FROM job_run_log
+        WHERE job = 'promotion_lifecycle' AND run_mode IS NULL AND status = 'completed'
+        ORDER BY id DESC LIMIT 1`,
+    );
+    const details = typeof rows[0].details === 'string' ? JSON.parse(rows[0].details) : rows[0].details;
+    return (details as { metrics: Record<string, number> }).metrics;
+  }
+
+  async function inScopeCount(): Promise<number> {
+    const { rows } = await db.query<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM promotions WHERE lifecycle_status IN ('active', 'expired')`,
+    );
+    return Number(rows[0].n);
+  }
+
+  it('processed counts the in-scope Promotions, one outcome each, and the counters reconcile', async () => {
+    await createPromo({ name: 'M Expire', status: 'active', endsAt: dayOffset(-1) });
+    await createPromo({ name: 'M Reactivate', status: 'expired', endsAt: dayOffset(5) });
+    await createPromo({ name: 'M Keep Active', status: 'active', endsAt: dayOffset(5) });
+    await createPromo({ name: 'M Keep Expired', status: 'expired', endsAt: dayOffset(-5) });
+    await createPromo({ name: 'M Inactive', status: 'inactive', endsAt: dayOffset(5) });
+    const expected = await inScopeCount();
+
+    const res = await sweep();
+    const m = await latestScheduledMetrics();
+
+    expect(res.body).toEqual({ expired: 1, reactivated: 1 });
+    expect(m.processed).toBe(expected);
+    expect(m.updated).toBe(2);
+    expect(m.skipped).toBe(expected - 2);
+    expect(m.created + m.failed + m.deleted).toBe(0);
+    expect(m.created + m.updated + m.skipped + m.failed + m.deleted).toBe(m.processed);
+
+    // The next run changes nothing: every Promotion is skipped.
+    await sweep();
+    const again = await latestScheduledMetrics();
+    expect(again).toEqual({ processed: expected, created: 0, updated: 0, skipped: expected, failed: 0, deleted: 0 });
+  });
+
+  it('a gym-scoped Debug run evaluates, moves and counts only that gym\'s Promotions', async () => {
+    const scopedGym = await createTestGym('Promotion Lifecycle Scoped Gym');
+    const expire = await createPromo({ gym: scopedGym, name: 'S Expire', status: 'active', endsAt: dayOffset(-1) });
+    const reactivate = await createPromo({ gym: scopedGym, name: 'S Reactivate', status: 'expired', endsAt: dayOffset(3) });
+    await createPromo({ gym: scopedGym, name: 'S Keep', status: 'expired', endsAt: dayOffset(0) });
+    await createPromo({ gym: scopedGym, name: 'S Inactive', status: 'inactive', endsAt: dayOffset(3) });
+    const outside = await createPromo({ gym: otherGymId, name: 'Outside', status: 'expired', endsAt: dayOffset(3) });
+
+    const res = await request.post('/promotion-lifecycle/run')
+      .set('X-Internal-Secret', SECRET)
+      .set(JOB_RUN_MODE_HEADER, 'debug')
+      .set(JOB_GYM_SCOPE_HEADER, scopedGym);
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ expired: 1, reactivated: 1, mode: 'debug' });
+    expect(await statusOf(expire)).toBe('expired');
+    expect(await statusOf(reactivate)).toBe('active');
+    expect(await statusOf(outside)).toBe('expired');
+
+    const { rows } = await db.query<{ id: number; details: unknown }>(
+      `SELECT id, details FROM job_run_log
+        WHERE job = 'promotion_lifecycle' AND run_mode = 'debug' ORDER BY id DESC LIMIT 1`,
+    );
+    const details = typeof rows[0].details === 'string' ? JSON.parse(rows[0].details) : rows[0].details;
+    expect((details as any).metrics).toEqual({ processed: 3, created: 0, updated: 2, skipped: 1, failed: 0, deleted: 0 });
+
+    const { rows: report } = await db.query<{ entity_id: string; process_status: string; internal_message: string }>(
+      'SELECT entity_id, process_status, internal_message FROM job_run_report_rows WHERE job_run_log_id = ?',
+      [rows[0].id],
+    );
+    expect(report).toHaveLength(3);
+    const reactivatedRow = report.find((r) => Number(r.entity_id) === reactivate);
+    expect(reactivatedRow?.process_status).toBe('processed');
+    expect(reactivatedRow?.internal_message).toMatch(/^Reactivated/);
+
+    // Leave the world settled for the scheduled-run counters of the other tests.
+    await sweep();
   });
 });
