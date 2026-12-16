@@ -19,7 +19,7 @@ import { syncDraftAssignment } from './product-set-projection';
 import type { BlockingEvent } from '../domain/billingEventEditLock';
 import { scheduleOwnerOfSetSql } from '../domain/scheduleOwner';
 import { linkCancellingPlans } from './entitlement-plan-links';
-import { assignmentOfAnchorSql, assignmentOfLegacyIdSql, productSetOfLegacyAssignmentSql, productSetLegacyAssignmentIdSql, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
+import { assignmentOfAnchorSql, assignmentOfLegacyIdSql, productSetCarryingAssignmentSql, productSetOfLegacyAssignmentSql, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
 import { removePlanPromotion } from './plan-promotion-writer';
 import { copyProductApplications, removeProductPromotion } from './product-promotion-writer';
 import { syncBillingEventStatuses } from './billing-event-persisted-status';
@@ -304,28 +304,50 @@ export async function projectedSetFor(tx: Tx, gymId: string, userMembershipId: n
   return rows[0] ? { id: Number(rows[0].id), owner_member_id: Number(rows[0].owner_member_id), membership_plan_id: rows[0].membership_plan_id != null ? Number(rows[0].membership_plan_id) : null } : null;
 }
 
+/** An Active Product Set, as the per-assignment edit paths read it (#4471 stage 3). */
+export interface ActiveSetOfAssignment {
+  id: number;
+  owner_member_id: number;
+  membership_plan_id: number | null;
+  starts_at: string;
+  ends_at: string | null;
+  /** Whether the assignment is the set's first plan (`product_sets.membership_plan_id`'s). */
+  primary: boolean;
+}
+
 /**
- * The Active set an edit of this assignment is a new version of (#2125 stage 21): the one it projects, else the
- * one holding a plan snapshot that names it as its contract (a plan added beside the version's linked one).
- * `linked` is the assignment the set projects, which the next version keeps projecting.
+ * #2125 stage 21 / #4471 stage 3 — the Active Product Set that carries an assignment on *any* of its plans
+ * (`productSetCarryingAssignmentSql()`), locked: the set an edit of that assignment is a new version of.
+ * There is no primary assignment here; `primary` only says whether the assignment is the set's first
+ * plan, whose dates are the version's own.
  */
-async function editableSetFor(tx: Tx, gymId: string, userMembershipId: number) {
-  const direct = await projectedSetFor(tx, gymId, userMembershipId);
-  if (direct) return { ...direct, linked: userMembershipId };
+export async function activeSetCarryingAssignment(
+  tx: Tx, gymId: string, userMembershipId: number,
+): Promise<ActiveSetOfAssignment | null> {
   const { rows } = await tx.query<any>(
-    `SELECT ps.id, ps.owner_member_id, ps.membership_plan_id, ${productSetLegacyAssignmentIdSql()} AS user_membership_id
+    `SELECT ps.id, ps.owner_member_id, ps.membership_plan_id, ps.starts_at, ps.ends_at,
+            (${productSetPrimaryAssignmentSql('ps')} <=> ?) AS is_primary
        FROM product_sets ps
-      WHERE ps.gym_id = ? AND ps.status = 'active'
-        AND EXISTS (SELECT 1 FROM product_set_plan_snapshots psj JOIN plan_snapshots s ON s.id = psj.plan_snapshot_id
-                     WHERE psj.product_set_id = ps.id AND s.gym_id = ps.gym_id AND s.anchor_plan_snapshot_id = ?
-                       AND psj.entitlement_only = 0)
-      FOR UPDATE`, [gymId, userMembershipId]);
+      WHERE ps.gym_id = ? AND ps.status = 'active' AND ${productSetCarryingAssignmentSql('?')}
+      ORDER BY ps.id DESC LIMIT 1 FOR UPDATE`, [userMembershipId, gymId, userMembershipId]);
   if (!rows[0]) return null;
   return {
     id: Number(rows[0].id), owner_member_id: Number(rows[0].owner_member_id),
     membership_plan_id: rows[0].membership_plan_id != null ? Number(rows[0].membership_plan_id) : null,
-    linked: rows[0].user_membership_id != null ? Number(rows[0].user_membership_id) : userMembershipId,
+    starts_at: dateOnly(rows[0].starts_at) as string, ends_at: rows[0].ends_at == null ? null : dateOnly(rows[0].ends_at),
+    primary: Number(rows[0].is_primary) === 1,
   };
+}
+
+/** Whether the Product Set links a plan snapshot of the assignment as one of its plans (#4471 stage 3). */
+export async function setLinksAssignment(
+  tx: Pick<Tx, 'query'>, gymId: string, productSetId: number, userMembershipId: number,
+): Promise<boolean> {
+  const { rows } = await tx.query<{ n: number }>(
+    `SELECT COUNT(*) AS n FROM product_set_plan_snapshots j JOIN plan_snapshots s ON s.id = j.plan_snapshot_id
+      WHERE j.product_set_id = ? AND s.gym_id = ? AND s.anchor_plan_snapshot_id = ? AND j.entitlement_only = 0`,
+    [productSetId, gymId, userMembershipId]);
+  return Number(rows[0]?.n ?? 0) > 0;
 }
 
 /**
@@ -338,7 +360,15 @@ async function editableSetFor(tx: Tx, gymId: string, userMembershipId: number) {
 export async function reconfigureProjected(
   tx: Tx,
   input: { gymId: string; userMembershipId: number; actor: { name: string | null; type?: string | null };
-    mutate: (tx: Tx, draft: LockedDraft) => Promise<{ ok: true } | DraftRefusal> },
+    mutate: (tx: Tx, draft: LockedDraft) => Promise<{ ok: true } | DraftRefusal>;
+    /**
+     * #4471 stage 3 — how an Active set's further plan is copied for the new version before `mutate`
+     * edits it (`ownPlanSnapshot()`'s options), and what follows the copy (a reprice moves the plan's
+     * Session Benefit ledger onto it). The first plan is copied by its writers, as before.
+     */
+    ownCopy?: { reusePromotions?: boolean };
+    afterCopy?: (tx: Tx, from: number, to: number) => Promise<void>;
+  },
 ): Promise<ReconfigureOutcome> {
   // #1325 PR 3e: an assignment whose Draft version is linked to it is edited on
   // that Draft, in place — the Draft writers' own locks and two-hour expiry —
@@ -362,7 +392,10 @@ export async function reconfigureProjected(
     return { kind: 'ok', productSetId: locked.id };
   }
 
-  const set = await editableSetFor(tx, input.gymId, input.userMembershipId);
+  // #4471 stage 3: the Active set is found through any of its plans, and the edit is addressed to that
+  // one assignment: the next version copies its plan alone and continues it, the other plans of the set
+  // stay linked unchanged and keep their own assignments.
+  const set = await activeSetCarryingAssignment(tx, input.gymId, input.userMembershipId);
   if (!set) return { kind: 'not_projected' };
   // A closed assignment is not a live projection whatever its set says: the
   // legacy route refuses the edit with the reason it always gave. #2125 M6b-27: the status is the
@@ -389,14 +422,30 @@ export async function reconfigureProjected(
 
   const locked = await lockDraft(tx, input.gymId, draftId);
   if (isRefusal(locked)) return locked;
+  if (!set.primary) {
+    // #4471 stage 3: a further plan of the set is edited on its own snapshot, copied for the new version
+    // now (the writers' default is the version's first plan, which this edit must leave as it is).
+    const { rows: own } = await tx.query<{ id: number; membership_plan_id: number | null }>(
+      `SELECT s.id, s.membership_plan_id FROM product_set_plan_snapshots j JOIN plan_snapshots s ON s.id = j.plan_snapshot_id
+        WHERE j.product_set_id = ? AND s.gym_id = ? AND s.anchor_plan_snapshot_id = ? AND j.entitlement_only = 0
+        ORDER BY j.id LIMIT 1`, [draftId, input.gymId, input.userMembershipId]);
+    if (!own[0]) return { kind: 'not_projected' };
+    const { ownPlanSnapshot } = await import('./plan-snapshot-ownership');
+    const copy = await ownPlanSnapshot(tx, input.gymId, draftId, Number(own[0].id), input.ownCopy ?? {});
+    if (input.afterCopy && copy !== Number(own[0].id)) await input.afterCopy(tx, Number(own[0].id), copy);
+    locked.plan_snapshot_id = copy;
+    locked.plan_snapshot_is_edit_copy = true;
+    if (own[0].membership_plan_id != null) locked.membership_plan_id = Number(own[0].membership_plan_id);
+  }
   const edited = await input.mutate(tx, locked);
   if ('kind' in edited) return edited;
 
   // The new version takes over the same assignment (it is the same contract), named explicitly at
   // activation (#4471 stage 1): its snapshot may be a copy, which alone would open a new assignment.
+  // #4471 stage 3: that is the assignment the edit was addressed to, whichever plan of the set it is.
   const out = await activateWithEvents(tx, {
     gymId: input.gymId, productSetId: draftId, today: todayUtc(), actor: input.actor.name,
-    continuesAssignmentId: set.linked,
+    continuesAssignmentId: input.userMembershipId,
   });
   if (out.kind !== 'ok') return { kind: 'not_a_draft', status: out.kind };
   return { kind: 'ok', productSetId: draftId };

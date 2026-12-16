@@ -13,10 +13,10 @@ import { redirectEditToProductSet, redirectRetireToProductSet } from './assignme
 import { lockEditableDraft } from './editable-draft';
 import { adoptDraftForEdit, createDraftSetForAssignment, createDraftSetFromActive, deleteLinkedDraftSet, writeDiscountOnVersion, writeDraftAssignmentDates } from './assignment-draft-set';
 import { ASSIGNMENT_CONFIG_JOIN, assignmentConfig, assignmentPlanSnapshotId, assignmentVersionId, withAssignmentConfig } from './assignment-config';
-import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL, ASSIGNMENT_HISTORY_ROWS_SQL, assignmentOfLegacyIdSql, GYM_ASSIGNMENT_ROWS_SQL, isCurrentAssignmentSnapshotSql, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
+import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL, ASSIGNMENT_HISTORY_ROWS_SQL, assignmentOfLegacyIdSql, GYM_ASSIGNMENT_ROWS_SQL, editedAssignmentSql, isCurrentAssignmentSnapshotSql, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
 import { lockAssignmentRecord, writeAssignmentReplacement } from './plan-assignment-sync';
 import { loadAssignmentAssigneeOptions, parseSection as parseUnitSection, writeUnitAssignees } from './plan-unit-assignees';
-import { projectedSetFor, pendingSetIdForAssignment, linkInitialPaymentToSet, openInitialEventForAssignment, productSetIdForAssignment } from './product-set-bridge';
+import { activeSetCarryingAssignment, projectedSetFor, pendingSetIdForAssignment, setLinksAssignment, linkInitialPaymentToSet, openInitialEventForAssignment, productSetIdForAssignment } from './product-set-bridge';
 import { setBillingDuration as psSetBillingDuration, setMembershipFeePrice as psSetMembershipFeePrice, setFeeBenefit as psSetFeeBenefit, writeBenefitSection as psWriteBenefitSection, setBillingCadence as psSetBillingCadence, addCoveredMember as psAddCoveredMember, removeCoveredMember as psRemoveCoveredMember, setPlanBeneficiaries as psSetPlanBeneficiaries, syncMandatoryQuantities } from './product-set-draft';
 import { beneficiarySelectionError, parseBeneficiaryIds, parseMemberLimitInput, toPlanMemberLimit } from '../domain/planBeneficiaries';
 import { ownerFamilyMemberIds } from './owner-family';
@@ -1695,9 +1695,26 @@ userMembershipsRouter.post('/:id/edit-draft', requireRole('admin'), async (req, 
       if (!um) return { kind: 'not_found' as const };
       if (um.status === 'in_cart') return { kind: 'created' as const, id: Number(um.id), reused: true };
       if (!['active', 'paused'].includes(um.status)) return { kind: 'invalid' as const, status: String(um.status) };
-      const active = await projectedSetFor(tx, gymId, Number(um.id));
+      // #4471 stage 3: the Active set is found through any of its plans, so `⋮ → Edit` works on every
+      // plan of a multi-plan set, and the Draft copies that plan alone.
+      const active = await activeSetCarryingAssignment(tx, gymId, Number(um.id));
       if (!active) return { kind: 'not_projected' as const };
-      const { rows: owned } = await tx.query<any>(
+      // #4471 stage 3: the owner's Draft that already edits this very assignment is the one returned.
+      const { rows: editing } = await tx.query<any>(
+        `SELECT s.id FROM product_sets ps
+           JOIN product_set_plan_snapshots j ON j.product_set_id = ps.id AND j.entitlement_only = 0
+           JOIN plan_snapshots s ON s.id = j.plan_snapshot_id AND s.gym_id = ps.gym_id AND s.anchor_plan_snapshot_id = s.id
+          WHERE ps.gym_id = ? AND ps.owner_member_id = ? AND ps.status = 'in_cart' AND s.assignment_status = 'in_cart'
+            AND ${editedAssignmentSql('s.id', 'ps.gym_id')} = ?
+          ORDER BY s.id DESC LIMIT 1 FOR UPDATE`,
+        [gymId, active.owner_member_id, Number(um.id)]);
+      if (editing[0]) return { kind: 'created' as const, id: Number(editing[0].id), reused: true };
+      // #4471 stage 3: a Draft cloned from this same Active version — a plain one (#2858) or one that
+      // already edits another of its plans — becomes this edit too: the edited plan is copied into it.
+      const clone = await lockEditableDraft(tx, gymId, active.owner_member_id);
+      const adoptClone = clone && clone.previous_product_set_id === active.id
+        && await setLinksAssignment(tx, gymId, clone.id, Number(um.id)) ? clone.id : null;
+      const { rows: owned } = adoptClone != null ? { rows: [] as any[] } : await tx.query<any>(
         // #2125 M6b-51d-3: the Draft assignment is read and locked on its anchor (the set's link).
         `SELECT ps.id, a.anchor_plan_snapshot_id AS um_id
            FROM product_sets ps JOIN plan_snapshots a ON a.id = ${productSetPrimaryAssignmentSql('ps')} AND a.gym_id = ps.gym_id
@@ -1705,11 +1722,7 @@ userMembershipsRouter.post('/:id/edit-draft', requireRole('admin'), async (req, 
           FOR UPDATE`,
         [gymId, active.owner_member_id]);
       if (owned[0]) return { kind: 'created' as const, id: Number(owned[0].um_id), reused: true };
-      // #2858: a plain Draft the owner already holds (their recurring products, cloned from this
-      // same Active version) becomes the edit: linked below rather than refused as `in_flight`.
-      const plain = await lockEditableDraft(tx, gymId, active.owner_member_id);
-      const adopt = plain && plain.user_membership_id == null && plain.previous_product_set_id === active.id
-        ? plain.id : null;
+      const adopt = adoptClone;
       const dateOnly = (v: any) => (v == null ? null : (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10));
       const { assignmentId: insertId } = adopt != null
         ? await adoptDraftForEdit(tx, {
@@ -1718,7 +1731,10 @@ userMembershipsRouter.post('/:id/edit-draft', requireRole('admin'), async (req, 
         })
         : await createDraftSetFromActive(tx, {
           gymId, ownerMemberId: Number(um.member_id), activeSetId: active.id,
-          editedUserMembershipId: Number(um.id), membershipPlanId: active.membership_plan_id, startsAt: dateOnly(um.starts_at)!, endsAt: dateOnly(um.ends_at),
+          editedUserMembershipId: Number(um.id), membershipPlanId: active.membership_plan_id,
+          // #4471 stage 3: the version's own dates are its first plan's; an edit of a further plan keeps them.
+          startsAt: active.primary ? dateOnly(um.starts_at)! : active.starts_at,
+          endsAt: active.primary ? dateOnly(um.ends_at) : active.ends_at,
           actor: { name: actorText },
         });
       await recordStatusChange(tx, {
