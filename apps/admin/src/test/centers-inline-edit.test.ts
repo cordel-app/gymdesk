@@ -267,6 +267,16 @@ describe('Centers: inline editing (#800)', () => {
       expect(pageSrc).toContain('<CenterImageModal');
     });
 
+    it('opens the same 1080 × 1080 image modal from the read-only and Edit views (#4488)', () => {
+      expect(pageSrc.match(/<CenterImageModal/g)).toHaveLength(1);
+      expect(readOnlySrc).toContain('onOpen={() => setImageCenter(center)}');
+      expect(editorSrc).toContain('<MemberImageField');
+      expect(editorSrc).toContain('onOpen={() => setImageCenter(center)}');
+      const modalSrc = readFileSync(join(__dirname, '../app/[locale]/centers/CenterImageModal.tsx'), 'utf8');
+      expect(modalSrc).toContain('maxWidth: 1080');
+      expect(modalSrc).not.toContain("maxHeight: '60vh'");
+    });
+
     it('has an en/es/ca label for every field and section', () => {
       const keys = [
         ...CENTER_PROFILE_SECTIONS.map((s) => s.titleKey),
