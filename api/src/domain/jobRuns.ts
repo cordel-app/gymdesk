@@ -73,7 +73,7 @@ export interface JobRun {
   result: JobRunResult | null;
   /** What made a Warning one; empty for any other result. */
   issues: JobRunIssue[];
-  /** Processed / updated / skipped; `null` when the run stored nothing to count from. */
+  /** The standard outcome counters (#3804); `null` when the run stored nothing to count from. */
   metrics: JobMetrics | null;
   /** #3808: `debug` | `sandbox` for a diagnostic run, `null` for an ordinary one. */
   mode: 'debug' | 'sandbox' | null;
@@ -87,38 +87,56 @@ export interface JobRun {
 }
 
 /**
- * #3009: the three processing metrics every job reports. A record is *considered* when it
- * matches the job's own selection and is counted once, so `processed = updated + skipped`
- * always holds; `skipped` is a record considered and not changed.
+ * #3009, #3804: the standard outcome counters every job reports, each counting the job's own
+ * unit (a Billing Event, an Alert, …). A record is *considered* when it matches the job's own
+ * selection and is counted once, in exactly one outcome, so
+ * `processed = created + updated + skipped + failed + deleted` always holds; `skipped` is a
+ * record considered and not changed, `failed` one whose change was attempted and failed.
  */
 export interface JobMetrics {
   processed: number;
+  created: number;
   updated: number;
   skipped: number;
+  failed: number;
+  deleted: number;
 }
+
+/** The five outcomes; `processed` is always their sum, never stored on its own. */
+export const JOB_METRIC_OUTCOMES = ['created', 'updated', 'skipped', 'failed', 'deleted'] as const;
+export type JobMetricOutcome = (typeof JOB_METRIC_OUTCOMES)[number];
 
 function count(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : null;
 }
 
-/** Builds the metrics a job stores under `details.metrics`; `processed` is derived, never passed. */
+/** Builds the metrics a job stores under `details.metrics` from its outcome counts; an omitted outcome is 0. */
+export function buildOutcomeMetrics(outcomes: Partial<Record<JobMetricOutcome, number>>): JobMetrics {
+  const m = { processed: 0, created: 0, updated: 0, skipped: 0, failed: 0, deleted: 0 };
+  for (const k of JOB_METRIC_OUTCOMES) {
+    m[k] = Math.max(0, Math.floor(outcomes[k] ?? 0));
+    m.processed += m[k];
+  }
+  return m;
+}
+
+/** The metrics of a job whose outcomes are updated and skipped (#3009); `processed` is derived, never passed. */
 export function buildJobMetrics(updated: number, skipped = 0): JobMetrics {
-  const u = Math.max(0, Math.floor(updated));
-  const sk = Math.max(0, Math.floor(skipped));
-  return { processed: u + sk, updated: u, skipped: sk };
+  return buildOutcomeMetrics({ updated, skipped });
 }
 
 /** Sums metrics of several categories of one job into its aggregate. */
 export function sumJobMetrics(parts: JobMetrics[]): JobMetrics {
-  return buildJobMetrics(
-    parts.reduce((a, m) => a + m.updated, 0),
-    parts.reduce((a, m) => a + m.skipped, 0),
-  );
+  const totals: Partial<Record<JobMetricOutcome, number>> = {};
+  for (const k of JOB_METRIC_OUTCOMES) totals[k] = parts.reduce((a, m) => a + m[k], 0);
+  return buildOutcomeMetrics(totals);
 }
 
 /**
  * The metrics of one run: the job's own stored `metrics`, or for the two nightly logs the
  * counters their tables keep (a record that failed is not updated, so it reads as skipped).
+ * A stored outcome a run wrote before it was kept (`created`, `failed`, `deleted` before
+ * #3804) reads as 0; the stored `processed` must still equal the sum of the outcomes.
  * `null` when the run stored nothing to count from — never an estimate.
  */
 export function jobRunMetrics(
@@ -128,12 +146,16 @@ export function jobRunMetrics(
   const stored = details.metrics as Record<string, unknown> | undefined;
   if (stored && typeof stored === 'object') {
     const processed = count(stored.processed);
-    const updated = count(stored.updated);
-    const skipped = count(stored.skipped);
-    if (processed !== null && updated !== null && skipped !== null && processed === updated + skipped) {
-      return { processed, updated, skipped };
+    if (processed === null || count(stored.updated) === null || count(stored.skipped) === null) return null;
+    const outcomes: Partial<Record<JobMetricOutcome, number>> = {};
+    for (const k of JOB_METRIC_OUTCOMES) {
+      if (stored[k] === undefined) continue;
+      const n = count(stored[k]);
+      if (n === null) return null;
+      outcomes[k] = n;
     }
-    return null;
+    const metrics = buildOutcomeMetrics(outcomes);
+    return metrics.processed === processed ? metrics : null;
   }
   const processed = count(details.processed);
   if (processed === null) return null;
@@ -143,7 +165,7 @@ export function jobRunMetrics(
     // transition (Overdue, Failed, paid, waived) is updated. An older row has no
     // `skipped` and keeps the earlier derivation.
     const skipped = count(details.skipped);
-    if (skipped !== null) return skipped <= processed ? { processed, updated: processed - skipped, skipped } : null;
+    if (skipped !== null) return skipped <= processed ? buildJobMetrics(processed - skipped, skipped) : null;
     const succeeded = count(details.succeeded);
     const waived = count(details.waived);
     if (succeeded !== null && waived !== null) updated = succeeded + waived;
@@ -151,7 +173,7 @@ export function jobRunMetrics(
     updated = count(details.created);
   }
   if (updated === null || updated > processed) return null;
-  return { processed, updated, skipped: processed - updated };
+  return buildJobMetrics(updated, processed - updated);
 }
 
 export const DEFAULT_JOB_RUN_LIMIT = 25;
@@ -275,7 +297,8 @@ function positive(value: unknown): boolean {
 /**
  * The result of a run. Success / Warning / Error are judged from the run's own
  * counters: a failed run is an Error; a completed one is a Warning when it reports
- * failed records (billing run, recurring bookings), per-gym failures or a capped
+ * failed records (billing run, recurring bookings, or any job whose stored `metrics.failed` is
+ * above 0, #3804), per-gym failures or a capped
  * batch (booking reminders), and a Success when it reports counters and none of
  * those. A completed run with no counters is not classified rather than invented.
  */
@@ -287,7 +310,9 @@ export function classifyJobRun(
   if (status === 'failed') return { result: 'error', issues: [] };
   if (status !== 'completed' || Object.keys(details).length === 0) return { result: null, issues: [] };
   const issues: JobRunIssue[] = [];
-  if ((job === 'billing_run' || job === 'recurring_bookings') && positive(details.failed)) {
+  const stored = details.metrics as Record<string, unknown> | undefined;
+  if (((job === 'billing_run' || job === 'recurring_bookings') && positive(details.failed))
+    || (stored && typeof stored === 'object' && positive(stored.failed))) {
     issues.push('failed_records');
   }
   if (job === 'booking_reminders') {

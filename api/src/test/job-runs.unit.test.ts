@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildJobMetrics, classifyJobRun, jobRunMetrics, normalizeJobRun, parseJobRunFilter, sumJobMetrics, utcIso,
+  buildJobMetrics, buildOutcomeMetrics, classifyJobRun, jobRunMetrics, normalizeJobRun, parseJobRunFilter, sumJobMetrics, utcIso,
 } from '../domain/jobRuns';
 
 describe('parseJobRunFilter (#1996)', () => {
@@ -63,30 +63,62 @@ describe('classifyJobRun (#2156)', () => {
   });
 });
 
+/** Six-counter metrics of a job whose outcomes are only updated and skipped. */
+function m(processed: number, updated: number, skipped: number) {
+  return { processed, created: 0, updated, skipped, failed: 0, deleted: 0 };
+}
+
+describe('standard outcome metrics (#3804)', () => {
+  it('derives processed from all five outcomes, so the standard equation always holds', () => {
+    const metrics = buildOutcomeMetrics({ created: 1, updated: 2, skipped: 3, failed: 4, deleted: 5 });
+    expect(metrics).toEqual({ processed: 15, created: 1, updated: 2, skipped: 3, failed: 4, deleted: 5 });
+    expect(buildOutcomeMetrics({ deleted: 7 })).toEqual({ processed: 7, created: 0, updated: 0, skipped: 0, failed: 0, deleted: 7 });
+    expect(buildOutcomeMetrics({ deleted: -2, failed: 1.9 })).toEqual({ processed: 1, created: 0, updated: 0, skipped: 0, failed: 1, deleted: 0 });
+  });
+  it('sums every outcome across categories', () => {
+    expect(sumJobMetrics([buildOutcomeMetrics({ deleted: 2, failed: 1 }), buildJobMetrics(3, 1), buildOutcomeMetrics({ created: 4 })]))
+      .toEqual({ processed: 11, created: 4, updated: 3, skipped: 1, failed: 1, deleted: 2 });
+  });
+  it('reads stored six-counter metrics, and an older three-counter row with the new outcomes as 0', () => {
+    expect(jobRunMetrics('alerts_retention_cleanup', { metrics: buildOutcomeMetrics({ deleted: 9 }) }))
+      .toEqual({ processed: 9, created: 0, updated: 0, skipped: 0, failed: 0, deleted: 9 });
+    expect(jobRunMetrics('alerts_retention_cleanup', { metrics: { processed: 4, updated: 4, skipped: 0 } }))
+      .toEqual(m(4, 4, 0));
+    // processed must equal the sum of all five outcomes.
+    expect(jobRunMetrics('alerts_retention_cleanup', { metrics: { processed: 4, updated: 0, skipped: 0, deleted: 3 } })).toBeNull();
+    expect(jobRunMetrics('alerts_retention_cleanup', { metrics: { processed: 4, updated: 0, skipped: 0, deleted: 'x' } })).toBeNull();
+  });
+  it('a completed run whose stored metrics count failed records is a Warning', () => {
+    const details = { metrics: buildOutcomeMetrics({ deleted: 3, failed: 1 }) };
+    expect(classifyJobRun('alerts_retention_cleanup', 'completed', details)).toEqual({ result: 'warning', issues: ['failed_records'] });
+    expect(classifyJobRun('alerts_retention_cleanup', 'completed', { metrics: buildOutcomeMetrics({ deleted: 3 }) }).result).toBe('success');
+  });
+});
+
 describe('job processing metrics (#3009)', () => {
   it('derives processed from updated + skipped, so the invariant always holds', () => {
-    expect(buildJobMetrics(3, 2)).toEqual({ processed: 5, updated: 3, skipped: 2 });
-    expect(buildJobMetrics(0)).toEqual({ processed: 0, updated: 0, skipped: 0 });
-    expect(buildJobMetrics(4)).toEqual({ processed: 4, updated: 4, skipped: 0 });
-    expect(buildJobMetrics(0, 6)).toEqual({ processed: 6, updated: 0, skipped: 6 });
+    expect(buildJobMetrics(3, 2)).toEqual(m(5, 3, 2));
+    expect(buildJobMetrics(0)).toEqual(m(0, 0, 0));
+    expect(buildJobMetrics(4)).toEqual(m(4, 4, 0));
+    expect(buildJobMetrics(0, 6)).toEqual(m(6, 0, 6));
   });
   it('aggregates the categories of one job', () => {
     expect(sumJobMetrics([buildJobMetrics(2, 1), buildJobMetrics(3), buildJobMetrics(0, 4)]))
-      .toEqual({ processed: 10, updated: 5, skipped: 5 });
+      .toEqual(m(10, 5, 5));
   });
   it('reads the metrics a job stored, and rejects ones that break the invariant', () => {
     expect(jobRunMetrics('promotion_lifecycle', { expired: 1, metrics: { processed: 5, updated: 1, skipped: 4 } }))
-      .toEqual({ processed: 5, updated: 1, skipped: 4 });
+      .toEqual(m(5, 1, 4));
     expect(jobRunMetrics('promotion_lifecycle', { metrics: { processed: 5, updated: 1, skipped: 1 } })).toBeNull();
   });
   it('derives the two nightly logs from their own counters and never estimates', () => {
     expect(jobRunMetrics('billing_run', { processed: 10, succeeded: 6, failed: 2, waived: 1 }))
-      .toEqual({ processed: 10, updated: 7, skipped: 3 });
+      .toEqual(m(10, 7, 3));
     expect(jobRunMetrics('recurring_bookings', { processed: 8, created: 5, skipped: 2, failed: 1 }))
-      .toEqual({ processed: 8, updated: 5, skipped: 3 });
+      .toEqual(m(8, 5, 3));
     // #3597: a run that stored `skipped` counts every status transition as updated.
     expect(jobRunMetrics('billing_run', { processed: 10, succeeded: 1, failed: 2, waived: 0, skipped: 3 }))
-      .toEqual({ processed: 10, updated: 7, skipped: 3 });
+      .toEqual(m(10, 7, 3));
     expect(jobRunMetrics('billing_run', { processed: 2, succeeded: 0, waived: 0, skipped: 5 })).toBeNull();
     expect(jobRunMetrics('billing_run', { processed: 2, succeeded: 5, waived: 0 })).toBeNull();
     expect(jobRunMetrics('promotion_lifecycle', { expired: 2 })).toBeNull();
@@ -97,6 +129,6 @@ describe('job processing metrics (#3009)', () => {
       started_at: '2026-10-24 10:00:00', finished_at: '2026-10-24 10:00:05', http_status: 200,
       error_summary: null, details: JSON.stringify({ cancelled: 1, metrics: buildJobMetrics(1, 2) }),
     });
-    expect(run.metrics).toEqual({ processed: 3, updated: 1, skipped: 2 });
+    expect(run.metrics).toEqual(m(3, 1, 2));
   });
 });

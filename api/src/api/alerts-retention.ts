@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { db } from '../infra/db';
 import { JobReport, finishJobRun, startJobRun } from '../infra/job-run-log';
-import { buildJobMetrics } from '../domain/jobRuns';
+import { buildOutcomeMetrics } from '../domain/jobRuns';
 import { jobRunOptionsFromHeaders, type JobRunOptions } from '../domain/jobDiagnostics';
 import {
   ALERT_RETENTION_BATCH_SIZE,
@@ -48,8 +48,26 @@ export interface AlertsRetentionResult {
   skip_notices_deleted: number;
 }
 
+/**
+ * #3804: the run's standard metrics, with the Alert as the unit. Every alert the run
+ * selects is deleted, so `deleted` is the only outcome an alert can have here: a batch
+ * statement that fails deletes none of its rows and cannot name them, so it is the run's
+ * error (a `failed` run), never an alert counted as `failed`. Skip notices are not alerts
+ * and are not counted.
+ */
+export function alertsRetentionMetrics(alertsDeleted: number) {
+  return buildOutcomeMetrics({ deleted: alertsDeleted });
+}
+
+/** The alerts deleted so far by a run, readable after it throws. */
+export interface AlertsRetentionProgress {
+  alertsDeleted: number;
+}
+
 /** Deletes every expired alert in batches and the past skip-dedupe rows; answers the counts. */
-export async function cleanupExpiredAlerts(): Promise<AlertsRetentionResult> {
+export async function cleanupExpiredAlerts(
+  progress: AlertsRetentionProgress = { alertsDeleted: 0 },
+): Promise<AlertsRetentionResult> {
   // One cutoff for the whole run, from the database clock (UTC).
   const { rows } = await db.query<{ cutoff: Date }>(`SELECT ${ALERT_RETENTION_CUTOFF_SQL} AS cutoff`);
   const cutoff = rows[0].cutoff;
@@ -60,6 +78,7 @@ export async function cleanupExpiredAlerts(): Promise<AlertsRetentionResult> {
     const { rowCount } = await db.query(DELETE_EXPIRED_ALERTS_SQL, [cutoff]);
     if (rowCount > 0) batches += 1;
     alertsDeleted += rowCount;
+    progress.alertsDeleted = alertsDeleted;
     if (rowCount < ALERT_RETENTION_BATCH_SIZE) break;
   }
 
@@ -90,15 +109,21 @@ alertsRetentionRouter.post('/run', async (req: Request, res: Response) => {
   if (options.mode) return diagnosticRun(req, res, options);
 
   const jobRunId = await startJobRun('alerts_retention_cleanup');
+  const progress: AlertsRetentionProgress = { alertsDeleted: 0 };
   try {
-    const result = await cleanupExpiredAlerts();
-    const metrics = buildJobMetrics(result.alerts_deleted);
+    const result = await cleanupExpiredAlerts(progress);
+    const metrics = alertsRetentionMetrics(result.alerts_deleted);
     req.log.info(result, 'alerts retention cleanup: expired alerts deleted');
     await finishJobRun(jobRunId, 'completed', { httpStatus: 200, details: { ...result, metrics } });
     res.json(result);
   } catch (err) {
-    await finishJobRun(jobRunId, 'failed', { httpStatus: 500, error: err });
-    req.log.error({ err: (err as Error).message }, 'alerts retention cleanup failed');
+    // The batches committed before the failure stay deleted: the failed run says how many.
+    await finishJobRun(jobRunId, 'failed', {
+      httpStatus: 500,
+      error: err,
+      details: { alerts_deleted: progress.alertsDeleted, metrics: alertsRetentionMetrics(progress.alertsDeleted) },
+    });
+    req.log.error({ err: (err as Error).message, alerts_deleted: progress.alertsDeleted }, 'alerts retention cleanup failed');
     res.status(500).json({ error: 'Internal server error' });
   }
 });
@@ -147,13 +172,13 @@ async function diagnosticRun(req: Request, res: Response, options: JobRunOptions
   const sandbox = options.mode === 'sandbox';
   const jobRunId = await startJobRun('alerts_retention_cleanup', options);
   const report = new JobReport(jobRunId);
+  let alertsDeleted = 0;
   try {
     const { rows: cutoffRows } = await db.query<{ cutoff: Date }>(`SELECT ${ALERT_RETENTION_CUTOFF_SQL} AS cutoff`);
     const cutoff = cutoffRows[0].cutoff;
     const scope = options.gymId ? 'AND mn.gym_id = ?' : '';
     const scopeParams = options.gymId ? [options.gymId] : [];
 
-    let alertsDeleted = 0;
     let batches = 0;
     let lastId = 0;
     for (;;) {
@@ -255,13 +280,17 @@ async function diagnosticRun(req: Request, res: Response, options: JobRunOptions
       batches,
       skip_notices_deleted: notices.length,
     };
-    const metrics = buildJobMetrics(alertsDeleted);
+    const metrics = alertsRetentionMetrics(alertsDeleted);
     await finishJobRun(jobRunId, 'completed', { httpStatus: 200, details: { ...result, metrics } });
     req.log.info({ ...result, mode: options.mode, gym: options.gymId }, 'alerts retention diagnostic run');
     res.json({ ...result, mode: options.mode });
   } catch (err) {
     await report.flush();
-    await finishJobRun(jobRunId, 'failed', { httpStatus: 500, error: err });
+    await finishJobRun(jobRunId, 'failed', {
+      httpStatus: 500,
+      error: err,
+      details: { alerts_deleted: alertsDeleted, metrics: alertsRetentionMetrics(alertsDeleted) },
+    });
     req.log.error({ err: (err as Error).message }, 'alerts retention diagnostic run failed');
     res.status(500).json({ error: 'Internal server error' });
   }

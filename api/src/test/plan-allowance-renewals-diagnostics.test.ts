@@ -110,7 +110,7 @@ describe('Plan Allowance Renewals diagnostics (#3808 stage 4)', () => {
     expect(res.status).toBe(200);
     const latest = res.body.latest_run;
     expect(latest).toMatchObject({ mode: 'sandbox', gym_scope: { id: gymA }, report_available: true });
-    expect(latest.metrics).toEqual({ processed: 1, updated: 1, skipped: 0 });
+    expect(latest.metrics).toEqual({ processed: 1, created: 0, updated: 1, skipped: 0, failed: 0, deleted: 0 });
 
     expect(await renewalCount(lineA.lineId)).toBe(0);
     expect(await renewalCount(lineB.lineId)).toBe(0);
@@ -139,7 +139,7 @@ describe('Plan Allowance Renewals diagnostics (#3808 stage 4)', () => {
     expect(rep.body.rows[0].internal_message).toMatch(/^Added 2 session/);
 
     const again = await run({ mode: 'debug', gym_id: gymA });
-    expect(again.body.latest_run.metrics).toEqual({ processed: 1, updated: 0, skipped: 1 });
+    expect(again.body.latest_run.metrics).toEqual({ processed: 1, created: 0, updated: 0, skipped: 1, failed: 0, deleted: 0 });
     const rep2 = await report(again.body.latest_run.id);
     expect(rep2.body.rows[0]).toMatchObject({ process_status: 'skipped', amount: null });
     expect(rep2.body.rows[0].internal_message).toMatch(/^Nothing owed: last renewal/);
