@@ -4,12 +4,12 @@ import { syncPlanSnapshot } from './plan-snapshot-sync';
 import {
   lockAssignmentRecord, moveCheckoutAssignments, openAssignmentOnSet, writeAssignmentPurchasedAt,
 } from './plan-assignment-sync';
-import { primaryPlanSnapshotId } from './plan-snapshot-lines';
+import { primaryPlanSnapshotId, primaryPlanSnapshotSql } from './plan-snapshot-lines';
 import { SYSTEM_ACTOR } from '../domain/auditActor';
 import { supersedeApplications } from './one-active-plan';
 import { CANCELS_AT_PERIOD_END_STATUS, cancellationStatusFor } from '../domain/assignmentStatus';
 import { linkCancellingPlan } from './entitlement-plan-links';
-import { assignmentOfLegacyIdSql, productSetLegacyAssignmentIdSql, productSetOwnPrimaryAssignmentSql } from '../domain/planAssignments';
+import { assignmentOfLegacyIdSql, productSetOwnPrimaryAssignmentSql } from '../domain/planAssignments';
 import { writeAssignmentLifecycle } from './assignment-lifecycle-writer';
 
 /**
@@ -180,9 +180,15 @@ async function projectVersionAssignment(
   let previousPlanId: number | null = null;
   if (previousUmId == null && set.previous_product_set_id != null) {
     // #2125 M6b-43: the predecessor's link is read off its anchor, as the set's own is (SET_SELECT).
+    // #4471 stage 12: the version's first plan continues the predecessor's first plan, so the
+    // assignment read is the one that plan's own snapshot names (`primaryPlanSnapshotSql()`), never a
+    // primary-assignment reader; a further plan of either version is moved by `moveCheckoutAssignments()`
+    // or kept by its own link.
     const { rows: prev } = await tx.query<{ user_membership_id: number | null }>(
-      `SELECT ${productSetLegacyAssignmentIdSql('prev')} AS user_membership_id
-         FROM product_sets prev WHERE prev.id = ? AND prev.gym_id = ?`,
+      `SELECT fp.anchor_plan_snapshot_id AS user_membership_id
+         FROM product_sets prev
+         JOIN plan_snapshots fp ON fp.id = ${primaryPlanSnapshotSql('prev.id', 'prev.gym_id')}
+        WHERE prev.id = ? AND prev.gym_id = ?`,
       [set.previous_product_set_id, gymId]);
     previousUmId = prev[0]?.user_membership_id != null ? Number(prev[0].user_membership_id) : null;
   }

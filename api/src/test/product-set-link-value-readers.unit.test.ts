@@ -85,14 +85,13 @@ describe('a Product Set link value is read through its anchor (#2125 M6b-42)', (
 
   // #4471 stage 11 — the production readers of one assignment per Product Set (the set's first plan's) are
   // pinned, and the list may only shrink: the snapshot sync, *My Plans*, the beneficiaries of an
-  // assignment and the bridge's first-plan check read each plan's own snapshot since this stage. The
-  // later stages of #4471 retire the rest and then both helpers.
+  // assignment and the bridge's first-plan check read each plan's own snapshot since this stage, and
+  // the Promotion's edited assignment and the projection's predecessor since stage 12. The later
+  // stages of #4471 retire the rest and then both helpers.
   it('only the pinned files read one assignment per Product Set (#4471 stage 11)', () => {
     const PINNED = [
       'api/assignment-config.ts',
       'api/member-membership-configuration.ts',
-      'api/membership-promotions.ts',
-      'api/product-set-projection.ts',
       'domain/planAssignments.ts',
     ];
     const found = sourceFiles(API_SRC)
