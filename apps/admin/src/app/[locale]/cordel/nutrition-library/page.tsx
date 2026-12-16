@@ -27,7 +27,10 @@ import {
   emptyNutritionItemForm,
   toNutritionItemFormValues,
   trimmedDescriptionTranslations,
+  displayValue,
+  formatTimestamp,
 } from '@/components/nutritionLibrary/nutritionItemProfile';
+import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { primaryBtnStyle, primaryBtnSmall } from '@/components/ui';
 import {
   nutritionCardStyle as cardStyle,
@@ -125,7 +128,8 @@ export default function CordelNutritionLibraryPage() {
   // #3697: the clicked header's column, sorted by the API.
   const [sort, setSort] = useState<ListSort<NutritionLibrarySortKey>>(DEFAULT_NUTRITION_LIBRARY_SORT);
   const toggleSort = (key: string) => setSort((current) => nextSort(current, key as NutritionLibrarySortKey));
-  const [showDeleted, setShowDeleted] = useState(false);
+  // #4490: Created At is shown in the gym's date and time format.
+  const gymFmt = useGymFormatSettings();
 
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
@@ -179,7 +183,7 @@ export default function CordelNutritionLibraryPage() {
       if (search) params.set('search', search);
       for (const c of categoryFilter) params.append('category_id', c);
       for (const q of qualityFilter) params.append('quality_id', q);
-      params.set('status', showDeleted ? 'deleted' : 'active');
+      params.set('status', 'active');
       params.set('limit', 'all');
       appendListSortParams(params, sort);
       const [data, categoriesData, qualitiesData, localesData] = await Promise.all([
@@ -196,7 +200,7 @@ export default function CordelNutritionLibraryPage() {
       setAllQualities(qualitiesData);
       setTranslatableLocales(localesData.translatable);
     } catch { /* ignore */ } finally { setLoading(false); }
-  }, [apiFetch, search, categoryFilter, qualityFilter, showDeleted, sort]);
+  }, [apiFetch, search, categoryFilter, qualityFilter, sort]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -502,6 +506,7 @@ export default function CordelNutritionLibraryPage() {
       ) },
     {
       header: t('label_categories'),
+      sortKey: 'categories',
       mobile: 'secondary',
       render: (item) => (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
@@ -511,6 +516,7 @@ export default function CordelNutritionLibraryPage() {
     },
     {
       header: t('col_qualities'),
+      sortKey: 'qualities',
       mobile: 'secondary',
       render: (item) => item.qualities.length > 0 ? (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
@@ -518,7 +524,10 @@ export default function CordelNutritionLibraryPage() {
         </div>
       ) : <span style={{ color: 'var(--gd-text-muted, #9ca3af)', fontSize: 13 }}>—</span>,
     },
-    { header: t('col_status'), width: 100, mobile: 'keep', render: (item) => <StatusBadge status={item.status} label={item.status === 'deleted' ? t('status_deleted') : t('status_active')} /> },
+    { header: t('col_status'), sortKey: 'status', width: 100, mobile: 'keep', render: (item) => <StatusBadge status={item.status} label={item.status === 'deleted' ? t('status_deleted') : t('status_active')} /> },
+    // #4490: who created the food and when, right after Status.
+    { header: t('created_by'), sortKey: 'created_by', width: 140, mobile: 'secondary', render: (item) => displayValue(item.created_by) },
+    { header: t('created_at'), sortKey: 'created_at', width: 160, mobile: 'secondary', render: (item) => formatTimestamp(item.created_at, gymFmt) },
     {
       header: '', width: 40, mobile: 'actions',
       // #799 §8: Details is the read-only modal (audit information), Edit the form.
@@ -589,10 +598,6 @@ export default function CordelNutritionLibraryPage() {
           selected={qualityFilter}
           onChange={setQualityFilter}
         />
-        <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 14, cursor: 'pointer' }}>
-          <input type="checkbox" checked={showDeleted} onChange={(e) => setShowDeleted(e.target.checked)} />
-          {t('show_deleted')}
-        </label>
         {activeFilterCount > 0 && (
           <button onClick={clearFilters} style={{ ...secondaryBtnStyle, padding: '8px 14px' }}>{t('clear_filters')}</button>
         )}
@@ -608,6 +613,8 @@ export default function CordelNutritionLibraryPage() {
         columns={columns}
         sort={sort}
         onSort={toggleSort}
+        // #4490: the header band sits on the page, off the rows' surface, as Promotions' does.
+        transparentHeader
         rows={items}
         rowKey={(item) => item.id}
         loading={loading}
