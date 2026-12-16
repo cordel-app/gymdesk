@@ -994,7 +994,12 @@ export async function cancelProductPurchase(
  */
 export async function cancelAbandonedPurchases(
   conn: Pick<typeof db, 'query'> = db,
-  opts: { gymId?: string | null; onCancelled?: (p: AbandonedPurchaseRow) => void | Promise<void> } = {},
+  opts: {
+    gymId?: string | null;
+    onCancelled?: (p: AbandonedPurchaseRow) => void | Promise<void>;
+    /** #4523: one selected and left alone, because something moved it off pending in between. */
+    onSkipped?: (p: AbandonedPurchaseRow) => void | Promise<void>;
+  } = {},
 ): Promise<number> {
   const abandoned = await selectAbandonedPurchases(conn, { gymId: opts.gymId ?? null });
   let cancelled = 0;
@@ -1004,6 +1009,7 @@ export async function cancelAbandonedPurchases(
     const n = conn === db ? await db.transaction((tx) => move(tx)) : await move(conn);
     cancelled += n;
     if (n > 0 && opts.onCancelled) await opts.onCancelled(a);
+    if (n === 0 && opts.onSkipped) await opts.onSkipped(a);
   }
   return cancelled;
 }

@@ -171,7 +171,9 @@ jobs:
             exit 1
           fi
 
-          if ! expired="$(printf '%s' "$body" | jq -er '.expired | numbers')"; then
+          # #4523: the total is `Payment Requests expired`; `.expired` is read only while an API
+          # from before the rename is still deployed.
+          if ! expired="$(printf '%s' "$body" | jq -er '(.["Payment Requests expired"] // .expired) | numbers')"; then
             echo "::error title=Billing cleanup answered an unreadable body::POST /billing/cleanup returned 2xx but carried no expired counter. The body is in the step log."
             exit 1
           fi
@@ -209,6 +211,7 @@ jobs:
           fi
 
           echo "expired=$expired promotion(s) past their end date."
+          echo "reactivated=$(printf '%s' "$body" | jq -r '.reactivated // 0') expired promotion(s) whose end date is later than today."
 
       - name: POST /assignment-lifecycle/run
         # #2659 stage 2: a plan cancelled at its period end becomes `cancelled`

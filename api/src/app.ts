@@ -143,6 +143,7 @@ import { promotionLifecycleRouter } from './api/promotion-lifecycle';
 import { planAllowanceRenewalsRouter } from './api/plan-allowance-renewals';
 import { assignmentLifecycleRouter } from './api/assignment-lifecycle';
 import { alertsRetentionRouter } from './api/alerts-retention';
+import { paymentTransactionReconcileRouter } from './api/payment-transaction-reconcile';
 import { calendarEventCleanupRouter } from './api/calendar-event-cleanup';
 import { bookingRemindersRouter } from './api/booking-reminders';
 import { healthRouter } from './api/health';
@@ -303,6 +304,7 @@ app.use('/plan-allowance-renewals', internalRunLimiter as any, planAllowanceRene
 // workflow (shares its secret).
 app.use('/assignment-lifecycle', internalRunLimiter as any, assignmentLifecycleRouter);
 app.use('/alerts-retention', internalRunLimiter as any, alertsRetentionRouter);
+app.use('/payment-transactions', internalRunLimiter as any, paymentTransactionReconcileRouter);
 // #4498: consolidates ended events' execution status and purges events older than two years.
 app.use('/calendar-event-cleanup', internalRunLimiter as any, calendarEventCleanupRouter);
 

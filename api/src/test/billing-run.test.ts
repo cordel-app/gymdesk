@@ -457,8 +457,8 @@ describe('POST /billing/cleanup', () => {
   it('returns 200 with expired count', async () => {
     const res = await request.post('/billing/cleanup').set('x-internal-secret', SECRET);
     expect(res.status).toBe(200);
-    expect(typeof res.body.expired).toBe('number');
-    expect(res.body.expired).toBeGreaterThanOrEqual(0);
+    expect(typeof res.body['Payment Requests expired']).toBe('number');
+    expect(res.body['Payment Requests expired']).toBeGreaterThanOrEqual(0);
   });
 
   it('marks expired pending payment_requests as expired', async () => {
@@ -471,7 +471,7 @@ describe('POST /billing/cleanup', () => {
 
     const res = await request.post('/billing/cleanup').set('x-internal-secret', SECRET);
     expect(res.status).toBe(200);
-    expect(res.body.expired).toBeGreaterThanOrEqual(1);
+    expect(res.body['Payment Requests expired']).toBeGreaterThanOrEqual(1);
 
     const { rows } = await db.query<{ status: string }>(
       `SELECT status FROM payment_requests
@@ -583,9 +583,9 @@ describe('POST /billing/cleanup', () => {
 
     const res = await request.post('/billing/cleanup').set('x-internal-secret', SECRET);
     expect(res.status).toBe(200);
-    expect(res.body.expired_unopened).toBeGreaterThanOrEqual(1);
-    expect(res.body.expired_abandoned).toBeGreaterThanOrEqual(1);
-    expect(res.body.expired).toBe(res.body.expired_unopened + res.body.expired_abandoned);
+    expect(res.body['Payment Requests expired unopened']).toBeGreaterThanOrEqual(1);
+    expect(res.body['Payment Requests expired abandoned']).toBeGreaterThanOrEqual(1);
+    expect(res.body['Payment Requests expired']).toBe(res.body['Payment Requests expired unopened'] + res.body['Payment Requests expired abandoned']);
 
     expect(await statusOf(stillPending)).toBe('pending');
   });
