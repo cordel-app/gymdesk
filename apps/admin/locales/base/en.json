@@ -5049,7 +5049,6 @@
   },
   "nutrition_library": {
     "details_slug": "Slug",
-    "show_deleted": "Show deleted",
     "delete": "Delete",
     "delete_confirm": "Delete \"{name}\"? This cannot be undone.",
     "item_created": "Item created",

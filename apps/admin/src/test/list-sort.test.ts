@@ -21,7 +21,7 @@ import {
   DEFAULT_NUTRITION_LIBRARY_SORT, NUTRITION_LIBRARY_SORT_KEYS,
 } from '../components/nutritionLibrary/nutritionLibrarySort';
 import { DEFAULT_BASE_MEAL_SORT, baseMealColumnSortKey } from '../app/[locale]/cordel/base-meals/baseMealList';
-import { BASE_MEAL_SORT, NUTRITION_LIBRARY_SORT } from '../../../../api/src/domain/nutritionLibrarySort';
+import { BASE_MEAL_SORT, BASE_NUTRITION_LIBRARY_SORT, NUTRITION_LIBRARY_SORT } from '../../../../api/src/domain/nutritionLibrarySort';
 import {
   DEFAULT_EXERCISE_SORT, exerciseColumnSortKey, exerciseListQuery, exerciseSortKeys,
 } from '../components/exercises/exerciseListSort';
@@ -129,6 +129,8 @@ describe('Nutrition Library and Base Meal headers (#3697 stage 4)', () => {
   it('sorts the Nutrition Library by the keys the API sorts by', () => {
     expect([...NUTRITION_LIBRARY_SORT_KEYS].sort()).toEqual(Object.keys(NUTRITION_LIBRARY_SORT.columns).sort());
     expect(DEFAULT_NUTRITION_LIBRARY_SORT.key).toBe(NUTRITION_LIBRARY_SORT.defaultKey);
+    expect([...NUTRITION_LIBRARY_SORT_KEYS].sort()).toEqual(Object.keys(BASE_NUTRITION_LIBRARY_SORT.columns).sort());
+    expect(DEFAULT_NUTRITION_LIBRARY_SORT.key).toBe(BASE_NUTRITION_LIBRARY_SORT.defaultKey);
   });
 
   it('sorts every titled Base Meal column and opens in the meal order', () => {

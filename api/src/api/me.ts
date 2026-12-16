@@ -82,6 +82,7 @@ import { createSoloFamily } from './family-membership';
 import { cancelGroupPartners, cancelPartnerBookings, membersShareCoverage } from './duo-booking';
 import { FAMILY_GROUP_MESSAGES, isFamilyGroupService, judgeFamilyParticipants, parseBookerAttends } from '../domain/familyGroupBooking';
 import { loadServiceCapacityViews } from './service-capacity';
+import { isAnyServiceFull } from '../domain/serviceCapacity';
 import { planDescriptionSql, planNameSql } from '../domain/planDisplayName';
 import { ACTIVE_REMINDER_ONLY_SQL } from '../domain/bookingReminders';
 import { notificationCategory } from '../domain/notificationCategory';
@@ -253,14 +254,20 @@ export function computeCalendarEventStatus(
  * `dbStatus` gates on the same condition bookMemberOnSession enforces
  * (only `scheduled` rows accept new bookings) so this never reports a
  * bookable state the booking endpoint would actually reject.
+ *
+ * #4494: an occurrence offering Professional Services is `full` as soon as any
+ * offered service is at its own capacity (`isAnyServiceFull()`), the rule the
+ * Admin Calendar's Full badge follows too.
  */
 export function computeOccupancyStatus(
   dbStatus: string,
   accessLocked: boolean,
   bookedCount: number,
   capacity: number,
+  services: Array<{ capacity: number; occupied: number }> = [],
 ): CalendarEventOccupancyStatus {
   if (accessLocked || dbStatus !== 'scheduled') return 'unavailable';
+  if (isAnyServiceFull(services)) return 'full';
   const remaining = capacity - bookedCount;
   if (remaining <= 0) return 'full';
   const fewSpotsThreshold = Math.max(1, Math.floor(capacity * 0.2));
@@ -1179,6 +1186,7 @@ meRouter.get('/schedule', requireRole('member'), requireFeatureEnabled('calendar
       const allowsShared = !!Number(r.allows_shared_booking);
       const accessLocked = !!Number(r.access_locked);
       const extraBooked = Math.max(0, booked - cap);
+      const services = eventServices.get(Number(r.id)) ?? [];
 
       let availability_state: string;
       if (accessLocked) {
@@ -1217,12 +1225,12 @@ meRouter.get('/schedule', requireRole('member'), requireFeatureEnabled('calendar
         my_professional_service_id: r.my_professional_service_id != null ? Number(r.my_professional_service_id) : null,
         professional_service: !!Number(r.professional_service),
         // #2500 — each accepted service with its own capacity; the event's total is no substitute.
-        professional_services: eventServices.get(Number(r.id)) ?? [],
+        professional_services: services,
         availability_state,
         // #503 stage 5: unified member read model — additive next to
         // availability_state, which stays as the source of booking-action UI.
         status: computeCalendarEventStatus(r.event_status, r.starts_at, r.ends_at, now),
-        occupancy_status: computeOccupancyStatus(r.event_status, accessLocked, booked, cap),
+        occupancy_status: computeOccupancyStatus(r.event_status, accessLocked, booked, cap, services),
         waitlist_status: r.effective_waitlist_mode,
         waitlist_count: Number(r.waitlist_count),
         // #976: explicit rather than left to the spread, because `null` here
