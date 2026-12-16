@@ -20,7 +20,7 @@ export async function loadFamilyMemberRemoval(
   q: Q, gymId: string, familyId: number, departingMemberId: number,
 ): Promise<RemovalAnalysis> {
   const { rows: planRows } = await q.query<any>(
-    `SELECT s.id AS snapshot_id, COALESCE(s.anchor_plan_snapshot_id, s.id) AS assignment_id,
+    `SELECT s.id AS snapshot_id, COALESCE(s.anchor_plan_snapshot_id, s.id) AS anchor_id,
             ps.id AS product_set_id, ps.owner_member_id, s.membership_plan_id,
             COALESCE(s.plan_name, mp.name) AS name, mp.image_thumbnail_url
        FROM family_members fm
@@ -48,7 +48,7 @@ export async function loadFamilyMemberRemoval(
   const seen = new Set<number>();
   const plans: RemovalPlan[] = [];
   for (const r of planRows) {
-    const assignmentId = Number(r.assignment_id);
+    const assignmentId = Number(r.anchor_id);
     if (seen.has(assignmentId)) continue;
     seen.add(assignmentId);
     plans.push({
@@ -94,7 +94,7 @@ export async function loadFamilyMemberRemoval(
 /** The API's shape of an analysis (snake_case, the fields the Admin's modals draw). */
 export function removalAnalysisJson(a: RemovalAnalysis) {
   const plan = (p: RemovalPlan) => ({
-    assignment_id: p.assignmentId, product_set_id: p.productSetId, membership_plan_id: p.membershipPlanId,
+    plan_assignment_id: p.assignmentId, product_set_id: p.productSetId, membership_plan_id: p.membershipPlanId,
     name: p.name, image_thumbnail_url: p.imageThumbnailUrl, beneficiary_member_ids: [...p.beneficiaryIds],
   });
   const product = (l: RemovalProductLine) => ({
