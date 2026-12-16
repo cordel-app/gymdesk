@@ -139,7 +139,7 @@ export function JobsOverview({ t }: { t: (k: string, v?: any) => string }) {
             return (
               <React.Fragment key={item.job}>
                 <tr
-                  style={jobsRowStyle(expanded)}
+                  style={jobsRowStyle}
                   onClick={onToggle}
                   onKeyDown={onRowKey(onToggle)}
                   tabIndex={0}
