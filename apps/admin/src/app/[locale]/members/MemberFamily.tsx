@@ -14,13 +14,58 @@ import { YesNoToggle } from '@/components/YesNoToggle';
 import { memberImagePreviewSrc } from '@/components/MemberImageField';
 import { SAFE_IMAGE_SRC } from '@/lib/exerciseImageUpload';
 import { overlayStyle, modalStyle } from '@/components/ui';
+import {
+  blockingFromRefusal, removalPlanHref, removalProductHref, removalStep,
+  type RemovalItems, type RemovalPreview, type RemovalStep,
+} from '@/lib/familyMemberRemoval';
 
 interface FamilyMember { member_id: number; name: string; email: string; is_owner: boolean; is_viewer?: boolean;
   image_url?: string | null; image_thumbnail_url?: string | null; modified_at?: string | null }
 interface Family { id: number; name: string; owner_member_id: number | null; members: FamilyMember[] }
 interface Candidate { id: number; name: string }
 
-type Pending = { kind: 'remove'; member: FamilyMember } | null;
+// #4483 stage 3: a Remove opens the dialog its preview decides — blocked, confirm-what-moves or plain.
+type Pending = { kind: 'remove'; member: FamilyMember; step: RemovalStep } | null;
+
+/** The plans and Products a removal dialog lists, each a link to its place with its thumbnail. */
+function RemovalItemList({ items, locale, plansLabel, productsLabel }: {
+  items: RemovalItems; locale: string; plansLabel: string; productsLabel: string;
+}) {
+  const row = (key: string, href: string, name: string, thumb: string | null) => (
+    <li key={key}>
+      <a href={href} style={{ display: 'flex', alignItems: 'center', gap: 8, textDecoration: 'none', color: 'inherit' }}>
+        {thumb && SAFE_IMAGE_SRC.test(thumb) ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={thumb} alt="" width={32} height={32} style={{ width: 32, height: 32, objectFit: 'cover', borderRadius: 6, flexShrink: 0 }} />
+        ) : (
+          <span aria-hidden="true" style={{ width: 32, height: 32, borderRadius: 6, flexShrink: 0, background: 'var(--gd-app-bg, #e5e7eb)' }} />
+        )}
+        <span style={{ textDecoration: 'underline' }}>{name}</span>
+      </a>
+    </li>
+  );
+  const listStyle: React.CSSProperties = { listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 6 };
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 8, maxHeight: '50vh', overflowY: 'auto' }}>
+      {items.plans.length > 0 && (
+        <div>
+          <div style={{ fontWeight: 600, marginBottom: 4 }}>{plansLabel}</div>
+          <ul style={listStyle}>
+            {items.plans.map((p) => row(`p${p.anchor_plan_snapshot_id}`, removalPlanHref(p, locale), p.name, p.image_thumbnail_url))}
+          </ul>
+        </div>
+      )}
+      {items.products.length > 0 && (
+        <div>
+          <div style={{ fontWeight: 600, marginBottom: 4 }}>{productsLabel}</div>
+          <ul style={listStyle}>
+            {items.products.map((l) => row(`l${l.line_id}`, removalProductHref(l, locale), l.name, l.image_thumbnail_url))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
 
 /**
  * #2123 stage 1 — the Member card's **Family** tab. The family is the server's
@@ -73,6 +118,37 @@ export function MemberFamily({ memberId, canWrite }: { memberId: number | string
     } finally {
       setBusy(false);
       setPending(null);
+    }
+  }
+
+  // #4483 stage 3: the preview decides which dialog Remove opens. A failed preview falls back to
+  // the plain question; the server still refuses a blocked removal and the dialog then shows why.
+  async function askRemove(m: FamilyMember) {
+    setBusy(true);
+    setError(null);
+    let preview: RemovalPreview | null = null;
+    try {
+      preview = (await apiFetch<{ removal: RemovalPreview }>(`${base}/members/${m.member_id}/removal`)).removal;
+    } catch { preview = null; }
+    setBusy(false);
+    setPending({ kind: 'remove', member: m, step: removalStep(preview) });
+  }
+
+  async function confirmRemove(m: FamilyMember) {
+    setBusy(true);
+    setError(null);
+    try {
+      await apiFetch(`${base}/members/${m.member_id}`, { method: 'DELETE' });
+      // Re-read: the member on screen may be the one who left (they now own a family of their own).
+      const r = await apiFetch<{ family: Family | null }>(base);
+      setFamily(r.family);
+      setPending(null);
+    } catch (err: any) {
+      const blocking = blockingFromRefusal(err);
+      if (blocking) setPending({ kind: 'remove', member: m, step: { kind: 'blocked', items: blocking } });
+      else { setError(err?.body?.error ?? t('members.family_action_error')); setPending(null); }
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -142,7 +218,7 @@ export function MemberFamily({ memberId, canWrite }: { memberId: number | string
                 {t('members.family_view')}
               </a>
               {canWrite && !alone && (<>
-                <button style={secondaryBtnSmall} disabled={busy} onClick={() => setPending({ kind: 'remove', member: m })}>
+                <button style={secondaryBtnSmall} disabled={busy} onClick={() => askRemove(m)}>
                   {t('members.family_remove')}
                 </button>
               </>)}
@@ -179,20 +255,34 @@ export function MemberFamily({ memberId, canWrite }: { memberId: number | string
           </div>
         </div>
       )}
-      <ConfirmDialog
-        open={pending !== null}
-        message={pending ? t('members.family_confirm_remove', { name: pending.member.name }) : ''}
-        confirmLabel={t('members.family_confirm_action')}
-        cancelLabel={t('members.family_cancel')}
-        busy={busy}
-        onCancel={() => setPending(null)}
-        onConfirm={() => {
-          if (!pending) return;
-          const id = pending.member.member_id;
-          // Re-read: the member on screen may be the one who left (they now own a family of their own).
-          run(async () => { await apiFetch(`${base}/members/${id}`, { method: 'DELETE' }); return apiFetch<{ family: Family | null }>(base); });
-        }}
-      />
+      {pending?.step.kind === 'blocked' ? (
+        <ConfirmDialog
+          open
+          title={t('members.family_remove_blocked_title')}
+          message={t('members.family_remove_blocked', { name: pending.member.name })}
+          details={<RemovalItemList items={pending.step.items} locale={locale}
+            plansLabel={t('members.family_remove_plans')} productsLabel={t('members.family_remove_products')} />}
+          cancelLabel={t('members.family_remove_close')}
+          onCancel={() => setPending(null)}
+        />
+      ) : (
+        <ConfirmDialog
+          open={pending !== null}
+          message={pending ? t('members.family_confirm_remove', { name: pending.member.name }) : ''}
+          details={pending?.step.kind === 'move' ? (
+            <>
+              <p style={{ margin: '8px 0 0' }}>{t('members.family_remove_moving', { name: pending.member.name })}</p>
+              <RemovalItemList items={pending.step.items} locale={locale}
+                plansLabel={t('members.family_remove_plans')} productsLabel={t('members.family_remove_products')} />
+            </>
+          ) : undefined}
+          confirmLabel={t('members.family_confirm_action')}
+          cancelLabel={t('members.family_cancel')}
+          busy={busy}
+          onCancel={() => setPending(null)}
+          onConfirm={() => { if (pending) confirmRemove(pending.member); }}
+        />
+      )}
     </div>
   );
 }
