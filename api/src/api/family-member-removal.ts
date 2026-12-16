@@ -3,6 +3,7 @@ import { entitledAssignmentSql } from '../domain/assignmentStatus';
 import {
   analyseFamilyMemberRemoval, type RemovalAnalysis, type RemovalPlan, type RemovalProductLine,
 } from '../domain/familyMemberRemoval';
+import { analyseFamilyMemberJoin } from '../domain/familyMemberJoin';
 
 type Q = Pick<Tx, 'query'> | typeof db;
 
@@ -19,6 +20,26 @@ type Q = Pick<Tx, 'query'> | typeof db;
 export async function loadFamilyMemberRemoval(
   q: Q, gymId: string, familyId: number, departingMemberId: number,
 ): Promise<RemovalAnalysis> {
+  const items = await loadFamilyItems(q, gymId, familyId);
+  return analyseFamilyMemberRemoval({ departingMemberId, ...items });
+}
+
+/**
+ * #4485 — the same read for a join: the items of `joiningMemberId`'s **current** family (their solo
+ * family, #2670), asked of `domain/familyMemberJoin.ts`: what would block the join and what would
+ * move to the destination family's owner. Nothing is written.
+ */
+export async function loadFamilyMemberJoin(
+  q: Q, gymId: string, currentFamilyId: number, joiningMemberId: number,
+): Promise<RemovalAnalysis> {
+  const items = await loadFamilyItems(q, gymId, currentFamilyId);
+  return analyseFamilyMemberJoin({ joiningMemberId, ...items });
+}
+
+/** The running plans and live standalone recurring lines of the family's Active Product Sets. */
+async function loadFamilyItems(
+  q: Q, gymId: string, familyId: number,
+): Promise<{ plans: RemovalPlan[]; productLines: RemovalProductLine[] }> {
   const { rows: planRows } = await q.query<any>(
     `SELECT s.id AS snapshot_id, COALESCE(s.anchor_plan_snapshot_id, s.id) AS anchor_id,
             ps.id AS product_set_id, ps.owner_member_id, s.membership_plan_id,
@@ -90,7 +111,7 @@ export async function loadFamilyMemberRemoval(
     linkedToProfessionalService: Number(r.linked_ps) === 1,
   }));
 
-  return analyseFamilyMemberRemoval({ departingMemberId, plans, productLines });
+  return { plans, productLines };
 }
 
 /**
