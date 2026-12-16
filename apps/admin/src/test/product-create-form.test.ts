@@ -59,8 +59,8 @@ describe('one form for creating and editing a Product (#2948)', () => {
       notes: 'n', package_information: 'p', validity_days: 60, tax_rate_id: 7,
       mandatory: true, one_time_purchase: true, one_per_member: true,
       online_product: false, mandatory_online: false,
-      // #2662: linked to a Professional Service, so always Family.
-      sharing_type: 'shared',
+      // #3689 / #4493 stage 3: One per Member decides before the sessions type.
+      sharing_type: 'individual',
       professional_service_ids: [3],
     });
     // Professional Services only travel for a Session-type product (#546).
