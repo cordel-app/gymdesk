@@ -4755,6 +4755,7 @@
     "role_nutritionist": "Nutricionista",
     "section_media": "Multimèdia",
     "image_none": "Sense imatge",
+    "image_open": "Obrir la foto a mida completa",
     "image_requirements": "Qualsevol imatge JPEG, PNG, WebP o GIF. El servidor la retalla a un quadrat i la desa com a WebP de 1080 × 1080 amb una miniatura de 256 × 256.",
     "image_staged": "Es pujarà quan es desi l'empleat.",
     "image_upload": "Puja la imatge",

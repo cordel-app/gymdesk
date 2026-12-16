@@ -4741,6 +4741,7 @@
     "role_nutritionist": "Nutritionist",
     "section_media": "Media",
     "image_none": "No image",
+    "image_open": "Open photo at full size",
     "image_requirements": "Any JPEG, PNG, WebP or GIF image. The server crops it to a square and stores it as a 1080 × 1080 WebP with a 256 × 256 thumbnail.",
     "image_staged": "Will be uploaded once the staff member is saved.",
     "image_upload": "Upload image",

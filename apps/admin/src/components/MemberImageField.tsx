@@ -73,7 +73,7 @@ export type MemberImageTarget =
     };
 
 export function MemberImageField({
-  target, disabled, disabledTitle, label, requiresGymStorage = true,
+  target, disabled, disabledTitle, label, requiresGymStorage = true, onOpen,
 }: {
   target: MemberImageTarget;
   disabled?: boolean;
@@ -86,6 +86,12 @@ export function MemberImageField({
   requiresGymStorage?: boolean;
   /** Resolves a key in the `members` namespace (#901). */
   label: (key: string) => string;
+  /**
+   * #4487: when given, the stored image of an `immediate` target opens at full
+   * size (the caller owns the modal, the one its read-only view opens too). The
+   * button's name is `label('image_open')`. A staged file is never opened.
+   */
+  onOpen?: () => void;
 }) {
   const { apiFetch, uploadFetch } = useApiClient();
   const { activeGym } = useGym();
@@ -174,7 +180,12 @@ export function MemberImageField({
 
   return (
     <div>
-      <MemberImagePreview src={previewSrc} emptyLabel={label('image_none')} />
+      <MemberImagePreview
+        src={previewSrc}
+        emptyLabel={label('image_none')}
+        onOpen={target.kind === 'immediate' ? onOpen : undefined}
+        openLabel={target.kind === 'immediate' && onOpen ? label('image_open') : undefined}
+      />
 
       <p style={{ ...formHelpTextStyle, margin: '8px 0 6px' }}>
         {target.kind === 'staged' && target.file ? label('image_staged') : label('image_requirements')}

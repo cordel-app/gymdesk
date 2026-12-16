@@ -48,7 +48,9 @@ function slice(from: string, to: string): string {
 }
 
 /** Everything that renders the expanded (read-only) card. */
-const readOnlySrc = slice('function ReadRow(', 'function renderInlineEditor()');
+// #4487: it ends where the read-only renderers end; the Edit form's own Media
+// control (`renderMedia`, with its upload handlers) follows `applyImageChange`.
+const readOnlySrc = slice('function ReadRow(', 'function applyImageChange(');
 
 describe('Staff: read-only expanded card (#798)', () => {
   describe('expanding and editing are separate interactions', () => {
@@ -145,7 +147,8 @@ describe('Staff: read-only expanded card (#798)', () => {
   describe('sections and field definitions', () => {
     it('declares the field set once and reuses it for both halves', () => {
       expect(pageSrc).toContain("from './staffProfile'");
-      expect(pageSrc).toContain('STAFF_PROFILE_SECTIONS.map((section)');
+      // #4487: the read-only view picks the sections by title, in the Edit form's order.
+      expect(pageSrc).toContain('STAFF_PROFILE_SECTIONS.find((s) => s.titleKey === titleKey)');
       // page.tsx no longer restates the columns the shared module owns.
       expect(pageSrc).toContain('export interface StaffMember extends StaffProfile');
     });

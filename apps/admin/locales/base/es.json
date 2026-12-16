@@ -4728,6 +4728,7 @@
     "role_nutritionist": "Nutricionista",
     "section_media": "Multimedia",
     "image_none": "Sin imagen",
+    "image_open": "Abrir la foto a tamaño completo",
     "image_requirements": "Cualquier imagen JPEG, PNG, WebP o GIF. El servidor la recorta a un cuadrado y la guarda como WebP de 1080 × 1080 con una miniatura de 256 × 256.",
     "image_staged": "Se subirá cuando se guarde el empleado.",
     "image_upload": "Subir imagen",
