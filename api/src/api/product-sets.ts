@@ -1,10 +1,9 @@
-import { writeAssignmentLifecycle } from './assignment-lifecycle-writer';
+import { moveCheckoutAssignments, type CheckoutMover } from './plan-assignment-sync';
 import { db, Tx } from '../infra/db';
 import { restorePendingCancellations } from './plan-pending-cancellation';
 import { restorePendingReactivations } from './plan-pending-reactivation';
 import { restorePendingImmediateCancellations } from './plan-pending-immediate-cancellation';
 import { SYSTEM_ACTOR } from '../domain/auditActor';
-import { productSetLegacyAssignmentIdSql } from '../domain/planAssignments';
 import { syncPlanSnapshot } from './plan-snapshot-sync';
 import { primaryPlanSnapshotId } from './plan-snapshot-lines';
 import { deleteProductSetAndOwnPlanSnapshots, discardDraftSet } from './plan-snapshot-ownership';
@@ -152,7 +151,11 @@ export async function lockSet(tx: Tx, gymId: string, id: number) {
 }
 
 /** `draft → pending_payment` — Save & Pay. The Active version is left exactly as it is. */
-export async function submitForPayment(tx: Tx, gymId: string, id: number, paymentRequestId: number | null = null): Promise<MoveOutcome> {
+export async function submitForPayment(
+  tx: Tx, gymId: string, id: number, paymentRequestId: number | null = null,
+  /** #4471 stage 2: who made the Save & Pay, for the status-change audit of each plan it moves. */
+  who: CheckoutMover = { actor: null },
+): Promise<MoveOutcome> {
   const row = await lockSet(tx, gymId, id);
   if (!row) return { kind: 'not_found' };
   if (row.status !== 'in_cart') return { kind: 'not_allowed', status: row.status };
@@ -173,6 +176,8 @@ export async function submitForPayment(tx: Tx, gymId: string, id: number, paymen
   );
   // #3816 stage 1: an initial event with no attempt yet reads `pending` while its set awaits payment.
   await syncBillingEventStatusesForSets(tx, [id]);
+  // #4471 stage 2: every plan of the cart moves with its checkout (one a commit already moved is left).
+  await moveCheckoutAssignments(tx, gymId, id, { from: ['in_cart'], to: 'pending_payment' }, who);
   await syncPlanSnapshot(tx, gymId, id);
   await touchPurchases(tx, gymId, [row.purchase_id]);
   return { kind: 'ok', productSet: { ...row, status: 'pending_payment' } };
@@ -330,11 +335,8 @@ export async function returnPendingToDraft(tx: Tx, gymId: string, id: number, ac
     `UPDATE product_sets SET status = 'in_cart', payment_request_id = NULL, pending_at = NULL
       WHERE id = ? AND status = 'pending_payment'`, [id]);
   await syncBillingEventStatusesForSets(tx, [id]);
-  const { rows: linked } = await tx.query<{ um_id: number | null }>(
-    `SELECT ${productSetLegacyAssignmentIdSql()} AS um_id FROM product_sets ps WHERE ps.id = ? AND ps.gym_id = ?`, [id, gymId]);
-  if (linked[0]?.um_id != null) {
-    await writeAssignmentLifecycle(tx, gymId, Number(linked[0].um_id), { status: 'in_cart', from: 'pending_payment', actor });
-  }
+  // #4471 stage 2: every plan of the checkout returns to the cart with it.
+  await moveCheckoutAssignments(tx, gymId, id, { from: ['pending_payment'], to: 'in_cart' }, { actor, audit: false });
   await syncPlanSnapshot(tx, gymId, id);
   await touchPurchases(tx, gymId, [row.purchase_id]);
   return { kind: 'cancelled' };

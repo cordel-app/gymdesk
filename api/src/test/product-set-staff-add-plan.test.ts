@@ -101,18 +101,18 @@ describe('staff adds a plan to the in-cart ProductSet (#2966 stage 2)', () => {
     expect(Number(um[0].n)).toBe(0);
   });
 
-  it('removes only an added plan; the first plan is not removable here', async () => {
+  it('removes one plan and keeps the others; the cart\'s only plan is not removable here (#4471 stage 2)', async () => {
     const owner = await member();
     const first = await plan(30);
     const setId = await draft(first, owner);
     const added = await auth(request.post(`/product-sets/${setId}/plans`)).send({ membership_plan_id: await plan(50) });
-    const [firstRow] = await planRows(setId);
-    const refused = await auth(request.delete(`/product-sets/${setId}/plans/${firstRow.id}`));
-    expect(refused.status).toBe(409);
-    expect(refused.body.error).toBe('primary_plan_not_removable');
     expect((await auth(request.delete(`/product-sets/${setId}/plans/${added.body.plan_snapshot_id}`))).status).toBe(200);
     expect(await planRows(setId)).toHaveLength(1);
     expect((await auth(request.delete(`/product-sets/${setId}/plans/${added.body.plan_snapshot_id}`))).status).toBe(404);
+    const [onlyRow] = await planRows(setId);
+    const refused = await auth(request.delete(`/product-sets/${setId}/plans/${onlyRow.id}`));
+    expect(refused.status).toBe(409);
+    expect(refused.body.error).toBe('only_plan_not_removable');
   });
 
   it('validates the plan and the body', async () => {

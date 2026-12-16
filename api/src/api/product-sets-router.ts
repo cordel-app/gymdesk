@@ -1,6 +1,6 @@
 import { localizeCatalogueNames } from './catalogue-names';
 import { namesDirectAdjustment } from '../domain/lineDirectAdjustment';
-import { assignmentOfLegacyIdSql, productSetLegacyAssignmentIdSql } from '../domain/planAssignments';
+import { productSetLegacyAssignmentIdSql } from '../domain/planAssignments';
 import { savedMethodChoiceOfCaller } from './saved-method-payment';
 import { loadPendingInitialPayment } from './pending-initial-payment';
 import { centerAccessWarnings } from './plan-center-access';
@@ -14,7 +14,6 @@ import { ensurePaidEventDocumentsLater } from './paid-event-documents';
 import { familyViewOwnerId, refuseUnlessMayAdd } from './family-add-rights';
 import { recordPaymentAttempt } from './payment-attempt';
 import { db, type Tx } from '../infra/db';
-import { recordStatusChange } from './billing-events';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
 import { resolveRequestActor } from '../domain/auditActor';
@@ -68,7 +67,6 @@ import {
   cancelPendingProductSet, cancelPendingResponse, reconcileSetPayments, returnCancelledCheckoutToCart,
 } from './product-set-cancellation';
 import { logger } from '../lib/logger';
-import { writeAssignmentLifecycle } from './assignment-lifecycle-writer';
 import { loadAppliedPromotionLists } from './member-product-promotions';
 import { withPromotionDescriptions } from './cart-promotion-terms';
 import { purchaseView } from '../domain/purchaseView';
@@ -259,31 +257,6 @@ productSetsRouter.post('/', requireModuleWrite('PAYMENTS'), async (req, res) => 
   res.status(201).json(shape(row));
 });
 
-/** `draft → pending_payment` for the assignment a version projects, audited as
- * every assignment status transition is. A row in any other status is left
- * alone (the assignment-side Save & Pay moves its own row first). */
-async function syncLinkedAssignmentToPendingPayment(
-  tx: Tx, gymId: string, userMembershipId: number, actor: string | null, source: 'admin' | 'member' = 'admin',
-) {
-  // #2125 M6b-48: the assignment's owner is read off its current plan snapshot
-  // (`assignmentOfLegacyIdSql()`), never from `user_memberships`; the move is written on the
-  // anchor (`writeAssignmentLifecycle()`), guarded on `in_cart`, which is what decides whether it
-  // moves and serialises two Save & Pays (it replaces the `FOR UPDATE` read of the legacy row).
-  const { rows } = await tx.query<{ member_id: number }>(
-    `SELECT pa.member_id FROM plan_snapshots pa WHERE pa.gym_id = ? AND ${assignmentOfLegacyIdSql('?', 'pa')}`,
-    [gymId, userMembershipId],
-  );
-  if (!rows[0]) return;
-  const rowCount = await writeAssignmentLifecycle(tx, gymId, userMembershipId, {
-    status: 'pending_payment', from: 'in_cart', actor,
-  });
-  if (rowCount === 0) return;
-  await recordStatusChange(tx, {
-    gymId, userMembershipId, memberId: Number(rows[0].member_id),
-    previousStatus: 'in_cart', newStatus: 'pending_payment', source, actorUserId: null,
-  });
-}
-
 /**
  * `member` (#2496 stage 5): the member's own Save & Pay. Only a Draft is
  * committable from the Members App — a version already awaiting payment has a
@@ -336,14 +309,11 @@ async function saveAndPayHandler(req: any, res: any, opts: { member?: boolean } 
           await linkPurchaseToSet(tx, gymId, p.id, Number(set.id));
         }
       }
-      const out = await submitForPayment(tx, gymId, Number(set.id));
-      // The Admin's Draft assignment is a cache of this version (#1325 PR
-      // 3e-1), so it moves with it: left `draft`, the Member card's plan row
-      // read Draft beside a PS status of Pending Payment.
-      if (out.kind === 'ok' && set.linked_user_membership_id != null) {
-        await syncLinkedAssignmentToPendingPayment(tx, gymId, Number(set.linked_user_membership_id), actorOf(req).name, opts.member ? 'member' : 'admin');
-      }
-      return out;
+      // The Admin's Draft assignments are a cache of this version (#1325 PR 3e-1), so they move with it
+      // (`moveCheckoutAssignments()`, every plan of the cart since #4471 stage 2): left `in_cart`, the
+      // Member card's plan rows read In Cart beside a PS status of Pending Payment.
+      return submitForPayment(tx, gymId, Number(set.id), null,
+        { actor: actorOf(req).name, source: opts.member ? 'member' : 'admin' });
     });
     if (moved.kind === 'amount_changed') return res.status(409).json(amountChangedBody(moved.amount));
     if (moved.kind !== 'ok') return res.status(409).json({ error: moved.kind });

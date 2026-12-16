@@ -315,12 +315,15 @@ describe('user_memberships is being retired (#2125 M6b-3)', () => {
   });
 
   it('M6b-48: the Save & Pay link sync and the Pending Payment cancel read the owner from plan_snapshots', () => {
-    for (const file of ['api/product-sets-router.ts', 'api/product-set-cancellation.ts']) {
-      expect(readFileSync(join(API_SRC, file), 'utf8')).toContain("assignmentOfLegacyIdSql('?', 'pa')");
-      // The dual-write each kept is the one writer's (M6b-51c-3).
+    // #4471 stage 2: both move every plan of the checkout through `moveCheckoutAssignments()`, which
+    // reads each owner off its anchor snapshot and writes through the one lifecycle writer.
+    for (const file of ['api/product-sets.ts', 'api/product-set-cancellation.ts']) {
+      expect(readFileSync(join(API_SRC, file), 'utf8')).toContain('moveCheckoutAssignments(');
       expect(LEGACY_STATEMENTS[file]).toBeUndefined();
-      expect(readFileSync(join(API_SRC, file), 'utf8')).toContain('writeAssignmentLifecycle(');
     }
+    const mover = readFileSync(join(API_SRC, 'api/plan-assignment-sync.ts'), 'utf8');
+    expect(mover).toContain('s.member_id, s.assignment_status AS status');
+    expect(mover).toContain('writeAssignmentLifecycle(exec, gymId, id,');
   });
 
   it('M6b-49: the plans a Product Set carries for entitlement are read from plan_snapshots', () => {

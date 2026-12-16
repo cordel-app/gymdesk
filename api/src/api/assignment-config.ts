@@ -40,10 +40,11 @@ export type AssignmentConfigColumn =
  * names the assignment by its legacy id, read off the anchor snapshot's `anchor_plan_snapshot_id`
  * (the anchor is the lowest snapshot naming that id, so it names exactly it).
  */
+// #4471 stage 2: the set is found by `productSetOfLegacyAssignmentSql()`, so every plan of a cart reads
+// its cart (not only the cart's first plan).
 export const assignmentVersionId = (idExpr: string) =>
   `(SELECT p9.id FROM product_sets p9
-      JOIN plan_snapshots a9 ON a9.id = ${productSetPrimaryAssignmentSql('p9')} AND a9.gym_id = p9.gym_id
-     WHERE a9.anchor_plan_snapshot_id = ${idExpr} ORDER BY p9.id DESC LIMIT 1)`;
+     WHERE ${productSetOfLegacyAssignmentSql(idExpr, 'p9')} ORDER BY p9.id DESC LIMIT 1)`;
 
 /**
  * #2125 stage 15 — the version whose **version-level** lines (recurring Products and services) an
@@ -106,7 +107,7 @@ export const ASSIGNMENT_CONFIG_JOIN = (um = 'um') => `
 export const assignmentConfig = (column: AssignmentConfigColumn, _um = 'um') => `cfg.${column}`;
 
 import { db } from '../infra/db';
-import { assignmentOfAnchorSql, currentAssignmentSnapshotSql, GYM_ASSIGNMENT_ROWS_SQL, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
+import { assignmentOfAnchorSql, currentAssignmentSnapshotSql, GYM_ASSIGNMENT_ROWS_SQL, productSetOfLegacyAssignmentSql, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
 
 const OVERLAID: AssignmentConfigColumn[] = [
   'membership_fee_price', 'base_price', 'discount_reason', 'discount_expires_at',

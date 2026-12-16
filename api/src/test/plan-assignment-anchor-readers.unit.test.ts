@@ -5,7 +5,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { assignmentOfAnchorSql, isCurrentAssignmentSnapshotSql, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
+import { assignmentOfAnchorSql, isCurrentAssignmentSnapshotSql, productSetOfLegacyAssignmentSql, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
 import { assignmentLineVersionId, assignmentVersionId } from '../api/assignment-config';
 
 const API_SRC = join(__dirname, '..');
@@ -53,8 +53,10 @@ describe('a Product Set finds its assignment through the plans it carries (#2125
   it('assignmentVersionId() and assignmentLineVersionId() pick the set by its anchor', () => {
     for (const sql of [assignmentVersionId('?'), assignmentLineVersionId('?')]) {
       expect(sql).not.toMatch(/p9\.user_membership_id/);
-      expect(sql).toContain(productSetPrimaryAssignmentSql('p9'));
       expect(sql).toMatch(/\.anchor_plan_snapshot_id = \?/);
     }
+    // #4471 stage 2: the version is found by the assignment lookup, so every plan of a cart reads its cart.
+    expect(assignmentVersionId('?')).toContain(productSetOfLegacyAssignmentSql('?', 'p9'));
+    expect(assignmentLineVersionId('?')).toContain(productSetPrimaryAssignmentSql('p9'));
   });
 });

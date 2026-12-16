@@ -9,7 +9,7 @@ import { syncDraftAssignment } from './product-set-projection';
 import { addStaffPlanToDraft, isRefusal, lockDraft, removeStaffPlanFromDraft, syncMandatoryQuantities } from './product-set-draft';
 import { cloneConfiguration } from './product-set-bridge';
 import { ownAssignmentPlanSnapshot, ownAssignmentSnapshot, ownPrimaryPlanSnapshot, discardDraftSet } from './plan-snapshot-ownership';
-import { planSnapshotOfAssignment, primaryPlanSnapshotSql } from './plan-snapshot-lines';
+import { planSnapshotOfAssignment, primaryPlanSnapshotId, primaryPlanSnapshotSql } from './plan-snapshot-lines';
 import { linkCancellingPlans } from './entitlement-plan-links';
 import { productSetOfLegacyAssignmentSql, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
 
@@ -181,49 +181,50 @@ export async function addPlanAssignmentToCart(
 }
 
 /**
- * #4434 — discards an In Cart assignment that is a further plan of its cart
- * (`addPlanAssignmentToCart()`): its plan snapshot is taken off the cart (`removeStaffPlanFromDraft()`)
- * and everything else in the cart stays. Answers `false` for an assignment that is not one, which the
- * caller discards with its whole Draft version (`deleteLinkedDraftSet()`) as before.
+ * The Draft version an assignment is linked to, locked, with the plan snapshot of that assignment the
+ * Draft holds (`planSnapshotOfAssignment()`); `null` for a legacy Draft with none. #4471 stage 2: any plan
+ * of a cart is found (`productSetOfLegacyAssignmentSql()`), so a writer handed the assignment edits that
+ * plan's own snapshot, not the cart's first one.
  */
-export async function discardAddedPlanAssignment(tx: Tx, gymId: string, assignmentId: number): Promise<boolean> {
-  const { rows } = await tx.query<{ id: number }>(
-    `SELECT j.product_set_id AS id FROM product_set_plan_snapshots j
-       JOIN product_sets ps ON ps.id = j.product_set_id AND ps.gym_id = ? AND ps.status = 'in_cart'
-      WHERE j.plan_snapshot_id = ? AND j.entitlement_only = 0
-        AND j.id <> (SELECT MIN(pj.id) FROM product_set_plan_snapshots pj
-                      WHERE pj.product_set_id = j.product_set_id AND pj.entitlement_only = 0)`,
-    [gymId, assignmentId]);
-  if (!rows[0]) return false;
-  const locked = await lockDraft(tx, gymId, Number(rows[0].id));
-  if (isRefusal(locked)) return false;
-  const removed = await removeStaffPlanFromDraft(tx, locked, assignmentId);
-  return 'ok' in removed;
-}
-
-/** The Draft version an assignment is linked to, locked; `null` for a legacy Draft with none. */
 export async function linkedDraftSetFor(
   tx: Tx, gymId: string, userMembershipId: number,
-): Promise<{ id: number; owner_member_id: number } | null> {
+): Promise<{ id: number; owner_member_id: number; plan_snapshot_id: number | null } | null> {
   const { rows } = await tx.query<{ id: number; owner_member_id: number }>(
     `SELECT id, owner_member_id FROM product_sets ps
       WHERE gym_id = ? AND ${productSetOfLegacyAssignmentSql('?')} AND status = 'in_cart' FOR UPDATE`,
     [gymId, userMembershipId],
   );
-  return rows[0] ? { id: Number(rows[0].id), owner_member_id: Number(rows[0].owner_member_id) } : null;
+  if (!rows[0]) return null;
+  const id = Number(rows[0].id);
+  return {
+    id, owner_member_id: Number(rows[0].owner_member_id),
+    plan_snapshot_id: await planSnapshotOfAssignment(tx, gymId, id, userMembershipId),
+  };
 }
 
 /**
- * Discarding a Draft assignment takes its version with it: a Draft is a hard
- * delete (#1240), and the version would otherwise sit as the owner's one
- * in-flight version, locking them out of starting another.
+ * Discarding a Draft assignment. #4471 stage 2: every plan of a cart is an assignment of its own, so a
+ * cart that holds further plans keeps them: only this assignment's plan snapshot is taken off it
+ * (`removeStaffPlanFromDraft()`, which re-points the cart at its next plan when this was its first).
+ * The cart's only plan takes its version with it: a Draft is a hard delete (#1240), and the version
+ * would otherwise sit as the owner's one in-flight version, locking them out of starting another.
  */
 export async function deleteLinkedDraftSet(tx: Tx, gymId: string, userMembershipId: number): Promise<void> {
-  const { rows } = await tx.query<{ id: number }>(
-    `SELECT id FROM product_sets ps WHERE gym_id = ? AND ${productSetOfLegacyAssignmentSql('?')} AND status = 'in_cart'`,
-    [gymId, userMembershipId],
-  );
-  for (const r of rows) await discardDraftSet(tx, gymId, Number(r.id));
+  const draft = await linkedDraftSetFor(tx, gymId, userMembershipId);
+  if (!draft) return;
+  const { rows } = await tx.query<{ n: number }>(
+    'SELECT COUNT(*) AS n FROM product_set_plan_snapshots WHERE product_set_id = ? AND entitlement_only = 0', [draft.id]);
+  if (Number(rows[0]?.n ?? 0) > 1 && draft.plan_snapshot_id != null) {
+    const locked = await lockDraft(tx, gymId, draft.id);
+    if (!isRefusal(locked)) {
+      const removed = await removeStaffPlanFromDraft(tx, locked, draft.plan_snapshot_id);
+      if ('ok' in removed) {
+        await syncDraftAssignment(tx, gymId, draft.id);
+        return;
+      }
+    }
+  }
+  await discardDraftSet(tx, gymId, draft.id);
 }
 
 /**
@@ -280,8 +281,11 @@ export async function writeDraftAssignmentDates(tx: Tx, gymId: string, userMembe
 export async function syncDraftSetFromAssignment(tx: Tx, gymId: string, userMembershipId: number): Promise<void> {
   const draft = await linkedDraftSetFor(tx, gymId, userMembershipId);
   if (!draft) return;
-  const snapshotId = await planSnapshotOfAssignment(tx, gymId, draft.id, userMembershipId);
+  const snapshotId = draft.plan_snapshot_id;
   if (snapshotId == null) return;
+  // #4471 stage 2: the version's own dates are its first plan's (`product_sets.starts_at`, which anchors
+  // the chain's schedules); a further plan of the cart keeps its dates on its own snapshot only.
+  if (Number(await primaryPlanSnapshotId(tx, gymId, draft.id)) !== Number(snapshotId)) return;
   const { rows } = await tx.query<any>(
     'SELECT starts_at, ends_at FROM plan_snapshots WHERE id = ? AND gym_id = ?', [snapshotId, gymId]);
   const um = rows[0];
