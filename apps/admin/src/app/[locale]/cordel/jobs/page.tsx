@@ -9,15 +9,20 @@ import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDateTime } from '@/lib/gymFormat';
 import { secondaryBtnSmall } from '@/components/formChrome';
 import { FilterBar, FilterField, filterControlStyle, filterButtonStyle } from '@/components/FilterBar';
-import { listNameBadgeStyle, listNameBadgeAccentStyle } from '@/components/listChrome';
-import { sortableHeaderBandStyle } from '@/components/SortableHeader';
+import { LIST_DIVIDER_COLOR, listNameBadgeStyle } from '@/components/listChrome';
+import { StatusBadge } from '@/components/StatusBadge';
+import {
+  JOBS_ERROR_TEXT, JOBS_MUTED_TEXT, jobsCellStyle, jobsChevronCellStyle, jobsEmptyCellStyle, jobsExpandedBodyStyle,
+  jobsExpandedCellStyle, jobsHeaderCellStyle, jobsHeaderRowStyle, jobsMutedCellStyle, jobsPageButtonStyle,
+  jobsPaginationStyle, jobsRowStyle, jobsTableStyle, onRowKey,
+} from '@/components/jobs/jobsTableChrome';
 import {
   JOB_RUN_JOBS, JOB_RUN_STATUSES, JOB_RUNS_PAGE_SIZE, type JobRun, type JobRunFilters, type JobRunsResponse,
   defaultJobRunFilters, filtersError, formatDuration, jobLabelKey,
-  jobDescriptionKey, updatedItemsLabel, jobRunsQuery, pageCount, resultChipColors, resultLabelKey, statusLabelKey, statusTone,
+  jobDescriptionKey, updatedItemsLabel, jobRunsQuery, pageCount, resultChipColors, resultLabelKey, statusLabelKey,
   JOB_RUN_OPTIONAL_COLUMNS, JOB_RUN_COLUMNS_STORAGE_KEY, type JobRunOptionalColumn,
   fetchAllJobRuns, isNumericJobRunColumn, jobRunColumnLabelKey, jobRunExportRow, jobRunsExportFileName,
-  jobRunsGrid, jobRunsMinWidth, optionalColumnValue, parseStoredJobRunColumns, toggleJobRunColumn,
+  jobRunsMinWidth, optionalColumnValue, parseStoredJobRunColumns, toggleJobRunColumn,
   visibleJobRunColumns, warningKeys,
 } from '@/lib/jobRuns';
 import { buildXlsx, XLSX_MIME } from '@/lib/xlsxWorkbook';
@@ -147,7 +152,7 @@ export default function CordelJobsPage() {
   return (
     <div>
       <h1 style={{ margin: '0 0 6px' }}>{t('title')}</h1>
-      <p style={{ margin: '0 0 16px', color: '#666', maxWidth: 720 }}>{t('intro')}</p>
+      <p style={{ margin: '0 0 16px', color: JOBS_MUTED_TEXT, maxWidth: 720 }}>{t('intro')}</p>
 
       <Tabs tabs={JOBS_PAGE_TABS} active={tab} onChange={setTab} label={(k) => t(k)} ariaLabel={t('title')} />
 
@@ -192,15 +197,14 @@ export default function CordelJobsPage() {
         </button>
         <button type="button" style={filterButtonStyle} onClick={clear}>{t('clear')}</button>
       </FilterBar>
-      <p style={{ margin: '-8px 0 12px', color: '#888', fontSize: 12.5 }}>{t('utc_hint')}</p>
-      {rangeError && <p role="alert" style={{ color: '#b42318' }}>{t('range_invalid')}</p>}
+      <p style={{ margin: '-8px 0 12px', color: JOBS_MUTED_TEXT, fontSize: 12.5 }}>{t('utc_hint')}</p>
+      {rangeError && <p role="alert" style={{ color: JOBS_ERROR_TEXT, fontSize: 14 }}>{t('range_invalid')}</p>}
 
-      {failed && <p role="alert" style={{ color: '#b42318' }}>{t('load_failed')}</p>}
-      {loading && !data && !failed && <p style={{ color: '#888' }}>{t('loading')}</p>}
-      {data && !failed && items.length === 0 && <p style={{ color: '#444' }}>{t('empty')}</p>}
+      {failed && <p role="alert" style={{ color: JOBS_ERROR_TEXT, fontSize: 14 }}>{t('load_failed')}</p>}
+      {loading && !data && !failed && <p style={{ color: JOBS_MUTED_TEXT, fontSize: 14 }}>{t('loading')}</p>}
 
       <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
-        {exportFailed && <span role="alert" style={{ color: '#b42318', fontSize: 13 }}>{t('export_failed')}</span>}
+        {exportFailed && <span role="alert" style={{ color: JOBS_ERROR_TEXT, fontSize: 13 }}>{t('export_failed')}</span>}
         <button
           type="button"
           style={{ ...secondaryBtnSmall, opacity: exporting || !data || total === 0 ? 0.5 : 1 }}
@@ -212,46 +216,55 @@ export default function CordelJobsPage() {
         <ColumnSettings selected={columns} onToggle={toggleColumn} t={t} />
       </div>
 
-      <div style={{ overflowX: 'auto', opacity: loading && data ? 0.6 : 1 }}>
-       <div style={{ minWidth: jobRunsMinWidth(columns) }}>
-        {items.length > 0 && (
-          <div role="row" style={{
-            // #3932: the Nutrition Plan Templates header band over this list's grid.
-            display: 'grid', gridTemplateColumns: jobRunsGrid(columns), gap: 10, padding: '8px 14px',
-            ...sortableHeaderBandStyle,
-          }}>
-            <span>{t('col_job')}</span>
-            <span>{t('col_description')}</span>
-            <span style={{ textAlign: 'right' }}>{t('col_updated')}</span>
-            <span>{t('col_date')}</span>
-            <span>{t('col_duration')}</span>
-            <span style={{ textAlign: 'right' }}>{t('col_status')}</span>
-            {columns.map((c) => (
-              <span key={c} style={isNumericJobRunColumn(c) ? { textAlign: 'right' } : undefined}>{t(jobRunColumnLabelKey(c))}</span>
-            ))}
-          </div>
-        )}
-        {items.map((run) => (
-          <RunCard
-            key={run.id}
-            run={run}
-            expanded={open.has(run.id)}
-            onToggle={() => toggle(run.id)}
-            columns={columns}
-            t={t}
-            started={formatGymDateTime(run.started_at, fmt)}
-          />
-        ))}
-       </div>
-      </div>
+      {data && !failed && (
+        // #4489: the Billing Events table — its surface, header, cells, dividers and expanded row.
+        <div style={{ overflowX: 'auto', opacity: loading ? 0.6 : 1 }}>
+          <table style={{ ...jobsTableStyle, minWidth: jobRunsMinWidth(columns) }}>
+            <thead>
+              <tr style={jobsHeaderRowStyle}>
+                <th style={{ ...jobsHeaderCellStyle, width: 32 }} />
+                <th style={jobsHeaderCellStyle}>{t('col_job')}</th>
+                <th style={jobsHeaderCellStyle}>{t('col_description')}</th>
+                <th style={{ ...jobsHeaderCellStyle, textAlign: 'right' }}>{t('col_updated')}</th>
+                <th style={jobsHeaderCellStyle}>{t('col_date')}</th>
+                <th style={jobsHeaderCellStyle}>{t('col_duration')}</th>
+                <th style={jobsHeaderCellStyle}>{t('col_status')}</th>
+                {columns.map((c) => (
+                  <th key={c} style={{ ...jobsHeaderCellStyle, ...(isNumericJobRunColumn(c) ? { textAlign: 'right' as const } : null) }}>
+                    {t(jobRunColumnLabelKey(c))}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {items.length === 0 && (
+                <tr>
+                  <td colSpan={LOG_FIXED_COLUMNS + columns.length} style={jobsEmptyCellStyle}>{t('empty')}</td>
+                </tr>
+              )}
+              {items.map((run) => (
+                <RunRow
+                  key={run.id}
+                  run={run}
+                  expanded={open.has(run.id)}
+                  onToggle={() => toggle(run.id)}
+                  columns={columns}
+                  t={t}
+                  started={formatGymDateTime(run.started_at, fmt)}
+                />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       {total > JOB_RUNS_PAGE_SIZE && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 14 }}>
-          <button type="button" style={secondaryBtnSmall} disabled={offset === 0 || loading}
-            onClick={() => setOffset(Math.max(0, offset - JOB_RUNS_PAGE_SIZE))}>{t('previous')}</button>
-          <span style={{ color: '#666', fontSize: 13 }}>{t('page_of', { page, pages, total })}</span>
-          <button type="button" style={secondaryBtnSmall} disabled={page >= pages || loading}
-            onClick={() => setOffset(offset + JOB_RUNS_PAGE_SIZE)}>{t('next')}</button>
+        <div style={jobsPaginationStyle}>
+          <button type="button" style={jobsPageButtonStyle(offset === 0 || loading)} disabled={offset === 0 || loading}
+            onClick={() => setOffset(Math.max(0, offset - JOB_RUNS_PAGE_SIZE))}>← {t('previous')}</button>
+          <span>{t('page_of', { page, pages, total })}</span>
+          <button type="button" style={jobsPageButtonStyle(page >= pages || loading)} disabled={page >= pages || loading}
+            onClick={() => setOffset(offset + JOB_RUNS_PAGE_SIZE)}>{t('next')} →</button>
         </div>
       )}
       </>)}
@@ -289,10 +302,10 @@ function ColumnSettings({ selected, onToggle, t }: {
       {show && (
         <div role="group" aria-label={t('columns_optional')} style={{
           position: 'absolute', right: 0, top: 'calc(100% + 4px)', zIndex: 20, minWidth: 220,
-          background: 'var(--gd-card-bg, #fff)', border: '1px solid #ddd', borderRadius: 8,
+          background: 'var(--gd-card-bg, #fff)', border: `1px solid ${LIST_DIVIDER_COLOR}`, borderRadius: 8,
           boxShadow: '0 4px 16px rgba(0,0,0,0.12)', padding: '10px 12px',
         }}>
-          <div style={{ fontSize: 12, fontWeight: 600, color: '#666', marginBottom: 6 }}>{t('columns_optional')}</div>
+          <div style={{ fontSize: 12, fontWeight: 600, color: JOBS_MUTED_TEXT, marginBottom: 6 }}>{t('columns_optional')}</div>
           {JOB_RUN_OPTIONAL_COLUMNS.map((c) => (
             <label key={c} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '3px 0', fontSize: 13.5, cursor: 'pointer' }}>
               <input type="checkbox" checked={selected.includes(c)} onChange={() => onToggle(c)} />
@@ -314,50 +327,55 @@ function optionalCell(run: JobRun, column: JobRunOptionalColumn, t: (k: string) 
   return v === null ? '—' : String(v);
 }
 
-function RunCard({ run, expanded, onToggle, columns, t, started }: {
+/** The chevron and the six default columns of the Log history table. */
+const LOG_FIXED_COLUMNS = 7;
+
+function RunRow({ run, expanded, onToggle, columns, t, started }: {
   run: JobRun; expanded: boolean; onToggle: () => void; columns: JobRunOptionalColumn[];
   t: (k: string, v?: any) => string; started: string;
 }) {
-  const tone = statusTone(run.status);
-  const badge = tone === 'ok' || tone === 'progress' ? listNameBadgeAccentStyle : listNameBadgeStyle;
   const descKey = jobDescriptionKey(run.job);
   const resultKey = resultLabelKey(run.result);
+  const td = jobsCellStyle;
   return (
-    <div style={{ borderBottom: '1px solid #eee' }}>
-      <button
-        type="button"
+    <>
+      <tr
+        style={jobsRowStyle(expanded)}
         onClick={onToggle}
+        onKeyDown={onRowKey(onToggle)}
+        tabIndex={0}
         aria-expanded={expanded}
-        style={{
-          all: 'unset', boxSizing: 'border-box', width: '100%', cursor: 'pointer', display: 'grid',
-          gridTemplateColumns: jobRunsGrid(columns), alignItems: 'center', gap: 10, padding: '8px 14px',
-        }}
       >
-        <span style={{ fontWeight: 600 }}>
-          <span aria-hidden="true">{expanded ? '▾' : '▸'} </span>{t(jobLabelKey(run.job))}
-        </span>
-        <span style={{ color: '#888', fontSize: 12.5 }}>{descKey ? t(descKey) : ''}</span>
-        <span style={{ textAlign: 'right' }}>{updatedItemsLabel(run)}</span>
-        <span style={{ color: '#666', fontSize: 13 }}>{started}</span>
-        <span style={{ color: '#888', fontSize: 13 }}>{formatDuration(run.duration_seconds)}</span>
-        <span style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-          <span style={{ ...badge, ...(tone === 'bad' ? { color: '#b42318' } : null) }}>{t(statusLabelKey(run.status))}</span>
+        <td style={jobsChevronCellStyle} aria-hidden="true">{expanded ? '▾' : '▸'}</td>
+        <td style={{ ...td, fontWeight: 500, whiteSpace: 'nowrap' }}>{t(jobLabelKey(run.job))}</td>
+        <td style={jobsMutedCellStyle}>{descKey ? t(descKey) : ''}</td>
+        <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{updatedItemsLabel(run)}</td>
+        <td style={{ ...td, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{started}</td>
+        <td style={{ ...td, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{formatDuration(run.duration_seconds)}</td>
+        <td style={td}>
+          <StatusBadge status={run.status} label={t(statusLabelKey(run.status))} />
           {resultKey && run.result && (
-            <span style={{ ...listNameBadgeStyle, ...resultChipColors(run.result) }}>{t(resultKey)}</span>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
+              <span style={{ ...listNameBadgeStyle, marginLeft: 0, ...resultChipColors(run.result) }}>{t(resultKey)}</span>
+            </div>
           )}
-        </span>
+        </td>
         {columns.map((c) => (
-          <span key={c} style={{
-            fontSize: 13, color: '#444', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-            ...(isNumericJobRunColumn(c) ? { textAlign: 'right' as const } : null),
-          }} title={optionalCell(run, c, t)}>{optionalCell(run, c, t)}</span>
+          <td key={c} style={{
+            ...td, maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+            ...(isNumericJobRunColumn(c) ? { textAlign: 'right' as const, fontVariantNumeric: 'tabular-nums' } : null),
+          }} title={optionalCell(run, c, t)}>{optionalCell(run, c, t)}</td>
         ))}
-      </button>
+      </tr>
       {expanded && (
-        <div style={{ padding: '0 14px 14px 38px', fontSize: 13.5 }}>
-          <JobRunLog run={run} t={t} started={started} />
-        </div>
+        <tr>
+          <td colSpan={LOG_FIXED_COLUMNS + columns.length} style={jobsExpandedCellStyle}>
+            <div style={jobsExpandedBodyStyle}>
+              <JobRunLog run={run} t={t} started={started} />
+            </div>
+          </td>
+        </tr>
       )}
-    </div>
+    </>
   );
 }
