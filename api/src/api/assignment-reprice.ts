@@ -3,7 +3,7 @@ import { linkedDraftSetFor } from './assignment-draft-set';
 import { syncDraftAssignment } from './product-set-projection';
 import { reconfigureProjected } from './product-set-bridge';
 import { ownPlanSnapshot, ownPrimaryPlanSnapshot, ownAssignmentSnapshot } from './plan-snapshot-ownership';
-import { productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
+import { productSetCarryingAssignmentSql, productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
 import { PlanRepriceBlocker, repriceBlockerOf } from '../domain/planRepriceBlocker';
 import { primaryPlanSnapshotId } from './plan-snapshot-lines';
 import { moveSessionLedger } from './plan-assignment-lifecycle';
@@ -47,10 +47,16 @@ async function latestLinkedStatus(tx: Tx, gymId: string, userMembershipId: numbe
 
 async function writePrice(
   tx: Tx, gymId: string, setId: number, price: number, successor = false,
+  /** #4471 stage 3 — the plan of the version being repriced, when it is not the version's first one. */
+  planSnapshotId?: number,
 ) {
   // M4b-2: the version's primary plan is the one being repriced; the set owns that one and no other.
   let target: number | null;
-  if (successor) {
+  if (planSnapshotId !== undefined) {
+    // #4471 stage 3: a further plan of the set, already owned for this version by `reconfigureProjected()`
+    // (copied with its Promotion snapshots reused and its Session Benefit ledger moved, as below).
+    target = planSnapshotId;
+  } else if (successor) {
     // #3890: a successor version's own snapshot, copied from the running one with its Promotion
     // snapshots reused and its Session Benefit ledger moved onto the copy's lines.
     const shared = await primaryPlanSnapshotId(tx, gymId, setId);
@@ -67,18 +73,30 @@ async function writePrice(
   );
 }
 
+/** #4471 stage 3 — `active` when an Active Product Set carries the assignment on any of its plans. */
+async function activeStatusOfCarriedAssignment(tx: Tx, gymId: string, userMembershipId: number): Promise<string | null> {
+  const { rows } = await tx.query<{ status: string }>(
+    `SELECT status FROM product_sets ps WHERE gym_id = ? AND status = 'active' AND ${productSetCarryingAssignmentSql('?')} LIMIT 1`,
+    [gymId, userMembershipId]);
+  return rows[0]?.status ?? null;
+}
+
 export async function repriceOnVersion(tx: Tx, input: {
   gymId: string; userMembershipId: number; price: number;
   actor: { name: string | null; type?: string | null };
 }): Promise<RepriceOutcome> {
   const { gymId, userMembershipId, price } = input;
-  const status = await latestLinkedStatus(tx, gymId, userMembershipId);
+  const status = await latestLinkedStatus(tx, gymId, userMembershipId)
+    // #4471 stage 3: a further plan of an Active set is repriced through its own assignment too.
+    ?? await activeStatusOfCarriedAssignment(tx, gymId, userMembershipId);
   if (status == null) return { outcome: 'skipped' };
 
   if (status === 'in_cart') {
     const draft = await linkedDraftSetFor(tx, gymId, userMembershipId);
     if (!draft) return { outcome: 'skipped' };
-    await writePrice(tx, gymId, draft.id, price);
+    // #4471 stage 3: the assignment's own plan of the cart, owned before it is written.
+    const own = draft.plan_snapshot_id != null ? await ownPlanSnapshot(tx, gymId, draft.id, draft.plan_snapshot_id) : undefined;
+    await writePrice(tx, gymId, draft.id, price, false, own);
     await syncDraftAssignment(tx, gymId, draft.id, input.actor.name);
     return { outcome: 'updated' };
   }
@@ -86,7 +104,9 @@ export async function repriceOnVersion(tx: Tx, input: {
   if (status === 'active') {
     const out = await reconfigureProjected(tx, {
       gymId, userMembershipId, actor: input.actor,
-      mutate: async (t, d) => { await writePrice(t, gymId, d.id, price, true); return { ok: true as const }; },
+      mutate: async (t, d) => { await writePrice(t, gymId, d.id, price, true, d.plan_snapshot_id); return { ok: true as const }; },
+      ownCopy: { reusePromotions: true },
+      afterCopy: (t, from, to) => moveSessionLedger(t, gymId, from, to),
     });
     if (out.kind === 'ok') return { outcome: 'updated' };
     // A refusal (an unresolved payment locks the edit, a version already in flight, …) leaves the

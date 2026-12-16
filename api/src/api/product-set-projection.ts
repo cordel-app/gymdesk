@@ -138,6 +138,15 @@ async function reusesPredecessorsContract(
   return Number(rows[0]?.n ?? 0) > 0;
 }
 
+/** #4471 stage 3 — whether the assignment is the one the version's first plan snapshot names. */
+async function isFirstPlanAssignment(tx: Tx, gymId: string, productSetId: number, umId: number): Promise<boolean> {
+  const primary = await primaryPlanSnapshotId(tx, gymId, productSetId);
+  if (primary == null) return true;
+  const { rows } = await tx.query<{ anchor: number | null }>(
+    'SELECT anchor_plan_snapshot_id AS anchor FROM plan_snapshots WHERE id = ? AND gym_id = ?', [primary, gymId]);
+  return rows[0]?.anchor == null || Number(rows[0].anchor) === umId;
+}
+
 /** Projects the (just activated) version onto its operational assignment. */
 export async function projectActiveProductSet(
   tx: Tx, gymId: string, productSetId: number, actorArg?: string | null,
@@ -209,7 +218,11 @@ async function projectVersionAssignment(
   if (set.user_membership_id != null || continuedUmId != null) {
     const umId = Number(set.user_membership_id ?? continuedUmId);
     // The end date always moves; a plan that is over keeps its status and its purchase time.
-    await writeAssignmentLifecycle(tx, gymId, umId, { endsAt: { set: dateOnly(set.ends_at) }, actor });
+    // #4471 stage 3: the version's end date is its first plan's; a further plan the version continues
+    // (an edit addressed to it) keeps its own end date.
+    if (await isFirstPlanAssignment(tx, gymId, productSetId, umId)) {
+      await writeAssignmentLifecycle(tx, gymId, umId, { endsAt: { set: dateOnly(set.ends_at) }, actor });
+    }
     await writeAssignmentLifecycle(tx, gymId, umId, {
       status: 'active', actor,
       notFrom: ['active_cancel_at_period_end', 'cancelled', 'expired', 'superseded'],

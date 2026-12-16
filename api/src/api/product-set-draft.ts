@@ -67,6 +67,13 @@ export interface LockedDraft {
    * then the set's own.
    */
   plan_snapshot_id?: number;
+  /**
+   * #4471 stage 3 — `plan_snapshot_id` is the copy `reconfigureProjected()` made of a further plan of an
+   * Active set for the version that edits it: the version's own, and the plan the edit is addressed to,
+   * so the writers edit it although it is inherited (`namedPlanTarget()` refuses an inherited plan a
+   * request names by itself).
+   */
+  plan_snapshot_is_edit_copy?: boolean;
 }
 
 const dateOnly = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10);
@@ -126,9 +133,21 @@ const ITEM_TYPE_EXPR = "COALESCE(gc.type, 'other')";
  */
 export async function namedPlanTarget(tx: Tx, draft: LockedDraft, planSnapshotId: number | undefined)
   : Promise<number | null | DraftRefusal> {
+  const editCopy = planSnapshotId === undefined && draft.plan_snapshot_is_edit_copy === true;
   if (planSnapshotId === undefined) planSnapshotId = draft.plan_snapshot_id;
   if (planSnapshotId === undefined) return null;
   if (!Number.isInteger(planSnapshotId) || planSnapshotId <= 0) return { kind: 'not_found' };
+  if (editCopy) {
+    // #4471 stage 3: the copy made for this edit; only a snapshot still shared is refused.
+    const { rows: own } = await tx.query<{ shared: number }>(
+      `SELECT ${planSnapshotSharedSql('j.plan_snapshot_id', 'j.product_set_id')} AS shared FROM product_set_plan_snapshots j
+        WHERE j.product_set_id = ? AND j.plan_snapshot_id = ? AND j.entitlement_only = 0`, [draft.id, planSnapshotId]);
+    if (!own[0]) return { kind: 'not_found' };
+    if (Number(own[0].shared) === 1) {
+      return { kind: 'conflict', error: 'plan_not_editable', message: 'This plan belongs to a running version; edit it through its assignment.' };
+    }
+    return planSnapshotId;
+  }
   const { rows } = await tx.query<{ id: number; shared: number }>(
     `SELECT s.id, (${planSnapshotSharedSql('s.id', '?')} OR ${planSnapshotInheritedSql('s', 'j.product_set_id')}) AS shared
        FROM product_set_plan_snapshots j JOIN plan_snapshots s ON s.id = j.plan_snapshot_id

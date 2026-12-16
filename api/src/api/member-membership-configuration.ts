@@ -14,7 +14,7 @@ import { ownerInCartSetId, pendingCancellationEndDates } from './plan-pending-ca
 import { CANCELLED_PLAN_SET_SQL } from './cancelled-plan-sets';
 import { MEMBER_MEMBERSHIP_SQL, assignmentRelationship } from '../domain/assignmentRelationship';
 import { primaryPlanSnapshotSql, promotionHolderSql } from './plan-snapshot-lines';
-import { ASSIGNMENT_HISTORY_ROWS_SQL, assignmentOfAnchorSql, productSetLegacyAssignmentIdSql, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
+import { ASSIGNMENT_HISTORY_ROWS_SQL, assignmentOfAnchorSql, editedAssignmentSql, productSetLegacyAssignmentIdSql, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
 import { purchaseView } from '../domain/purchaseView';
 import { visiblePaidCartSql } from '../domain/paidCartVisibility';
 import { hasPendingPaymentPurchase } from './pending-purchase-guard';
@@ -63,15 +63,12 @@ const LIVE_STATUSES = ['in_cart', 'pending_payment', 'active', 'to_be_canceled',
 /**
  * #4401 — the running assignment an assignment's anchor snapshot was copied from: an `⋮ → Edit`
  * Draft owns a copy of the running plan's snapshot (`createDraftSetFromActive()` /
- * `adoptDraftForEdit()` → `ownPrimaryPlanSnapshot()`) and is then anchored on it, so the copy's
+ * `adoptDraftForEdit()`, #4471 stage 3: the edited plan alone) and is then anchored on it, so the copy's
  * `copied_from_plan_snapshot_id` names a snapshot of the edited assignment. An independent Add
  * freezes a fresh snapshot (`addPlanSnapshotToProductSet()`, no lineage) and answers NULL. Derived
  * from the lineage on read; nothing is stored.
  */
-const EDITED_ASSIGNMENT_SQL = `(SELECT src.anchor_plan_snapshot_id
-    FROM plan_snapshots anc JOIN plan_snapshots src ON src.id = anc.copied_from_plan_snapshot_id
-   WHERE anc.id = um.id AND anc.gym_id = um.gym_id AND src.gym_id = anc.gym_id
-     AND src.anchor_plan_snapshot_id IS NOT NULL AND src.anchor_plan_snapshot_id <> anc.id)`;
+const EDITED_ASSIGNMENT_SQL = editedAssignmentSql('um.id', 'um.gym_id');
 
 // mysql2 may return DATE columns as Date objects rather than strings depending
 // on the connection's timezone config (same note as user-memberships.ts and
