@@ -103,7 +103,7 @@ describe('Job run diagnostics (#3808)', () => {
     expect(res.status).toBe(200);
     const latest = res.body.latest_run;
     expect(latest).toMatchObject({ mode: 'sandbox', gym_scope: { id: gymA, name: 'Diag Gym A' }, report_available: true });
-    expect(latest.metrics).toEqual({ processed: 2, updated: 1, skipped: 1 });
+    expect(latest.metrics).toEqual({ processed: 2, created: 0, updated: 1, skipped: 1, failed: 0, deleted: 0 });
 
     // No business data moved.
     expect(await statusOf(pastA)).toBe('active');
