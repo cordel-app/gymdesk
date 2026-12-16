@@ -92,14 +92,16 @@ exports.up = async (knex) => {
 exports.down = async (knex) => {
   if (await hasIndex(knex)) await knex.raw(`DROP INDEX ${ENDS_INDEX} ON ${EVENTS}`);
 
-  if ((await fkDeleteRule(knex)) === 'SET NULL') {
-    await knex.raw(`ALTER TABLE ${PSC} DROP FOREIGN KEY ${PSC_FK}`);
+  if ((await fkDeleteRule(knex)) !== 'CASCADE') {
     // A ledger row whose booking was purged has nothing to point back at; the
-    // old NOT NULL column cannot hold it, so the rollback refuses rather than
-    // deleting spends.
+    // old NOT NULL column cannot hold it, so the rollback refuses — before any
+    // DDL, so a refusal leaves the FK in place — rather than deleting spends.
     const [orphans] = await knex.raw(`SELECT COUNT(*) AS n FROM ${PSC} WHERE calendar_event_booking_id IS NULL`);
     if (Number(orphans[0].n) > 0) {
       throw new Error(`${PSC} holds ${orphans[0].n} spend(s) of purged bookings; cannot restore NOT NULL`);
+    }
+    if (await hasConstraint(knex, PSC, PSC_FK)) {
+      await knex.raw(`ALTER TABLE ${PSC} DROP FOREIGN KEY ${PSC_FK}`);
     }
     await knex.raw(`ALTER TABLE ${PSC} MODIFY calendar_event_booking_id INT UNSIGNED NOT NULL`);
     await knex.raw(

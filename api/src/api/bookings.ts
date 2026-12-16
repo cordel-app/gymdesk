@@ -179,8 +179,8 @@ export async function bookMemberOnSession(
     // `completed` now that someone is on it. Any other status stays closed.
     if (session[0].status === 'not_used') {
       await tx.query(
-        "UPDATE calendar_events SET status = 'scheduled', modified_at = UTC_TIMESTAMP() WHERE id = ? AND status = 'not_used'",
-        [session[0].id],
+        "UPDATE calendar_events SET status = 'scheduled', modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ? AND status = 'not_used'",
+        [actor, session[0].id],
       );
       session[0].status = 'scheduled';
     }
