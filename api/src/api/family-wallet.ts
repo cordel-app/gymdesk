@@ -59,11 +59,10 @@ export async function lockWallet(tx: Q, gymId: string, wallet: FamilyWallet, mem
 export const MEMBER_FAMILY_SQL = '(SELECT fmw.family_id FROM family_members fmw WHERE fmw.member_id = ? AND fmw.gym_id = ?)';
 
 /**
- * A family is about to be deleted (its only member joined another family, or it was
- * dissolved). Its ledger rows go to the family each row's member belongs to now, so a
- * solo member joining a family brings their history and corrections, and a dissolved
- * family's rows return to the members they were recorded on. Call it after the members'
- * new `family_members` rows exist and before the old family is deleted.
+ * A family is about to be deleted (its only member joined another family). Its ledger rows
+ * go to the family each row's member belongs to now, so a solo member joining a family
+ * brings their history and corrections. Call it after the members' new `family_members`
+ * rows exist and before the old family is deleted.
  */
 export async function repointFamilyLedger(tx: Q, gymId: string, oldFamilyId: number): Promise<void> {
   for (const table of ['professional_service_consumptions', 'professional_service_reservations', 'professional_service_adjustments']) {

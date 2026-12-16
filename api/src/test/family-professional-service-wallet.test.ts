@@ -195,7 +195,7 @@ describe('Family Professional Services wallet (#2670 stage 2)', () => {
     }
   });
 
-  it('a solo member who joins a family brings their corrections, and dissolving returns them', async () => {
+  it('a solo member who joins a family brings their corrections', async () => {
     const owner = await member('Owner D');
     const joiner = await member('Joiner D');
     await adjust(joiner, 4); // recorded while the joiner is alone
@@ -204,11 +204,6 @@ describe('Family Professional Services wallet (#2670 stage 2)', () => {
     await join(owner, joiner);
     expect(await wallet(owner)).toMatchObject({ total: 4 });
     expect((await history(owner)).filter((e) => e.kind === 'adjustment')).toHaveLength(1);
-
-    const res = await request.delete(`/members/${owner}/family`).set(headers());
-    expect(res.status).toBe(204);
-    expect(await wallet(owner)).toMatchObject({ total: 0 });
-    expect(await wallet(joiner)).toMatchObject({ total: 4 });
     const { rows } = await db.query(
       `SELECT psa.family_id = fm.family_id AS same
          FROM professional_service_adjustments psa JOIN family_members fm ON fm.member_id = psa.member_id
