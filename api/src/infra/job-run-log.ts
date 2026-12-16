@@ -29,6 +29,7 @@ export const JOB_NAMES = [
   'billing_window_maintenance',
   'alerts_retention_cleanup',
   'calendar_event_cleanup',
+  'verifactu_submission',
 ] as const;
 export type JobName = (typeof JOB_NAMES)[number];
 

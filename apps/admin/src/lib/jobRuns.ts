@@ -19,6 +19,7 @@ export const JOB_RUN_JOBS = [
   'billing_window_maintenance',
   'alerts_retention_cleanup',
   'calendar_event_cleanup',
+  'verifactu_submission',
 ] as const;
 export type JobRunJob = (typeof JOB_RUN_JOBS)[number];
 

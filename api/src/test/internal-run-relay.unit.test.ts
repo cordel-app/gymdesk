@@ -44,7 +44,9 @@ const SESSION_BALANCE_WORKFLOW = readFileSync(join(WORKFLOWS, 'session-balance-r
 const ALERTS_RETENTION_WORKFLOW = readFileSync(join(WORKFLOWS, 'alerts-retention-cleanup.yml'), 'utf8');
 // #4498: the hourly calendar event cleanup has a workflow of its own.
 const EVENT_CLEANUP_WORKFLOW = readFileSync(join(WORKFLOWS, 'calendar-event-cleanup.yml'), 'utf8');
-const ALL_WORKFLOWS = `${BILLING_WORKFLOW}${BOOKING_WORKFLOW}${REMINDER_WORKFLOW}${WINDOW_WORKFLOW}${SESSION_BALANCE_WORKFLOW}${ALERTS_RETENTION_WORKFLOW}${EVENT_CLEANUP_WORKFLOW}`;
+// #4528: the nightly VERI*FACTU submission has a workflow of its own.
+const VERIFACTU_WORKFLOW = readFileSync(join(WORKFLOWS, 'verifactu-submission.yml'), 'utf8');
+const ALL_WORKFLOWS = `${BILLING_WORKFLOW}${BOOKING_WORKFLOW}${REMINDER_WORKFLOW}${WINDOW_WORKFLOW}${SESSION_BALANCE_WORKFLOW}${ALERTS_RETENTION_WORKFLOW}${EVENT_CLEANUP_WORKFLOW}${VERIFACTU_WORKFLOW}`;
 
 /** A source file's lines with its (long) comments dropped: a rule about what
  *  the code does must not be satisfied or broken by prose about it. */
@@ -119,6 +121,7 @@ describe('only the declared internal runs may be relayed', () => {
       '/billing/maintain-window',
       '/alerts-retention/run',
       '/calendar-event-cleanup/run',
+      '/verifactu-submission/run',
     ]);
   });
 

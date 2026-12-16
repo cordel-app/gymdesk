@@ -3,7 +3,6 @@ import { db } from '../infra/db';
 import { recordNotifications } from '../infra/notifications';
 import { convertStartedReservations } from './service-reservation';
 import { expireCarts } from './cart-expiry';
-import { submitPendingVerifactuRecords } from './verifactu-submission';
 import { JobReport, finishJobRun, startJobRun } from '../infra/job-run-log';
 import { jobRunOptionsFromHeaders, type JobRunOptions } from '../domain/jobDiagnostics';
 import { buildJobMetrics, sumJobMetrics } from '../domain/jobRuns';
@@ -134,27 +133,10 @@ bookingRemindersRouter.post('/run', async (req: Request, res: Response) => {
       failures.push({ gym_id: '*', error: `draft expiry: ${(err as Error).message}` });
     }
 
-    // #2648 stage 4: the same pass submits pending VERI*FACTU records to the
-    // AEAT. Invoicing never waits for it; a record AEAT could not take is
-    // retried with back-off on a later pass, so a temporary AEAT outage is not a
-    // failure of this run. Only an unexpected error (a gym's pass throwing) is.
-    let verifactu: Awaited<ReturnType<typeof submitPendingVerifactuRecords>> | null = null;
-    try {
-      verifactu = await submitPendingVerifactuRecords();
-      for (const f of verifactu.failures) failures.push({ gym_id: f.gym_id, error: `verifactu: ${f.error}` });
-    } catch (err) {
-      failures.push({ gym_id: '*', error: `verifactu: ${(err as Error).message}` });
-    }
+    // #4528: VERI*FACTU submission is no longer part of this pass; it has its own
+    // nightly job (`verifactu-submission-job.ts`).
 
     const body = {
-      ...(verifactu ? {
-        verifactu: {
-          gyms: verifactu.gyms, batches: verifactu.batches, records_sent: verifactu.records_sent,
-          accepted: verifactu.accepted, accepted_with_errors: verifactu.accepted_with_errors,
-          rejected: verifactu.rejected, rejected_locally: verifactu.rejected_locally,
-          retry_pending: verifactu.retry_pending, blocked: verifactu.blocked,
-        },
-      } : {}),
       ...(draftsExpired != null ? { drafts_expired: draftsExpired } : {}),
       ...(conversion ? { reservations_consumed: conversion.consumed, reservations_released: conversion.released } : {}),
       candidates: candidates.length,
@@ -171,7 +153,6 @@ bookingRemindersRouter.post('/run', async (req: Request, res: Response) => {
       buildJobMetrics(created, candidates.length - created),
       buildJobMetrics((conversion?.consumed ?? 0) + (conversion?.released ?? 0)),
       buildJobMetrics(draftsExpired ?? 0),
-      buildJobMetrics(verifactu?.records_sent ?? 0),
     ]);
     req.log.info(body, 'booking reminder run');
     await finishJobRun(jobRunId, 'completed', { httpStatus: 200, details: { ...body, metrics } });
@@ -198,9 +179,9 @@ function startsAtText(value: string | Date): string {
  * so the alert row and its push copy are the real ones. Sandbox has no write path: no
  * `member_notifications` row is inserted and therefore no push is sent.
  *
- * Neither mode runs the scheduled pass's other sweeps (reservation conversion, cart expiry,
- * VERI*FACTU submission): they are not booking reminders, they take no gym scope, and the next
- * scheduled pass (every 15 minutes) runs them as before.
+ * Neither mode runs the scheduled pass's other sweeps (reservation conversion, cart expiry):
+ * they are not booking reminders, they take no gym scope, and the next scheduled pass (every
+ * 15 minutes) runs them as before. VERI*FACTU submission has its own job since #4528.
  */
 async function diagnosticRun(req: Request, res: Response, options: JobRunOptions): Promise<void> {
   const sandbox = options.mode === 'sandbox';

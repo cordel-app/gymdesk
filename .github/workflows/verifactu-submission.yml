@@ -1,0 +1,134 @@
+name: VERI*FACTU Submission
+
+# #4528: sends pending VERI*FACTU records to the AEAT once a night, through
+# POST /verifactu-submission/run (the admin relay forwards it). Until #4528 the
+# same pass ran inside the 15-minute booking reminder run.
+#
+# One call is one pass: at most one batch per gym, because the AEAT's
+# TiempoEsperaEnvio forbids a gym's next batch until it has elapsed. To drain a
+# backlog larger than one batch, this job calls again while the previous pass
+# sent something and records are still due (`remaining`), waiting the pass's
+# `wait_seconds` in between, up to MAX_PASSES. A record whose retry back-off has
+# not come is not due and stays for a later night. Every pass is safe to repeat
+# or overlap (chain order, the `sending` claim, the stale resend); the
+# concurrency group below keeps two runs of one environment apart anyway. Each
+# pass is a row in the Cordel -> Jobs tab's history (job verifactu_submission).
+#
+# A record the AEAT rejected, or one that could not be delivered and waits for
+# its retry, is a warning, never a red run: nothing is lost. Only a pass that
+# fails, or a gym whose pass threw (`failures[]`), turns the run red.
+on:
+  schedule:
+    # 01:13 UTC, nightly: clear of the other jobs' slots.
+    - cron: '13 1 * * *'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: GitHub environment to run against
+        type: choice
+        options: [dev, pro]
+        default: dev
+
+concurrency:
+  group: verifactu-submission-${{ inputs.environment || 'dev' }}
+  cancel-in-progress: false
+
+jobs:
+  submit:
+    name: Submit pending VERI*FACTU records to the AEAT
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    # On its schedule the job runs once per environment; a manual run uses the one
+    # it was dispatched with. `fail-fast: false`: a failure in one environment must
+    # not cancel the other's run.
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: ${{ fromJSON(github.event_name == 'schedule' && '["dev","pro"]' || format('["{0}"]', inputs.environment || 'dev')) }}
+    environment: ${{ matrix.environment }}
+    env:
+      API_BASE_URL: ${{ vars.API_BASE_URL }}
+      MAX_PASSES: '20'
+
+    steps:
+      - name: Check environment configuration
+        run: |
+          set -euo pipefail
+          if [ -z "${API_BASE_URL:-}" ]; then
+            echo "::error title=API_BASE_URL is not set::The GitHub environment this job runs in has no API_BASE_URL variable (the admin app's relay prefix, https://admin.<host>/api/internal). Add it under Settings -> Environments -> <this job's environment> -> Environment variables."
+            exit 1
+          fi
+          echo "Calling $API_BASE_URL"
+
+      - name: POST /verifactu-submission/run
+        env:
+          INTERNAL_JOBS_SECRET: ${{ secrets.INTERNAL_JOBS_SECRET }}
+        run: |
+          set -euo pipefail
+
+          total_sent=0; total_updated=0; total_failed=0; total_skipped=0
+          rejected=0; retry=0; failures=0; remaining=0; passes=0
+
+          while [ "$passes" -lt "$MAX_PASSES" ]; do
+            passes=$((passes + 1))
+            rc=0
+            body="$(curl -sS --fail-with-body -X POST "$API_BASE_URL/verifactu-submission/run" \
+              -H "X-Internal-Secret: $INTERNAL_JOBS_SECRET" \
+              -H "Content-Type: application/json" \
+              --max-time 300)" || rc=$?
+
+            printf 'pass %s: POST /verifactu-submission/run -> %s\n' "$passes" "$body"
+
+            if [ "$rc" -ne 0 ]; then
+              echo "::error title=VERI*FACTU submission failed::POST /verifactu-submission/run failed on pass $passes (curl exit $rc). Nothing is lost: records not answered stay pending, and a batch left in sending is resent after its stale window. Re-run this workflow."
+              exit 1
+            fi
+
+            if ! counters="$(printf '%s' "$body" \
+              | jq -er '[.records_sent, .remaining, .metrics.updated, .metrics.failed, .metrics.skipped] | map(numbers) | select(length == 5) | @tsv')"; then
+              echo "::error title=VERI*FACTU submission answered an unreadable body::POST /verifactu-submission/run returned 2xx without its counters."
+              exit 1
+            fi
+            IFS=$'\t' read -r sent remaining updated failed skipped <<<"$counters"
+            total_sent=$((total_sent + sent))
+            total_updated=$((total_updated + updated))
+            total_failed=$((total_failed + failed))
+            total_skipped=$((total_skipped + skipped))
+            rejected=$((rejected + $(printf '%s' "$body" | jq -r '.rejected + .rejected_locally')))
+            retry=$((retry + $(printf '%s' "$body" | jq -r '.retry_pending')))
+            failures=$((failures + $(printf '%s' "$body" | jq -r '[.failures[]?] | length')))
+            printf '%s' "$body" | jq -r '.failures[]? | "  gym \(.gym_id): \(.error)"'
+            printf '%s' "$body" | jq -r '.blocked[]? | "  blocked gym \(.gym_id): \(.reason)"'
+
+            # Stop when nothing is left, or when this pass could send nothing (every gym
+            # with due records is blocked or waiting): another pass now would do the same.
+            if [ "$remaining" -eq 0 ] || [ "$sent" -eq 0 ]; then break; fi
+
+            wait="$(printf '%s' "$body" | jq -r '.wait_seconds // 60')"
+            if [ "$wait" -gt 600 ]; then wait=600; fi
+            echo "Waiting $((wait + 5))s (the AEAT's TiempoEsperaEnvio) before the next pass; $remaining record(s) still due."
+            sleep $((wait + 5))
+          done
+
+          {
+            echo "### VERI*FACTU submission"
+            echo ""
+            echo "| Passes | Sent | Accepted | Failed | Skipped | Still due |"
+            echo "|---|---|---|---|---|---|"
+            echo "| $passes | $total_sent | $total_updated | $total_failed | $total_skipped | $remaining |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$rejected" -gt 0 ]; then
+            echo "::warning title=VERI*FACTU records rejected::$rejected record(s) were rejected (by the AEAT or by local validation) and need investigation."
+          fi
+          if [ "$retry" -gt 0 ]; then
+            echo "::warning title=VERI*FACTU submission will be retried::$retry record(s) could not be delivered to the AEAT; they are retried after their back-off."
+          fi
+          if [ "$remaining" -gt 0 ]; then
+            echo "::warning title=VERI*FACTU records still due::$remaining record(s) are still due after $passes pass(es) (blocked gyms, or the pass limit). The next night picks them up."
+          fi
+          if [ "$failures" -gt 0 ]; then
+            echo "::error title=VERI*FACTU submission failed for $failures gym pass(es)::See the step log for the gym and the reason."
+            exit 1
+          fi
+          echo "VERI*FACTU submission completed: $passes pass(es), $total_sent record(s) sent."

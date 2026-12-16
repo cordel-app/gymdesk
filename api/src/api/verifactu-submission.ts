@@ -1,10 +1,11 @@
 // #2648 stage 4 — the asynchronous submission of VERI*FACTU records to the AEAT.
 //
 // Invoice issuance never waits for this: stage 2 writes the record `pending` in
-// the issuing transaction and this pass sends it later. It is run by the
-// 15-minute `POST /booking-reminders/run` (`booking-reminders.ts`), so it reuses
-// that workflow, its secret and its relay path rather than adding a fourth
-// scheduled job, and every repeated or overlapping pass is safe:
+// the issuing transaction and this pass sends it later. Since #4528 it is run by
+// its own nightly job, `POST /verifactu-submission/run`
+// (`verifactu-submission-job.ts`, `.github/workflows/verifactu-submission.yml`),
+// which repeats the pass while records are left and AEAT's wait allows, and
+// every repeated or overlapping pass is safe:
 //
 //  - a gym's records go in chain order, at most `VERIFACTU_MAX_RECORDS_PER_BATCH`
 //    per batch, one taxpayer per batch, and never before AEAT's TiempoEsperaEnvio
@@ -48,6 +49,31 @@ export type SubmissionBlock =
   | 'integration_disabled' | 'not_authorized' | 'software_not_configured' | 'issuer_nif_invalid'
   | 'no_certificate' | 'certificate_not_valid' | 'certificate_unreadable' | 'waiting';
 
+/**
+ * #4528: what one pass did to one record it evaluated. A record the pass evaluated and did
+ * not send (its gym blocked, the chain held by an earlier record waiting for its retry,
+ * another taxpayer, past the batch cap, held by another pass) has no entry.
+ */
+export type RecordRunOutcome = RecordOutcome | 'rejected_locally' | 'retry_pending';
+
+/** #4528: a record the pass found due when it started, and the gym it belongs to. */
+export interface DueRecord {
+  id: number;
+  gym_id: string;
+  gym_name: string | null;
+  invoice_number: string;
+  record_type: string;
+  submission_status: string;
+}
+
+export interface RecordRunResult {
+  gym_id: string;
+  invoice_number: string;
+  outcome: RecordRunOutcome;
+  code: string | null;
+  description: string | null;
+}
+
 export interface SubmissionSummary {
   gyms: number;
   batches: number;
@@ -59,6 +85,12 @@ export interface SubmissionSummary {
   retry_pending: number;
   blocked: { gym_id: string; reason: SubmissionBlock }[];
   failures: { gym_id: string; error: string }[];
+  /** #4528: every record due when the pass started (the unit the job counts). */
+  due: DueRecord[];
+  /** #4528: each record the pass sent or rejected locally, and what became of it. */
+  outcomes: Map<number, RecordRunResult>;
+  /** #4528: the longest TiempoEsperaEnvio AEAT stated this pass (`null` when nothing was sent). */
+  wait_seconds: number | null;
 }
 
 const UNSETTLED_SQL = `(vr.submission_status IN ('pending', 'retry_pending', 'sending'))`;
@@ -68,19 +100,44 @@ const DUE_SQL = `((vr.submission_status IN ('pending', 'retry_pending')
       AND (vr.last_submission_at IS NULL
            OR vr.last_submission_at <= UTC_TIMESTAMP() - INTERVAL ${VERIFACTU_SENDING_STALE_MINUTES} MINUTE)))`;
 
-/** Runs one pass over every gym with a due record. */
+export interface SubmissionOptions {
+  software?: VerifactuSoftware | null;
+  /** #4528: limit the pass to one gym (a Debug run's scope); `null`/omitted = every gym. */
+  gymId?: string | null;
+}
+
+/** #4528: the records due now, in each gym's chain order, optionally for one gym. */
+export async function loadDueRecords(gymId: string | null = null): Promise<DueRecord[]> {
+  const { rows } = await db.query<DueRecord>(
+    `SELECT vr.id, vr.gym_id, g.name AS gym_name, vr.invoice_number, vr.record_type, vr.submission_status
+       FROM verifactu_records vr
+       JOIN gyms g ON g.id = vr.gym_id
+      WHERE ${DUE_SQL} ${gymId ? 'AND vr.gym_id = ?' : ''}
+      ORDER BY vr.gym_id, vr.chain_seq`, gymId ? [gymId] : []);
+  return rows;
+}
+
+/** #4528: how many records are due now, optionally for one gym. */
+export async function countDueRecords(gymId: string | null = null): Promise<number> {
+  const { rows } = await db.query<{ n: number }>(
+    `SELECT COUNT(*) AS n FROM verifactu_records vr WHERE ${DUE_SQL} ${gymId ? 'AND vr.gym_id = ?' : ''}`,
+    gymId ? [gymId] : []);
+  return Number(rows[0]?.n ?? 0);
+}
+
+/** Runs one pass over every gym with a due record (at most one batch per gym). */
 export async function submitPendingVerifactuRecords(
-  opts: { software?: VerifactuSoftware | null } = {},
+  opts: SubmissionOptions = {},
 ): Promise<SubmissionSummary> {
   const summary: SubmissionSummary = {
     gyms: 0, batches: 0, records_sent: 0, accepted: 0, accepted_with_errors: 0, rejected: 0,
     rejected_locally: 0, retry_pending: 0, blocked: [], failures: [],
+    due: [], outcomes: new Map(), wait_seconds: null,
   };
-  const { rows: gyms } = await db.query<{ gym_id: string }>(
-    `SELECT DISTINCT vr.gym_id FROM verifactu_records vr
-      WHERE ${DUE_SQL}`);
+  summary.due = await loadDueRecords(opts.gymId ?? null);
+  const gyms = [...new Set(summary.due.map((r) => r.gym_id))];
   const software = opts.software === undefined ? verifactuSoftwareFromEnv() : opts.software;
-  for (const { gym_id: gymId } of gyms) {
+  for (const gymId of gyms) {
     summary.gyms += 1;
     try {
       const block = await submitGym(gymId, software, summary);
@@ -151,18 +208,37 @@ async function waitingForAeat(gymId: string): Promise<boolean> {
   return !!rows[0]?.waiting;
 }
 
-async function submitGym(
-  gymId: string, software: VerifactuSoftware | null, summary: SubmissionSummary,
-): Promise<SubmissionBlock | null> {
+/**
+ * Everything that must hold before a gym's records may be sent; the certificate when it does.
+ * The caller zeroes the certificate once it is done with it.
+ */
+async function gymReadiness(
+  gymId: string, software: VerifactuSoftware | null,
+): Promise<{ ctx: GymContext; software: VerifactuSoftware; cert: { pfx: Buffer; passphrase: string } } | SubmissionBlock> {
   const ctx = await loadGymContext(gymId);
   if (typeof ctx === 'string') return ctx;
   if (!software || validateSoftware(software).length > 0) return 'software_not_configured';
   if (await waitingForAeat(gymId)) return 'waiting';
   const cert = await loadCertificate(gymId, ctx.integrationId);
   if (typeof cert === 'string') return cert;
+  return { ctx, software, cert };
+}
 
-  const claim = await db.transaction((tx) => claimBatch(tx, gymId, ctx, software, summary));
-  if (!claim) return null;
+async function submitGym(
+  gymId: string, softwareOpt: VerifactuSoftware | null, summary: SubmissionSummary,
+): Promise<SubmissionBlock | null> {
+  const ready = await gymReadiness(gymId, softwareOpt);
+  if (typeof ready === 'string') return ready;
+  const { ctx, software, cert } = ready;
+
+  let claim: Claim | null;
+  try {
+    claim = await db.transaction((tx) => claimBatch(tx, gymId, ctx, software, summary));
+  } catch (err) {
+    cert.pfx.fill(0);
+    throw err;
+  }
+  if (!claim) { cert.pfx.fill(0); return null; }
 
   let http: { status: number; body: string } | null = null;
   let transportError: AeatTransportError | null = null;
@@ -212,6 +288,10 @@ async function claimBatch(
     const errors = validateRecordSubmission(sub);
     if (errors.length > 0) {
       summary.rejected_locally += 1;
+      summary.outcomes.set(r.id, {
+        gym_id: gymId, invoice_number: r.invoice_number, outcome: 'rejected_locally',
+        code: 'local_validation', description: errors.join('; '),
+      });
       await tx.query(
         `UPDATE verifactu_records SET submission_status = 'rejected', aeat_response_code = 'local_validation',
                 aeat_response_description = ?, next_attempt_at = NULL
@@ -378,6 +458,9 @@ async function settleBatch(
   const statuses = claim.records.map((r) => outcomes.get(r.id)?.outcome ?? null);
   const status = batchStatus(statuses);
   const csv = parsed?.kind === 'response' ? parsed.csv : null;
+  // #4528: the job waits at least this long before its next pass (AEAT's TiempoEsperaEnvio).
+  const wait = parsed?.kind === 'response' && parsed.waitSeconds != null ? parsed.waitSeconds : VERIFACTU_DEFAULT_WAIT_SECONDS;
+  summary.wait_seconds = Math.max(summary.wait_seconds ?? 0, wait);
   await tx.query(
     `UPDATE verifactu_submissions
         SET status = ?, http_status = ?, response_xml = ?, aeat_csv = ?, error_code = ?, error_description = ?,
@@ -390,6 +473,9 @@ async function settleBatch(
     const o = outcomes.get(rec.id);
     if (o?.outcome) {
       summary[o.outcome] += 1;
+      summary.outcomes.set(rec.id, {
+        gym_id: gymId, invoice_number: rec.invoiceNumber, outcome: o.outcome, code: o.code, description: o.description,
+      });
       const accepted = o.outcome !== 'rejected';
       await tx.query(
         `UPDATE verifactu_records
@@ -401,6 +487,10 @@ async function settleBatch(
           rec.id, gymId, claim.submissionId]);
     } else {
       summary.retry_pending += 1;
+      summary.outcomes.set(rec.id, {
+        gym_id: gymId, invoice_number: rec.invoiceNumber, outcome: 'retry_pending',
+        code: errorCode ?? 'no_response_line', description: errorDescription ?? 'AEAT did not answer this record',
+      });
       await tx.query(
         `UPDATE verifactu_records
             SET submission_status = 'retry_pending', aeat_response_code = ?, aeat_response_description = ?,
@@ -427,3 +517,59 @@ async function settleBatch(
   }
 }
 
+
+/** #4528: what a pass would do with one due record, decided without sending or writing anything. */
+export interface PlannedRecord {
+  record: DueRecord;
+  /** `send`: in the gym's next batch; `reject_locally`: fails validation, would never be sent;
+   *  `blocked`: its gym cannot send (see `reason`); `held`: not in this pass's batch. */
+  plan: 'send' | 'reject_locally' | 'blocked' | 'held';
+  reason: string | null;
+}
+
+/**
+ * #4528: the Sandbox counterpart of `submitPendingVerifactuRecords()`. It takes the same due
+ * records, judges each gym with the same readiness checks (the certificate is read and
+ * discarded, never sent) and selects each ready gym's next batch with the same chain-order
+ * query `claimBatch()` locks — without the lock, without the `sending` claim, without AEAT and
+ * without writing a row.
+ */
+export async function planPendingVerifactuSubmission(opts: SubmissionOptions = {}): Promise<PlannedRecord[]> {
+  const due = await loadDueRecords(opts.gymId ?? null);
+  const software = opts.software === undefined ? verifactuSoftwareFromEnv() : opts.software;
+  const planned: PlannedRecord[] = [];
+  for (const gymId of [...new Set(due.map((r) => r.gym_id))]) {
+    const gymDue = due.filter((r) => r.gym_id === gymId);
+    const ready = await gymReadiness(gymId, software);
+    if (typeof ready === 'string') {
+      for (const record of gymDue) planned.push({ record, plan: 'blocked', reason: ready });
+      continue;
+    }
+    ready.cert.pfx.fill(0);
+    const { rows } = await db.query<any>(
+      `SELECT vr.*, (${DUE_SQL}) AS is_due FROM verifactu_records vr
+        WHERE vr.gym_id = ? AND ${UNSETTLED_SQL}
+        ORDER BY vr.chain_seq LIMIT ${VERIFACTU_MAX_RECORDS_PER_BATCH}`, [gymId]);
+    const batch = new Map<number, string | null>();
+    if (rows.length > 0 && rows[0].is_due) {
+      for (const r of rows) {
+        if (r.issuer_nif !== ready.ctx.taxpayer.nif || (r.submission_status === 'sending' && !r.is_due)) continue;
+        const sub: RecordSubmission = r.record_type === 'anulacion'
+          ? await loadAnulacionSubmission(db, gymId, r)
+          : await loadAltaSubmission(db, gymId, ready.ctx, r);
+        const errors = validateRecordSubmission(sub);
+        batch.set(r.id, errors.length > 0 ? errors.join('; ') : null);
+      }
+    }
+    const chainHeld = rows.length > 0 && !rows[0].is_due;
+    for (const record of gymDue) {
+      if (batch.has(record.id)) {
+        const errors = batch.get(record.id);
+        planned.push({ record, plan: errors ? 'reject_locally' : 'send', reason: errors ?? null });
+      } else {
+        planned.push({ record, plan: 'held', reason: chainHeld ? 'chain_waiting_for_retry' : 'not_in_next_batch' });
+      }
+    }
+  }
+  return planned;
+}

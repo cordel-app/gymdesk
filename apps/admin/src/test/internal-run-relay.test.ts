@@ -34,6 +34,8 @@ describe('the allowlist', () => {
       '/alerts-retention/run',
       // #4498: the calendar event cleanup.
       '/calendar-event-cleanup/run',
+      // #4528: the VERI*FACTU submission.
+      '/verifactu-submission/run',
     ]);
   });
 
