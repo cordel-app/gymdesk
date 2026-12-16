@@ -1409,15 +1409,14 @@ and a pending or failed refund changes nothing.
 **A pending Monei refund is settled later from Monei's own record** (#2480 follow-up).
 `reconcilePendingProviderRefunds()` (`api/src/api/billing-event-refunds.ts`) — run by
 `POST /billing/cleanup` until #4523 removed it from that job; the 30-minute payment-transaction
-reconciliation (#4525) is to run it — handles each payment with a provider refund pending for
+reconciliation (#4525) now applies the same rule per payment through `applyProviderRefundAnswer()` — handles each payment with a provider refund pending for
 more than 10 minutes, it asks Monei how much of that payment it has refunded in total
 (`getRefundedAmount()`, the payment's `refundedAmount`) and `allocateProviderRefunds()`
 (`domain/billingEventRefund.ts`) decides, oldest first, which pending refunds that covers beyond
 the completed ones: a covered refund is completed (with its Refund Receipt, #2935), one still
 uncovered after `PENDING_REFUND_FAIL_AFTER_HOURS` (24) is failed and its amount released, and
 the rest stay pending. A payment Monei cannot be asked about, or whose answer gives no total,
-is left for the next run. Until #4525 ships no scheduled job runs it, so such a refund stays
-pending (its amount reserved) — a #4523 decision.
+is left for the next run.
 
 > **Decisions (#2480)** — change them here if they turn out wrong:
 > - **A refund carries no `billing_event_id`.** It reaches the event through the attempt it
@@ -1676,6 +1675,60 @@ expired request or a `failed` webhook that never arrived would block that member
 buying the Product again. It is keyed on the **request's own status**, including the rows the
 two statements above just expired, so there is no second definition of when an attempt is
 over, and it is reported beside the totals rather than folded into `expired`.
+
+### B8b. Reconcile Payment Transactions (#4525)
+
+`POST /payment-transactions/reconcile` (`api/src/api/payment-transaction-reconcile.ts`, job
+`payment_transaction_reconcile`) runs every 30 minutes (`payment-transaction-reconcile.yml`,
+`11,41 * * * *`, dev and pro) and asks MONEI for the current state of every payment transaction
+still `pending` on our side. Where `POST /billing/cleanup` only asks before it writes an
+abandoned request off, this job asks within the hour, so a webhook that never arrived costs a
+member at most half an hour rather than a day.
+
+**Scope** — a `payment_requests` row is reconciled when all of these hold, and is otherwise
+neither read back, written nor counted:
+
+- `status = 'pending'`, `method = 'provider'` (cash, waive and card-terminal attempts have no
+  provider record);
+- it has a provider payment to ask about: its own `provider_ref` for a `payment`, its original
+  payment's for a `refund`;
+- it is at least `REFUND_RECONCILE_MIN_AGE_MINUTES` (10) old, so a checkout, a charge or a refund
+  call still in flight is not raced.
+
+At most `RECONCILE_BATCH_SIZE` (200) payments and `REFUND_RECONCILE_BATCH_SIZE` (100) refunded
+payments per run, oldest first; the rest wait for the next run.
+
+**What an answer does** — exactly what the same answer does anywhere else:
+
+- a payment goes through `settleFromProviderLookup()` (`via: 'cleanup'`, the system read-back's
+  audit source): a definitive status settles it (completed / failed / expired, with every side
+  effect of §A5), an in-flight one writes nothing; an answer for another order is not applied;
+- a refund goes through `applyProviderRefundAnswer()` (`billing-event-refunds.ts`), the cleanup's
+  own step: MONEI's refunded total completes the pending refunds it covers (with their Refund
+  Receipt), one still uncovered after 24 hours is failed, the rest stay pending.
+
+**Metrics** — the unit is the payment transaction; `processed = updated + skipped + failed`
+(`created` and `deleted` are always 0):
+
+| Outcome | When |
+|---|---|
+| `updated` | MONEI's answer settled it (any final status) |
+| `skipped` | MONEI reports no final outcome yet, or another writer settled it first — it stays as it is |
+| `failed` | MONEI could not be asked (or no provider is configured), answered for another order, or the answer could not be applied — retried next run |
+
+A failure is caught per transaction (a refunded payment's lookup counts once for each of its
+pending refunds), so one transaction never stops the rest; a `failed` count makes the run a
+Warning in Cordel → Jobs.
+
+> **Decisions (#4525)** — change them here if they turn out wrong:
+> - **The scope is "MONEI can be asked about it"**: pending, through the provider, with a
+>   provider payment id. Both transaction types are in scope; nothing else is.
+> - **The 10-minute minimum age is the refund step's existing rule**, applied to payments too.
+> - **The batch caps are the cleanup's** (200 payments, 100 refunded payments).
+> - **A request MONEI still reports pending is left pending**, never expired: writing an
+>   abandoned request off stays the cleanup's (§B8), after its own window.
+> - **`POST /billing/cleanup` is unchanged**: its read-back before a write-off stays, so the two
+>   overlap harmlessly (a settled row leaves both scopes).
 
 ---
 
@@ -2257,8 +2310,8 @@ Stated in full in `docs/constraints/billing-and-payments.md` and `docs/constrain
 | When each nightly run last **completed**, and whether that is overdue | `GET /health/runs` (#782) — unauthenticated, read by two Grafana Cloud alert rules (below, #872) |
 | Users being answered **HTTP 429** by the API, and Clerk's Backend API rate-limiting the API | Two Grafana Cloud rules in folder **Gymdesk**, group `api-availability` (every 1 min, created 2026-10-11 by hand like the freshness ones): *users are getting 429 from the API* (`warning`, Loki `sum(count_over_time({service_name="fitness-api"} \|~ "statusCode\\\\?\":429" [5m])) or vector(0)` > 0) and *Clerk is rate-limiting the API* (`critical`, `\|= "ClerkAPIResponseError: Too Many Requests"` > 0). Both `No data → OK`, `keep_firing_for 10m`, routed to `gymdesk-dev`. |
 
-**What does not exist:** an in-app staff alert for failed payments awaiting action (#779), any
-reconciliation job against the provider, and any member notification of a failed internal
+**What does not exist:** an in-app staff alert for failed payments awaiting action (#779)
+and any member notification of a failed internal
 charge (decision 2026-09-26: internal only).
 
 #### Run freshness — `GET /health/runs` (#782)
