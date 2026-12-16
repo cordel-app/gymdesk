@@ -1079,8 +1079,28 @@ export async function fetchAppliedPromotions(gymId: string, umId: string | numbe
     `${SELECT} WHERE ${assignmentOfLegacyIdSql('?', 'pa')} AND pa.gym_id = ? ORDER BY pps.applied_at DESC, pps.id DESC`,
     [umId, gymId],
   );
+  return decorateApplications(gymId, rows, await assignmentPromotionEditability(gymId, umId));
+}
+
+/**
+ * #4479 — the Promotion applications one plan snapshot holds (its own, or the history snapshot's it
+ * reuses through `promotionHolderSql()`), in the card's shape, for a **historical** version of an
+ * assignment (Plan History). Read-only: nothing on a superseded version can be revoked or
+ * re-applied, so `can_reapply` is false and the status is the application's own, never a Draft's
+ * live one.
+ */
+export async function fetchPlanSnapshotPromotions(gymId: string, planSnapshotId: number) {
+  const { rows } = await db.query(
+    `${SELECT} WHERE pa.id = ? AND pa.gym_id = ? ORDER BY pps.applied_at DESC, pps.id DESC`,
+    [planSnapshotId, gymId],
+  );
+  return decorateApplications(gymId, rows, { draftVersion: false, planTakesPromotions: false });
+}
+
+async function decorateApplications(
+  gymId: string, rows: any[], { draftVersion, planTakesPromotions }: { draftVersion: boolean; planTakesPromotions: boolean },
+) {
   const merged = await Promise.all(rows.map(withSnapshot));
-  const { draftVersion, planTakesPromotions } = await assignmentPromotionEditability(gymId, umId);
   const grants = await loadAppliedPromotionGrants(
     gymId, merged.map((r: any) => ({ id: r.id, promotion_id: r.promotion_id })),
   );

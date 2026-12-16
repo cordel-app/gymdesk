@@ -68,18 +68,21 @@ describe('#4401 another instance of the same Membership Plan replaces nothing', 
 
 describe('#1538 stage 3 canEditLivePlan', () => {
   const base = { status: 'active', is_live: true, assignment_relationship: 'primary' as const, membership_plan_id: 5 };
-  it('is offered on the running plan', async () => {
+  it('is offered on a paused plan', async () => {
     const { canEditLivePlan } = await import('../app/[locale]/members/membershipPlansView');
-    expect(canEditLivePlan(base)).toBe(true);
     expect(canEditLivePlan({ ...base, status: 'paused' })).toBe(true);
+  });
+  it('is not offered on an active plan (#4478)', async () => {
+    const { canEditLivePlan } = await import('../app/[locale]/members/membershipPlansView');
+    expect(canEditLivePlan(base)).toBe(false);
   });
   it('is not offered on an in-flight, linked, past or plan-less row', async () => {
     const { canEditLivePlan } = await import('../app/[locale]/members/membershipPlansView');
     expect(canEditLivePlan({ ...base, status: 'in_cart' })).toBe(false);
     expect(canEditLivePlan({ ...base, status: 'pending_payment' })).toBe(false);
-    expect(canEditLivePlan({ ...base, assignment_relationship: 'linked' })).toBe(false);
-    expect(canEditLivePlan({ ...base, is_live: false })).toBe(false);
-    expect(canEditLivePlan({ ...base, membership_plan_id: null })).toBe(false);
+    expect(canEditLivePlan({ ...base, status: 'paused', assignment_relationship: 'linked' })).toBe(false);
+    expect(canEditLivePlan({ ...base, status: 'paused', is_live: false })).toBe(false);
+    expect(canEditLivePlan({ ...base, status: 'paused', membership_plan_id: null })).toBe(false);
   });
 });
 
@@ -173,15 +176,11 @@ describe('#3114 planReactivationAction — Reactivate on a plan cancelling at it
   });
 });
 
-describe('#4434 canConfigureInCartPlan', () => {
-  it('offers Edit on the cart\'s own In Cart plan only', () => {
-    expect(canConfigureInCartPlan({ status: 'in_cart', added_to_cart: false })).toBe(true);
+describe('#4434 / #4471 stage 2 canConfigureInCartPlan', () => {
+  it('offers Edit on every In Cart plan, and never on a plan past the cart', () => {
     expect(canConfigureInCartPlan({ status: 'in_cart' })).toBe(true);
-  });
-  it('never on a plan added beside the cart\'s own, nor on a plan past the cart', () => {
-    expect(canConfigureInCartPlan({ status: 'in_cart', added_to_cart: true })).toBe(false);
-    expect(canConfigureInCartPlan({ status: 'pending_payment', added_to_cart: false })).toBe(false);
-    expect(canConfigureInCartPlan({ status: 'active', added_to_cart: false })).toBe(false);
+    expect(canConfigureInCartPlan({ status: 'pending_payment' })).toBe(false);
+    expect(canConfigureInCartPlan({ status: 'active' })).toBe(false);
   });
 });
 

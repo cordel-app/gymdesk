@@ -88,8 +88,10 @@ export async function insertPlanPromotionReference(
  */
 export async function removePlanPromotion(
   tx: Tx, gymId: string, productSetId: number, promotionId: number, actor: string | null,
+  /** #4471 stage 2: the plan of the set the removal is addressed to; absent = the set's first plan. */
+  planSnapshotId?: number,
 ): Promise<'deleted' | 'revoked' | 'none'> {
-  const snapshotId = await primaryPlanSnapshotId(tx, gymId, productSetId);
+  const snapshotId = planSnapshotId ?? await primaryPlanSnapshotId(tx, gymId, productSetId);
   if (snapshotId == null) return 'none';
   const { rows: refs } = await tx.query<{ id: number }>(
     `SELECT pps.id FROM plan_promotion_snapshots pps

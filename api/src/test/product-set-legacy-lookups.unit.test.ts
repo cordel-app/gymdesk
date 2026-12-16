@@ -6,7 +6,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { productSetOfLegacyAssignmentSql, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
+import { productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
 
 const API_SRC = join(__dirname, '..');
 
@@ -41,9 +41,10 @@ describe('a Product Set is found by a legacy assignment id through its anchor (#
     expect(offenders).toEqual([]);
   });
 
-  it('the predicate asks the plan the set carries as its primary for that assignment id (#4471)', () => {
+  it('the predicate asks the plans the set carries for that assignment id, binding it once (#4471)', () => {
     const sql = productSetOfLegacyAssignmentSql('?', 'p');
-    expect(sql).toBe(`${productSetPrimaryAssignmentSql('p')} = ?`);
+    expect(sql.split('?').length - 1).toBe(1);
+    expect(sql).toContain('anchor_plan_snapshot_id = ?');
     expect(sql).not.toContain('p.user_membership_id');
   });
 

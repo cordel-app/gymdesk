@@ -28,6 +28,7 @@ import {
 import { cardSurfaceStyle, primaryBtnSmall } from '@/components/ui';
 import { AssignedPlanDetailsModal } from './AssignedPlanDetailsModal';
 import { AssignedPlanConfiguration } from './AssignedPlanConfiguration';
+import { AssignedPlanHistory } from './AssignedPlanHistory';
 import { ExampleTimeline } from '@/components/ExampleTimeline';
 import { BillingEventSimulationPanel } from '@/components/BillingEventSimulationPanel';
 import {
@@ -181,7 +182,7 @@ export function AssignedPlanExpandedRow({
     performedSeqRef.current = actionRequest.seq;
     // Edit toggles, so its own item is always valid to ask for here.
     const offered = actionRequest.key === 'edit'
-      || assignedPlanActionKeys(detail.status, { editing: isEditing, embedded, addedToCart: !!(detail as any).added_to_cart }).includes(actionRequest.key);
+      || assignedPlanActionKeys(detail.status, { editing: isEditing, embedded }).includes(actionRequest.key);
     if (!offered) return;
     switch (actionRequest.key) {
       case 'edit': setIsEditing((v) => !v); break;
@@ -374,8 +375,7 @@ export function AssignedPlanExpandedRow({
   // it has not been committed, so it keeps the full body, `⋮` and Edit mode.
   const hostEmbedded = embedded && detail.status !== 'in_cart';
   const editing = !hostEmbedded && isEditing;
-  // #4434: a plan added beside its cart's own has no status move of its own; Delete takes it off the cart.
-  const statusToggle = (detail as any).added_to_cart ? null : assignedPlanStatusToggle(detail.status);
+  const statusToggle = assignedPlanStatusToggle(detail.status);
 
   return (
     <div style={panel}>
@@ -676,6 +676,17 @@ export function AssignedPlanExpandedRow({
       </CardSection>
         </>
       )}
+
+      {/* #4479 — PLAN HISTORY, at the very bottom: the assignment's earlier versions (same anchor,
+          the current one excluded), newest end first, each expanding into its own saved details.
+          Read-only, and absent when there is no earlier version. */}
+      <AssignedPlanHistory
+        assignedPlanId={assignedPlanId}
+        planStatus={detail.status}
+        label={t('section_plan_history')}
+        refreshKey={detail}
+        viewAsMemberId={viewAsMemberId}
+      />
 
       {/* #1240: a Draft in Edit mode closes with Save | Save & Pay in
           place of Done Editing. */}

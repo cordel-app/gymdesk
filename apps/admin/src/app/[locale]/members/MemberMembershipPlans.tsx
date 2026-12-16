@@ -217,8 +217,8 @@ export function MemberMembershipPlans({
     // it offers no Edit or Cancel Plan, only Details.
     const lifecycleItems: ContextMenuItem[] = canWrite && plan.is_live && plan.assignment_relationship !== 'linked'
       ? [
-        // #1725: a Draft is configured in place — the row's own Edit opens it.
-        // #4434: never on a plan added beside the cart's own (`canConfigureInCartPlan()`).
+        // #1725: a Draft is configured in place — the row's own Edit opens it (every plan of a cart,
+        // #4471 stage 2).
         ...(canConfigureInCartPlan(plan)
           ? [{ label: t('action_edit_plan'), onClick: () => helpers.startEdit(plan.id) }]
           : []),
@@ -288,8 +288,7 @@ export function MemberMembershipPlans({
           embedded
           viewAsMemberId={memberId}
           rowActions={rowActions}
-          // #4434: a plan just added beside the cart's own is not opened in Edit mode.
-          openInEditId={visible.rows.some((r) => r.id === newDraftId && r.added_to_cart) ? null : newDraftId}
+          openInEditId={newDraftId}
           focusPlan={focusPlan}
         />
       )}

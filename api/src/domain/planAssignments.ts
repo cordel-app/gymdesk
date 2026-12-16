@@ -225,14 +225,27 @@ export const productSetPrimaryAssignmentSql = (alias = 'ps'): string =>
                         WHERE psp_j.product_set_id = ${alias}.id AND psp_j.entitlement_only = 0))`;
 
 /**
- * #2125 M6b-41 / #4471 stage 1 — predicate: the Product Set `alias` carries the assignment an
- * assignment id (`anchor_plan_snapshot_id`) names on its primary plan (`productSetPrimaryAssignmentSql()`).
- * For the lookups that are handed an assignment id and want the set that is that assignment's version;
- * `legacyIdExpr` is a column or a `?`. A further plan of a set is not found here: the callers still
- * edit, cancel or reactivate the whole set they find, which #4471 stage 3 makes per assignment.
+ * #2125 M6b-41 / #4471 stages 1-2 — predicate: the Product Set `alias` is a version of the assignment an
+ * assignment id (`anchor_plan_snapshot_id`) names. For the lookups that are handed an assignment id and
+ * want the set that is that assignment's version; `legacyIdExpr` is a column or a `?`.
+ *
+ *   - an **In Cart or Pending Payment** set (a checkout) is found through *any* plan it carries
+ *     (`setCarriesAssignmentRowSql()`, stage 2): every plan of a cart is an ordinary assignment, so a
+ *     plan staff added beside the cart's first one is configured, saved, paid and discarded through its
+ *     own anchor, and those writers target that assignment's own snapshot in the set
+ *     (`planSnapshotOfAssignment()`);
+ *   - any other set is found through its primary plan (`productSetPrimaryAssignmentSql()`): the callers
+ *     still edit, cancel or reactivate the whole Active set they find, which #4471 stage 3 makes per
+ *     assignment.
  */
 export const productSetOfLegacyAssignmentSql = (legacyIdExpr: string, alias = 'ps'): string =>
-  `${productSetPrimaryAssignmentSql(alias)} = ${legacyIdExpr}`
+  `EXISTS (SELECT 1 FROM product_set_plan_snapshots pca_j
+             JOIN plan_snapshots pca_s ON pca_s.id = pca_j.plan_snapshot_id
+            WHERE pca_j.product_set_id = ${alias}.id AND pca_s.anchor_plan_snapshot_id = ${legacyIdExpr}
+              AND ${setCarriesAssignmentRowSql('pca_j', alias)}
+              AND (${alias}.status IN ('in_cart', 'pending_payment')
+                   OR pca_j.id = (SELECT MIN(pcp_j.id) FROM product_set_plan_snapshots pcp_j
+                                   WHERE pcp_j.product_set_id = ${alias}.id AND pcp_j.entitlement_only = 0)))`;
 
 /**
  * #2125 M6b-42 — the assignment id of the Product Set `alias`'s primary plan; since #4471 stage 1
@@ -249,19 +262,3 @@ export const productSetLegacyAssignmentIdSql = (alias = 'ps'): string => product
 export const ANCHOR_PLAN_SNAPSHOT_VALUE_SQL =
   `(SELECT pa_req.id FROM plan_snapshots pa_req
      WHERE pa_req.id = ? AND pa_req.gym_id = ? AND pa_req.anchor_plan_snapshot_id = pa_req.id)`;
-
-/**
- * #4434 — whether the assignment row `alias` (shaped like `ASSIGNMENT_HISTORY_ROWS_SQL`, with its
- * `status` and `current_plan_snapshot_id`) is a plan staff added beside an In Cart set's own: In Cart or
- * Pending Payment, and no Product Set holds its current snapshot as the set's primary plan
- * (`productSetPrimaryAssignmentSql()`, #4471 stage 1). Such a plan follows its cart's checkout and is
- * not configured, saved or paid on its own; #4471 stage 2 makes it an ordinary plan of the cart.
- */
-export const addedToCartSql = (alias = 'um'): string =>
-  `(${alias}.status IN ('in_cart', 'pending_payment') AND NOT EXISTS (
-     SELECT 1 FROM product_set_plan_snapshots acj
-       JOIN product_sets acp ON acp.id = acj.product_set_id
-      WHERE acj.plan_snapshot_id = ${alias}.current_plan_snapshot_id
-        AND ${setCarriesAssignmentRowSql('acj', 'acp')}
-        AND acj.id = (SELECT MIN(acf.id) FROM product_set_plan_snapshots acf
-                       WHERE acf.product_set_id = acj.product_set_id AND acf.entitlement_only = 0)))`;

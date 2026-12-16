@@ -1,4 +1,4 @@
-import { assignmentOfLegacyIdSql, productSetLegacyAssignmentIdSql } from '../domain/planAssignments';
+import { productSetLegacyAssignmentIdSql } from '../domain/planAssignments';
 import type { logger } from '../lib/logger';
 import { SYSTEM_ACTOR } from '../domain/auditActor';
 import { db, type Tx } from '../infra/db';
@@ -6,11 +6,10 @@ import { pendingCancellation, type PendingAttempt } from '../domain/productSet';
 import { getPaymentProvider } from '../payments';
 import { normaliseProviderStatus } from '../domain/providerPaymentStatus';
 import { settleFromProviderLookup } from './payment-settlement';
-import { recordStatusChange } from './billing-events';
 import { moveSetPurchases, unlinkSetPurchasesFromEvents } from './set-purchases';
 import { releaseJoinedCartPurchases } from './cart-checkout';
 import { syncPlanSnapshot } from './plan-snapshot-sync';
-import { writeAssignmentLifecycle } from './assignment-lifecycle-writer';
+import { moveCheckoutAssignments, type CheckoutMover } from './plan-assignment-sync';
 import { withBillingEventAudit } from './billing-event-audit';
 import { syncBillingEventStatusesForSets } from './billing-event-persisted-status';
 
@@ -198,26 +197,9 @@ export async function cancelPendingProductSet(
   const { purchaseOfSet, touchPurchases } = await import('./purchases');
   await touchPurchases(tx, gymId, [await purchaseOfSet(tx, gymId, productSetId)]);
 
-  if (set.user_membership_id != null) {
-    // #2125 M6b-48: the assignment's owner is read off its current plan snapshot, never from
-    // `user_memberships`; the move is written on the anchor (`writeAssignmentLifecycle()`), guarded
-    // on `pending_payment`, which decides whether it moves (it replaces the `FOR UPDATE` read).
-    const { rows: um } = await tx.query<{ id: number; member_id: number }>(
-      `SELECT pa.anchor_plan_snapshot_id AS id, pa.member_id FROM plan_snapshots pa
-        WHERE pa.gym_id = ? AND ${assignmentOfLegacyIdSql('?', 'pa')}`,
-      [gymId, set.user_membership_id]);
-    const rowCount = um[0]
-      ? await writeAssignmentLifecycle(tx, gymId, Number(um[0].id), {
-        status: 'cancelled', closedAt: 'now', from: 'pending_payment', actor,
-      })
-      : 0;
-    if (rowCount > 0) {
-      await recordStatusChange(tx, {
-        gymId, userMembershipId: Number(um[0].id), memberId: Number(um[0].member_id),
-        previousStatus: 'pending_payment', newStatus: 'cancelled', source: who.source, actorUserId: who.actorUserId,
-      });
-    }
-  }
+  // #4471 stage 2: every plan of the checkout is closed with it, each audited as the transition it is.
+  await moveCheckoutAssignments(tx, gymId, productSetId, { from: ['pending_payment'], to: 'cancelled' },
+    { actor, source: who.source as CheckoutMover['source'], actorUserId: who.actorUserId });
   // #3355 stage 3: the plans this checkout marked to be cancelled or reactivated were waiting for its
   // payment, which will now never come: they run on exactly as before (the owner holds one in-flight
   // set, so every mark of the owner is this one's), as a discarded Draft's do.
@@ -323,9 +305,8 @@ export async function returnCancelledCheckoutToCart(
     `UPDATE product_sets SET status = 'in_cart', payment_request_id = NULL, pending_at = NULL
       WHERE id = ? AND status = 'pending_payment'`, [productSetId]);
   await syncBillingEventStatusesForSets(tx, [productSetId]);
-  if (set.user_membership_id != null) {
-    await writeAssignmentLifecycle(tx, gymId, Number(set.user_membership_id), { status: 'in_cart', from: 'pending_payment', actor });
-  }
+  // #4471 stage 2: every plan of the checkout returns to the cart with it.
+  await moveCheckoutAssignments(tx, gymId, productSetId, { from: ['pending_payment'], to: 'in_cart' }, { actor, audit: false });
   await syncPlanSnapshot(tx, gymId, productSetId);
   const { touchPurchases } = await import('./purchases');
   await touchPurchases(tx, gymId, [set.purchase_id == null ? null : Number(set.purchase_id)]);

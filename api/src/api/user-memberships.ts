@@ -1,6 +1,7 @@
 import { planNameSql } from '../domain/planDisplayName';
 import { localizeCatalogueNames } from './catalogue-names';
 import { localizeSnapshotPlanNames } from './plan-snapshot-names';
+import { loadAssignmentPlanHistory } from './assignment-plan-history';
 import { primaryPlanSnapshotId, promotionHolderSql, setOwnerIsBeneficiary } from './plan-snapshot-lines';
 import { planAssignabilityRefusal, type PlanAssignmentChannel } from '../domain/planAssignability';
 import { purchaseOfSet, stampEventPurchase } from './purchases';
@@ -11,9 +12,9 @@ import { eventsOfAssignmentParams, eventsOfAssignmentSql } from '../domain/billi
 import { loadDerivedBilling, withDerivedBilling } from './derived-billing';
 import { redirectEditToProductSet, redirectRetireToProductSet } from './assignment-edit-redirect';
 import { lockEditableDraft } from './editable-draft';
-import { adoptDraftForEdit, createDraftSetForAssignment, createDraftSetFromActive, deleteLinkedDraftSet, discardAddedPlanAssignment, writeDiscountOnVersion, writeDraftAssignmentDates } from './assignment-draft-set';
+import { adoptDraftForEdit, createDraftSetForAssignment, createDraftSetFromActive, deleteLinkedDraftSet, writeDiscountOnVersion, writeDraftAssignmentDates } from './assignment-draft-set';
 import { ASSIGNMENT_CONFIG_JOIN, assignmentConfig, assignmentPlanSnapshotId, assignmentVersionId, withAssignmentConfig } from './assignment-config';
-import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL, ASSIGNMENT_HISTORY_ROWS_SQL, addedToCartSql, assignmentOfLegacyIdSql, GYM_ASSIGNMENT_ROWS_SQL, isCurrentAssignmentSnapshotSql, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
+import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL, ASSIGNMENT_HISTORY_ROWS_SQL, assignmentOfLegacyIdSql, GYM_ASSIGNMENT_ROWS_SQL, isCurrentAssignmentSnapshotSql, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
 import { lockAssignmentRecord, writeAssignmentReplacement } from './plan-assignment-sync';
 import { loadAssignmentAssigneeOptions, parseSection as parseUnitSection, writeUnitAssignees } from './plan-unit-assignees';
 import { projectedSetFor, pendingSetIdForAssignment, linkInitialPaymentToSet, openInitialEventForAssignment, productSetIdForAssignment } from './product-set-bridge';
@@ -268,8 +269,7 @@ export const LIST_SELECT = `
          m.nif_nie_passport AS member_nif_nie_passport,
          ${planNameSql('p')} AS plan_name,
          p.member_limit AS plan_member_limit,
-         ${LIFECYCLE_STATUS_SQL} AS lifecycle_status,
-         ${addedToCartSql('um')} AS added_to_cart
+         ${LIFECYCLE_STATUS_SQL} AS lifecycle_status
   FROM ${ASSIGNMENT_HISTORY_ROWS_SQL} um
   JOIN members m ON m.id = um.member_id
   LEFT JOIN membership_plans p ON p.id = um.membership_plan_id
@@ -818,6 +818,21 @@ userMembershipsRouter.get('/:id/billing-events', async (req, res) => {
   res.json(await computeBillingEventsView(gymId, rows[0]));
 });
 
+// #4479 — Plan History: the earlier versions of this assignment (its other plan snapshots that a
+// Product Set ran with), each as it was saved, newest end first. The current version is the card
+// above and is never listed. Read-only, like the card it closes; a Linked context reads it too,
+// since it reads the contract and no Billing Event (`assignment-plan-history.ts`).
+userMembershipsRouter.get('/:id/plan-history', localizeCatalogueNames({ kinds: ['product'] }), async (req, res) => {
+  const { gymId } = getTenantContext(req);
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) return res.status(404).json({ error: 'Membership not found' });
+  const { rows } = await db.query(`SELECT um.id FROM ${GYM_ASSIGNMENT_ROWS_SQL} um WHERE um.id = ?`, [gymId, id]);
+  if (rows.length === 0) return res.status(404).json({ error: 'Membership not found' });
+  const ctx = await viewContext(gymId, req, id);
+  if (ctx.status === 'invalid') return res.status(404).json({ error: 'Membership not found' });
+  res.json({ entries: await loadAssignmentPlanHistory(gymId, id) });
+});
+
 // #634 §2 / #3818 — which Membership Plans may be assigned depends on who is
 // assigning: staff may assign any Active plan (Public or Staff Only), a member
 // only an Active + Public one. The rule is `planAssignabilityRefusal()`
@@ -1206,13 +1221,10 @@ userMembershipsRouter.delete('/:id/draft', requireModuleWrite('PAYMENTS'), async
       if (!locked) return { kind: 'not_found' } as const;
       const rows = [locked];
       if (rows[0].status !== ASSIGNMENT_CREATION_STATUS) return { kind: 'not_draft', status: rows[0].status as string } as const;
-      // #1325 PR 3e: the Draft's version goes with it — left behind it would be
-      // the owner's one in-flight version and lock them out of another.
-      // #4434: a plan added beside the cart's others leaves the cart alone; the cart's own plan
-      // takes its Draft version with it, as before.
-      if (!(await discardAddedPlanAssignment(tx, gymId, Number(req.params.id)))) {
-        await deleteLinkedDraftSet(tx, gymId, Number(req.params.id));
-      }
+      // #1325 PR 3e: the cart's only plan takes its Draft version with it — left behind it would be
+      // the owner's one in-flight version and lock them out of another. #4471 stage 2: a cart holding
+      // further plans keeps them; only this assignment's plan leaves it (`deleteLinkedDraftSet()`).
+      await deleteLinkedDraftSet(tx, gymId, Number(req.params.id));
       return { kind: 'deleted', previous: rows[0] } as const;
     });
     if (outcome.kind === 'not_found') return res.status(404).json({ error: 'Membership not found' });
