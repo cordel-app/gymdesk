@@ -1,7 +1,7 @@
 import { SYSTEM_ACTOR } from '../domain/auditActor';
 import { Router, Request, Response } from 'express';
 import { db } from '../infra/db';
-import { RunLogTable, claimRun, finishRun } from '../infra/run-log';
+import { RunLogTable, claimRun, finishRun, recordSkippedRun } from '../infra/run-log';
 import { isFeatureEnabled } from '../infra/featureFlags';
 import { recordNotifications } from '../infra/notifications';
 import {
@@ -19,7 +19,8 @@ import {
 import { settlePrebookings } from './prebookings';
 import { JobReport, finishJobRun, startJobRun } from '../infra/job-run-log';
 import { jobRunOptionsFromHeaders, type JobRunOptions } from '../domain/jobDiagnostics';
-import { buildJobMetrics } from '../domain/jobRuns';
+import { buildOutcomeMetrics } from '../domain/jobRuns';
+import { bookingOccurrenceKey, countPassOutcomes, settledForMember } from '../domain/recurringBookingMetrics';
 import { plannedSlotRun, recurringBookingReportRows } from '../domain/recurringBookingReport';
 
 /**
@@ -239,11 +240,16 @@ async function writeSkipNotifications(
   );
 }
 
-/** What one Member's pass produced, as the run report lists it. */
+/**
+ * What one Member's pass produced, as the run report lists it. #4521: every counter but
+ * `notified` counts booking occurrences (`domain/recurringBookingMetrics.ts`); `updated` is
+ * this Member's Pre-booked sessions the run's settlement confirmed or released.
+ */
 interface MemberRunReport {
   gym_id: string;
   member_id: number;
   created: number;
+  updated: number;
   skipped: number;
   failed: number;
   notified: number;
@@ -265,17 +271,35 @@ export async function runMemberRecurringBookings(
   gymId: string,
   memberId: number,
   detail = false,
+  /** #4521: the occurrences this run's settlement already changed (`bookingOccurrenceKey()`). */
+  settled: ReadonlySet<string> = new Set(),
 ): Promise<MemberRunReport> {
-  const pass = await memberPass(gymId, memberId, false);
+  const pass = await memberPass(gymId, memberId, false, settled);
   return {
     gym_id: gymId,
     member_id: memberId,
     created: pass.created,
+    updated: settledForMember(settled, gymId, memberId),
     skipped: pass.skipped,
     failed: pass.failed,
     notified: pass.notified,
     ...(detail ? { slots: describeSlotRun(pass.slots) } : {}),
   };
+}
+
+/**
+ * The occurrences settlement changed, collected while `settlePrebookings()` runs. A Sandbox run
+ * does not settle, so it has none.
+ */
+async function settleAndCollect(scope: { gymId?: string }): Promise<{
+  prebookings: Awaited<ReturnType<typeof settlePrebookings>>;
+  settled: Set<string>;
+}> {
+  const settled = new Set<string>();
+  const prebookings = await settlePrebookings(scope, (c) => {
+    settled.add(bookingOccurrenceKey(c.gym_id, c.member_id, c.calendar_event_id));
+  });
+  return { prebookings, settled };
 }
 
 /** What one Member's pass did (or, in Sandbox, would do). */
@@ -294,7 +318,12 @@ interface MemberPass {
  * write the skip alerts; a Sandbox pass (#3808 stage 5) reads the same selections, projection,
  * plan and sent-alert ledger and writes nothing: no booking, no alert, no ledger row.
  */
-async function memberPass(gymId: string, memberId: number, sandbox: boolean): Promise<MemberPass> {
+async function memberPass(
+  gymId: string,
+  memberId: number,
+  sandbox: boolean,
+  settled: ReadonlySet<string> = new Set(),
+): Promise<MemberPass> {
   const empty: MemberPass = { created: 0, skipped: 0, failed: 0, notified: 0, slots: [], alerts: [] };
 
   const selections = await loadSelections(gymId, memberId);
@@ -307,11 +336,8 @@ async function memberPass(gymId: string, memberId: number, sandbox: boolean): Pr
   if (sandbox) {
     const slots = plannedSlotRun(projection.days, selections);
     const alerts = planSkipNotifications(slots, alreadySent);
-    const results = slots.flatMap((sl) => sl.results);
     return {
-      created: results.filter((r) => r.outcome === 'booked').length,
-      skipped: results.filter((r) => r.outcome === 'skipped').length,
-      failed: 0,
+      ...countPassOutcomes(gymId, memberId, slots, settled),
       notified: alerts.length,
       slots,
       alerts,
@@ -324,9 +350,7 @@ async function memberPass(gymId: string, memberId: number, sandbox: boolean): Pr
   if (notified > 0) await recordSkipNotices(gymId, memberId, notifications);
 
   return {
-    created: run.created,
-    skipped: run.skipped,
-    failed: run.failed,
+    ...countPassOutcomes(gymId, memberId, run.slots, settled),
     notified,
     slots: run.slots,
     alerts: notified > 0 ? notifications : [],
@@ -357,6 +381,15 @@ async function memberPass(gymId: string, memberId: number, sandbox: boolean): Pr
  * nightly job already ran would make the endpoint useless for the one case an
  * operator reaches for it. Only the unscoped run — the one the cron fires —
  * takes the lock.
+ *
+ * #4521 — every counter but `notified` counts **booking occurrences**
+ * (`domain/recurringBookingMetrics.ts`): `processed = created + updated + skipped + failed`,
+ * `updated` being the Pre-booked sessions settlement confirmed or released.
+ * `members_processed` is how many Members were walked. Every unscoped call leaves
+ * one row in `recurring_booking_run_log` carrying the HTTP status it answered: 200
+ * `completed`, 500 `failed`, and a `skipped` row for a call refused because the
+ * feature is off (403), today's run already completed (200) or another run is in
+ * progress (429). A scoped re-run leaves none, as before.
  */
 recurringBookingsRouter.post('/run', async (req: Request, res: Response) => {
   if (!checkInternalSecret(req, res)) return;
@@ -395,6 +428,7 @@ recurringBookingsRouter.post('/run', async (req: Request, res: Response) => {
     // Turning the feature off has to stop the scheduler too, not just the UI —
     // otherwise bookings keep appearing for a feature nobody can see.
     if (!(await isFeatureEnabled(FEATURE_KEY))) {
+      if (!scoped) await recordSkippedRun(RECURRING_BOOKING_RUN_LOG, 'feature_disabled', 403);
       return res.status(403).json({ error: 'Feature not available.' });
     }
 
@@ -411,13 +445,16 @@ recurringBookingsRouter.post('/run', async (req: Request, res: Response) => {
           // because `skipped` is this run's own numeric counter for a date it
           // could not book (#647 Q5).
           req.log.info({ runDate: claim.runDate }, 'recurring-bookings/run: already completed today');
+          await recordSkippedRun(RECURRING_BOOKING_RUN_LOG, 'already_completed_today', 200);
           return res.json({
             skipped_reason: 'already_completed_today',
             run_date: claim.runDate,
-            processed: 0, created: 0, skipped: 0, failed: 0, notified: 0,
+            processed: 0, created: 0, updated: 0, skipped: 0, failed: 0, notified: 0,
+            members_processed: 0,
             members: [],
           });
         }
+        await recordSkippedRun(RECURRING_BOOKING_RUN_LOG, 'in_progress', 429);
         req.log.warn({ startedAt: claim.startedAt }, 'recurring-bookings/run: another run is in progress');
         return res.status(429).json({
           error: 'A recurring booking run is already in progress',
@@ -433,7 +470,7 @@ recurringBookingsRouter.post('/run', async (req: Request, res: Response) => {
     // #3648: confirm Pre-booked sessions whose unit is now available before booking
     // new dates, so an earlier session takes a renewed unit first, and release those
     // whose credit is no longer due (stage 2).
-    const prebookings = await settlePrebookings();
+    const { prebookings, settled } = await settleAndCollect({});
 
     const members: MemberRunReport[] = [];
     let created = 0;
@@ -443,7 +480,7 @@ recurringBookingsRouter.post('/run', async (req: Request, res: Response) => {
 
     for (const target of targets) {
       try {
-        const report = await runMemberRecurringBookings(target.gym_id, target.member_id, detail);
+        const report = await runMemberRecurringBookings(target.gym_id, target.member_id, detail, settled);
         created += report.created;
         skipped += report.skipped;
         failed += report.failed;
@@ -455,22 +492,30 @@ recurringBookingsRouter.post('/run', async (req: Request, res: Response) => {
         // reported one.
         const message = err instanceof Error ? err.message : String(err);
         req.log.error({ err, ...target }, 'recurring-bookings/run: member pass failed');
-        members.push({ ...target, created: 0, skipped: 0, failed: 0, notified: 0, error: message });
+        // #4521: the pass is one failed operation; how many dates it would have reached is unknown.
+        failed += 1;
+        members.push({
+          ...target, created: 0, updated: settledForMember(settled, target.gym_id, target.member_id),
+          skipped: 0, failed: 1, notified: 0, error: message,
+        });
       }
     }
 
+    const metrics = buildOutcomeMetrics({ created, updated: settled.size, skipped, failed });
     if (runId !== null) {
       await finishRun(RECURRING_BOOKING_RUN_LOG, runId, 'completed', {
-        processed: targets.length, created, skipped, failed, notified,
-      });
+        processed: metrics.processed, created, updated: metrics.updated, skipped, failed, notified,
+      }, { httpStatus: 200 });
     }
 
     res.json({
-      processed: targets.length,
+      processed: metrics.processed,
       created,
+      updated: metrics.updated,
       skipped,
       failed,
       notified,
+      members_processed: targets.length,
       prebookings,
       members,
     });
@@ -478,7 +523,7 @@ recurringBookingsRouter.post('/run', async (req: Request, res: Response) => {
     // Close the claimed row as `failed`, so a crash does not leave a run that
     // never ends — and does not count as today's completed run either.
     if (runId !== null) {
-      await finishRun(RECURRING_BOOKING_RUN_LOG, runId, 'failed')
+      await finishRun(RECURRING_BOOKING_RUN_LOG, runId, 'failed', {}, { httpStatus: 500 })
         .catch((logErr) => req.log.error({ err: logErr }, 'recurring-bookings/run: could not close run log'));
     }
     req.log.error({ err }, 'recurring-bookings/run: failed');
@@ -510,12 +555,14 @@ async function diagnosticRun(req: Request, res: Response, options: JobRunOptions
   try {
     if (!(await isFeatureEnabled(FEATURE_KEY))) {
       const result = { skipped_reason: 'feature_disabled', mode: options.mode };
-      await finishJobRun(jobRunId, 'skipped', { httpStatus: 200, details: { ...result, metrics: buildJobMetrics(0, 0) } });
+      await finishJobRun(jobRunId, 'skipped', { httpStatus: 200, details: { ...result, metrics: buildOutcomeMetrics({}) } });
       res.json(result);
       return;
     }
 
-    const prebookings = sandbox ? null : await settlePrebookings(options.gymId ? { gymId: options.gymId } : {});
+    const settlement = sandbox ? null : await settleAndCollect(options.gymId ? { gymId: options.gymId } : {});
+    const prebookings = settlement?.prebookings ?? null;
+    const settled: ReadonlySet<string> = settlement?.settled ?? new Set();
     const targets = await loadRunTargets(options.gymId, null, null);
     const names = await loadTargetNames(targets);
 
@@ -533,7 +580,7 @@ async function diagnosticRun(req: Request, res: Response, options: JobRunOptions
         provider_message: null,
       };
       try {
-        const pass = await memberPass(target.gym_id, target.member_id, sandbox);
+        const pass = await memberPass(target.gym_id, target.member_id, sandbox, settled);
         created += pass.created;
         skipped += pass.skipped;
         failed += pass.failed;
@@ -553,8 +600,11 @@ async function diagnosticRun(req: Request, res: Response, options: JobRunOptions
     }
     await report.flush();
 
-    const result = { processed: targets.length, created, skipped, failed, notified, prebookings, mode: options.mode };
-    const metrics = buildJobMetrics(created, skipped + failed);
+    const metrics = buildOutcomeMetrics({ created, updated: settled.size, skipped, failed });
+    const result = {
+      processed: metrics.processed, created, updated: metrics.updated, skipped, failed, notified,
+      members_processed: targets.length, prebookings, mode: options.mode,
+    };
     await finishJobRun(jobRunId, 'completed', { httpStatus: 200, details: { ...result, metrics } });
     req.log.info({ ...result, gym: options.gymId }, 'recurring bookings diagnostic run');
     res.json(result);

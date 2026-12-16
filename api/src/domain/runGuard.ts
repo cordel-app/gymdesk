@@ -32,10 +32,15 @@
  * `api/src/test/run-guard.unit.test.ts`.
  */
 
-/** `billing_run_log.status` / `recurring_booking_run_log.status` (migration 193). */
-export type RunLogStatus = 'in_progress' | 'completed' | 'failed';
+/**
+ * `billing_run_log.status` / `recurring_booking_run_log.status` (migration 193): the statuses a
+ * claimed run moves through. #4521: `recurring_booking_run_log` also holds `skipped` rows
+ * (migration 575, written by `recordSkippedRun()`), which the guard never reads.
+ */
+export type RunLogStatus = 'in_progress' | 'completed' | 'failed' | 'skipped';
 
-export const RUN_LOG_STATUSES: readonly RunLogStatus[] = ['in_progress', 'completed', 'failed'];
+/** `skipped` is accepted by `recurring_booking_run_log`'s CHECK only (migration 575). */
+export const RUN_LOG_STATUSES: readonly RunLogStatus[] = ['in_progress', 'completed', 'failed', 'skipped'];
 
 /**
  * How long a run may stay `in_progress` before a new one may take over.
