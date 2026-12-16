@@ -340,7 +340,7 @@ function RunRow({ run, expanded, onToggle, columns, t, started }: {
   return (
     <>
       <tr
-        style={jobsRowStyle(expanded)}
+        style={jobsRowStyle}
         onClick={onToggle}
         onKeyDown={onRowKey(onToggle)}
         tabIndex={0}

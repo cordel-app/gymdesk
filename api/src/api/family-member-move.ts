@@ -40,6 +40,19 @@ import { onScheduleSql } from '../domain/billingEventPersistedStatus';
  *  - `in_flight` — a payer involved has a cart (Draft or Pending Payment set) open.
  */
 
+/**
+ * #4485 — the same move serves a join, inverted: the **recipient** is the destination family's owner,
+ * the source set is the joining member's own, and its new version is left without the moving items
+ * (empty, once every blocking item has refused the join). The rest is identical; only the wording of
+ * a refusal and its `*_billing_due` code name the action.
+ */
+export type MovePurpose = 'removal' | 'join';
+
+const REFUSAL_WORDING: Record<MovePurpose, { verb: string; dueCode: string; dueTaker: string }> = {
+  removal: { verb: 'removing the member', dueCode: 'removal_billing_due', dueTaker: 'this member would take with them' },
+  join: { verb: 'adding the member', dueCode: 'join_billing_due', dueTaker: 'the family owner would take over' },
+};
+
 export class MoveRefusal extends Error {
   constructor(public status: number, public code: string, message: string, public extra?: Record<string, unknown>) {
     super(message);
@@ -47,7 +60,7 @@ export class MoveRefusal extends Error {
 }
 
 export interface MoveResult {
-  /** The departing member's new Active Product Set, or null when nothing moved. */
+  /** The recipient's new Active Product Set (the departing member's, on a removal), or null when nothing moved. */
   departingProductSetId: number | null;
   /** The new Active version of every source set, keyed by the set it supersedes. */
   remainingProductSetIds: Record<number, number>;
@@ -155,10 +168,10 @@ async function mirrorSchedule(tx: Tx, gymId: string, memberId: number, productSe
   return Number(insertId);
 }
 
-function refuseDraft(out: Awaited<ReturnType<typeof createDraft>>): number {
+function refuseDraft(out: Awaited<ReturnType<typeof createDraft>>, purpose: MovePurpose): number {
   if (out.kind === 'in_flight') {
     throw new MoveRefusal(409, 'in_flight',
-      'A member involved has a cart open; finish or discard it before removing the member', { product_set_id: out.productSetId });
+      `A member involved has a cart open; finish or discard it before ${REFUSAL_WORDING[purpose].verb}`, { product_set_id: out.productSetId });
   }
   return Number(out.productSet.id);
 }
@@ -170,7 +183,33 @@ function refuseActivation(out: { kind: string }): void {
 export async function moveRemovedMemberItems(tx: Tx, input: {
   gymId: string; departingMemberId: number; analysis: RemovalAnalysis; actor: string | null; today: string;
 }): Promise<MoveResult> {
-  const { gymId, departingMemberId: me, analysis, today } = input;
+  return moveFamilyItems(tx, {
+    gymId: input.gymId, recipientMemberId: input.departingMemberId, analysis: input.analysis,
+    actor: input.actor, today: input.today, purpose: 'removal',
+  });
+}
+
+/**
+ * #4485 — a member joining a family hands their individual plans and recurring Products to the
+ * destination family's owner; their own set's new Active version is left without them. See
+ * `domain/familyMemberJoin.ts` for what moves.
+ */
+export async function moveJoiningMemberItems(tx: Tx, input: {
+  gymId: string; destinationOwnerId: number; analysis: RemovalAnalysis; actor: string | null; today: string;
+}): Promise<MoveResult> {
+  return moveFamilyItems(tx, {
+    gymId: input.gymId, recipientMemberId: input.destinationOwnerId, analysis: input.analysis,
+    actor: input.actor, today: input.today, purpose: 'join',
+  });
+}
+
+/** The move itself: `recipientMemberId` is who holds and pays for the moving items afterwards. */
+async function moveFamilyItems(tx: Tx, input: {
+  gymId: string; recipientMemberId: number; analysis: RemovalAnalysis; actor: string | null; today: string;
+  purpose: MovePurpose;
+}): Promise<MoveResult> {
+  const { gymId, recipientMemberId: me, analysis, today, purpose } = input;
+  const wording = REFUSAL_WORDING[purpose];
   const result: MoveResult = { departingProductSetId: null, remainingProductSetIds: {} };
   if (analysis.moving.plans.length === 0 && analysis.moving.products.length === 0) return result;
 
@@ -213,8 +252,8 @@ export async function moveRemovedMemberItems(tx: Tx, input: {
   const oldSchedules = await movingScheduleIds(tx, gymId, movingSnapshotIds, movingLineRows);
   const due = await keptChargeDates(tx, gymId, oldSchedules, today);
   if (due.length > 0) {
-    throw new MoveRefusal(409, 'removal_billing_due',
-      'A charge for what this member would take with them is due today or already being collected; try again once it is settled and its date has passed',
+    throw new MoveRefusal(409, wording.dueCode,
+      `A charge for what ${wording.dueTaker} is due today or already being collected; try again once it is settled and its date has passed`,
       { billing_dates: due });
   }
   const payers = [...new Set([...[...sources.values()].map((s) => s.ownerMemberId), me])];
@@ -222,7 +261,7 @@ export async function moveRemovedMemberItems(tx: Tx, input: {
     const blocking = await loadEditLock(gymId, payer, today);
     if (blocking.length > 0) {
       throw new MoveRefusal(409, 'edit_locked',
-        'A member involved has an unresolved past-due charge; settle it before removing the member', { member_id: payer });
+        `A member involved has an unresolved past-due charge; settle it before ${wording.verb}`, { member_id: payer });
     }
   }
 
@@ -238,7 +277,7 @@ export async function moveRemovedMemberItems(tx: Tx, input: {
     const draftId = refuseDraft(await createDraft(tx, {
       gymId, ownerMemberId: set.ownerMemberId, membershipPlanId: first?.membershipPlanId ?? null,
       startsAt: set.startsAt, actor: { name: input.actor }, purchase: false,
-    }));
+    }), purpose);
     await cloneConfiguration(tx, gymId, set.id, draftId);
     if (set.anchors.size > 0) {
       const anchors = [...set.anchors];
@@ -275,7 +314,7 @@ export async function moveRemovedMemberItems(tx: Tx, input: {
     gymId, ownerMemberId: me, membershipPlanId: primary?.membershipPlanId ?? null,
     startsAt: ownSet ? (dateOnly(ownSet.starts_at) as string) : (primary?.startsAt ?? today),
     actor: { name: input.actor }, purchase: false,
-  }));
+  }), purpose);
   if (ownSet) await cloneConfiguration(tx, gymId, Number(ownSet.id), myDraft);
   await tx.query('UPDATE product_sets SET membership_plan_id = ?, ends_at = ? WHERE id = ?',
     [primary?.membershipPlanId ?? null, primaryIsMoved ? primary!.endsAt : (ownSet ? dateOnly(ownSet.ends_at) : null), myDraft]);
@@ -302,10 +341,13 @@ export async function moveRemovedMemberItems(tx: Tx, input: {
     }
   }
   if (movingSnapshotIds.length > 0) {
-    // The plan covers the departing member alone, so its new payer is its beneficiary.
+    // The plan covers one member alone: on a removal that member is its new payer (its beneficiary);
+    // on a join the new payer is the destination owner, who is not.
     await tx.query(
-      `UPDATE plan_snapshots SET member_id = ?, owner_is_beneficiary = 1 WHERE gym_id = ? AND id IN (${placeholders(movingSnapshotIds.length)})`,
-      [me, gymId, ...movingSnapshotIds]);
+      `UPDATE plan_snapshots s SET s.member_id = ?, s.owner_is_beneficiary = EXISTS (
+          SELECT 1 FROM plan_snapshot_beneficiaries b WHERE b.plan_snapshot_id = s.id AND b.member_id = ?)
+        WHERE s.gym_id = ? AND s.id IN (${placeholders(movingSnapshotIds.length)})`,
+      [me, me, gymId, ...movingSnapshotIds]);
     await tx.query(
       `UPDATE plan_snapshot_beneficiaries SET is_owner = (member_id = ?)
         WHERE gym_id = ? AND plan_snapshot_id IN (${placeholders(movingSnapshotIds.length)})`,

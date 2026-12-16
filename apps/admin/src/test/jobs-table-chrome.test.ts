@@ -24,15 +24,23 @@ describe('#4489 Jobs table chrome', () => {
     expect(jobsHeaderCellStyle).toBe(billingEventsHeaderCellStyle);
     expect(jobsCellStyle).toBe(billingEventsCellStyle);
     expect(jobsExpandedCellStyle).toBe(billingEventsExpandedCellStyle);
-    for (const expanded of [true, false]) {
-      expect(jobsRowStyle(expanded)).toEqual(billingEventsRowStyle({ expanded, expandable: true, highlighted: false }));
-    }
+    expect(jobsRowStyle).toEqual(billingEventsRowStyle({ expanded: false, expandable: true, highlighted: false }));
+  });
+
+  // #4533: expanding a run must not change its own row's background, on either tab; only the
+  // expanded cell below it wears the recessed surface.
+  it('keeps a row\'s collapsed background while it is expanded', () => {
+    const collapsedBackground = billingEventsRowStyle({ expanded: false, expandable: true, highlighted: false }).background;
+    expect(jobsRowStyle.background).toBe(collapsedBackground);
+    expect(jobsRowStyle.background).not.toBe(billingEventsRowStyle({ expanded: true, expandable: true, highlighted: false }).background);
+    expect(jobsExpandedCellStyle.background).toBeDefined();
   });
 
   it.each([['Log history', PAGE], ['Jobs', OVERVIEW]])('the %s tab draws a table in that chrome, not a grid band', (_tab, src) => {
     expect(src).toContain('<table style={{ ...jobsTableStyle');
     expect(src).toContain('<tr style={jobsHeaderRowStyle}>');
-    expect(src).toContain('style={jobsRowStyle(expanded)}');
+    expect(src).toContain('style={jobsRowStyle}');
+    expect(src).not.toContain('jobsRowStyle(');
     expect(src).toContain('style={jobsExpandedCellStyle}');
     expect(src).not.toContain('sortableHeaderBandStyle');
     expect(src).not.toContain('gridTemplateColumns');

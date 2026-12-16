@@ -9,9 +9,10 @@ import { createSoloFamily } from './family-membership';
 import { repointFamilyLedger } from './family-wallet';
 import { isFamilyViewer, parseViewerInput } from '../domain/familyViewer';
 import { setFamilyViewer } from './family-viewer';
-import { loadFamilyMemberRemoval, removalAnalysisJson } from './family-member-removal';
+import { loadFamilyMemberJoin, loadFamilyMemberRemoval, removalAnalysisJson } from './family-member-removal';
 import { REMOVAL_BLOCKED_MESSAGE } from '../domain/familyMemberRemoval';
-import { MoveRefusal, moveRemovedMemberItems } from './family-member-move';
+import { JOIN_BLOCKED_MESSAGE, JOIN_CONFIRMATION_MESSAGE } from '../domain/familyMemberJoin';
+import { MoveRefusal, moveJoiningMemberItems, moveRemovedMemberItems } from './family-member-move';
 
 /**
  * #2123 stage 1: Family, a first-class entity independent of Product Sets. Mounted at
@@ -32,6 +33,12 @@ import { MoveRefusal, moveRemovedMemberItems } from './family-member-move';
  * family cannot be removed (409 `removal_blocked`, `GET /members/:otherId/removal` previews it).
  * #4483 stage 2: a removal moves the member's individual plans and recurring Products to an
  * Active Product Set of their own (`moveRemovedMemberItems()`), in the same transaction.
+ *
+ * #4485: the inverse on a join. A member joining with individual plans or recurring Products hands
+ * them to the destination owner (`moveJoiningMemberItems()`) and is left with an empty Active set;
+ * the join is refused while it would split a shared item (409 `join_blocked`) and, when anything
+ * moves, until the caller confirms the transfer (`confirm_transfer: true`, else 409
+ * `join_confirmation_required`). `GET /members/joining/:otherId` previews it for the Admin's modal.
  */
 export const familiesRouter = Router({ mergeParams: true });
 
@@ -161,7 +168,8 @@ familiesRouter.post('/members', requireModuleWrite('MEMBERS'), handle(async (req
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
   const actor = resolveRequestActor(ctx);
-  const { previous, next } = await db.transaction(async (tx) => {
+  const confirmTransfer = (req.body as any)?.confirm_transfer === true;
+  const { previous, next, moved } = await db.transaction(async (tx) => {
     const family = await familyOf(tx, gymId, Number((req.params as any).memberId), true);
     if (!family) throw new FamilyError(404, 'family_not_found', 'The member does not belong to a family');
     const added = await loadMember(tx, gymId, (req.body as any)?.member_id);
@@ -173,9 +181,38 @@ familiesRouter.post('/members', requireModuleWrite('MEMBERS'), handle(async (req
       if (current.id === family.id || await familySize(tx, gymId, current.id) > 1) {
         throw new FamilyError(409, 'already_in_family', 'The member already belongs to a family');
       }
-      await tx.query('DELETE FROM family_members WHERE family_id = ? AND gym_id = ?', [current.id, gymId]);
     }
     const prev = await shape(tx, gymId, family);
+    // #4485: the joining member's individual plans and recurring Products go to the destination owner,
+    // after the caller confirmed it; their own set's new Active version is left empty.
+    let transferred: Record<string, unknown> | null = null;
+    if (current) {
+      const analysis = await loadFamilyMemberJoin(tx, gymId, current.id, added.id);
+      const join = removalAnalysisJson(analysis);
+      if (!join.can_remove) {
+        throw new FamilyError(409, 'join_blocked', JOIN_BLOCKED_MESSAGE, undefined, { blocking: join.blocking });
+      }
+      if (join.moving.plans.length + join.moving.products.length > 0) {
+        if (!confirmTransfer) {
+          throw new FamilyError(409, 'join_confirmation_required', JOIN_CONFIRMATION_MESSAGE, undefined, { moving: join.moving });
+        }
+        const ownerId = prev.owner_member_id;
+        if (ownerId == null) throw new FamilyError(409, 'family_without_owner', 'The family has no owner to take over the costs');
+        const out = await moveJoiningMemberItems(tx, {
+          gymId, destinationOwnerId: ownerId, analysis, actor, today: new Date().toISOString().slice(0, 10),
+        });
+        // Checked after the move, so the obligations the owner now pays for count.
+        await assertPayerChangeSafe(tx, gymId, new Map([[added.id, ownerId], [ownerId, ownerId]]));
+        const { rows: own } = await tx.query<{ id: number }>(
+          "SELECT id FROM product_sets WHERE gym_id = ? AND owner_member_id = ? AND status = 'active'", [gymId, added.id]);
+        transferred = {
+          ...join.moving, product_set_id: out.departingProductSetId,
+          joining_member_product_set_id: own[0] ? Number(own[0].id) : null,
+        };
+      }
+      // Read while the member still belongs to it; their solo family goes once they join.
+      await tx.query('DELETE FROM family_members WHERE family_id = ? AND gym_id = ?', [current.id, gymId]);
+    }
     await tx.query(
       'INSERT INTO family_members (gym_id, family_id, member_id, is_owner, created_by) VALUES (?, ?, ?, 0, ?)',
       [gymId, family.id, added.id, actor]);
@@ -186,10 +223,12 @@ familiesRouter.post('/members', requireModuleWrite('MEMBERS'), handle(async (req
     }
     await tx.query('UPDATE families SET modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ? AND gym_id = ?',
       [actor, family.id, gymId]);
-    return { previous: prev, next: await shape(tx, gymId, family) };
+    return { previous: prev, next: await shape(tx, gymId, family), moved: transferred };
   });
-  recordAudit(req, { action: 'add_member', entityType: 'family', entityId: next.id, previous, next });
-  res.status(201).json({ family: next });
+  recordAudit(req, {
+    action: 'add_member', entityType: 'family', entityId: next.id, previous, next: moved ? { ...next, moved } : next,
+  });
+  res.status(201).json({ family: next, moved });
 }));
 
 familiesRouter.put('/owner', requireModuleWrite('MEMBERS'), handle(async (req, res) => {
@@ -270,6 +309,42 @@ familiesRouter.get('/members/:otherId/removal', handle(async (req, res) => {
   if (!target) throw new FamilyError(404, 'not_a_family_member', 'The member does not belong to this family');
   const analysis = removalAnalysisJson(await loadFamilyMemberRemoval(db, gymId, family.id, otherId));
   res.json({ removal: { member_id: otherId, ...analysis, can_remove: analysis.can_remove && !target.is_owner && current.members.length > 1 } });
+}));
+
+/**
+ * GET /members/:memberId/family/members/joining/:otherId — #4485. What adding `:otherId` to
+ * `:memberId`'s family would block (a shared plan or shared recurring Product of their own) and what
+ * it would hand to the family's owner (their individual plans and standalone recurring Products).
+ * Read-only; the Admin's confirmation modal draws it, with the joining member's name and thumbnail.
+ * `can_join` is false too when the member already belongs to a family with others (#2670).
+ */
+familiesRouter.get('/members/joining/:otherId', handle(async (req, res) => {
+  const { gymId } = getTenantContext(req);
+  const family = await familyOf(db, gymId, Number((req.params as any).memberId));
+  if (!family) throw new FamilyError(404, 'family_not_found', 'The member does not belong to a family');
+  const joining = await loadMember(db, gymId, (req.params as any).otherId);
+  if (!joining) throw new FamilyError(404, 'member_not_found', 'Member not found');
+  const { rows: who } = await db.query<{ image_thumbnail_url: string | null; image_url: string | null; modified_at: string | null }>(
+    'SELECT image_url, image_thumbnail_url, modified_at FROM members WHERE id = ? AND gym_id = ?', [joining.id, gymId]);
+  const current = await familyOf(db, gymId, joining.id);
+  const eligible = current == null
+    || (current.id !== family.id && await familySize(db, gymId, current.id) <= 1);
+  const analysis = current
+    ? removalAnalysisJson(await loadFamilyMemberJoin(db, gymId, current.id, joining.id))
+    : { can_remove: true, blocking: { plans: [], products: [] }, moving: { plans: [], products: [] } };
+  const owner = await shape(db, gymId, family);
+  const { can_remove: canJoin, ...rest } = analysis;
+  res.json({
+    join: {
+      member_id: joining.id, name: joining.name,
+      image_url: who[0]?.image_url ?? null, image_thumbnail_url: who[0]?.image_thumbnail_url ?? null,
+      modified_at: who[0]?.modified_at ?? null,
+      owner_member_id: owner.owner_member_id,
+      ...rest,
+      can_join: canJoin && eligible,
+      requires_confirmation: rest.moving.plans.length + rest.moving.products.length > 0,
+    },
+  });
 }));
 
 familiesRouter.delete('/members/:otherId', requireModuleWrite('MEMBERS'), handle(async (req, res) => {
