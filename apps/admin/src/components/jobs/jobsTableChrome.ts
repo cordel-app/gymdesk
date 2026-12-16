@@ -62,3 +62,16 @@ export const jobsPaginationStyle: React.CSSProperties = {
 export function jobsPageButtonStyle(disabled: boolean): React.CSSProperties {
   return { padding: '4px 10px', cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.4 : 1 };
 }
+
+/**
+ * #4534: every Jobs and Log history row stays on one line. A text cell's content sits in a
+ * box this wide at most and ends in an ellipsis; the cell's `title` carries the full text.
+ */
+export function jobsTruncatedTextStyle(maxWidth: number): React.CSSProperties {
+  return { maxWidth, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
+}
+
+/** #4534: a compact, right-aligned count column. */
+export const jobsNumericCellStyle: React.CSSProperties = {
+  ...billingEventsCellStyle, textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums',
+};

@@ -63,9 +63,20 @@ export interface JobMetrics {
 
 export type JobMetricKey = 'processed' | 'created' | 'updated' | 'skipped' | 'failed' | 'deleted';
 
-/** The Updated Items cell: the updated count, or an em dash where the run kept no metrics. */
-export function updatedItemsLabel(run: Pick<JobRun, 'metrics'>): string {
-  return run.metrics ? String(run.metrics.updated) : '—';
+/**
+ * #4534: the five standard outcome metrics, each its own column of Jobs and Log history, in
+ * the standard order. Processed is their sum and is not a column (the expanded summary keeps it).
+ */
+export const JOB_RUN_METRIC_COLUMNS = ['created', 'updated', 'skipped', 'failed', 'deleted'] as const;
+export type JobRunMetricColumn = (typeof JOB_RUN_METRIC_COLUMNS)[number];
+
+/**
+ * A metric cell: the run's count, `0` for a counter a response from before #3804 did not send,
+ * and `null` (an em dash) where the run kept no metrics at all.
+ */
+export function metricCellValue(run: Pick<JobRun, 'metrics'> | null | undefined, key: JobRunMetricColumn): number | null {
+  const m = run?.metrics;
+  return m ? (m[key] ?? 0) : null;
 }
 
 /**
@@ -83,9 +94,6 @@ export function metricsSummary(run: Pick<JobRun, 'metrics'>): Array<{ key: JobMe
     .map((key) => ({ key, value: m[key] ?? 0 }))
     .filter((e) => always.includes(e.key) || e.value > 0);
 }
-
-/** The grid of the table header and every row, so the columns stay aligned. */
-export const JOB_RUNS_GRID = 'minmax(120px,1.1fr) minmax(180px,2.4fr) 90px minmax(140px,1fr) 80px minmax(150px,1fr)';
 
 export interface JobRunsResponse {
   items: JobRun[];
@@ -204,18 +212,24 @@ export function pageCount(total: number, limit = JOB_RUNS_PAGE_SIZE): number {
 
 // ─── #3171: optional detail columns and the Excel export ─────────────────────
 
-/** The default columns: always shown, in this order, never hidden by the selector. */
-export const JOB_RUN_DEFAULT_COLUMNS = ['job', 'description', 'updated', 'date', 'duration', 'status'] as const;
+/**
+ * The default columns: always shown, in this order, never hidden by the selector (#4534):
+ * Started At with Duration beside it, the lifecycle Status and the RetCode (the run's result)
+ * as two columns, then one column per standard outcome metric.
+ */
+export const JOB_RUN_DEFAULT_COLUMNS = [
+  'job', 'description', 'date', 'duration', 'status', 'result', ...JOB_RUN_METRIC_COLUMNS,
+] as const;
 export type JobRunDefaultColumn = (typeof JOB_RUN_DEFAULT_COLUMNS)[number];
 
 /**
  * The optional detail columns, in the order they are offered and shown (after the
- * defaults). Each is a field the expanded run already shows: its metrics summary, its
- * source counters, the HTTP status, the error summary and the warnings.
+ * defaults). Each is a field the expanded run already shows: its source counters, the
+ * HTTP status, the error summary and the warnings. Processed is never a column (#4534),
+ * and Created, Skipped and Failed are default metric columns now.
  */
 export const JOB_RUN_OPTIONAL_COLUMNS = [
-  'processed', 'succeeded', 'failed', 'waived', 'created', 'skipped', 'notified',
-  'run_date', 'http_status', 'error_summary', 'warnings',
+  'succeeded', 'waived', 'notified', 'run_date', 'http_status', 'error_summary', 'warnings',
 ] as const;
 export type JobRunOptionalColumn = (typeof JOB_RUN_OPTIONAL_COLUMNS)[number];
 export type JobRunColumn = JobRunDefaultColumn | JobRunOptionalColumn;
@@ -248,26 +262,15 @@ export function visibleJobRunColumns(selected: readonly JobRunOptionalColumn[]):
   return [...JOB_RUN_DEFAULT_COLUMNS, ...JOB_RUN_OPTIONAL_COLUMNS.filter((c) => selected.includes(c))];
 }
 
-const OPTIONAL_COLUMN_TRACK: Record<JobRunOptionalColumn, string> = {
-  processed: '90px', succeeded: '90px', failed: '80px', waived: '80px', created: '80px',
-  skipped: '80px', notified: '80px', run_date: '110px', http_status: '90px',
-  error_summary: 'minmax(180px,2fr)', warnings: 'minmax(160px,1.5fr)',
-};
-
-/** The grid of the header and every row for a selection; with none it is `JOB_RUNS_GRID`. */
-export function jobRunsGrid(selected: readonly JobRunOptionalColumn[]): string {
-  const extra = JOB_RUN_OPTIONAL_COLUMNS.filter((c) => selected.includes(c)).map((c) => OPTIONAL_COLUMN_TRACK[c]);
-  return [JOB_RUNS_GRID, ...extra].join(' ');
-}
-
-/** The minimum width the table scrolls at, so added columns never squeeze the defaults. */
+/** The minimum width the table scrolls at, so added columns never squeeze the defaults onto a second line. */
 export function jobRunsMinWidth(selected: readonly JobRunOptionalColumn[]): number {
-  return 820 + selected.length * 110;
+  return 1180 + selected.length * 110;
 }
 
-/** Numeric optional columns are right-aligned, like Updated Items. */
+/** Numeric columns are right-aligned and compact. */
 export function isNumericJobRunColumn(column: JobRunColumn): boolean {
-  return column === 'updated' || ['processed', 'succeeded', 'failed', 'waived', 'created', 'skipped', 'notified', 'http_status'].includes(column);
+  return (JOB_RUN_METRIC_COLUMNS as readonly string[]).includes(column)
+    || ['succeeded', 'waived', 'notified', 'http_status'].includes(column);
 }
 
 function detailValue(value: unknown): string | number | null {
@@ -278,8 +281,7 @@ function detailValue(value: unknown): string | number | null {
 
 /**
  * The value of an optional column for one run, or `null` (an em dash) when the run did
- * not record it. Processed and Skipped are the run's metrics (the expanded summary) and
- * fall back to the source counter of that name; the rest are the source's own counters.
+ * not record it: the source's own counters, the HTTP status and the error summary.
  * Warnings are locale keys the caller resolves.
  */
 export function optionalColumnValue(
@@ -288,8 +290,6 @@ export function optionalColumnValue(
 ): string | number | null {
   const details = run.details ?? {};
   switch (column) {
-    case 'processed': return run.metrics ? run.metrics.processed : detailValue(details.processed);
-    case 'skipped': return run.metrics ? run.metrics.skipped : detailValue(details.skipped);
     case 'http_status': return typeof run.http_status === 'number' ? run.http_status : null;
     case 'error_summary': return run.error_summary && run.error_summary.trim() !== '' ? run.error_summary : null;
     default: return detailValue(details[column]);
@@ -325,7 +325,7 @@ export async function fetchAllJobRuns(
 
 export interface JobRunExportContext {
   t: (key: string) => string;
-  /** The Date / Time cell, formatted as the table formats it. */
+  /** The Started At cell, formatted as the table formats it. */
   started: (run: JobRun) => string;
 }
 
@@ -339,14 +339,15 @@ export function jobRunExportRow(run: JobRun, columns: readonly JobRunColumn[], c
         const key = jobDescriptionKey(run.job);
         return key ? ctx.t(key) : '';
       }
-      case 'updated': return run.metrics ? run.metrics.updated : '—';
       case 'date': return ctx.started(run);
       case 'duration': return formatDuration(run.duration_seconds);
-      case 'status': {
+      case 'status': return ctx.t(statusLabelKey(run.status));
+      case 'result': {
         const resultKey = resultLabelKey(run.result);
-        const status = ctx.t(statusLabelKey(run.status));
-        return resultKey ? `${status} · ${ctx.t(resultKey)}` : status;
+        return resultKey ? ctx.t(resultKey) : '—';
       }
+      case 'created': case 'updated': case 'skipped': case 'failed': case 'deleted':
+        return dash(metricCellValue(run, column));
       case 'warnings': {
         const keys = warningKeys(run);
         return keys.length ? keys.map(ctx.t).join('; ') : '—';

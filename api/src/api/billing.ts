@@ -5,6 +5,7 @@ import { ClaimResult, RunLogTable, claimRun, finishRun } from '../infra/run-log'
 import { JobReport, finishJobRun, startJobRun } from '../infra/job-run-log';
 import { jobRunOptionsFromHeaders } from '../domain/jobDiagnostics';
 import { buildJobMetrics } from '../domain/jobRuns';
+import { billingRunMetrics } from '../domain/billingRunMetrics';
 import { executeDueScheduledEvents } from './scheduled-event-execution';
 import { diagnoseBillingRun } from './billing-run-diagnostics';
 import { issueDueSimplifiedInvoices } from './billing-invoices';
@@ -78,9 +79,9 @@ billingRouter.post('/run', async (req: Request, res: Response) => {
       const today = new Date().toISOString().slice(0, 10);
       const result = await diagnoseBillingRun(today, options, report);
       await report.flush();
-      const updated = result.processed - result.skipped;
+      // #4522: the day's candidates of the scoped gym, each in one standard outcome.
       await finishJobRun(diagRunId, 'completed', {
-        httpStatus: 200, details: { run_date: today, ...result, metrics: buildJobMetrics(updated, result.skipped) },
+        httpStatus: 200, details: { run_date: today, ...result, metrics: billingRunMetrics(result) },
       });
       req.log.info({ ...result, mode: options.mode, gym: options.gymId }, 'billing/run diagnostic run');
       res.json({ run_date: today, ...result, mode: options.mode });
@@ -201,9 +202,15 @@ billingRouter.post('/run', async (req: Request, res: Response) => {
       req.log.error({ err: (err as Error).message }, 'billing/run: paid document reconciliation failed');
     }
 
-    // #3597: `skipped` is what lets the Job Runs page report every status transition
-    // (Overdue, Failed, paid, waived) as updated (`jobRunMetrics()`).
-    await finishRun(BILLING_RUN_LOG, claim.runId, 'completed', { processed, succeeded, failed, waived, skipped: s.skipped });
+    // #4522: the standard counters of the day's candidate set (`billingRunMetrics()`):
+    // every selected Billing Event in exactly one of created / updated / skipped / failed /
+    // deleted, `processed` their sum. Persisted beside the billing counters, which keep
+    // their meaning (`.github/workflows/billing-run.yml` parses them, #778).
+    const metrics = billingRunMetrics(s);
+    await finishRun(BILLING_RUN_LOG, claim.runId, 'completed', {
+      processed, succeeded, failed, waived,
+      skipped: metrics.skipped, created: metrics.created, updated: metrics.updated, deleted: metrics.deleted,
+    });
 
     req.log.info(
       { processed, succeeded, failed, waived, paused, receiptsIssued, invoices, paidDocuments, scheduledEvents },
@@ -218,6 +225,7 @@ billingRouter.post('/run', async (req: Request, res: Response) => {
       invoices_failed: invoices.failed,
       paid_documents: paidDocuments,
       scheduled_events: scheduledEvents,
+      metrics,
     });
   } catch (err) {
     // Close the run as `failed` with whatever it got through. Without this the
