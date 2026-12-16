@@ -1,7 +1,7 @@
 // #1325 PR 3d — a Billing Event's assignment is its ProductSet chain's, and
 // `domain/billingEventOwnership.ts` is the one place that is spelled.
 import { describe, expect, it } from 'vitest';
-import { productSetPrimaryAssignmentSql } from '../domain/planAssignments';
+import { productSetCarryingAssignmentSql, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { eventAssignmentSql, eventsOfAssignmentParams, eventsOfAssignmentSql } from '../domain/billingEventOwnership';
@@ -31,8 +31,8 @@ describe('billingEventOwnership', () => {
     const sql = eventsOfAssignmentSql();
     expect((sql.match(/\?/g) ?? []).length).toBe(3);
     expect(eventsOfAssignmentParams('g', 7)).toEqual(['g', 'g', 7]);
-    // #2125 M6b-38: through the set's anchor, never the column the re-key drops.
-    expect(sql).toContain(productSetPrimaryAssignmentSql('p2'));
+    // #2125 M6b-38 / #4471 stage 4: through any plan the set carries, never the column the re-key drops.
+    expect(sql).toContain(productSetCarryingAssignmentSql('?', 'p2'));
     expect(sql).not.toMatch(/p2\.user_membership_id/);
   });
 

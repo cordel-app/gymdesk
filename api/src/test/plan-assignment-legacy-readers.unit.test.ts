@@ -304,7 +304,7 @@ describe('user_memberships is being retired (#2125 M6b-3)', () => {
     const sweep = readFileSync(join(API_SRC, 'api/assignment-lifecycle.ts'), 'utf8');
     expect(sweep).toContain("isCurrentAssignmentSnapshotSql('pa')");
     expect(readFileSync(join(API_SRC, 'api/scheduled-event-execution.ts'), 'utf8'))
-      .toContain("assignmentOfAnchorSql(productSetPrimaryAssignmentSql('ps'), 'pa')");
+      .toContain("assignmentOfAnchorSql('pa.anchor_plan_snapshot_id', 'pa')");
     expect(readFileSync(join(API_SRC, 'domain/billingEventPayments.ts'), 'utf8'))
       .toContain("assignmentOfLegacyIdSql('?', 'pa')");
     // The dual-write each kept, guarded on the status it moves away from, is the one writer's (M6b-51c-3).
