@@ -107,7 +107,7 @@ describe('Billing Cleanup diagnostics (#3808 stage 7)', () => {
     expect(res.status).toBe(200);
     const latest = res.body.latest_run;
     expect(latest).toMatchObject({ mode: 'sandbox', gym_scope: { id: gymA }, report_available: true });
-    expect(latest.metrics).toEqual({ processed: 2, updated: 2, skipped: 0 });
+    expect(latest.metrics).toEqual({ processed: 2, created: 0, updated: 2, skipped: 0, failed: 0, deleted: 0 });
 
     expect(await requestStatus(reqA)).toBe('pending');
     expect(await requestStatus(reqB)).toBe('pending');
@@ -140,6 +140,6 @@ describe('Billing Cleanup diagnostics (#3808 stage 7)', () => {
       .toBe('Expired the cart: 0 Product Set Draft(s) and 1 one-time line(s)');
 
     const again = await run({ mode: 'debug', gym_id: gymA });
-    expect(again.body.latest_run.metrics).toEqual({ processed: 0, updated: 0, skipped: 0 });
+    expect(again.body.latest_run.metrics).toEqual({ processed: 0, created: 0, updated: 0, skipped: 0, failed: 0, deleted: 0 });
   });
 });
