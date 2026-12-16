@@ -428,7 +428,13 @@ export default function CentersPage() {
         {/* #3342: the Edit form's Media section, read-only — the same preview, no controls. */}
         <div style={{ marginTop: 28 }}>
           <p style={subsectionLabelStyle}>{t('section_media')}</p>
-          <MemberImagePreview src={memberImagePreviewSrc(center.image_url, center.modified_at)} emptyLabel={t('image_none')} />
+          {/* #4488: the stored image opens the one Center image modal. */}
+          <MemberImagePreview
+            src={memberImagePreviewSrc(center.image_url, center.modified_at)}
+            emptyLabel={t('image_none')}
+            openLabel={t('image_open', { name: center.name })}
+            onOpen={() => setImageCenter(center)}
+          />
         </div>
       </div>
     );
@@ -486,7 +492,9 @@ export default function CentersPage() {
             }}
             disabled={!canWrite}
             disabledTitle={readOnlyTitle}
-            label={(key) => t(key as any)}
+            label={(key) => (key === 'image_open' ? t('image_open', { name: center.name }) : t(key as any))}
+            // #4488: the Edit view's image opens the same modal as the read-only view.
+            onOpen={() => setImageCenter(center)}
           />
         </div>
 
