@@ -137,14 +137,22 @@ async function refuseRenamingAnAnchor(exec: Exec, gymId: string, planSnapshotId:
  * Product Set links belongs to an assignment already. A Draft discarded with its set takes the
  * snapshot, and with it the id, along: an unconfirmed Draft leaves no identity behind.
  */
-export async function openAssignmentOnSet(exec: Exec, gymId: string, productSetId: number): Promise<number> {
-  const primary = await primaryPlanSnapshotId(exec, gymId, productSetId);
-  if (primary == null) throw new Error(`Product Set ${productSetId} has no plan snapshot to open an assignment on`);
-  if (await isPlanSnapshotShared(exec, productSetId, primary)) {
-    throw new Error(`plan snapshot ${primary} is shared with another Product Set; own it before opening an assignment on it`);
+export async function openAssignmentOnSet(
+  exec: Exec, gymId: string, productSetId: number,
+  /**
+   * #4471 stage 3 — the plan snapshot of the set to open it on: an `⋮ → Edit` of one plan of a
+   * multi-plan set opens the Draft assignment on the copy of *that* plan (`ownPlanSnapshot()`),
+   * not on the set's first plan. The set's primary plan snapshot when omitted.
+   */
+  planSnapshotId?: number,
+): Promise<number> {
+  const target = planSnapshotId ?? await primaryPlanSnapshotId(exec, gymId, productSetId);
+  if (target == null) throw new Error(`Product Set ${productSetId} has no plan snapshot to open an assignment on`);
+  if (await isPlanSnapshotShared(exec, productSetId, target)) {
+    throw new Error(`plan snapshot ${target} is shared with another Product Set; own it before opening an assignment on it`);
   }
-  await nameAssignmentSnapshot(exec, gymId, productSetId, primary);
-  return primary;
+  await nameAssignmentSnapshot(exec, gymId, productSetId, target, target);
+  return target;
 }
 
 /**
@@ -231,8 +239,10 @@ export async function moveCheckoutAssignments(
 
 export async function nameAssignmentSnapshot(
   exec: Exec, gymId: string, productSetId: number, userMembershipId: number,
+  /** #4471 stage 3 — the plan snapshot of the set to name; the set's primary one when omitted. */
+  planSnapshotId?: number,
 ): Promise<void> {
-  const primary = await primaryPlanSnapshotId(exec, gymId, productSetId);
+  const primary = planSnapshotId ?? await primaryPlanSnapshotId(exec, gymId, productSetId);
   if (primary != null && !(await isPlanSnapshotShared(exec, productSetId, primary))) {
     await refuseRenamingAnAnchor(exec, gymId, primary, userMembershipId);
     // #2125 M6b-51c-2: a snapshot that comes to name another assignment drops the facts of the one
