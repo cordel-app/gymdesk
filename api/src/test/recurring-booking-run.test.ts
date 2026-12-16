@@ -592,7 +592,7 @@ describe('The rolling window — happy path and idempotence', () => {
 
     const res = await runJob({ gym_id: gymId });
     expect(res.status).toBe(200);
-    expect(res.body.processed).toBe(1);
+    expect(res.body.members_processed).toBe(1);
 
     const report = onlyMember(res.body);
     expect(report).toMatchObject({ gym_id: gymId, member_id: memberId, failed: 0 });
@@ -644,7 +644,7 @@ describe('The rolling window — happy path and idempotence', () => {
   it('is reachable by member_id alone, without a gym_id', async () => {
     const res = await runJob({ member_id: memberId });
     expect(res.status).toBe(200);
-    expect(res.body.processed).toBe(1);
+    expect(res.body.members_processed).toBe(1);
     expect(onlyMember(res.body)).toMatchObject({ gym_id: gymId, member_id: memberId, created: 0 });
   });
 });
@@ -825,7 +825,7 @@ describe('A Member with no stored selection is not processed', () => {
   it('walks only the Member who has a stored pattern', async () => {
     const res = await runJob({ gym_id: gymId });
     expect(res.status).toBe(200);
-    expect(res.body.processed).toBe(1);
+    expect(res.body.members_processed).toBe(1);
     expect(res.body.members.map((m: any) => m.member_id)).toEqual([selected]);
     expect(await bookingRows(gymId, unselected)).toEqual([]);
   });
@@ -840,7 +840,7 @@ describe('A Member with no stored selection is not processed', () => {
 
     const res = await runJob({ gym_id: gymId });
     expect(res.status).toBe(200);
-    expect(res.body.processed).toBe(2);
+    expect(res.body.members_processed).toBe(2);
     expect(res.body.members.map((m: any) => m.member_id).sort()).toEqual([selected, unselected].sort());
 
     const report = res.body.members.find((m: any) => m.member_id === unselected);

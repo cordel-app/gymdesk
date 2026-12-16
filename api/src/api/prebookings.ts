@@ -51,6 +51,18 @@ export async function markPrebookedIfExpected(
 /** A confirmation pass never walks more than this many pre-bookings. */
 export const PREBOOKING_CONFIRMATION_MAX_PER_RUN = 1000;
 
+/**
+ * #4521: one existing booking a settlement pass changed (confirmed or released), so the
+ * Recurring Bookings run can count it as updated and not count the same occurrence again
+ * when its booking pass sees it.
+ */
+export interface ChangedPrebooking {
+  gym_id: string;
+  member_id: number;
+  calendar_event_id: number;
+}
+export type PrebookingChangeListener = (changed: ChangedPrebooking) => void;
+
 export interface PrebookingConfirmation {
   checked: number;
   confirmed: number;
@@ -66,6 +78,7 @@ export interface PrebookingConfirmation {
  */
 export async function confirmPrebookings(
   scope: { gymId?: string; memberId?: number } = {},
+  onChanged?: PrebookingChangeListener,
 ): Promise<PrebookingConfirmation> {
   const where: string[] = [
     "ceb.status = 'pre_booked'",
@@ -113,7 +126,10 @@ export async function confirmPrebookings(
       );
       return true;
     });
-    if (done) confirmed += 1;
+    if (done) {
+      confirmed += 1;
+      onChanged?.({ gym_id: String(r.gym_id), member_id: Number(r.member_id), calendar_event_id: Number(r.calendar_event_id) });
+    }
   }
   return { checked: rows.length, confirmed, still_prebooked: rows.length - confirmed };
 }
@@ -138,6 +154,7 @@ export interface PrebookingRelease {
  */
 export async function releaseUnduePrebookings(
   scope: { gymId?: string; memberId?: number } = {},
+  onChanged?: PrebookingChangeListener,
 ): Promise<PrebookingRelease> {
   const where: string[] = [
     "ceb.status = 'pre_booked'",
@@ -189,6 +206,7 @@ export async function releaseUnduePrebookings(
         actor: SYSTEM_ACTOR, spendLateCancel: false, releasePrebooking: true,
       });
       released += 1;
+      onChanged?.({ gym_id: String(r.gym_id), member_id: Number(r.member_id), calendar_event_id: Number(r.calendar_event_id) });
       // The freed place promoted someone off the waiting list: tell them, as the staff removal does.
       if (result.promotedMemberId) {
         sendNotification(r.gym_id, Number(result.promotedMemberId), 'promoted_from_waitlist', 'session',
@@ -210,6 +228,7 @@ export async function releaseUnduePrebookings(
  */
 export async function settlePrebookings(
   scope: { gymId?: string; memberId?: number } = {},
+  onChanged?: PrebookingChangeListener,
 ): Promise<PrebookingConfirmation & { released: number }> {
   // #4098: a row an API still running #3648 wrote between migration 553 and the
   // deploy (`booked` + `prebooked_at`, no reservation) takes the explicit status.
@@ -221,7 +240,7 @@ export async function settlePrebookings(
         AND NOT EXISTS (SELECT 1 FROM professional_service_reservations r WHERE r.calendar_event_booking_id = ceb.id)`,
     [SYSTEM_ACTOR],
   );
-  const confirmation = await confirmPrebookings(scope);
-  const release = await releaseUnduePrebookings(scope);
+  const confirmation = await confirmPrebookings(scope, onChanged);
+  const release = await releaseUnduePrebookings(scope, onChanged);
   return { ...confirmation, released: release.released, still_prebooked: Math.max(0, confirmation.still_prebooked - release.released) };
 }

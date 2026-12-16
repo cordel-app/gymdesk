@@ -172,7 +172,8 @@ describe('Recurring Bookings diagnostics (#3808 stage 5)', () => {
     expect(skipped[0].entity_name).toContain(a.skipDate);
     expect(skipped[0].internal_message).toBe('Skipped: no session is scheduled on this date; would alert the member');
 
-    expect(latest.metrics).toEqual({ processed: rows.length, created: 0, updated: processed.length, skipped: 1, failed: 0, deleted: 0 });
+    // #4521: a date the run would book is created (one booking occurrence), never updated.
+    expect(latest.metrics).toEqual({ processed: rows.length, created: processed.length, updated: 0, skipped: 1, failed: 0, deleted: 0 });
   });
 
   it('Debug books and alerts within the scope only, and a second run finds the dates already held', async () => {
@@ -196,7 +197,7 @@ describe('Recurring Bookings diagnostics (#3808 stage 5)', () => {
     expect(rep2.body.rows.every((r: any) => r.process_status === 'skipped' && r.amount === null)).toBe(true);
     expect(rep2.body.rows.filter((r: any) => r.internal_message === 'Skipped: the member already holds this date'))
       .toHaveLength(processed.length);
-    expect(again.body.latest_run.metrics).toMatchObject({ updated: 0 });
+    expect(again.body.latest_run.metrics).toMatchObject({ created: 0, updated: 0 });
     expect(await bookings(a.memberId)).toBe(processed.length);
     expect(await alertsAndNotices(a.memberId)).toEqual({ alerts: 1, notices: 1 });
 
