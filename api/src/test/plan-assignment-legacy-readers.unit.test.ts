@@ -239,7 +239,7 @@ describe('user_memberships is being retired (#2125 M6b-3)', () => {
   it('M6b-26: an assignment\'s version-level lines are chosen by its plan snapshot\'s status', () => {
     expect(LEGACY_STATEMENTS['api/assignment-config.ts']).toBeUndefined();
     expect(readFileSync(join(API_SRC, 'api/assignment-config.ts'), 'utf8'))
-      .toContain("assignmentOfAnchorSql(productSetPrimaryAssignmentSql('p9'), 'u9')");
+      .toContain("assignmentOfAnchorSql(productSetFirstCarriedAssignmentSql('p9'), 'u9')");
   });
 
   it('M6b-27: the bridge\'s closed-assignment check and the cancellation start date read plan_snapshots', () => {
@@ -253,8 +253,9 @@ describe('user_memberships is being retired (#2125 M6b-3)', () => {
   it('M6b-28: the projection\'s predecessor start date and the Product Sets list\'s end date read plan_snapshots', () => {
     expect(LEGACY_STATEMENTS['api/product-set-projection.ts']).toBeUndefined(); // M6b-51d-2 moved its locks
     expect(readFileSync(join(API_SRC, 'api/product-set-projection.ts'), 'utf8')).toContain("assignmentOfLegacyIdSql('?', 'pa')");
+    // #4471 stage 13: the version's end date is read over every assignment it carries, on each current snapshot.
     expect(readFileSync(join(API_SRC, 'api/member-membership-configuration.ts'), 'utf8'))
-      .toContain("assignmentOfAnchorSql(productSetPrimaryAssignmentSql('ps'), 'pa')");
+      .toContain("${productSetEndsAtSql('ps')} AS ends_at");
   });
 
   it('M6b-31: the Member card\'s plan history reads plan_snapshots, creator and modifier included', () => {

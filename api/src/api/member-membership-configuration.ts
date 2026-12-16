@@ -14,7 +14,7 @@ import { ownerInCartSetId, pendingCancellationEndDates } from './plan-pending-ca
 import { CANCELLED_PLAN_SET_SQL } from './cancelled-plan-sets';
 import { MEMBER_MEMBERSHIP_SQL, assignmentRelationship } from '../domain/assignmentRelationship';
 import { primaryPlanSnapshotSql, promotionHolderSql } from './plan-snapshot-lines';
-import { ASSIGNMENT_HISTORY_ROWS_SQL, assignmentOfAnchorSql, editedAssignmentSql, productSetLegacyAssignmentIdSql, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
+import { ASSIGNMENT_HISTORY_ROWS_SQL, editedAssignmentSql, productSetEndsAtSql, productSetFirstCarriedAssignmentSql } from '../domain/planAssignments';
 import { purchaseView } from '../domain/purchaseView';
 import { visiblePaidCartSql } from '../domain/paidCartVisibility';
 import { hasPendingPaymentPurchase } from './pending-purchase-guard';
@@ -167,7 +167,7 @@ memberMembershipConfigurationRouter.get('/', async (req, res) => {
   // beside `plans` for the Member card to show and act on. A Draft idle past two
   // hours is reported `expired` and is never offered an action.
   const { rows: inFlightRaw } = await db.query<any>(
-    `SELECT ps.id, ps.status, ps.starts_at, ps.created_by, ${productSetLegacyAssignmentIdSql()} AS user_membership_id, ps.membership_plan_id,
+    `SELECT ps.id, ps.status, ps.starts_at, ps.created_by, ${productSetFirstCarriedAssignmentSql('ps')} AS user_membership_id, ps.membership_plan_id,
             ${setCartExpiredSql('ps')} AS expired,
             ${setCartExpiresInSecondsSql('ps')} AS expires_in_seconds,
             ${pendingPaymentExpiresInSecondsSql('ps')} AS payment_expires_in_seconds,
@@ -265,20 +265,19 @@ memberMembershipConfigurationRouter.get('/', async (req, res) => {
   // #1463 — the Products tab is organised around one ProductSet: the version
   // being configured (or awaiting payment) if there is one, otherwise the Active
   // one, with every Superseded version as history. A pure read: nothing here
-  // creates a Billing Event. `ends_at` is the plan's end date of the assignment
-  // the version projects (null while open-ended or never projected). #2125 M6b-28: read off the
-  // assignment's current plan snapshot, never the `user_memberships` row; M6b-37: found through
-  // the set's anchor `ps.plan_assignment_id`, not `ps.user_membership_id`.
+  // creates a Billing Event. `ends_at` is the version's end date: the latest end date of the
+  // assignments it carries, each read off its current plan snapshot, and null while any of them is
+  // open-ended or it carries none (#4471 stage 13, `productSetEndsAtSql()`: no plan of the set is the
+  // one whose end date it reports).
   const { rows: setRowsRaw } = await db.query<any>(
     `SELECT ps.id, ps.status, ps.starts_at, ps.created_at, ps.created_by,
             ps.activated_at, ps.superseded_at,
             ${setCartExpiredSql('ps')} AS expired,
             ${setCartExpiresInSecondsSql('ps')} AS expires_in_seconds,
-            ${planNameSql('mp')} AS plan_name, mp.lifecycle_status AS plan_status, pa.ends_at AS ends_at,
+            ${planNameSql('mp')} AS plan_name, mp.lifecycle_status AS plan_status, ${productSetEndsAtSql('ps')} AS ends_at,
             ${primaryPlanSnapshotSql('ps.id', 'ps.gym_id')} AS current_plan_snapshot_id
        FROM product_sets ps
        LEFT JOIN membership_plans mp ON mp.id = ps.membership_plan_id
-       LEFT JOIN plan_snapshots pa ON pa.gym_id = ps.gym_id AND ${assignmentOfAnchorSql(productSetPrimaryAssignmentSql('ps'), 'pa')}
       WHERE ps.gym_id = ? AND ps.owner_member_id = ?
       ORDER BY ps.id DESC`,
     [gymId, memberId],
@@ -347,9 +346,10 @@ memberMembershipConfigurationRouter.get('/', async (req, res) => {
       id: Number(r.id),
       status: String(r.status),
       plan_name: r.plan_name ?? null,
-      // #2742 — the assignment the version already projects or is linked to (an Admin
-      // Draft or Save & Pay), else null: a Members App plan awaiting its first payment has
-      // no assignment until activation, so the Member card lists it from this row.
+      // #2742 — an assignment the version carries (an Admin Draft or Save & Pay), else null: a
+      // Members App plan awaiting its first payment has no assignment until activation, so the
+      // Member card lists it from this row. #4471 stage 13: read over every plan of the set
+      // (`productSetFirstCarriedAssignmentSql()`), not off a primary plan of it.
       user_membership_id: r.user_membership_id != null ? Number(r.user_membership_id) : null,
       membership_plan_id: r.membership_plan_id != null ? Number(r.membership_plan_id) : null,
       starts_at: toDateOnly(r.starts_at),

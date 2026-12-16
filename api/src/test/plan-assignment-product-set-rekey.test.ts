@@ -2,10 +2,10 @@
  * #2125 M6b-36 / #4471 stage 1 — a Product Set carries the assignment of every plan snapshot it links
  * (`setCarriesAssignmentRowSql()`): there is no stored link (`projects_assignment` was dropped by
  * migration 572) and no assignment is primary by a marker. The readers that still want one assignment
- * per set read the set's primary plan (`productSetPrimaryAssignmentSql()`) until #4471 stage 3.
+ * per set read the set's primary plan (`productSetFirstCarriedAssignmentSql()`) until #4471 stage 3.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { productSetPrimaryAssignmentSql, productSetOfLegacyAssignmentSql, productSetLegacyAssignmentIdSql, setCarriesAssignmentRowSql } from '../domain/planAssignments';
+import { productSetFirstCarriedAssignmentSql, productSetOfLegacyAssignmentSql, , setCarriesAssignmentRowSql } from '../domain/planAssignments';
 import { db } from '../infra/db';
 import { cleanupTestGyms, createTestGym, createTestMembership, request, TEST_AUTH_HEADER } from './helpers';
 import { createDraft, addCoverage } from '../api/product-sets';
@@ -54,7 +54,7 @@ async function anchorOf(um: number): Promise<number> {
   return Number(rows[0].a);
 }
 async function setOf(setId: number): Promise<{ um: number | null; key: number | null }> {
-  const { rows } = await db.query<any>(`SELECT ${productSetLegacyAssignmentIdSql('product_sets')} AS user_membership_id, ${productSetPrimaryAssignmentSql('product_sets')} AS plan_assignment_id FROM product_sets WHERE id = ?`, [setId]);
+  const { rows } = await db.query<any>(`SELECT ${productSetFirstCarriedAssignmentSql('product_sets')} AS user_membership_id, ${productSetFirstCarriedAssignmentSql('product_sets')} AS plan_assignment_id FROM product_sets WHERE id = ?`, [setId]);
   const n = (v: unknown) => (v == null ? null : Number(v));
   return { um: n(rows[0].user_membership_id), key: n(rows[0].plan_assignment_id) };
 }
