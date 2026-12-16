@@ -5,7 +5,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { productSetCarriesNoAssignmentSql, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
+import { productSetCarriesNoAssignmentSql } from '../domain/planAssignments';
 import { awaitsStaffSetup } from '../domain/shoppingCart';
 import { editableDraftSql } from '../api/editable-draft';
 
@@ -44,7 +44,6 @@ describe('a Product Set\'s link to an assignment is read from the plans it carri
   it('a plain Draft is one carrying no assignment on any of its plans (#4471 stage 8)', () => {
     const sql = editableDraftSql('ps');
     expect(sql).toContain(productSetCarriesNoAssignmentSql('ps'));
-    expect(sql).not.toContain(productSetPrimaryAssignmentSql('ps'));
     expect(sql).not.toContain('user_membership_id');
   });
 

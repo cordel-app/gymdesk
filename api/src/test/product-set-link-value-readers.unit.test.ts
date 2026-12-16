@@ -1,5 +1,5 @@
 // #2125 M6b-42 — a reader that needs the value of a Product Set's link to its assignment (the legacy
-// `user_memberships` id) reads it off the set's anchor with `productSetLegacyAssignmentIdSql()`, never
+// `user_memberships` id) reads it off the assignments the set carries (#4471 stage 13: `productSetCarriedAssignmentsSql()`), never
 // `product_sets.user_membership_id`, the column the re-key drops. The readers left are pinned: the
 // snapshot sync (which is what names a Draft's snapshot from the set's link, before an anchor exists),
 // the projection (a writer of the link, moved with the writers), the drift report (which compares the
@@ -14,7 +14,6 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { productSetLegacyAssignmentIdSql, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
 
 const API_SRC = join(__dirname, '..');
 
@@ -83,30 +82,17 @@ describe('a Product Set link value is read through its anchor (#2125 M6b-42)', (
     expect(found).toEqual([]);
   });
 
-  // #4471 stage 11 — the production readers of one assignment per Product Set (the set's first plan's) are
-  // pinned, and the list may only shrink: the snapshot sync, *My Plans*, the beneficiaries of an
-  // assignment and the bridge's first-plan check read each plan's own snapshot since this stage, and
-  // the Promotion's edited assignment and the projection's predecessor since stage 12. The later
-  // stages of #4471 retire the rest and then both helpers.
-  it('only the pinned files read one assignment per Product Set (#4471 stage 11)', () => {
-    const PINNED = [
-      'api/assignment-config.ts',
-      'api/member-membership-configuration.ts',
-      'domain/planAssignments.ts',
-    ];
+  // #4471 stage 13 — no reader takes one assignment per Product Set (its first plan's) any more: the
+  // version-level lines reader and the Member card read every plan the set carries, and both helpers
+  // that named a set's primary assignment are retired. The production code must not bring them back.
+  it('no production file reads one assignment per Product Set (#4471 stage 13)', () => {
     const found = sourceFiles(API_SRC)
+      .filter((f) => !f.includes('/migrations/'))
       .filter((f) => readFileSync(f, 'utf8').split('\n')
         .filter((line) => !/^\s*(\*|\/\/|\/\*)/.test(line))
-        .some((line) => /\bproductSet(?:Primary|Legacy)Assignment(?:Id)?Sql\(/.test(line)))
+        .some((line) => /\bproductSet(?:Primary|Legacy)Assignment(?:Id)?Sql\b/.test(line)))
       .map((f) => f.slice(API_SRC.length + 1).replace(/\\/g, '/'))
       .sort();
-    expect(found).toEqual(PINNED);
-  });
-
-  it('the helper reads the anchor snapshot\'s legacy id', () => {
-    const sql = productSetLegacyAssignmentIdSql('p');
-    expect(sql).toBe(productSetPrimaryAssignmentSql('p'));
-    expect(sql).toContain('psa_s.anchor_plan_snapshot_id');
-    expect(sql).not.toContain('p.user_membership_id');
+    expect(found).toEqual([]);
   });
 });

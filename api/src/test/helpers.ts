@@ -8,7 +8,7 @@ import { advanceBillingDate } from '../domain/billingDate';
 import { syncPlanSnapshot } from '../api/plan-snapshot-sync';
 import { fixtureAssignments, handRow, mirrorLegacyLifecycle, splitTopLevel, testAssignmentWrite } from './assignmentFixture';
 import { ASSIGNMENT_BENEFICIARIES } from '../domain/assignmentBeneficiaries';
-import { assignmentOfLegacyIdSql, productSetOfLegacyAssignmentSql, productSetLegacyAssignmentIdSql } from '../domain/planAssignments';
+import { assignmentOfLegacyIdSql, productSetOfLegacyAssignmentSql, productSetFirstCarriedAssignmentSql } from '../domain/planAssignments';
 
 
 export const request = supertest(app);
@@ -616,7 +616,7 @@ export async function ensureTestProductSet(
   // One Active set per owner (`product_sets_one_active`), whichever gym a
   // fixture moved the member to since: it follows the member.
   const { rows } = await db.query<{ id: number; user_membership_id: number | null }>(
-    `SELECT id, ${productSetLegacyAssignmentIdSql('product_sets')} AS user_membership_id FROM product_sets
+    `SELECT id, ${productSetFirstCarriedAssignmentSql('product_sets')} AS user_membership_id FROM product_sets
       WHERE owner_member_id = ? AND status = 'active' LIMIT 1`, [memberId]);
   // A second live assignment of one member (a fixture the model forbids) is
   // carried by a superseded version of its own, so the first keeps its set.

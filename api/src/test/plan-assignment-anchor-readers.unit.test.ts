@@ -5,7 +5,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { assignmentOfAnchorSql, isCurrentAssignmentSnapshotSql, productSetOfLegacyAssignmentSql, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
+import { assignmentOfAnchorSql, isCurrentAssignmentSnapshotSql, productSetFirstCarriedAssignmentSql, productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
 import { assignmentLineVersionId, assignmentVersionId } from '../api/assignment-config';
 
 const API_SRC = join(__dirname, '..');
@@ -37,8 +37,7 @@ describe('a Product Set finds its assignment through the plans it carries (#2125
   it('the moved readers ask the anchor', () => {
     for (const [file, expr] of [
       ['api/product-set-bridge.ts', "assignmentOfAnchorSql('?', 'pa')"], // #4471 stage 5: the cancelled assignment's own
-      ['api/member-membership-configuration.ts', "assignmentOfAnchorSql(productSetPrimaryAssignmentSql('ps'), 'pa')"],
-      ['api/assignment-config.ts', "assignmentOfAnchorSql(productSetPrimaryAssignmentSql('p9'), 'u9')"],
+      ['api/assignment-config.ts', "assignmentOfAnchorSql(productSetFirstCarriedAssignmentSql('p9'), 'u9')"],
     ] as const) {
       expect(readFileSync(join(API_SRC, file), 'utf8')).toContain(expr);
     }
@@ -57,6 +56,7 @@ describe('a Product Set finds its assignment through the plans it carries (#2125
     }
     // #4471 stage 2: the version is found by the assignment lookup, so every plan of a cart reads its cart.
     expect(assignmentVersionId('?')).toContain(productSetOfLegacyAssignmentSql('?', 'p9'));
-    expect(assignmentLineVersionId('?')).toContain(productSetPrimaryAssignmentSql('p9'));
+    // #4471 stage 13: a set's lines are reported under the first assignment it carries, read over every plan of it.
+    expect(assignmentLineVersionId('?')).toContain(productSetFirstCarriedAssignmentSql('p9'));
   });
 });

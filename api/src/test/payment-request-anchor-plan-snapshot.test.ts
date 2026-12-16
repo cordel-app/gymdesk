@@ -1,7 +1,7 @@
 // #2125 N3a (migration 464): a payment request names its plan assignment by one column,
 // `anchor_plan_snapshot_id`; `user_membership_id` and `plan_assignment_id` are gone.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL, productSetLegacyAssignmentIdSql } from '../domain/planAssignments';
+import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL, productSetFirstCarriedAssignmentSql } from '../domain/planAssignments';
 import { db } from '../infra/db';
 import { cleanupTestGyms, createTestGym } from './helpers';
 import { createDraft, addCoverage } from '../api/product-sets';
@@ -32,7 +32,7 @@ async function commit(owner: number): Promise<{ setId: number; um: number }> {
     if (out.kind !== 'ok') throw new Error(out.kind);
     return d.productSet.id;
   });
-  const { rows } = await db.query<any>(`SELECT ${productSetLegacyAssignmentIdSql('product_sets')} AS user_membership_id FROM product_sets WHERE id = ?`, [setId]);
+  const { rows } = await db.query<any>(`SELECT ${productSetFirstCarriedAssignmentSql('product_sets')} AS user_membership_id FROM product_sets WHERE id = ?`, [setId]);
   return { setId, um: Number(rows[0].user_membership_id) };
 }
 /** Raises a payment request the way every writer does: INSERT through the anchor value, then the attempt. */

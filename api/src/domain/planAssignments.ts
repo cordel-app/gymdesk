@@ -66,7 +66,7 @@ export const assignmentOfLegacyIdSql = (legacyIdExpr: string, alias = 'pa'): str
 /**
  * #2125 M6b-37 — predicate: the `plan_snapshots` row `alias` is the current snapshot of the
  * assignment an anchor names (`plan_snapshots.anchor_plan_snapshot_id`, the id of its first snapshot). For a
- * reader that already holds the anchor (since N3b, `productSetPrimaryAssignmentSql()` of a Product Set):
+ * reader that already holds the anchor (an assignment a Product Set carries, `productSetCarriedAssignmentsSql()`):
  * it asks the assignment by its own identity rather than through the assignment id
  * (`assignmentOfLegacyIdSql()`), which is how a Product Set's readers stop reading
  * `product_sets.user_membership_id` before that column is dropped.
@@ -211,20 +211,6 @@ export const productSetOwnPrimaryAssignmentSql = (alias = 'ps'): string =>
                         WHERE pso_p.product_set_id = ${alias}.id AND pso_p.entitlement_only = 0))`
 
 /**
- * #4471 stage 1 — the assignment of the Product Set `alias`'s primary plan snapshot (its first
- * non-entitlement row, the plan `product_sets.membership_plan_id` names), when the set carries it
- * (`setCarriesAssignmentRowSql()`); NULL otherwise. For the readers that still read one assignment per
- * Product Set — the structural primary plan that `product_sets.membership_plan_id` already names, which
- * the later stages of #4471 retire.
- */
-export const productSetPrimaryAssignmentSql = (alias = 'ps'): string =>
-  `(SELECT psa_s.anchor_plan_snapshot_id FROM product_set_plan_snapshots psa_j
-      JOIN plan_snapshots psa_s ON psa_s.id = psa_j.plan_snapshot_id
-     WHERE psa_j.product_set_id = ${alias}.id AND ${setCarriesAssignmentRowSql('psa_j', alias)}
-       AND psa_j.id = (SELECT MIN(psp_j.id) FROM product_set_plan_snapshots psp_j
-                        WHERE psp_j.product_set_id = ${alias}.id AND psp_j.entitlement_only = 0))`;
-
-/**
  * #4471 stage 3 — predicate: the Product Set `alias` carries the assignment `legacyIdExpr` names on
  * *any* of its plans (`setCarriesAssignmentRowSql()`), whatever the set's status. For the per-assignment
  * edit paths (`⋮ → Edit`, an Active-set edit through the bridge), which act on that one assignment of the
@@ -269,7 +255,12 @@ export const productSetCarriedAssignmentsSql = (alias = 'ps'): string =>
  * never its first one: a member's cart links the running plan unchanged first (a shared link, carried by
  * the Active set) and carries a plan staff assigned into it after it (#4434). For the readers that ask
  * whether an In Cart set holds an assignment staff opened (`linked_user_membership_id`, read by
- * `awaitsStaffSetup()` and the recurring-products Draft reuse) and need a value, not a predicate.
+ * `awaitsStaffSetup()` and the recurring-products Draft reuse, and since stage 13 the Member card's
+ * in-flight `user_membership_id`) and need a value, not a predicate.
+ *
+ * #4471 stage 13 — and the one assignment a set's **version-level** lines (recurring Products and
+ * services, which belong to the set, not to a plan of it) are reported under
+ * (`assignmentLineVersionId()`), so a set with two plans counts each line once, not once per plan.
  */
 export const productSetFirstCarriedAssignmentSql = (alias = 'ps'): string =>
   `(SELECT pfc_s.anchor_plan_snapshot_id FROM product_set_plan_snapshots pfc_j
@@ -277,6 +268,18 @@ export const productSetFirstCarriedAssignmentSql = (alias = 'ps'): string =>
      WHERE pfc_j.product_set_id = ${alias}.id AND pfc_s.anchor_plan_snapshot_id IS NOT NULL
        AND ${setCarriesAssignmentRowSql('pfc_j', alias)}
      ORDER BY pfc_j.id LIMIT 1)`;
+
+/**
+ * #4471 stage 13 — the end date of the Product Set `alias`, read over **every** assignment it carries
+ * (`productSetCarriedAssignmentsSql()`), each on its current snapshot: NULL (open-ended) while any of
+ * them is open-ended or the set carries none, else the latest of their end dates. A set ends when the
+ * last of its plans does; no plan of it is the one whose end date the set reports. For the Member
+ * card's version summary (`current_product_set` / `past_product_sets.ends_at`).
+ */
+export const productSetEndsAtSql = (alias = 'ps'): string =>
+  `(SELECT IF(SUM(pse.ends_at IS NULL) > 0, NULL, MAX(pse.ends_at)) FROM plan_snapshots pse
+     WHERE pse.gym_id = ${alias}.gym_id AND pse.anchor_plan_snapshot_id IN ${productSetCarriedAssignmentsSql(alias)}
+       AND ${isCurrentAssignmentSnapshotSql('pse')})`;
 
 /**
  * #4471 stage 7 — predicate: the Product Set `alias` carries no assignment at all
@@ -298,12 +301,6 @@ export const editedAssignmentSql = (anchorExpr: string, gymExpr: string): string
       FROM plan_snapshots ed_anc JOIN plan_snapshots ed_src ON ed_src.id = ed_anc.copied_from_plan_snapshot_id
      WHERE ed_anc.id = ${anchorExpr} AND ed_anc.gym_id = ${gymExpr} AND ed_src.gym_id = ed_anc.gym_id
        AND ed_src.anchor_plan_snapshot_id IS NOT NULL AND ed_src.anchor_plan_snapshot_id <> ed_anc.id)`;
-
-/**
- * #2125 M6b-42 — the assignment id of the Product Set `alias`'s primary plan; since #4471 stage 1
- * `productSetPrimaryAssignmentSql()` itself (the assignment id is the anchor's own id since N1).
- */
-export const productSetLegacyAssignmentIdSql = (alias = 'ps'): string => productSetPrimaryAssignmentSql(alias);
 
 /**
  * #2125 N3a — the value a new `payment_requests.anchor_plan_snapshot_id` is written with: the anchor

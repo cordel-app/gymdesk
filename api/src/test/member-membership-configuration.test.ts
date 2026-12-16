@@ -21,7 +21,7 @@
 
 import { TEST_ASSIGNMENTS } from './assignmentReads';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { productSetOfLegacyAssignmentSql, productSetLegacyAssignmentIdSql } from '../domain/planAssignments';
+import { productSetOfLegacyAssignmentSql, productSetFirstCarriedAssignmentSql } from '../domain/planAssignments';
 import { db } from '../infra/db';
 import {
   TEST_AUTH_HEADER,
@@ -478,7 +478,7 @@ describe('GET /user-memberships/member/:memberId/configuration — a replaced pl
     expect(res.body.promotions).toBeUndefined();
     // Both applications are untouched in the database — only the read changed.
     const { rows } = await legacyChildQuery(
-      `SELECT DISTINCT ${productSetLegacyAssignmentIdSql('ps')} AS user_membership_id, ump.promotion_id
+      `SELECT DISTINCT ${productSetFirstCarriedAssignmentSql('ps')} AS user_membership_id, ump.promotion_id
          FROM user_membership_promotions ump JOIN product_sets ps ON ps.id = ump.product_set_id
         WHERE (${productSetOfLegacyAssignmentSql('?', 'ps')} OR ${productSetOfLegacyAssignmentSql('?', 'ps')}) AND ump.status = 'applied'`,
       [standardUm, premiumUm],
