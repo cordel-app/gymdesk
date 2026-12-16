@@ -11,7 +11,7 @@ import { cloneConfiguration } from './product-set-bridge';
 import { ownAssignmentPlanSnapshot, ownAssignmentSnapshot, ownPlanSnapshot, discardDraftSet } from './plan-snapshot-ownership';
 import { planSnapshotOfAssignment, primaryPlanSnapshotId, primaryPlanSnapshotSql } from './plan-snapshot-lines';
 import { linkCancellingPlans } from './entitlement-plan-links';
-import { productSetOfLegacyAssignmentSql, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
+import { productSetCarriedAssignmentsSql, productSetCarriesNoAssignmentSql, productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
 
 /**
  * #1325 PR 3e — the Draft assignment of the Admin is created **set-first**.
@@ -58,16 +58,20 @@ export async function createDraftSetForAssignment(tx: Tx, input: DraftSetInput):
   // replaces that Draft — one Draft per owner stays true, and nothing was billed.
   // A Pending Payment version, or a Draft that is not an assignment's (it holds
   // product lines), is left alone and still answers `in_flight`.
-  const { rows: stale } = await tx.query<{ id: number; user_membership_id: number }>(
-    // #2125 M6b-51d-3: read and locked on the stale Draft's anchor (the set's link), not `user_memberships`.
-    `SELECT ps.id, a.anchor_plan_snapshot_id AS user_membership_id
-       FROM product_sets ps JOIN plan_snapshots a ON a.id = ${productSetPrimaryAssignmentSql('ps')} AND a.gym_id = ps.gym_id
+  // #4471 stage 7: a Draft is an assignment's when it carries an In Cart assignment on **any** of its
+  // plans (`productSetCarriedAssignmentsSql()`), never judged by its first plan alone — so an `⋮ → Edit`
+  // Draft of a further plan of a multi-plan set is replaced exactly as one of its first plan is.
+  const { rows: stale } = await tx.query<{ id: number }>(
+    // #2125 M6b-51d-3: read and locked on the stale Draft's anchors (the set's links), not `user_memberships`.
+    `SELECT ps.id
+       FROM product_sets ps JOIN plan_snapshots a ON a.id IN ${productSetCarriedAssignmentsSql('ps')} AND a.gym_id = ps.gym_id
       WHERE ps.gym_id = ? AND ps.owner_member_id = ? AND ps.status = 'in_cart'
-        AND a.assignment_status = 'in_cart' FOR UPDATE`,
+        AND a.assignment_status = 'in_cart'
+      FOR UPDATE`,
     [input.gymId, input.ownerMemberId],
   );
-  for (const old of stale) {
-    await discardDraftSet(tx, input.gymId, Number(old.id));
+  for (const setId of new Set(stale.map((r) => Number(r.id)))) {
+    await discardDraftSet(tx, input.gymId, setId);
   }
   // #2966: the owner's live plain Draft with no Membership Plan yet (their cart of recurring
   // Products) is the cart this plan joins — adopted, never a competing version. Its lines, quantities
@@ -77,7 +81,6 @@ export async function createDraftSetForAssignment(tx: Tx, input: DraftSetInput):
   const { rows: cart } = await tx.query<{ id: number }>(
     `SELECT ps.id FROM product_sets ps
       WHERE ps.gym_id = ? AND ps.owner_member_id = ? AND ${staffProductDraftSql('ps')}
-        AND ${productSetPrimaryAssignmentSql('ps')} IS NULL
         AND NOT EXISTS (SELECT 1 FROM product_set_plan_snapshots cj
                          WHERE cj.product_set_id = ps.id AND cj.entitlement_only = 0)
       FOR UPDATE`,
@@ -338,7 +341,6 @@ export async function createDraftSetFromActive(tx: Tx, input: {
   const { rows: cart } = await tx.query<{ id: number }>(
     `SELECT ps.id FROM product_sets ps
       WHERE ps.gym_id = ? AND ps.owner_member_id = ? AND ${staffProductDraftSql('ps')}
-        AND ${productSetPrimaryAssignmentSql('ps')} IS NULL
         AND NOT EXISTS (SELECT 1 FROM product_set_plan_snapshots cj
                          WHERE cj.product_set_id = ps.id AND cj.entitlement_only = 0)
       FOR UPDATE`,
@@ -412,7 +414,7 @@ export async function adoptDraftForEdit(tx: Tx, input: {
   // #3274: adopting the plain Draft is a change of its cart, so the cart's clock moves on.
   const { rows: plain } = await tx.query(
     `SELECT ps.id FROM product_sets ps
-      WHERE ps.id = ? AND ps.gym_id = ? AND ps.status = 'in_cart' AND ${productSetPrimaryAssignmentSql('ps')} IS NULL`,
+      WHERE ps.id = ? AND ps.gym_id = ? AND ps.status = 'in_cart' AND ${productSetCarriesNoAssignmentSql('ps')}`,
     [input.draftSetId, input.gymId]);
   if (plain[0]) await refreshSetCart(tx, input.gymId, input.draftSetId);
   // #4471 stage 3: the edited plan's snapshot is the one copied, which may be any plan of the Draft —
