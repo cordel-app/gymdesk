@@ -20,6 +20,7 @@ export const JOB_RUN_JOBS = [
   'alerts_retention_cleanup',
   'payment_transaction_reconcile',
   'calendar_event_cleanup',
+  'service_reservation_conversion',
 ] as const;
 export type JobRunJob = (typeof JOB_RUN_JOBS)[number];
 

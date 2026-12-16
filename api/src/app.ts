@@ -145,6 +145,7 @@ import { assignmentLifecycleRouter } from './api/assignment-lifecycle';
 import { alertsRetentionRouter } from './api/alerts-retention';
 import { paymentTransactionReconcileRouter } from './api/payment-transaction-reconcile';
 import { calendarEventCleanupRouter } from './api/calendar-event-cleanup';
+import { serviceReservationConversionRouter } from './api/service-reservation-conversion-job';
 import { bookingRemindersRouter } from './api/booking-reminders';
 import { healthRouter } from './api/health';
 import { tenantContext, requireFeatureAccess, requireModuleAccess } from './infra/tenantContext';
@@ -307,6 +308,8 @@ app.use('/alerts-retention', internalRunLimiter as any, alertsRetentionRouter);
 app.use('/payment-transactions', internalRunLimiter as any, paymentTransactionReconcileRouter);
 // #4498: consolidates ended events' execution status and purges events older than two years.
 app.use('/calendar-event-cleanup', internalRunLimiter as any, calendarEventCleanupRouter);
+// #4529: converts the Professional Service reservations of started events, every 15 minutes.
+app.use('/service-reservation-conversion', internalRunLimiter as any, serviceReservationConversionRouter);
 
 // #1113: internal runner that raises the 2-hour training reminder — same
 // X-Internal-Secret pattern, with its own secret because it has a schedule of

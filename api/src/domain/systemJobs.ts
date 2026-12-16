@@ -58,6 +58,9 @@ export const SYSTEM_JOBS: readonly SystemJob[] = [
   // #4498: stores ended events' execution status (completed / not_used) and deletes events
   // that ended more than two years ago, hourly. No Debug / Sandbox path yet.
   { job: 'calendar_event_cleanup', path: '/calendar-event-cleanup/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['41 * * * *'], diagnostics: null },
+  // #4529: converts the Professional Service reservations of started events into consumptions,
+  // every 15 minutes (until then, inside the booking reminder run). Sandbox writes nothing.
+  { job: 'service_reservation_conversion', path: '/service-reservation-conversion/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['*/15 * * * *'], diagnostics: { amount: null } },
 ];
 
 /**
