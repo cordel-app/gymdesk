@@ -20,7 +20,7 @@ interface FamilyMember { member_id: number; name: string; email: string; is_owne
 interface Family { id: number; name: string; owner_member_id: number | null; members: FamilyMember[] }
 interface Candidate { id: number; name: string }
 
-type Pending = { kind: 'remove'; member: FamilyMember } | { kind: 'dissolve' } | null;
+type Pending = { kind: 'remove'; member: FamilyMember } | null;
 
 /**
  * #2123 stage 1 — the Member card's **Family** tab. The family is the server's
@@ -96,8 +96,8 @@ export function MemberFamily({ memberId, canWrite }: { memberId: number | string
   }
 
   const owner = family.members.find((m) => m.is_owner);
-  // #2670: every member belongs to a family, so a member alone in theirs can neither be
-  // removed from it nor dissolve it (the server answers 409 family_required).
+  // #2670: every member belongs to a family, so a member alone in theirs cannot be
+  // removed from it (the server answers 409 family_required). #4486: a family cannot be dissolved.
   const alone = family.members.length <= 1;
   // #4405: staff give or remove the #4309 Viewer role of a non-owner member; the
   // server (`PUT …/family/members/:id/viewer`) decides who may hold it.
@@ -163,13 +163,6 @@ export function MemberFamily({ memberId, canWrite }: { memberId: number | string
               </button>
             </div>
           ))}
-          {!alone && (
-            <div>
-              <button style={secondaryBtnSmall} disabled={busy} onClick={() => setPending({ kind: 'dissolve' })}>
-                {t('members.family_dissolve')}
-              </button>
-            </div>
-          )}
         </div>
       )}
       {error && <p style={formErrorStyle}>{error}</p>}
@@ -188,21 +181,16 @@ export function MemberFamily({ memberId, canWrite }: { memberId: number | string
       )}
       <ConfirmDialog
         open={pending !== null}
-        message={pending?.kind === 'remove'
-          ? t('members.family_confirm_remove', { name: pending.member.name })
-          : t('members.family_confirm_dissolve')}
+        message={pending ? t('members.family_confirm_remove', { name: pending.member.name }) : ''}
         confirmLabel={t('members.family_confirm_action')}
         cancelLabel={t('members.family_cancel')}
         busy={busy}
         onCancel={() => setPending(null)}
         onConfirm={() => {
-          if (pending?.kind === 'remove') {
-            const id = pending.member.member_id;
-            // Re-read: the member on screen may be the one who left (they now own a family of their own).
-            run(async () => { await apiFetch(`${base}/members/${id}`, { method: 'DELETE' }); return apiFetch<{ family: Family | null }>(base); });
-          } else {
-            run(async () => { await apiFetch(base, { method: 'DELETE' }); return apiFetch<{ family: Family | null }>(base); });
-          }
+          if (!pending) return;
+          const id = pending.member.member_id;
+          // Re-read: the member on screen may be the one who left (they now own a family of their own).
+          run(async () => { await apiFetch(`${base}/members/${id}`, { method: 'DELETE' }); return apiFetch<{ family: Family | null }>(base); });
         }}
       />
     </div>

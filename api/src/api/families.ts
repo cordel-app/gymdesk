@@ -19,9 +19,11 @@ import { setFamilyViewer } from './family-viewer';
  *
  * #2670 stage 1: every member belongs to a family, so no route here leaves one without:
  * a member alone in their own family may be added to another (their solo family is
- * removed), a member removed from a family and every member of a dissolved family gets a
- * solo family of their own (`createSoloFamily()`), and a solo family cannot be dissolved
- * or emptied (409 `family_required`).
+ * removed), a member removed from a family gets a solo family of their own
+ * (`createSoloFamily()`), and a solo family cannot be emptied (409 `family_required`).
+ *
+ * #4486: a family cannot be dissolved — there is no `DELETE /` here. Staff split a family
+ * by removing its members one by one.
  */
 export const familiesRouter = Router({ mergeParams: true });
 
@@ -252,7 +254,7 @@ familiesRouter.delete('/members/:otherId', requireModuleWrite('MEMBERS'), handle
     if (!target) throw new FamilyError(404, 'not_a_family_member', 'The member does not belong to this family');
     if (target.is_owner && prev.members.length > 1) {
       throw new FamilyError(409, 'owner_cannot_be_removed',
-        'Change the family owner before removing the current owner, or dissolve the family');
+        'Change the family owner before removing the current owner');
     }
     if (prev.members.length === 1) throw new FamilyError(409, 'family_required', FAMILY_REQUIRED);
     await assertPayerChangeSafe(tx, gymId, new Map([[otherId, otherId]]));
@@ -264,28 +266,4 @@ familiesRouter.delete('/members/:otherId', requireModuleWrite('MEMBERS'), handle
   });
   recordAudit(req, { action: 'remove_member', entityType: 'family', entityId: out.id, previous: out.previous, next: out.next });
   res.json({ family: out.next });
-}));
-
-familiesRouter.delete('/', requireModuleWrite('MEMBERS'), handle(async (req, res) => {
-  const ctx = getTenantContext(req);
-  const { gymId } = ctx;
-  const actor = resolveRequestActor(ctx);
-  const out = await db.transaction(async (tx) => {
-    const family = await familyOf(tx, gymId, Number((req.params as any).memberId), true);
-    if (!family) throw new FamilyError(404, 'family_not_found', 'The member does not belong to a family');
-    const prev = await shape(tx, gymId, family);
-    // Each member goes back to paying for themself, which needs a card if they owe anything.
-    await assertPayerChangeSafe(tx, gymId,
-      new Map(prev.members.filter((m) => !m.is_owner).map((m) => [m.member_id, m.member_id] as [number, number])));
-    if (prev.members.length === 1) throw new FamilyError(409, 'family_required', FAMILY_REQUIRED);
-    await tx.query('DELETE FROM family_members WHERE family_id = ? AND gym_id = ?', [family.id, gymId]);
-    // #2670: dissolving splits the family — each member owns a family of their own.
-    for (const m of prev.members) await createSoloFamily(tx, gymId, m.member_id, m.name, actor);
-    // #2670 stage 2: each Professional Services ledger row returns to the member it was recorded on.
-    await repointFamilyLedger(tx, gymId, family.id);
-    await tx.query('DELETE FROM families WHERE id = ? AND gym_id = ?', [family.id, gymId]);
-    return prev;
-  });
-  recordAudit(req, { action: 'dissolve', entityType: 'family', entityId: out.id, previous: out });
-  res.status(204).end();
 }));
