@@ -4,7 +4,7 @@ What the product does today, what is still open, and the decisions that shape th
 
 The record of how each ticket landed is `docs/changelog.md` — one entry per shipped ticket, by month. Nothing in this file is a diary: the Status table below is rewritten by area when an area's open item closes, never appended to.
 
-## Status (2026-12-15)
+## Status (2026-12-16)
 
 **`pro` is live.** The first real gym (EFORGE) has run on `pro` since 2026-12-12. Since then only critical fixes go to `pro`; everything else ships to `dev` and waits for the next agreed `pro` deploy. GitHub shows **11 open issues**: 5 are `pro` launch steps done by hand, 3 are the mobile epic, 3 are product tickets opened on 2026-12-15.
 
@@ -37,7 +37,7 @@ Every open issue, with what is left. An issue appears once.
 - [#4435](https://github.com/cordel-app/gymdesk/issues/4435) Live Final Price while editing a manual adjustment. PR #4457 open.
 - [#4453](https://github.com/cordel-app/gymdesk/issues/4453) Payments Dashboard money KPIs, drill-down, member debt ranking.
 - [#4454](https://github.com/cordel-app/gymdesk/issues/4454) Cordel → Payment Providers follows the theme.
-- [#4471](https://github.com/cordel-app/gymdesk/issues/4471) Remove the primary-assignment `projects_assignment` flag (staged plan on the issue). Stages 1 (drop the flag, resolve a set's assignments by identity), 2 (every plan of a cart is an ordinary assignment), 3 (Draft and Active-set editing per assignment) and 4 (billing per assignment) merged; stage 5 (cancellation and retire lookups per assignment) PR open; left: stage 6 (the Billing Event's scalar assignment, retire the primary-plan reader `productSetPrimaryAssignmentSql()`, closing doc rewrite).
+- [#4471](https://github.com/cordel-app/gymdesk/issues/4471) Remove the primary-assignment `projects_assignment` flag (staged plan on the issue). Stages 1 (drop the flag, resolve a set's assignments by identity), 2 (every plan of a cart is an ordinary assignment), 3 (Draft and Active-set editing per assignment), 4 (billing per assignment) and 5 (cancellation and retire lookups per assignment) merged; stage 6 (the Billing Event's scalar assignment: no plan of a multi-plan set is the event's own, a rejected Retry pauses every plan) PR open; left: stage 7 (retire the primary-plan reader `productSetPrimaryAssignmentSql()` and its remaining readers, closing doc rewrite).
 - [#4483](https://github.com/cordel-app/gymdesk/issues/4483) Safe Remove member with plan and recurring Product reassignment. Stage 1 (the removal preview and the shared-plan / shared-Product block) merged; left: stage 2, the Product Set and billing reorganization that moves the member's individual plans and recurring Products into a new family and Active set of their own, and stage 3, the Admin's modals.
 
 **Mobile app**

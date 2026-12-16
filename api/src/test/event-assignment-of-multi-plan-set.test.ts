@@ -7,11 +7,13 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '../infra/db';
 import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
+import { withMemberPay } from './memberPay';
 
 let executeRecurring = vi.fn();
 vi.mock('../payments', () => ({
   getPaymentProvider: () => ({
     executeRecurring: (...args: unknown[]) => executeRecurring(...args),
+    createPaymentRequest: async (p: { orderId: string }) => ({ providerOrderId: `monei-${p.orderId}`, checkoutUrl: 'https://pay.test/x' }),
   }),
 }));
 
@@ -176,5 +178,46 @@ describe('a Billing Event of a multi-plan Product Set (#4471 stage 6)', () => {
     expect((await staff('post', `/payments/billing-events/${eventId}/retry`, otherGymId)).status).toBe(404);
     expect(executeRecurring).not.toHaveBeenCalled();
     expect(await statuses(a, b)).toEqual(['active', 'active']);
+  });
+  it('a payment of a two-plan Pending Payment set\'s event that names no plan activates both plans', async () => {
+    const owner = await member('Event Pending Owner');
+    const covered = await member('Event Pending Covered');
+    const f = await db.query('INSERT INTO families (gym_id, name) VALUES (?, ?)', [gymId, `F-${uniq()}`]);
+    await db.query('INSERT INTO family_members (gym_id, family_id, member_id, is_owner) VALUES (?, ?, ?, 1)', [gymId, f.insertId, owner]);
+    await db.query('INSERT INTO family_members (gym_id, family_id, member_id, is_owner) VALUES (?, ?, ?, 0)', [gymId, f.insertId, covered]);
+    const a = await assign(owner, await plan(30), [owner]);
+    const b = await assign(owner, await plan(50), [covered]);
+    const { rows: carts } = await db.query<any>(
+      `SELECT id FROM product_sets WHERE gym_id = ? AND owner_member_id = ? AND status = 'in_cart'`, [gymId, owner]);
+    expect(carts).toHaveLength(1);
+    // The member pays in the Members App: the checkout raises the set's initial Billing Event.
+    const pay = await withMemberPay(await staff('post', `/product-sets/${carts[0].id}/save-and-pay`).send({}));
+    expect(pay.status, JSON.stringify(pay.body)).toBeLessThan(300);
+    expect(await statuses(a, b)).toEqual(['pending_payment', 'pending_payment']);
+
+    const { rows: events } = await db.query<any>(
+      'SELECT id, member_id, amount, charge_type_id FROM billing_events WHERE gym_id = ? AND product_set_id = ? ORDER BY id LIMIT 1',
+      [gymId, carts[0].id]);
+    expect(events).toHaveLength(1);
+    const details = await staff('get', `/payments/billing-events/${events[0].id}`);
+    expect(details.body.user_membership_id).toBeNull();
+
+    // A request raised on that event (a staff Pay now, say) names no plan: the event is the whole set's.
+    const orderId = `EAM-${uniq()}`;
+    await db.query(
+      `INSERT INTO payment_requests
+         (gym_id, anchor_plan_snapshot_id, member_id, amount, currency, charge_type_id, billing_event_id,
+          status, provider, provider_order, source, attempt, method, created_at)
+       VALUES (?, NULL, ?, ?, 'EUR', ?, ?, 'pending', 'monei', ?, 'admin', 1, 'provider', UTC_TIMESTAMP())`,
+      [gymId, events[0].member_id, events[0].amount, events[0].charge_type_id, events[0].id, orderId]);
+    const { settlePaymentRequest } = await import('../api/payment-settlement');
+    const log = { info: () => {}, warn: () => {}, error: () => {} } as any;
+    await settlePaymentRequest({
+      orderId, status: 'completed', providerRef: `ref-${uniq()}`, providerStatus: 'SUCCEEDED',
+      paymentToken: null, sequenceId: null, cardLast4: null, cardBrand: null,
+    } as any, { via: 'webhook', log });
+
+    expect(await statuses(a, b)).toEqual(['active', 'active']);
+    await activeSetOf(owner);
   });
 });
