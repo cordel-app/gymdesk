@@ -9,17 +9,17 @@ import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDateTime } from '@/lib/gymFormat';
 import { secondaryBtnSmall } from '@/components/formChrome';
 import { FilterBar, FilterField, filterControlStyle, filterButtonStyle } from '@/components/FilterBar';
-import { LIST_DIVIDER_COLOR, listNameBadgeStyle } from '@/components/listChrome';
-import { StatusBadge } from '@/components/StatusBadge';
+import { LIST_DIVIDER_COLOR } from '@/components/listChrome';
 import {
   JOBS_ERROR_TEXT, JOBS_MUTED_TEXT, jobsCellStyle, jobsChevronCellStyle, jobsEmptyCellStyle, jobsExpandedBodyStyle,
   jobsExpandedCellStyle, jobsHeaderCellStyle, jobsHeaderRowStyle, jobsMutedCellStyle, jobsPageButtonStyle,
-  jobsPaginationStyle, jobsRowStyle, jobsTableStyle, onRowKey,
+  jobsPaginationStyle, jobsRowStyle, jobsTableStyle, jobsTruncatedTextStyle, onRowKey,
 } from '@/components/jobs/jobsTableChrome';
+import { JOB_RUN_SUMMARY_COLUMN_COUNT, JobRunSummaryCells, JobRunSummaryHeaders } from '@/components/jobs/JobRunCells';
 import {
   JOB_RUN_JOBS, JOB_RUN_STATUSES, JOB_RUNS_PAGE_SIZE, type JobRun, type JobRunFilters, type JobRunsResponse,
-  defaultJobRunFilters, filtersError, formatDuration, jobLabelKey,
-  jobDescriptionKey, updatedItemsLabel, jobRunsQuery, pageCount, resultChipColors, resultLabelKey, statusLabelKey,
+  defaultJobRunFilters, filtersError, jobLabelKey,
+  jobDescriptionKey, jobRunsQuery, pageCount, statusLabelKey,
   JOB_RUN_OPTIONAL_COLUMNS, JOB_RUN_COLUMNS_STORAGE_KEY, type JobRunOptionalColumn,
   fetchAllJobRuns, isNumericJobRunColumn, jobRunColumnLabelKey, jobRunExportRow, jobRunsExportFileName,
   jobRunsMinWidth, optionalColumnValue, parseStoredJobRunColumns, toggleJobRunColumn,
@@ -223,14 +223,11 @@ export default function CordelJobsPage() {
             <thead>
               <tr style={jobsHeaderRowStyle}>
                 <th style={{ ...jobsHeaderCellStyle, width: 32 }} />
-                <th style={jobsHeaderCellStyle}>{t('col_job')}</th>
-                <th style={jobsHeaderCellStyle}>{t('col_description')}</th>
-                <th style={{ ...jobsHeaderCellStyle, textAlign: 'right' }}>{t('col_updated')}</th>
-                <th style={jobsHeaderCellStyle}>{t('col_date')}</th>
-                <th style={jobsHeaderCellStyle}>{t('col_duration')}</th>
-                <th style={jobsHeaderCellStyle}>{t('col_status')}</th>
+                <th style={{ ...jobsHeaderCellStyle, whiteSpace: 'nowrap' }}>{t('col_job')}</th>
+                <th style={{ ...jobsHeaderCellStyle, whiteSpace: 'nowrap' }}>{t('col_description')}</th>
+                <JobRunSummaryHeaders t={t} />
                 {columns.map((c) => (
-                  <th key={c} style={{ ...jobsHeaderCellStyle, ...(isNumericJobRunColumn(c) ? { textAlign: 'right' as const } : null) }}>
+                  <th key={c} style={{ ...jobsHeaderCellStyle, whiteSpace: 'nowrap', ...(isNumericJobRunColumn(c) ? { textAlign: 'right' as const } : null) }}>
                     {t(jobRunColumnLabelKey(c))}
                   </th>
                 ))}
@@ -327,15 +324,15 @@ function optionalCell(run: JobRun, column: JobRunOptionalColumn, t: (k: string) 
   return v === null ? '—' : String(v);
 }
 
-/** The chevron and the six default columns of the Log history table. */
-const LOG_FIXED_COLUMNS = 7;
+/** The chevron, Job, Description and the shared run columns of the Log history table (#4534). */
+const LOG_FIXED_COLUMNS = 3 + JOB_RUN_SUMMARY_COLUMN_COUNT;
 
 function RunRow({ run, expanded, onToggle, columns, t, started }: {
   run: JobRun; expanded: boolean; onToggle: () => void; columns: JobRunOptionalColumn[];
   t: (k: string, v?: any) => string; started: string;
 }) {
   const descKey = jobDescriptionKey(run.job);
-  const resultKey = resultLabelKey(run.result);
+  const description = descKey ? t(descKey) : '';
   const td = jobsCellStyle;
   return (
     <>
@@ -348,23 +345,15 @@ function RunRow({ run, expanded, onToggle, columns, t, started }: {
       >
         <td style={jobsChevronCellStyle} aria-hidden="true">{expanded ? '▾' : '▸'}</td>
         <td style={{ ...td, fontWeight: 500, whiteSpace: 'nowrap' }}>{t(jobLabelKey(run.job))}</td>
-        <td style={jobsMutedCellStyle}>{descKey ? t(descKey) : ''}</td>
-        <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{updatedItemsLabel(run)}</td>
-        <td style={{ ...td, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{started}</td>
-        <td style={{ ...td, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{formatDuration(run.duration_seconds)}</td>
-        <td style={td}>
-          <StatusBadge status={run.status} label={t(statusLabelKey(run.status))} />
-          {resultKey && run.result && (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
-              <span style={{ ...listNameBadgeStyle, marginLeft: 0, ...resultChipColors(run.result) }}>{t(resultKey)}</span>
-            </div>
-          )}
+        <td style={jobsMutedCellStyle} title={description}>
+          <div style={jobsTruncatedTextStyle(240)}>{description}</div>
         </td>
+        <JobRunSummaryCells run={run} started={started} t={t} />
         {columns.map((c) => (
           <td key={c} style={{
-            ...td, maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+            ...td, whiteSpace: 'nowrap',
             ...(isNumericJobRunColumn(c) ? { textAlign: 'right' as const, fontVariantNumeric: 'tabular-nums' } : null),
-          }} title={optionalCell(run, c, t)}>{optionalCell(run, c, t)}</td>
+          }} title={optionalCell(run, c, t)}><div style={jobsTruncatedTextStyle(260)}>{optionalCell(run, c, t)}</div></td>
         ))}
       </tr>
       {expanded && (
