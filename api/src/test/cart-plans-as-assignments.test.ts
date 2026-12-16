@@ -55,10 +55,10 @@ const snapshot = async (id: number) => (await db.query<any>(
   [id])).rows[0];
 const statuses = async (...ids: number[]) => Promise.all(ids.map(async (id) => (await snapshot(id)).assignment_status));
 const setPlans = async (setId: number) => (await db.query<any>(
-  `SELECT s.anchor_plan_snapshot_id AS assignment_id, s.membership_plan_id FROM product_set_plan_snapshots j
+  `SELECT s.anchor_plan_snapshot_id AS anchor, s.membership_plan_id FROM product_set_plan_snapshots j
      JOIN plan_snapshots s ON s.id = j.plan_snapshot_id
     WHERE j.product_set_id = ? AND j.entitlement_only = 0 ORDER BY j.id`, [setId])).rows
-  .map((r: any) => [Number(r.assignment_id), Number(r.membership_plan_id)]);
+  .map((r: any) => [Number(r.anchor), Number(r.membership_plan_id)]);
 const statusAudits = async (id: number) => (await db.query<any>(
   `SELECT new_values FROM audit_logs WHERE gym_id = ? AND action = 'status_change' AND entity_type = 'user_membership'
      AND entity_id = ? ORDER BY id`, [gymId, String(id)])).rows
