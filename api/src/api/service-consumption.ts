@@ -2,7 +2,8 @@ import { Tx } from '../infra/db';
 import { loadRequiredServices } from './activity-eligibility';
 import { loadMemberProfessionalServiceGrants } from '../domain/memberProfessionalServices';
 import { ConsumptionReason, chooseSpendGrant } from '../domain/serviceConsumption';
-import { familyWalletOf, lockWallet, MEMBER_FAMILY_SQL } from './family-wallet';
+import { familyWalletOf, inList, lockWallet, MEMBER_FAMILY_SQL } from './family-wallet';
+import { sharesFamilyUnit } from '../domain/serviceSharingType';
 
 /**
  * #1189 stage 3: the SQL half of the Professional Service consumption ledger.
@@ -37,7 +38,7 @@ export async function spendSessionForBooking(
 
   const { rows: bRows } = await tx.query(
     `SELECT ceb.member_id, ceb.status, ceb.calendar_event_id, ce.activity_type_id, ceb.professional_service_id AS chosen_service_id, ceb.negative_balance_ok,
-            ceb.booking_group_id, ceb.booked_by_member_id, ps.booking_type
+            ceb.booking_group_id, ceb.booked_by_member_id, ps.booking_type, ps.sharing_type
        FROM calendar_event_bookings ceb
        JOIN calendar_events ce ON ce.id = ceb.calendar_event_id
        LEFT JOIN professional_services ps ON ps.id = ceb.professional_service_id
@@ -54,8 +55,12 @@ export async function spendSessionForBooking(
   // #2902: a Family Only booking (#2813: one individual row per attending family
   // member, no group, the initiator in `booked_by_member_id`) spends one unit for
   // the occurrence too — charged to the initiator, whichever row triggers it.
-  const familyBooking = !groupId && bRows[0].booking_type === 'family_only' && bRows[0].booked_by_member_id != null
-    && bRows[0].chosen_service_id != null;
+  // #4493 stage 2: only while the service's Sharing Type is `family`
+  // (`sharesFamilyUnit()`); an `individual` service spends one per participant,
+  // each charged to its own row. The family's rows are the occurrence's rows of
+  // the service booked by any member of the family — a recurring-slot booking
+  // (no initiator) shares the family's unit as a Members App family booking does.
+  const familyBooking = !groupId && bRows[0].chosen_service_id != null && sharesFamilyUnit(bRows[0]);
   const memberId = (groupId || familyBooking) && bRows[0].booked_by_member_id != null
     ? Number(bRows[0].booked_by_member_id)
     : bRows[0].member_id;
@@ -73,7 +78,9 @@ export async function spendSessionForBooking(
   if (required.length === 0) return { spent: false, skipped: 'not_applicable' };
 
   // #2670 stage 2: one wallet per family, so two family members' spends are serialised.
-  await lockWallet(tx, gymId, await familyWalletOf(tx, gymId, memberId), memberId);
+  const wallet = await familyWalletOf(tx, gymId, memberId);
+  await lockWallet(tx, gymId, wallet, memberId);
+  const family = { serviceId: Number(bRows[0].chosen_service_id), bookedBy: Number(memberId), memberIds: wallet.memberIds };
   // Checked under the wallet lock, so two rows of one family booking spent at once
   // (a bulk attendance roll, the event-start pass) cannot both spend.
   if (familyBooking) {
@@ -81,8 +88,8 @@ export async function spendSessionForBooking(
       `SELECT psc.id FROM professional_service_consumptions psc
          JOIN calendar_event_bookings f ON f.id = psc.calendar_event_booking_id
         WHERE f.gym_id = ? AND f.calendar_event_id = ? AND f.professional_service_id = ?
-          AND f.booked_by_member_id = ? AND f.booking_group_id IS NULL AND psc.returned_at IS NULL FOR UPDATE`,
-      [gymId, eventId, Number(bRows[0].chosen_service_id), memberId],
+          AND ${familyRowsSql('f', family.memberIds)} AND f.booking_group_id IS NULL AND psc.returned_at IS NULL FOR UPDATE`,
+      [gymId, eventId, family.serviceId, family.bookedBy, ...family.memberIds],
     );
     if (familySpent.length > 0) return { spent: false, skipped: 'already_spent' };
   }
@@ -109,7 +116,7 @@ export async function spendSessionForBooking(
       [gymId, memberId, memberId, gymId, bookingId, eventId, debtServiceId, reason, actor],
     );
     await settleBookingReservation(tx, gymId, bookingId);
-    if (familyBooking) await settleFamilyReservations(tx, gymId, eventId, Number(bRows[0].chosen_service_id), memberId);
+    if (familyBooking) await settleFamilyReservations(tx, gymId, eventId, family);
     return { spent: true };
   }
 
@@ -137,7 +144,7 @@ export async function spendSessionForBooking(
     );
   }
   await settleBookingReservation(tx, gymId, bookingId);
-  if (familyBooking) await settleFamilyReservations(tx, gymId, eventId, Number(bRows[0].chosen_service_id), memberId);
+  if (familyBooking) await settleFamilyReservations(tx, gymId, eventId, family);
   return { spent: true };
 }
 
@@ -155,18 +162,32 @@ async function settleBookingReservation(tx: Tx, gymId: string, bookingId: number
 }
 
 /**
+ * #4493 stage 2: the bookings of one family's shared unit — booked by the payer
+ * (#2902's family booking) or held by any member of the payer's family (a
+ * recurring-slot booking, which names no initiator). Binds the payer, then the
+ * family's member ids.
+ */
+function familyRowsSql(alias: string, memberIds: readonly number[]): string {
+  return `(${alias}.booked_by_member_id = ? OR ${alias}.member_id IN ${inList(memberIds)})`;
+}
+
+/**
  * #2902: a Family Only booking holds one reservation, on whichever of its rows
  * booked first; the unit it held is spent once, from whichever row triggers the
- * spend, so the family's reservation is consumed with it.
+ * spend, so the family's reservation is consumed with it. #4493 stage 2: each
+ * family member's recurring-slot booking holds a reservation row of its own on
+ * the family's one unit (`reserveForBooking()`); all are consumed here.
  */
-async function settleFamilyReservations(tx: Tx, gymId: string, eventId: number, serviceId: number, bookedBy: number): Promise<void> {
+async function settleFamilyReservations(
+  tx: Tx, gymId: string, eventId: number, family: { serviceId: number; bookedBy: number; memberIds: number[] },
+): Promise<void> {
   await tx.query(
     `UPDATE professional_service_reservations r
        JOIN calendar_event_bookings f ON f.id = r.calendar_event_booking_id
         SET r.status = 'consumed', r.consumed_at = UTC_TIMESTAMP()
       WHERE r.gym_id = ? AND r.status = 'reserved' AND f.calendar_event_id = ? AND f.professional_service_id = ?
-        AND f.booked_by_member_id = ? AND f.booking_group_id IS NULL`,
-    [gymId, eventId, serviceId, bookedBy],
+        AND ${familyRowsSql('f', family.memberIds)} AND f.booking_group_id IS NULL`,
+    [gymId, eventId, family.serviceId, family.bookedBy, ...family.memberIds],
   );
 }
 

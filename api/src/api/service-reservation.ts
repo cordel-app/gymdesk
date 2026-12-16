@@ -5,6 +5,7 @@ import { loadMemberProfessionalServiceGrants, resolveMemberProfessionalServices,
 import { familyWalletOf, inList, lockWallet, MEMBER_FAMILY_SQL } from './family-wallet';
 import { chooseSpendGrant } from '../domain/serviceConsumption';
 import { availableGrants, liveReservationSql, serviceBalanceViews, ServiceBalanceView } from '../domain/serviceReservation';
+import { familySharedUnitSql, sharesFamilyUnit } from '../domain/serviceSharingType';
 
 /**
  * #2605 stage 1: the SQL half of the Professional Service reservation.
@@ -12,13 +13,24 @@ import { availableGrants, liveReservationSql, serviceBalanceViews, ServiceBalanc
  * from; the wallet's remaining balance is untouched, only what is available.
  */
 
+/**
+ * #4493 stage 2: what one reservation row counts as. The family members booked
+ * on one occurrence of a service whose Sharing Type is `family` share **one**
+ * unit (`sharesFamilyUnit()`), so their rows — one per member's recurring-slot
+ * booking — collapse to one key; every other row is its own unit. The query
+ * joins `professional_services ps` on the reservation's service.
+ */
+const RESERVED_UNIT_SQL = `IF(${familySharedUnitSql('ps')} AND r.family_id IS NOT NULL,
+  CONCAT('f', r.calendar_event_id, ':', r.professional_service_id, ':', r.family_id), CONCAT('r', r.id))`;
+
 /** #2670 stage 2: the units the member's Family wallet holds for future bookings, per grant. */
 export async function loadReservedTotals(tx: Tx, gymId: string, memberId: number) {
   const wallet = await familyWalletOf(tx, gymId, memberId);
   const { rows } = await tx.query(
     `SELECT r.source_kind, r.source_reference_id,
-            IF(r.source_kind = 'manual_adjustment', NULL, r.member_id) AS member_id, COUNT(*) AS reserved
+            IF(r.source_kind = 'manual_adjustment', NULL, r.member_id) AS member_id, COUNT(DISTINCT ${RESERVED_UNIT_SQL}) AS reserved
        FROM professional_service_reservations r
+       LEFT JOIN professional_services ps ON ps.id = r.professional_service_id
       WHERE r.gym_id = ? AND ${liveReservationSql('r')} AND ${walletLedgerScope('r', wallet.familyId, inList(wallet.memberIds))}
       GROUP BY r.source_kind, r.source_reference_id, IF(r.source_kind = 'manual_adjustment', NULL, r.member_id)`,
     [gymId, ...walletLedgerParams(wallet.familyId, wallet.memberIds)],
@@ -33,8 +45,9 @@ export async function loadReservedTotals(tx: Tx, gymId: string, memberId: number
 export async function loadBookedByService(q: Pick<Tx, 'query'>, gymId: string, memberId: number) {
   const wallet = await familyWalletOf(q, gymId, memberId);
   const { rows } = await q.query(
-    `SELECT r.professional_service_id, COUNT(*) AS booked
+    `SELECT r.professional_service_id, COUNT(DISTINCT ${RESERVED_UNIT_SQL}) AS booked
        FROM professional_service_reservations r
+       LEFT JOIN professional_services ps ON ps.id = r.professional_service_id
       WHERE r.gym_id = ? AND ${liveReservationSql('r')} AND ${walletLedgerScope('r', wallet.familyId, inList(wallet.memberIds))}
       GROUP BY r.professional_service_id`,
     [gymId, ...walletLedgerParams(wallet.familyId, wallet.memberIds)],
@@ -74,7 +87,14 @@ export async function reserveForBooking(
   const required = await loadRequiredServices(tx, gymId, activityTypeId, eventId);
   if (required.length === 0) return 'not_applicable';
   // #2670 stage 2: the family shares one wallet, so reservations are serialised per family.
-  await lockWallet(tx, gymId, await familyWalletOf(tx, gymId, memberId), memberId);
+  const wallet = await familyWalletOf(tx, gymId, memberId);
+  await lockWallet(tx, gymId, wallet, memberId);
+  // #4493 stage 2: another family member already holds this occurrence's unit of a
+  // service the family shares — this booking holds the same unit, not a second one.
+  if (chosenServiceId != null && required.some((s) => s.id === chosenServiceId)
+      && await shareFamilyReservation(tx, gymId, wallet.memberIds, memberId, bookingId, eventId, chosenServiceId, actor)) {
+    return 'reserved';
+  }
   const grants = availableGrants(
     await loadMemberProfessionalServiceGrants(gymId, memberId),
     await loadReservedTotals(tx, gymId, memberId),
@@ -95,6 +115,44 @@ export async function reserveForBooking(
     [gymId, holder, memberId, gymId, bookingId, eventId, grant.professional_service_id, grant.kind, grant.reference_id, actor],
   );
   return 'reserved';
+}
+
+/**
+ * #4493 stage 2: when the chosen service shares one unit per family
+ * (`sharesFamilyUnit()`) and a live reservation of another family member's
+ * booking holds it on this occurrence, write this booking's row on that same
+ * grant and holder: the readers count the family's rows as one unit
+ * (`RESERVED_UNIT_SQL`), and each booking keeping a row of its own means a
+ * member cancelling leaves the others' unit held. `false` when there is none to
+ * share — the caller then reserves a unit of its own.
+ */
+async function shareFamilyReservation(
+  tx: Tx, gymId: string, familyMemberIds: number[], memberId: number, bookingId: number, eventId: number,
+  serviceId: number, actor: string | null,
+): Promise<boolean> {
+  if (familyMemberIds.length < 2) return false;
+  const { rows: svc } = await tx.query('SELECT booking_type, sharing_type FROM professional_services WHERE id = ?', [serviceId]);
+  if (svc.length === 0 || !sharesFamilyUnit(svc[0])) return false;
+  const others = familyMemberIds.filter((id) => id !== memberId);
+  const { rows } = await tx.query(
+    `SELECT r.member_id, r.source_kind, r.source_reference_id
+       FROM professional_service_reservations r
+       JOIN calendar_event_bookings f ON f.id = r.calendar_event_booking_id
+      WHERE r.gym_id = ? AND r.calendar_event_id = ? AND r.professional_service_id = ? AND f.booking_group_id IS NULL
+        AND f.member_id IN ${inList(others)} AND ${liveReservationSql('r')}
+      ORDER BY r.id LIMIT 1`,
+    [gymId, eventId, serviceId, ...others],
+  );
+  if (rows.length === 0) return false;
+  await tx.query(
+    `INSERT IGNORE INTO professional_service_reservations
+       (gym_id, member_id, family_id, calendar_event_booking_id, calendar_event_id, professional_service_id,
+        source_kind, source_reference_id, created_by)
+     VALUES (?, ?, ${MEMBER_FAMILY_SQL}, ?, ?, ?, ?, ?, ?)`,
+    [gymId, Number(rows[0].member_id), memberId, gymId, bookingId, eventId, serviceId,
+      rows[0].source_kind, Number(rows[0].source_reference_id), actor],
+  );
+  return true;
 }
 
 /** Release a booking's reservation, once (guarded by status). */

@@ -3,6 +3,7 @@ import { resolvedMembersAppFeatures } from '../domain/membersAppFeatures';
 import { namesDirectAdjustment } from '../domain/lineDirectAdjustment';
 import { storedTermsConditionsUrl } from '../domain/gymTermsConditionsUrl';
 import { holdsPlace } from '../domain/bookingStatus';
+import { sharesFamilyUnit } from '../domain/serviceSharingType';
 import { effectiveEventCapacitySql } from '../domain/eventCapacity';
 import { paymentDescriptionForEvent } from './purchases';
 import { BASE_MEAL_JOIN_SQL, baseMealColumnsSql } from './base-meal-reference';
@@ -1305,14 +1306,16 @@ meRouter.get('/activity-types', requireRole('member'), requireFeatureEnabled('ca
  * its limits: the minimum is the service's, the maximum its effective capacity on
  * the occurrence (#2499, the figure `/me/schedule` reports). `null` otherwise.
  */
-async function loadFamilyGroupService(gymId: string, sessionId: number, serviceId: number): Promise<{ min: number; max: number } | null> {
+async function loadFamilyGroupService(
+  gymId: string, sessionId: number, serviceId: number,
+): Promise<{ min: number; max: number; sharedUnit: boolean } | null> {
   const { rows } = await db.query(
-    'SELECT booking_type, min_participants FROM professional_services WHERE id = ? AND deleted_at IS NULL', [serviceId]);
+    'SELECT booking_type, sharing_type, min_participants FROM professional_services WHERE id = ? AND deleted_at IS NULL', [serviceId]);
   if (rows.length === 0 || !isFamilyGroupService(rows[0])) return null;
   const views = (await loadServiceCapacityViews(db, gymId, [sessionId])).get(sessionId) ?? [];
   const view = views.find((v) => v.id === serviceId);
   if (!view) return null; // not offered here: the gate refuses it as before
-  return { min: Math.max(1, Number(rows[0].min_participants ?? 1)), max: view.capacity };
+  return { min: Math.max(1, Number(rows[0].min_participants ?? 1)), max: view.capacity, sharedUnit: sharesFamilyUnit(rows[0]) };
 }
 
 /**
@@ -1341,10 +1344,14 @@ async function soleFamilyGroupServiceId(gymId: string, sessionId: number): Promi
  * #2850: with `bookerAttends` false the booker books only the selected family
  * members (a parent booking for their children) and holds no booking of their
  * own; they are still recorded as the initiator.
+ * #4493 stage 2: the one unit is the rule only while the service's Sharing Type
+ * is `family` (`sharedUnit`); an `individual` service reserves one unit on every
+ * row, each refused (`no_available_balance`, rolling the family back) when the
+ * family's wallet has no unit left for it.
  */
 async function bookFamilyMembers(tx: Tx, input: {
   gymId: string; memberId: number; sessionId: number; serviceId: number;
-  partnerIds: number[]; min: number; max: number; actor: string | null; bookerAttends: boolean;
+  partnerIds: number[]; min: number; max: number; sharedUnit: boolean; actor: string | null; bookerAttends: boolean;
 }) {
   const { gymId, memberId, sessionId, serviceId, partnerIds, actor, bookerAttends } = input;
   const family = await loadEligibleAssignees(tx, gymId, memberId);
@@ -1360,7 +1367,7 @@ async function bookFamilyMembers(tx: Tx, input: {
   const ids: number[] = [];
   let first: any = null;
   for (const id of bookerAttends ? [memberId, ...partnerIds] : partnerIds) {
-    const row = await bookMemberOnSession(gymId, id, sessionId, false, false, tx, false, actor, serviceId, first === null);
+    const row = await bookMemberOnSession(gymId, id, sessionId, false, false, tx, false, actor, serviceId, first === null || !input.sharedUnit);
     if (row.status !== 'booked') {
       throw Object.assign(new Error('There are not enough places for every participant'), { status: 409, code: 'group_requires_places' });
     }
@@ -1497,7 +1504,7 @@ meRouter.post('/bookings', requireRole('member'), requireFeatureEnabled('calenda
       if (!attends.ok) return res.status(400).json({ error: attends.error });
       const result = await db.transaction((tx) => bookFamilyMembers(tx, {
         gymId, memberId, sessionId: Number(class_session_id), serviceId: groupServiceId!,
-        partnerIds: parsedGroup.partnerIds, min: groupService.min, max: groupService.max, actor,
+        partnerIds: parsedGroup.partnerIds, min: groupService.min, max: groupService.max, sharedUnit: groupService.sharedUnit, actor,
         bookerAttends: attends.value,
       }));
       return res.status(201).json(result);
