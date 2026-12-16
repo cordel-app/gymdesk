@@ -38,6 +38,7 @@ Every open issue, with what is left. An issue appears once.
 - [#4453](https://github.com/cordel-app/gymdesk/issues/4453) Payments Dashboard money KPIs, drill-down, member debt ranking.
 - [#4454](https://github.com/cordel-app/gymdesk/issues/4454) Cordel → Payment Providers follows the theme.
 - [#4471](https://github.com/cordel-app/gymdesk/issues/4471) Remove the primary-assignment `projects_assignment` flag (staged plan on the issue). Stages 1 (drop the flag, resolve a set's assignments by identity) and 2 (every plan of a cart is an ordinary assignment) merged; stage 3 (Draft and Active-set editing per assignment) PR open; left: stage 4 (billing, scheduled events and cancellation per assignment, retire the primary-plan reader).
+- [#4483](https://github.com/cordel-app/gymdesk/issues/4483) Safe Remove member with plan and recurring Product reassignment. Stage 1 (the removal preview and the shared-plan / shared-Product block) merged; left: stage 2, the Product Set and billing reorganization that moves the member's individual plans and recurring Products into a new family and Active set of their own, and stage 3, the Admin's modals.
 
 **Mobile app**
 - [#1077](https://github.com/cordel-app/gymdesk/issues/1077) WP5 release: Android is on Google Play. App Review refused iOS 1.0.0 (build 52) over the Sign in with Apple button; the fix is merged (#4313) and the iOS approval is pending.
