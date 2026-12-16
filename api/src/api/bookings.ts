@@ -174,6 +174,16 @@ export async function bookMemberOnSession(
       throw Object.assign(new Error('Session not found'), { status: 404 });
     }
     const activityTypeId: number | null = session[0].activity_type_id == null ? null : Number(session[0].activity_type_id);
+    // #4498: a booking recorded on an ended slot the cleanup job filed as `not_used`
+    // (a late walk-in) reopens it to `scheduled`, so the next run decides it again —
+    // `completed` now that someone is on it. Any other status stays closed.
+    if (session[0].status === 'not_used') {
+      await tx.query(
+        "UPDATE calendar_events SET status = 'scheduled', modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ? AND status = 'not_used'",
+        [actor, session[0].id],
+      );
+      session[0].status = 'scheduled';
+    }
     if (session[0].status !== 'scheduled') throw Object.assign(new Error('Session is not open for bookings'), { status: 400 });
 
     // Only a caller that passes the argument (the member's own booking) is asked to choose.
@@ -542,6 +552,42 @@ bookingsRouter.post('/', requireModuleWrite('MEMBERS'), async (req, res, next) =
       });
     }
     handleDupEntry(err, res, next, 'This member already has an active booking for this session.');
+  }
+});
+
+/**
+ * #4542 stage 1 — the one Save of a staff Professional Services selection: the
+ * service first, then every member, all booked in one transaction or none
+ * (`api/event-participant-save.ts`). `409 capacity_exceeded` names each limit
+ * the selection is outside of and writes nothing until `confirm_over_capacity`
+ * is sent; a balance is never overridden. The Members App hears of it only
+ * here, after the commit: one `booking_confirmed` per booked member.
+ */
+bookingsRouter.post('/batch', requireModuleWrite('MEMBERS'), async (req, res, next) => {
+  const { gymId } = getTenantContext(req);
+  const { parseParticipantSave } = await import('../domain/participantSaveLimits');
+  const parsed = parseParticipantSave(req.body);
+  if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+  try {
+    const { saveEventParticipants } = await import('./event-participant-save');
+    const result = await saveEventParticipants(gymId, parsed.value, resolveRequestActor(getTenantContext(req)));
+    for (const memberId of result.member_ids) {
+      sendNotification(gymId, memberId, 'booking_confirmed', 'session', result.event.id,
+        { title: result.event.title, starts_at: result.event.starts_at });
+    }
+    res.status(201).json({ booking_ids: result.booking_ids, member_ids: result.member_ids, over_capacity: result.over_capacity });
+  } catch (err: any) {
+    if (err.status) {
+      return res.status(err.status).json({
+        error: err.message,
+        code: err.code,
+        ...(err.limits ? { limits: err.limits } : {}),
+        ...(err.member_ids ? { member_ids: err.member_ids } : {}),
+        ...(err.member_name ? { member_name: err.member_name } : {}),
+        ...(err.professional_services ? { professional_services: err.professional_services } : {}),
+      });
+    }
+    handleDupEntry(err, res, next, 'A selected member already has an active booking for this session.');
   }
 });
 
