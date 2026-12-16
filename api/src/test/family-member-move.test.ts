@@ -272,6 +272,22 @@ describe('Remove member — individual items move to the departing member', () =
     });
   });
 
+  it('is refused while a later period of a moving item is already paid in the owner\'s ledger', async () => {
+    await onDate(MID_MONTH, async () => {
+      const f = await family(MID_MONTH);
+      await db.query(
+        `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, schedule_id,
+                                     period_start, period_end, billing_date, status)
+         VALUES (?, ?, 'payment_recorded', 'system', 45, ?, ?, '2027-03-01', '2027-03-31', '2027-03-01', 'paid')`,
+        [gymId, f.owner, f.setId, f.scheduleId]);
+      const res = await del(`/members/${f.owner}/family/members/${f.leaver}`);
+      expect(res.status, JSON.stringify(res.body)).toBe(409);
+      expect(res.body.code).toBe('removal_billing_due');
+      expect(res.body.billing_dates).toEqual(['2027-03-01']);
+      expect(await activeSetOf(f.leaver)).toBeNull();
+    });
+  });
+
   it('is refused on a day a charge for a moving item is due, and nothing changes', async () => {
     const day = '2027-01-01';
     await onDate(day, async () => {

@@ -30,10 +30,11 @@ import { onScheduleSql } from '../domain/billingEventPersistedStatus';
  * every payment row stay exactly where they are.
  *
  * Refusals (thrown as `MoveRefusal`, so the transaction rolls back and nothing moves):
- *  - `removal_billing_due` — a charge for a moving item's schedule is due today, or a future one was
- *    already attempted or cancelled, in the payer's ledger. That charge stays the current payer's and
- *    the regeneration could not tell its period is covered, so the departing member would be billed
- *    for it a second time. Retrying once the date has passed moves everything cleanly;
+ *  - `removal_billing_due` — the payer's ledger holds an event of a moving item's schedule, dated
+ *    today or later, that the regeneration keeps (due today; attempted, cancelled or already paid).
+ *    That period stays the current payer's and the regeneration could not tell it is covered, so the
+ *    departing member would be billed for it a second time. Retrying once the date has passed moves
+ *    everything cleanly;
  *  - `edit_locked` — a payer involved has an unresolved past-due charge (the edit lock every Product
  *    Set edit honours, `loadEditLock()`);
  *  - `in_flight` — a payer involved has a cart (Draft or Pending Payment set) open.
@@ -105,20 +106,22 @@ async function movingScheduleIds(tx: Tx, gymId: string, snapshotIds: number[], l
 }
 
 /**
- * The dates on which the payer's ledger holds a charge of one of `scheduleIds` that a regeneration
- * keeps (`replaceFutureScheduledEvents()` deletes only unattempted, uncancelled events after today):
- * one due today, or a later one already attempted or cancelled.
+ * The dates on which the payer's ledger holds an event of one of `scheduleIds`, dated today or later,
+ * that a regeneration keeps. `replaceFutureScheduledEvents()` deletes only a scheduled charge after
+ * today that nobody attempted or cancelled; anything else stays (a charge due today, an attempted or
+ * cancelled one, a paid initial payment for a period that has not started) and still answers for its
+ * period in the old payer's name.
  */
 async function keptChargeDates(tx: Tx, gymId: string, scheduleIds: number[], today: string): Promise<string[]> {
   if (scheduleIds.length === 0) return [];
   const { rows } = await tx.query<{ billing_date: unknown }>(
     `SELECT DISTINCT be.billing_date FROM billing_events be
-      WHERE be.gym_id = ? AND ${onScheduleSql('be')} AND be.billing_date >= ?
+      WHERE be.gym_id = ? AND be.event_type <> 'status_changed' AND be.billing_date >= ?
         AND (be.schedule_id IN (${placeholders(scheduleIds.length)})
              OR EXISTS (SELECT 1 FROM billing_event_lines bl WHERE bl.billing_event_id = be.id
                          AND bl.schedule_id IN (${placeholders(scheduleIds.length)})))
-        AND (be.billing_date <= ? OR be.cancelled_at IS NOT NULL
-             OR EXISTS (SELECT 1 FROM payment_requests pr WHERE pr.billing_event_id = be.id))
+        AND NOT (${onScheduleSql('be')} AND be.billing_date > ? AND be.cancelled_at IS NULL
+                 AND NOT EXISTS (SELECT 1 FROM payment_requests pr WHERE pr.billing_event_id = be.id))
       ORDER BY be.billing_date`,
     [gymId, today, ...scheduleIds, ...scheduleIds, today]);
   return rows.map((r) => dateOnly(r.billing_date) as string);
