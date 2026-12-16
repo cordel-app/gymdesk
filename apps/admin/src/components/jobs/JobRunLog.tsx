@@ -7,6 +7,7 @@ import {
 } from '@/lib/jobRuns';
 import { gymScopeLabel, modeLabelKey } from '@/lib/jobReport';
 import { JobReportDownload } from './JobReportDownload';
+import { JOBS_ERROR_TEXT, JOBS_WARNING_TEXT, jobsDetailLabelStyle, jobsDetailValueStyle } from './jobsTableChrome';
 
 /**
  * The log of one job execution: its metrics, result, warnings, timing, HTTP status,
@@ -26,33 +27,33 @@ export function JobRunLog({ run, t, started }: {
         <div style={{ display: 'flex', gap: 24, margin: '4px 0 12px', flexWrap: 'wrap' }}>
           {summary.map((m) => (
             <span key={m.key}>
-              <span style={{ color: '#888' }}>{t(`summary_${m.key}`)}: </span>
+              <span style={jobsDetailLabelStyle}>{t(`summary_${m.key}`)}: </span>
               <strong>{m.value}</strong>
             </span>
           ))}
         </div>
       )}
-      <dl style={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '4px 14px', margin: 0 }}>
-        {descKey && (<><dt style={{ color: '#888' }}>{t('field_purpose')}</dt><dd style={{ margin: 0 }}>{t(descKey)}</dd></>)}
-        {run.mode && (<><dt style={{ color: '#888' }}>{t('field_mode')}</dt><dd style={{ margin: 0 }}>{t(modeLabelKey(run.mode))}</dd></>)}
-        {run.mode && (<><dt style={{ color: '#888' }}>{t('field_gym_scope')}</dt><dd style={{ margin: 0 }}>{gymScopeLabel(run, t)}</dd></>)}
-        {resultKey && (<><dt style={{ color: '#888' }}>{t('field_result')}</dt><dd style={{ margin: 0 }}>{t(resultKey)}</dd></>)}
-        {(run.issues ?? []).map((i) => (<React.Fragment key={`i-${i}`}><dt style={{ color: '#888' }}>{t('field_warning')}</dt><dd style={{ margin: 0, color: '#93370d' }}>{t(issueLabelKey(i))}</dd></React.Fragment>))}
-        <dt style={{ color: '#888' }}>{t('field_started')}</dt><dd style={{ margin: 0 }}>{started}</dd>
-        <dt style={{ color: '#888' }}>{t('field_duration')}</dt><dd style={{ margin: 0 }}>{formatDuration(run.duration_seconds)}</dd>
-        <dt style={{ color: '#888' }}>{t('field_http_status')}</dt><dd style={{ margin: 0 }}>{formatHttpStatus(run.http_status)}</dd>
-        {run.error_summary && (<><dt style={{ color: '#888' }}>{t('field_error')}</dt><dd style={{ margin: 0, color: '#b42318' }}>{run.error_summary}</dd></>)}
+      <dl style={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '4px 14px', margin: 0, alignItems: 'baseline' }}>
+        {descKey && (<><dt style={jobsDetailLabelStyle}>{t('field_purpose')}</dt><dd style={jobsDetailValueStyle}>{t(descKey)}</dd></>)}
+        {run.mode && (<><dt style={jobsDetailLabelStyle}>{t('field_mode')}</dt><dd style={jobsDetailValueStyle}>{t(modeLabelKey(run.mode))}</dd></>)}
+        {run.mode && (<><dt style={jobsDetailLabelStyle}>{t('field_gym_scope')}</dt><dd style={jobsDetailValueStyle}>{gymScopeLabel(run, t)}</dd></>)}
+        {resultKey && (<><dt style={jobsDetailLabelStyle}>{t('field_result')}</dt><dd style={jobsDetailValueStyle}>{t(resultKey)}</dd></>)}
+        {(run.issues ?? []).map((i) => (<React.Fragment key={`i-${i}`}><dt style={jobsDetailLabelStyle}>{t('field_warning')}</dt><dd style={{ ...jobsDetailValueStyle, color: JOBS_WARNING_TEXT }}>{t(issueLabelKey(i))}</dd></React.Fragment>))}
+        <dt style={jobsDetailLabelStyle}>{t('field_started')}</dt><dd style={jobsDetailValueStyle}>{started}</dd>
+        <dt style={jobsDetailLabelStyle}>{t('field_duration')}</dt><dd style={jobsDetailValueStyle}>{formatDuration(run.duration_seconds)}</dd>
+        <dt style={jobsDetailLabelStyle}>{t('field_http_status')}</dt><dd style={jobsDetailValueStyle}>{formatHttpStatus(run.http_status)}</dd>
+        {run.error_summary && (<><dt style={jobsDetailLabelStyle}>{t('field_error')}</dt><dd style={{ ...jobsDetailValueStyle, color: JOBS_ERROR_TEXT }}>{run.error_summary}</dd></>)}
         {entries.map((e, i) => (
           <React.Fragment key={`k-${e.key}`}>
-            <dt style={{ color: '#888' }}>{e.key}</dt>
-            <dd style={{ margin: 0 }}>
+            <dt style={jobsDetailLabelStyle}>{e.key}</dt>
+            <dd style={jobsDetailValueStyle}>
               {e.value}
               {run.report_available && i === entries.length - 1 && (<> <JobReportDownload run={run} t={t} /></>)}
             </dd>
           </React.Fragment>
         ))}
         {run.report_available && entries.length === 0 && (
-          <><dt style={{ color: '#888' }}>{t('field_report')}</dt><dd style={{ margin: 0 }}><JobReportDownload run={run} t={t} /></dd></>
+          <><dt style={jobsDetailLabelStyle}>{t('field_report')}</dt><dd style={jobsDetailValueStyle}><JobReportDownload run={run} t={t} /></dd></>
         )}
       </dl>
     </>
