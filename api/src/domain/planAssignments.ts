@@ -235,7 +235,7 @@ export const productSetPrimaryAssignmentSql = (alias = 'ps'): string =>
  *     own anchor, and those writers target that assignment's own snapshot in the set
  *     (`planSnapshotOfAssignment()`);
  *   - any other set is found through its primary plan (`productSetPrimaryAssignmentSql()`): the callers
- *     still cancel or retire the whole Active set they find (#4471 stage 4). The edit paths, which act
+ *     still cancel or retire the whole Active set they find (#4471 stage 5). The edit paths, which act
  *     on one assignment of the set, find it through any plan (`productSetCarryingAssignmentSql()`,
  *     stage 3).
  */
