@@ -38,6 +38,25 @@ export function isServiceFull(occupied: number, capacity: number): boolean {
   return occupied >= capacity;
 }
 
+/**
+ * #4494 — an occurrence offering Professional Services is **Full** while any one
+ * of its offered services is at its own capacity. The services are mutually
+ * exclusive on an occurrence (#4388), so once the service holding places has none
+ * left no other service can take a booking either. Occupancy is the
+ * place-holding rows, `booked` and `pre_booked` alike (`loadServiceCapacityViews()`),
+ * and a service blocked by another one is **not** itself full: it has room, it is
+ * just not the service in use. An occurrence that offers no service is never full
+ * by this rule (its own capacity decides).
+ */
+export function isAnyServiceFull(
+  services: Iterable<{ capacity: number; occupied: number }> | null | undefined,
+): boolean {
+  for (const s of services ?? []) {
+    if (Number(s.capacity) > 0 && isServiceFull(Number(s.occupied), Number(s.capacity))) return true;
+  }
+  return false;
+}
+
 export interface ServiceCapacityView {
   id: number;
   name: string;

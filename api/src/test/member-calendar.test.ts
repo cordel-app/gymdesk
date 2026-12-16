@@ -207,6 +207,62 @@ describe('GET /me/schedule', () => {
     expect(session.occupancy_status).toBe('full');
   });
 
+  // #4494 — a Professional Services occurrence reads Full while any offered
+  // service is at its own capacity, whether `booked` or `pre_booked` rows fill it.
+  it('#4494: occupancy_status is full while any offered Professional Service is full', async () => {
+    const uniq = () => `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const service = async (name: string, max: number) => {
+      const { insertId } = await db.query(
+        `INSERT INTO professional_services (gym_id, name, is_system, system_key, max_capacity) VALUES (?, ?, 0, NULL, ?)`,
+        [gymId, `${name} ${uniq()}`, max],
+      );
+      await db.query(
+        `INSERT INTO gym_professional_services (gym_id, professional_service_id, status) VALUES (?, ?, 'active')`,
+        [gymId, insertId],
+      );
+      return insertId as number;
+    };
+    const individual = await service('Individual PT', 1);
+    const group = await service('Group PT', 5);
+    const activityId = await createActivityType(gymId, 0, 10);
+    for (const sid of [individual, group]) {
+      await db.query(
+        `INSERT INTO activity_type_eligible_professional_services (gym_id, activity_type_id, professional_service_id) VALUES (?, ?, ?)`,
+        [gymId, activityId, sid],
+      );
+    }
+    const sessionId = await createSession(gymId, activityId, centerId, 0);
+    const { insertId: otherMember } = await db.query(
+      `INSERT INTO members (gym_id, name, email) VALUES (?, 'Other Member', ?)`, [gymId, `other-${uniq()}@test.com`],
+    );
+    const occupancy = async () => {
+      const res = await request
+        .get(`/me/schedule?activity_type_id=${activityId}`)
+        .set('Authorization', TEST_AUTH_HEADER)
+        .set('x-gym-id', gymId);
+      expect(res.status).toBe(200);
+      return (res.body as any[]).find((s: any) => s.id === sessionId)?.occupancy_status;
+    };
+
+    expect(await occupancy()).toBe('available');
+
+    // A pre-booking (it reserves no balance) still holds the one Individual place.
+    const { insertId: bookingId } = await db.query(
+      `INSERT INTO calendar_event_bookings (gym_id, center_id, member_id, calendar_event_id, status, booked_at, professional_service_id)
+       VALUES (?, ?, ?, ?, 'pre_booked', UTC_TIMESTAMP(), ?)`,
+      [gymId, centerId, otherMember, sessionId, individual],
+    );
+    expect(await occupancy()).toBe('full');
+
+    // Promoted to booked: still full.
+    await db.query(`UPDATE calendar_event_bookings SET status = 'booked' WHERE id = ?`, [bookingId]);
+    expect(await occupancy()).toBe('full');
+
+    // Released: no service is full any more, so neither is the event.
+    await db.query(`UPDATE calendar_event_bookings SET status = 'cancelled', cancelled_at = UTC_TIMESTAMP() WHERE id = ?`, [bookingId]);
+    expect(await occupancy()).toBe('available');
+  });
+
   it('#478: still returns a session with no center (center_id NULL) even though the member is scoped to a specific center', async () => {
     const res = await request
       .get('/me/schedule')

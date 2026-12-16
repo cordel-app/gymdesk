@@ -34,10 +34,24 @@ describe('isCalendarEventFull (#4095)', () => {
     })).toBe(true);
   });
 
-  it('one full service among others with room is not a full event (no shared capacity)', () => {
+  it('#4494: one full service among others with room makes the event full', () => {
     expect(isCalendarEventFull({
       execution_status: 'scheduled', booked_count: 1, effective_capacity: 10,
-      services: [{ capacity: 1, occupied: 1 }, { capacity: 2, occupied: 0 }],
+      services: [{ capacity: 2, occupied: 0 }, { capacity: 1, occupied: 1 }],
+    })).toBe(true);
+  });
+
+  it('#4494: once no service is at its capacity the event is no longer full', () => {
+    expect(calendarEventBadgeStatus({
+      execution_status: 'scheduled', booked_count: 1, effective_capacity: 10,
+      services: [{ capacity: 2, occupied: 1 }, { capacity: 1, occupied: 0 }],
+    })).toBe('scheduled');
+  });
+
+  it('a service reporting no capacity never makes the event full', () => {
+    expect(isCalendarEventFull({
+      execution_status: 'scheduled', booked_count: 0, effective_capacity: 10,
+      services: [{ capacity: null, occupied: 0 }],
     })).toBe(false);
   });
 
