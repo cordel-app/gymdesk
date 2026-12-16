@@ -42,7 +42,9 @@ const WINDOW_WORKFLOW = readFileSync(join(WORKFLOWS, 'billing-window-maintenance
 const SESSION_BALANCE_WORKFLOW = readFileSync(join(WORKFLOWS, 'session-balance-renewals.yml'), 'utf8');
 // #3804: the daily alerts retention cleanup has a workflow of its own.
 const ALERTS_RETENTION_WORKFLOW = readFileSync(join(WORKFLOWS, 'alerts-retention-cleanup.yml'), 'utf8');
-const ALL_WORKFLOWS = `${BILLING_WORKFLOW}${BOOKING_WORKFLOW}${REMINDER_WORKFLOW}${WINDOW_WORKFLOW}${SESSION_BALANCE_WORKFLOW}${ALERTS_RETENTION_WORKFLOW}`;
+// #4525: the 30-minute payment transaction reconciliation has a workflow of its own.
+const RECONCILE_WORKFLOW = readFileSync(join(WORKFLOWS, 'payment-transaction-reconcile.yml'), 'utf8');
+const ALL_WORKFLOWS = `${BILLING_WORKFLOW}${BOOKING_WORKFLOW}${REMINDER_WORKFLOW}${WINDOW_WORKFLOW}${SESSION_BALANCE_WORKFLOW}${ALERTS_RETENTION_WORKFLOW}${RECONCILE_WORKFLOW}`;
 
 /** A source file's lines with its (long) comments dropped: a rule about what
  *  the code does must not be satisfied or broken by prose about it. */
@@ -116,6 +118,7 @@ describe('only the declared internal runs may be relayed', () => {
       '/booking-reminders/run',
       '/billing/maintain-window',
       '/alerts-retention/run',
+      '/payment-transactions/reconcile',
     ]);
   });
 

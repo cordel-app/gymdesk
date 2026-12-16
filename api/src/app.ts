@@ -143,6 +143,7 @@ import { promotionLifecycleRouter } from './api/promotion-lifecycle';
 import { planAllowanceRenewalsRouter } from './api/plan-allowance-renewals';
 import { assignmentLifecycleRouter } from './api/assignment-lifecycle';
 import { alertsRetentionRouter } from './api/alerts-retention';
+import { paymentTransactionReconcileRouter } from './api/payment-transaction-reconcile';
 import { bookingRemindersRouter } from './api/booking-reminders';
 import { healthRouter } from './api/health';
 import { tenantContext, requireFeatureAccess, requireModuleAccess } from './infra/tenantContext';
@@ -302,6 +303,7 @@ app.use('/plan-allowance-renewals', internalRunLimiter as any, planAllowanceRene
 // workflow (shares its secret).
 app.use('/assignment-lifecycle', internalRunLimiter as any, assignmentLifecycleRouter);
 app.use('/alerts-retention', internalRunLimiter as any, alertsRetentionRouter);
+app.use('/payment-transactions', internalRunLimiter as any, paymentTransactionReconcileRouter);
 
 // #1113: internal runner that raises the 2-hour training reminder — same
 // X-Internal-Secret pattern, with its own secret because it has a schedule of
