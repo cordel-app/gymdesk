@@ -247,6 +247,9 @@ export function EventDetailsPanel({
 
   if (!open) return null;
 
+  // #4544: a standalone event starts with no type; an entry naming an Activity
+  // keeps the Public default it always had (what `handleSave` sends for it).
+  const shownEventType = form.event_type || (form.activity_type_id ? 'public' : '');
   const isNew = !editing;
   const meta = editing?.meta ?? null;
   const busy = saving || deleteState === 'deleting';
@@ -434,13 +437,13 @@ export function EventDetailsPanel({
         <div role="radiogroup" aria-label={t('event_type')} style={{ display: 'flex', flexWrap: 'wrap', gap: 14, marginBottom: 8 }}>
           {EVENT_TYPES.map((ty) => (
             <label key={ty} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 14, cursor: 'pointer' }}>
-              <input type="radio" name="event_type" checked={form.event_type === ty}
+              <input type="radio" name="event_type" checked={shownEventType === ty}
                 onChange={() => setForm((f) => withEventType(f, ty))} disabled={!canWrite || busy} />
               {t(`event_type_${ty}`)}
             </label>
           ))}
         </div>
-        {form.event_type === '' ? null : form.event_type !== 'professional_services' ? (
+        {shownEventType === '' ? null : shownEventType !== 'professional_services' ? (
           <>
             <FormLabel>{t('event_max_capacity')}</FormLabel>
             <FormInput type="number" min={1} value={form.capacity}
