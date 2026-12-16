@@ -60,4 +60,21 @@ describe('computeOccupancyStatus', () => {
   it('returns available well above the threshold', () => {
     expect(computeOccupancyStatus('scheduled', false, 2, 10)).toBe('available');
   });
+
+  // #4494: a Professional Services occurrence is full once any offered service is.
+  it('returns full when any offered Professional Service is at its own capacity', () => {
+    const services = [{ capacity: 3, occupied: 0 }, { capacity: 1, occupied: 1 }];
+    expect(computeOccupancyStatus('scheduled', false, 1, 10, services)).toBe('full');
+  });
+
+  it('is not full while every offered service still has a place', () => {
+    const services = [{ capacity: 3, occupied: 1 }, { capacity: 1, occupied: 0 }];
+    expect(computeOccupancyStatus('scheduled', false, 1, 10, services)).toBe('available');
+  });
+
+  it('a full service does not outrank a locked or non-scheduled event', () => {
+    const services = [{ capacity: 1, occupied: 1 }];
+    expect(computeOccupancyStatus('scheduled', true, 1, 10, services)).toBe('unavailable');
+    expect(computeOccupancyStatus('cancelled', false, 1, 10, services)).toBe('unavailable');
+  });
 });

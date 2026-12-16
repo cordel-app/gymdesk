@@ -8,11 +8,15 @@
  * `Not used`, `Completed` or `Cancelled`.
  *
  *   • An event offering Professional Services is booked per service (#1984): a
- *     booking counts toward the one service it names. Such an event is full
- *     when **no offered service has a place left** (every `services` view is at
- *     its own capacity), or when the event's own ceiling is reached. One full
- *     service among others with room is not a full event, and the services are
- *     never summed into one shared capacity.
+ *     booking counts toward the one service it names, `booked` and `pre_booked`
+ *     alike (the API's `occupied`). Such an event is full when **any offered
+ *     service is at its own capacity** (#4494) — the services are mutually
+ *     exclusive on an occurrence (#4388), so the one in use having no place
+ *     left leaves none for the others — or when the event's own ceiling is
+ *     reached. A service with room that is only blocked by another one is not
+ *     itself full, and the services are never summed into one shared capacity.
+ *     The Members App's `occupancy_status` follows the same rule, decided in the
+ *     API by `isAnyServiceFull()` (`api/src/domain/serviceCapacity.ts`).
  *   • Any other event compares its `booked` rows (`booked_count`) with its
  *     effective capacity (`effective_capacity`, else its own `capacity`). An
  *     event with no positive capacity is never full.
@@ -62,11 +66,11 @@ export function isCalendarEventFull(e: CalendarEventFullnessSource | null | unde
 
   const services = Array.isArray(e.services) ? e.services : [];
   if (services.length > 0) {
-    const everyServiceFull = services.every((s) => {
+    const anyServiceFull = services.some((s) => {
       const cap = positive(s?.capacity);
       return cap != null && count(s?.occupied) >= cap;
     });
-    return everyServiceFull || eventFull;
+    return anyServiceFull || eventFull;
   }
   return eventFull;
 }
