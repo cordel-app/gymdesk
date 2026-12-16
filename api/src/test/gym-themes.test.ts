@@ -164,6 +164,10 @@ describe('Button Border Colors and Danger Button (#4237)', () => {
       dangerButton: '#b91c1c',
       dangerButtonText: '#fefefe',
       dangerButtonBorder: '#7f1d1d',
+      // #4476 — the Tertiary Button.
+      tertiaryButton: '#303030',
+      tertiaryButtonText: '#404040',
+      tertiaryButtonBorder: '#505050',
     };
     const res = await request
       .put(`/system/themes/${customThemeId}`)
@@ -187,6 +191,15 @@ describe('Button Border Colors and Danger Button (#4237)', () => {
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId)
       .send({ tokens: { colors: { dangerButtonBorder: 'crimson' } } });
+    expect(res.status).toBe(400);
+  });
+
+  it('#4476 — refuses a Tertiary Button colour that is not a hex colour', async () => {
+    const res = await request
+      .put(`/system/themes/${customThemeId}`)
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId)
+      .send({ tokens: { colors: { tertiaryButtonBorder: 'dashed' } } });
     expect(res.status).toBe(400);
   });
 });
