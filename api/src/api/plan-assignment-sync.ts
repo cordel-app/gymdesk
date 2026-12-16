@@ -150,11 +150,11 @@ export async function openAssignmentOnSet(exec: Exec, gymId: string, productSetI
 /**
  * #4434 — opens a new assignment on a further plan snapshot of an In Cart Product Set: a plan staff
  * add to the member's cart beside the plans it already holds. Like `openAssignmentOnSet()` the
- * assignment's id is the snapshot's own (it anchors itself), so the plan is an ordinary Assigned Plan
- * row on the Member card; unlike it, the set's primary plan (`product_sets.membership_plan_id`) stays the
- * set's first plan (#4471 stage 2 retires that distinction). The
- * snapshot must be the set's own and name no assignment yet (a fresh `addPlanSnapshotToProductSet()`).
- * Its lifecycle then follows the set (`syncAddedPlanAssignments()`).
+ * assignment's id is the snapshot's own (it anchors itself), so the plan is an Assigned Plan row of its
+ * own, In Cart, and since #4471 stage 2 an ordinary one: configured, saved, paid and discarded through
+ * its own anchor, and moved with the cart's checkout (`moveCheckoutAssignments()`) like every other plan
+ * of it. The snapshot must be the set's own and name no assignment yet (a fresh
+ * `addPlanSnapshotToProductSet()`).
  */
 export async function openAssignmentOnSnapshot(
   exec: Exec, gymId: string, productSetId: number, planSnapshotId: number,
@@ -175,41 +175,58 @@ export async function openAssignmentOnSnapshot(
   return planSnapshotId;
 }
 
-/** The set statuses an added plan's assignment follows, and the assignment status each one means. */
-const ADDED_PLAN_STATUS_FOR_SET: Record<string, string> = {
-  in_cart: 'in_cart', pending_payment: 'pending_payment', active: 'active', cancelled: 'cancelled',
-};
+/** Who moved a checkout, for the status-change audit (`recordStatusChange()`). */
+export interface CheckoutMover {
+  actor: string | null;
+  source?: 'admin' | 'member' | 'system';
+  actorUserId?: string | null;
+  /** `false` writes no status-change audit row (a checkout returning to the cart never wrote one). */
+  audit?: boolean;
+}
 
 /**
- * #4434 — keeps the lifecycle of the assignments opened on a set's further plans
- * (`openAssignmentOnSnapshot()`) in step with the set while it is a checkout: In Cart, then Pending
- * Payment at Save & Pay, back to In Cart when the checkout returns to the cart, Active when it is paid
- * and Cancelled when the checkout is cancelled. The set's primary plan has its own writers (the commit,
- * the projection); this touches only an assignment on a further plan of the set, that anchors a snapshot
- * only this set links, and that is still In Cart or Pending Payment — so a running plan is never moved.
+ * #4471 stage 2 — moves every assignment a checkout opened with the checkout itself: In Cart → Pending
+ * Payment at Save & Pay, back to In Cart when the checkout returns to the cart, Cancelled when it is
+ * cancelled, and Active once it is paid. There is no primary plan here: a cart's plans are ordinary
+ * assignments, so each one the set opened on a plan of its own (a snapshot that anchors its assignment
+ * and that no other Product Set links) and whose status is still one of `from` moves to `to`, each with
+ * its own status-change audit row. An assignment a writer already moved (a commit moves the plan it was
+ * asked for first) is no longer in `from` and is left alone, as is every running plan.
  */
-export async function syncAddedPlanAssignments(exec: Exec, gymId: string, productSetId: number): Promise<void> {
-  const { rows } = await exec.query<{ id: number; set_status: string }>(
-    `SELECT s.id, ps.status AS set_status
+export async function moveCheckoutAssignments(
+  exec: Exec, gymId: string, productSetId: number,
+  move: { from: readonly string[]; to: 'pending_payment' | 'in_cart' | 'cancelled' | 'active' }, who: CheckoutMover,
+): Promise<number[]> {
+  const marks = move.from.map(() => '?').join(',');
+  const { rows } = await exec.query<{ id: number; member_id: number; status: string }>(
+    `SELECT s.id, s.member_id, s.assignment_status AS status
        FROM product_set_plan_snapshots j
        JOIN plan_snapshots s ON s.id = j.plan_snapshot_id AND s.gym_id = ?
-       JOIN product_sets ps ON ps.id = j.product_set_id AND ps.gym_id = s.gym_id
       WHERE j.product_set_id = ? AND j.entitlement_only = 0
-        AND j.id <> (SELECT MIN(pj.id) FROM product_set_plan_snapshots pj
-                      WHERE pj.product_set_id = j.product_set_id AND pj.entitlement_only = 0)
         AND s.anchor_plan_snapshot_id = s.id
-        AND s.assignment_status IN ('in_cart', 'pending_payment')
-        AND NOT ${planSnapshotSharedSql('s.id', 'j.product_set_id')}`,
-    [gymId, productSetId]);
+        AND s.assignment_status IN (${marks})
+        AND NOT ${planSnapshotSharedSql('s.id', 'j.product_set_id')}
+      ORDER BY s.id`,
+    [gymId, productSetId, ...move.from]);
+  const moved: number[] = [];
   for (const r of rows) {
-    const target = ADDED_PLAN_STATUS_FOR_SET[String(r.set_status)];
-    if (!target) continue;
-    await writeAssignmentLifecycle(exec, gymId, Number(r.id), {
-      status: target, from: ['in_cart', 'pending_payment'],
-      ...(target === 'cancelled' ? { closedAt: 'keep_or_now' as const } : {}),
+    const id = Number(r.id);
+    const rowCount = await writeAssignmentLifecycle(exec, gymId, id, {
+      status: move.to, from: String(r.status), actor: who.actor,
+      ...(move.to === 'cancelled' ? { closedAt: 'now' as const } : {}),
     });
-    if (target === 'active') await writeAssignmentPurchasedAt(exec, gymId, Number(r.id), 'fill');
+    if (rowCount === 0) continue;
+    moved.push(id);
+    if (move.to === 'active') await writeAssignmentPurchasedAt(exec, gymId, id, 'fill');
+    if (who.audit === false) continue;
+    const { recordStatusChange } = await import('./billing-events');
+    await recordStatusChange(exec as Tx, {
+      gymId, userMembershipId: id, memberId: Number(r.member_id),
+      previousStatus: String(r.status), newStatus: move.to,
+      source: who.source ?? 'system', actorUserId: who.actorUserId ?? null,
+    });
   }
+  return moved;
 }
 
 export async function nameAssignmentSnapshot(

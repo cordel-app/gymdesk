@@ -59,12 +59,13 @@ export function visiblePlans(plans: readonly MemberPlanRow[]): VisiblePlans {
  * own, running plan can start a replacement Draft: a Draft or a Pending Payment
  * version is already the in-flight version (it is configured in place), a plan
  * covered through someone else's Membership is read-only (#1191) and a plan with
- * no Membership Plan has nothing to re-freeze.
+ * no Membership Plan has nothing to re-freeze. #4478: an active plan offers no
+ * Edit either, whether its Product Set is In Cart or Active.
  */
 export function canEditLivePlan(
   p: Pick<MemberPlanRow, 'status' | 'is_live' | 'assignment_relationship' | 'membership_plan_id'>,
 ): boolean {
-  return p.is_live && !isInFlightPlan(p) && p.assignment_relationship !== 'linked' && p.membership_plan_id != null;
+  return p.is_live && p.status !== 'active' && !isInFlightPlan(p) && p.assignment_relationship !== 'linked' && p.membership_plan_id != null;
 }
 
 /**
@@ -155,13 +156,12 @@ export function addedPlanRemovePath(row: { id: number; status?: string | null })
 }
 
 /**
- * #4434 — whether a plan row's `⋮` offers Edit on an In Cart plan (#1725: a Draft is configured in
- * place). A plan staff added to a cart that already held one (`added_to_cart`) is an ordinary row of
- * the table but is never configured from it: its Billing & Duration and the rest of the Assigned Plan
- * configuration are what it was assigned with.
+ * #4434 / #4471 stage 2 — whether a plan row's `⋮` offers Edit on an In Cart plan (#1725: a Draft is
+ * configured in place). Every plan of a cart is an ordinary assignment, configured through its own
+ * anchor, so a plan staff added beside the cart's first one is configured exactly as that one is.
  */
-export function canConfigureInCartPlan(p: Pick<MemberPlanRow, 'status' | 'added_to_cart'>): boolean {
-  return p.status === 'in_cart' && p.added_to_cart !== true;
+export function canConfigureInCartPlan(p: Pick<MemberPlanRow, 'status'>): boolean {
+  return p.status === 'in_cart';
 }
 
 const uniqueById = <T extends { id: number }>(rows: readonly T[]): T[] => {

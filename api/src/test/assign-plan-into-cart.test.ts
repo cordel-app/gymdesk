@@ -85,8 +85,8 @@ describe('assigning a plan from the member profile (#4434)', () => {
     expect(res.status, JSON.stringify(res.body)).toBe(201);
     const cfg = await configuration(owner);
     const rows = (cfg.plans as any[]).filter((r) => r.is_live);
-    expect(rows.map((r) => [r.id, Number(r.membership_plan_id), r.status, r.added_to_cart]))
-      .toEqual([[res.body.id, p, 'in_cart', false]]);
+    expect(rows.map((r) => [r.id, Number(r.membership_plan_id), r.status]))
+      .toEqual([[res.body.id, p, 'in_cart']]);
   });
 
   it('with an In Cart plan: the new plan is a second row in the same cart, last, and the first is kept', async () => {
@@ -109,7 +109,8 @@ describe('assigning a plan from the member profile (#4434)', () => {
     expect(live.map((r) => [r.id, Number(r.membership_plan_id), r.status])).toEqual([
       [a.body.id, first, 'in_cart'], [b.body.id, second, 'in_cart'],
     ]);
-    expect(live.map((r) => r.added_to_cart)).toEqual([false, true]);
+    // #4471 stage 2: no plan of the cart is marked apart from the others.
+    expect(live.every((r) => !('added_to_cart' in r))).toBe(true);
     // Never a separate snapshot block: the cart reports no plan that is not an assignment.
     expect((cfg.product_sets as any[]).flatMap((ps) => ps.added_plans ?? [])).toEqual([]);
   });
@@ -158,7 +159,6 @@ describe('assigning a plan from the member profile (#4434)', () => {
     const byId = new Map((cfg.plans as any[]).map((r) => [r.id, r]));
     expect(byId.get(a.body.id)?.status).toBe('active');
     expect(byId.get(b.body.id)?.status).toBe('active');
-    expect(byId.get(b.body.id)?.added_to_cart).toBe(false);
     const { rows } = await db.query<any>('SELECT assignment_status FROM plan_snapshots WHERE id = ?', [b.body.id]);
     expect(rows[0].assignment_status).toBe('active');
   });

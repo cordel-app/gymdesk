@@ -63,8 +63,6 @@ export interface MemberPlanRow {
    * #634 — but nothing can be attached to them.
    */
   is_live: boolean;
-  /** #4434: a plan staff added beside its In Cart set's own; listed as a row, never configured from it. */
-  added_to_cart?: boolean;
   /** #2549 — live, or cancelled with an effective end date not yet passed: the Active/Past split. */
   is_current?: boolean;
   /** #2887: the plan snapshot's end date is before today. Past also lists a plan that is neither live nor current (#3086). */
