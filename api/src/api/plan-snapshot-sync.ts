@@ -9,7 +9,7 @@ import { syncProductSnapshotsOfVersion } from './product-snapshot-sync';
 import { stampAssignmentIds, syncPlanAssignment } from './plan-assignment-sync';
 import { settleSharedPlanLifecycle } from './plan-assignment-lifecycle';
 import { isPlanSnapshotShared, planSnapshotSharedSql, primaryPlanSnapshotId } from './plan-snapshot-lines';
-import { productSetLegacyAssignmentIdSql, productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
+import { productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
 
 /**
  * Keeps a version's plan snapshots in step with the version and the assignments they are the
@@ -51,17 +51,11 @@ export async function syncPlanSnapshot(tx: Tx, gymId: string, productSetId: numb
 async function syncPlanSnapshotConfiguration(tx: Tx, gymId: string, productSetId: number): Promise<void> {
   // #2126 stage 2: every write that re-derives a version's plan snapshot re-derives its Product lines too.
   await syncProductSnapshotsOfVersion(tx, gymId, productSetId);
-  // #2125 M6b-44: the assignment the set is linked to is read off its anchor (`plan_assignment_id`),
-  // never `product_sets.user_membership_id`. Read first, apart from the UPDATEs below: they write
-  // `plan_snapshots`, which MySQL will not let a subquery of the same statement read (error 1093). An
-  // assignment no snapshot names yet has no anchor; its writer named the snapshot when it linked the
-  // set (`nameAssignmentSnapshot()`), so nothing is lost by reading none here.
-  const { rows: linkRows } = await tx.query<{ um_id: number | null }>(
-    `SELECT ${productSetLegacyAssignmentIdSql('ps')} AS um_id FROM product_sets ps WHERE ps.id = ? AND ps.gym_id = ?`,
-    [productSetId, gymId]);
-  const linkedUmId = linkRows[0]?.um_id != null ? Number(linkRows[0].um_id) : null;
   // #2125 M6b-51c-5: the assignment's lifecycle is read off its anchor snapshot (`asg`, migration 453),
-  // never `user_memberships`.
+  // never `user_memberships`. #4471 stage 11: each snapshot's own assignment (its
+  // `anchor_plan_snapshot_id`), never the set's first plan's: a snapshot that names no assignment yet
+  // (a plan a Draft froze and nothing opened) takes the set's status, rather than the lifecycle of
+  // another plan of the set.
   // Status and closed_at of every snapshot the version links and no other set does. M6b-7: and the
   // day an assignment that is over ended, on the snapshot of its superseded set (the last snapshot
   // of a plan that left the Active set), so the snapshot dates the plan as its assignment does.
@@ -72,7 +66,7 @@ async function syncPlanSnapshotConfiguration(tx: Tx, gymId: string, productSetId
        JOIN product_set_plan_snapshots psj ON psj.plan_snapshot_id = s.id AND psj.product_set_id = ? AND psj.entitlement_only = 0
        JOIN product_sets ps ON ps.id = psj.product_set_id AND ps.gym_id = s.gym_id
        LEFT JOIN plan_snapshots asg ON asg.gym_id = s.gym_id AND asg.anchor_plan_snapshot_id = asg.id
-                                   AND asg.anchor_plan_snapshot_id = COALESCE(s.anchor_plan_snapshot_id, ?)
+                                   AND asg.anchor_plan_snapshot_id = s.anchor_plan_snapshot_id
         SET s.status = CASE WHEN ps.status = 'active'
                                  AND asg.assignment_status IN ('paused','to_be_canceled','active_cancel_at_period_end','to_be_reactivated','to_be_canceled_immediately','cancelled','expired') THEN asg.assignment_status
                             WHEN ps.status = 'superseded' AND asg.assignment_status IN ('cancelled','expired') THEN asg.assignment_status
@@ -80,7 +74,7 @@ async function syncPlanSnapshotConfiguration(tx: Tx, gymId: string, productSetId
             s.closed_at = asg.assignment_closed_at,
             s.ends_at = IF(ps.status IN ('superseded','cancelled') AND asg.assignment_status IN ('cancelled','expired','superseded'), asg.assignment_ends_at, s.ends_at)
       WHERE s.gym_id = ? AND NOT ${planSnapshotSharedSql('s.id', 'psj.product_set_id')}`,
-    [productSetId, linkedUmId, gymId]);
+    [productSetId, gymId]);
 
   const snapshotId = await primaryPlanSnapshotId(tx, gymId, productSetId);
   if (snapshotId == null) return;
@@ -93,15 +87,11 @@ async function syncPlanSnapshotConfiguration(tx: Tx, gymId: string, productSetId
        JOIN product_sets ps ON ps.id = ? AND ps.gym_id = s.gym_id
         SET s.member_id = ps.owner_member_id, s.membership_plan_id = COALESCE(ps.membership_plan_id, s.membership_plan_id),
             s.starts_at = ps.starts_at,
-            s.ends_at = IF(ps.status IN ('superseded','cancelled') AND s.closed_at IS NOT NULL, s.ends_at, ps.ends_at),
-            s.replace_on_activation = IF(? IS NOT NULL AND NOT (s.anchor_plan_snapshot_id <=> ?), 0, s.replace_on_activation),
-            s.replaces_assignment_id = IF(? IS NOT NULL AND NOT (s.anchor_plan_snapshot_id <=> ?), NULL, s.replaces_assignment_id),
-            s.anchor_plan_snapshot_id = COALESCE(?, s.anchor_plan_snapshot_id)
+            s.ends_at = IF(ps.status IN ('superseded','cancelled') AND s.closed_at IS NOT NULL, s.ends_at, ps.ends_at)
       WHERE s.id = ?`,
-    // #2125 M6b-51c-2: a snapshot renamed after another assignment drops the previous one's replacement
-    // (reset before the name moves: one UPDATE assigns left to right). `nameAssignmentSnapshot()` names
-    // it first on every path today, so this is the guard for a path that would not.
-    [productSetId, linkedUmId, linkedUmId, linkedUmId, linkedUmId, linkedUmId, snapshotId]);
+    // #4471 stage 11: the snapshot's assignment is its own `anchor_plan_snapshot_id`, which its writer
+    // names (`nameAssignmentSnapshot()`); nothing here renames it after the set's first plan.
+    [productSetId, snapshotId]);
   const { rows: snap } = await tx.query<{ id: number; member_id: number }>(
     'SELECT s.id, s.member_id FROM plan_snapshots s WHERE s.id = ? AND s.gym_id = ?', [snapshotId, gymId]);
 

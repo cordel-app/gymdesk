@@ -83,6 +83,27 @@ describe('a Product Set link value is read through its anchor (#2125 M6b-42)', (
     expect(found).toEqual([]);
   });
 
+  // #4471 stage 11 — the production readers of one assignment per Product Set (the set's first plan's) are
+  // pinned, and the list may only shrink: the snapshot sync, *My Plans*, the beneficiaries of an
+  // assignment and the bridge's first-plan check read each plan's own snapshot since this stage. The
+  // later stages of #4471 retire the rest and then both helpers.
+  it('only the pinned files read one assignment per Product Set (#4471 stage 11)', () => {
+    const PINNED = [
+      'api/assignment-config.ts',
+      'api/member-membership-configuration.ts',
+      'api/membership-promotions.ts',
+      'api/product-set-projection.ts',
+      'domain/planAssignments.ts',
+    ];
+    const found = sourceFiles(API_SRC)
+      .filter((f) => readFileSync(f, 'utf8').split('\n')
+        .filter((line) => !/^\s*(\*|\/\/|\/\*)/.test(line))
+        .some((line) => /\bproductSet(?:Primary|Legacy)Assignment(?:Id)?Sql\(/.test(line)))
+      .map((f) => f.slice(API_SRC.length + 1).replace(/\\/g, '/'))
+      .sort();
+    expect(found).toEqual(PINNED);
+  });
+
   it('the helper reads the anchor snapshot\'s legacy id', () => {
     const sql = productSetLegacyAssignmentIdSql('p');
     expect(sql).toBe(productSetPrimaryAssignmentSql('p'));
