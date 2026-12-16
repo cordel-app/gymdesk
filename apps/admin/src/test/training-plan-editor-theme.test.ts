@@ -76,7 +76,8 @@ describe('workoutChrome: the tree\'s two controls, in one place (#971 §1, §7)'
     expect(treeAddBtnStyle.border).toBe(dashedAddBtnStyle.border);
     expect(treeAddBtnStyle.background).toBe(dashedAddBtnStyle.background);
     expect(treeAddBtnStyle.color).toBe(dashedAddBtnStyle.color);
-    expect(treeAddBtnStyle.border).toBe('1px dashed var(--gd-input-border, #c8c8d0)');
+    // #4476 — the Theme's Tertiary Button, always dashed.
+    expect(treeAddBtnStyle.border).toBe('1px dashed var(--gd-tertiary-btn-border, #c8c8d0)');
   });
 
   it('declares no colour of its own', () => {
@@ -240,7 +241,9 @@ describe('A Theme change reaches the editor (#971 §7, expected result)', () => 
       // The link from the edited token to the rendered control: the chip and the
       // add button name exactly the variables `applyTokens` has just written.
       expect(weekdayChipStyle.border).toContain('var(--gd-input-border,');
-      expect(treeAddBtnStyle.border).toContain('var(--gd-input-border,');
+      // #4476 — an unset Tertiary Button Border Color follows the Input Border.
+      expect(out['--gd-tertiary-btn-border']).toBe('#112233');
+      expect(treeAddBtnStyle.border).toContain('var(--gd-tertiary-btn-border,');
     } finally {
       delete (globalThis as any).document;
     }
