@@ -1,4 +1,3 @@
-import { productSetLegacyAssignmentIdSql } from '../domain/planAssignments';
 import type { logger } from '../lib/logger';
 import { SYSTEM_ACTOR } from '../domain/auditActor';
 import { db, type Tx } from '../infra/db';
@@ -130,8 +129,8 @@ export async function cancelPendingProductSet(
   // status is `expired_24h` (`persistedBillingEventStatus()`, from `expired_at`).
   const expire = opts.expire === true;
   const closedAttemptStatus = expire ? 'expired_24h' : 'expired';
-  const { rows: sets } = await tx.query<{ id: number; status: string; user_membership_id: number | null; owner_member_id: number | null }>(
-    `SELECT ps.id, ps.status, ps.owner_member_id, ${productSetLegacyAssignmentIdSql()} AS user_membership_id
+  const { rows: sets } = await tx.query<{ id: number; status: string; owner_member_id: number | null }>(
+    `SELECT ps.id, ps.status, ps.owner_member_id
        FROM product_sets ps WHERE ps.id = ? AND ps.gym_id = ? FOR UPDATE`,
     [productSetId, gymId]);
   const set = sets[0];
@@ -253,8 +252,8 @@ export async function returnCancelledCheckoutToCart(
   tx: Tx, gymId: string, productSetId: number, who: { actor: string | null },
 ): Promise<ReturnToCartOutcome> {
   const { actor } = who;
-  const { rows: sets } = await tx.query<{ id: number; status: string; user_membership_id: number | null; purchase_id: number | null }>(
-    `SELECT ps.id, ps.status, ps.purchase_id, ${productSetLegacyAssignmentIdSql()} AS user_membership_id
+  const { rows: sets } = await tx.query<{ id: number; status: string; purchase_id: number | null }>(
+    `SELECT ps.id, ps.status, ps.purchase_id
        FROM product_sets ps WHERE ps.id = ? AND ps.gym_id = ? FOR UPDATE`,
     [productSetId, gymId]);
   const set = sets[0];

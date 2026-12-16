@@ -361,13 +361,15 @@ export interface CoveringAssignment {
  */
 export async function lockAssignmentsCovering(
   exec: Exec, gymId: string, memberIds: readonly number[], statuses: readonly string[],
-  opts: { excludeUserMembershipId?: number } = {},
+  opts: { excludeUserMembershipIds?: readonly number[] } = {},
 ): Promise<CoveringAssignment[]> {
   if (memberIds.length === 0 || statuses.length === 0) return [];
   const members = memberIds.map(() => '?').join(',');
   const states = statuses.map(() => '?').join(',');
-  const exclude = opts.excludeUserMembershipId != null ? ' AND a.anchor_plan_snapshot_id <> ?' : '';
-  const excludeParams = opts.excludeUserMembershipId != null ? [Number(opts.excludeUserMembershipId)] : [];
+  // #4471 stage 10: a list, so a caller can leave out every assignment one Product Set carries.
+  const excludeParams = (opts.excludeUserMembershipIds ?? []).map(Number);
+  const exclude = excludeParams.length > 0
+    ? ` AND a.anchor_plan_snapshot_id NOT IN (${excludeParams.map(() => '?').join(',')})` : '';
   const { rows: candidates } = await exec.query<{ id: number }>(
     `SELECT DISTINCT a.anchor_plan_snapshot_id AS id FROM plan_snapshots a
       WHERE a.gym_id = ? AND a.anchor_plan_snapshot_id = a.id AND a.anchor_plan_snapshot_id IS NOT NULL

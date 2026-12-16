@@ -109,7 +109,7 @@ async function coveredMemberIds(tx: Tx, gymId: string, row: { id: number; member
 }
 
 async function liveConflicts(tx: Tx, gymId: string, row: { id: number; member_id: number }): Promise<LiveAssignment[]> {
-  return findLiveAssignmentsForMembers(tx, gymId, await coveredMemberIds(tx, gymId, row), { excludeUserMembershipId: Number(row.id) });
+  return findLiveAssignmentsForMembers(tx, gymId, await coveredMemberIds(tx, gymId, row), { excludeUserMembershipIds: [Number(row.id)] });
 }
 
 /**
@@ -122,7 +122,7 @@ async function liveConflicts(tx: Tx, gymId: string, row: { id: number; member_id
 async function pendingConflicts(tx: Tx, gymId: string, row: { id: number; member_id: number }): Promise<number[]> {
   const ids = await coveredMemberIds(tx, gymId, row);
   // #2125 M6b-51d-3: locked on the anchor snapshots, never on `user_memberships`.
-  const rows = await lockAssignmentsCovering(tx, gymId, ids, [PENDING_PAYMENT_STATUS], { excludeUserMembershipId: Number(row.id) });
+  const rows = await lockAssignmentsCovering(tx, gymId, ids, [PENDING_PAYMENT_STATUS], { excludeUserMembershipIds: [Number(row.id)] });
   return rows.map((r) => Number(r.id)).sort((a, b) => a - b);
 }
 

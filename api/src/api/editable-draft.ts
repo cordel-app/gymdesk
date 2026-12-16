@@ -1,5 +1,5 @@
 import type { Tx } from '../infra/db';
-import { productSetCarriesNoAssignmentSql, productSetLegacyAssignmentIdSql } from '../domain/planAssignments';
+import { productSetCarriesNoAssignmentSql } from '../domain/planAssignments';
 import { setCartLiveSql } from '../domain/cartExpiry';
 import { planSnapshotInheritedSql } from './plan-snapshot-lines';
 
@@ -47,9 +47,9 @@ export const staffProductDraftSql = (ps: string): string =>
 /** The owner's live Draft staff may keep editing, locked; `null` when there is none. */
 export async function lockEditableDraft(
   tx: Pick<Tx, 'query'>, gymId: string, ownerMemberId: number,
-): Promise<{ id: number; user_membership_id: number | null; previous_product_set_id: number | null } | null> {
+): Promise<{ id: number; previous_product_set_id: number | null } | null> {
   const { rows } = await tx.query<any>(
-    `SELECT ps.id, ${productSetLegacyAssignmentIdSql()} AS user_membership_id, ps.previous_product_set_id FROM product_sets ps
+    `SELECT ps.id, ps.previous_product_set_id FROM product_sets ps
       WHERE ps.gym_id = ? AND ps.owner_member_id = ? AND ${editableDraftSql('ps')}
       FOR UPDATE`,
     [gymId, ownerMemberId]);
@@ -57,7 +57,6 @@ export async function lockEditableDraft(
   if (!r) return null;
   return {
     id: Number(r.id),
-    user_membership_id: r.user_membership_id == null ? null : Number(r.user_membership_id),
     previous_product_set_id: r.previous_product_set_id == null ? null : Number(r.previous_product_set_id),
   };
 }
