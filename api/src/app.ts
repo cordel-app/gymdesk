@@ -144,6 +144,7 @@ import { planAllowanceRenewalsRouter } from './api/plan-allowance-renewals';
 import { assignmentLifecycleRouter } from './api/assignment-lifecycle';
 import { alertsRetentionRouter } from './api/alerts-retention';
 import { paymentTransactionReconcileRouter } from './api/payment-transaction-reconcile';
+import { calendarEventCleanupRouter } from './api/calendar-event-cleanup';
 import { bookingRemindersRouter } from './api/booking-reminders';
 import { healthRouter } from './api/health';
 import { tenantContext, requireFeatureAccess, requireModuleAccess } from './infra/tenantContext';
@@ -304,6 +305,8 @@ app.use('/plan-allowance-renewals', internalRunLimiter as any, planAllowanceRene
 app.use('/assignment-lifecycle', internalRunLimiter as any, assignmentLifecycleRouter);
 app.use('/alerts-retention', internalRunLimiter as any, alertsRetentionRouter);
 app.use('/payment-transactions', internalRunLimiter as any, paymentTransactionReconcileRouter);
+// #4498: consolidates ended events' execution status and purges events older than two years.
+app.use('/calendar-event-cleanup', internalRunLimiter as any, calendarEventCleanupRouter);
 
 // #1113: internal runner that raises the 2-hour training reminder — same
 // X-Internal-Secret pattern, with its own secret because it has a schedule of
