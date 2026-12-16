@@ -396,6 +396,8 @@ Migration 111 created it as a single-row singleton (id=1, CHECK id=1, `last_run_
 | `started_at DATETIME` | when the run claimed the row |
 | `finished_at DATETIME NULL` | NULL while in progress |
 | `processed` / `succeeded` / `failed` / `waived` | `INT UNSIGNED NOT NULL DEFAULT 0` — the counters the endpoint returns |
+| `skipped` | `INT NULL` (migration 501, #3597) — the candidates the run left as they were |
+| `created` / `updated` / `deleted` | `INT NULL` (migration 576, #4522) — with `skipped` and `failed`, the run's standard outcomes over the day's candidate set (`billingRunMetrics()`, `domain/billingRunMetrics.ts`); `created` and `deleted` are always 0. NULL on older rows, whose metrics `billingRunLogMetrics()` derives from the counters they have |
 
 Indexed on `(run_date, status)` and `(status, started_at)`, which is exactly the guard's read ("anything in progress, or on the last two dates"). A new run status goes in **two** places: `RunLogStatus` in `domain/runGuard.ts` and that CHECK.
 

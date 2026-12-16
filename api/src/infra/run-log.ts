@@ -52,7 +52,8 @@ export const RUN_LOG_TABLES: readonly RunLogTable[] = [
  * below come from these literals, never from a request.
  */
 export const RUN_LOG_COUNTERS: Record<RunLogTable, readonly string[]> = {
-  billing_run_log: ['processed', 'succeeded', 'failed', 'waived', 'skipped'],
+  // #4522 (migration 576): `created` / `updated` / `deleted` complete the standard outcomes.
+  billing_run_log: ['processed', 'succeeded', 'failed', 'waived', 'skipped', 'created', 'updated', 'deleted'],
   recurring_booking_run_log: ['processed', 'created', 'skipped', 'failed', 'notified'],
 };
 

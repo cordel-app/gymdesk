@@ -29,7 +29,8 @@ const SOURCES_SQL = `
          NULL AS run_mode, NULL AS gym_scope_id, NULL AS gym_scope_name,
          started_at, finished_at, NULL AS http_status, NULL AS error_summary,
          JSON_OBJECT('run_date', run_date, 'processed', processed, 'succeeded', succeeded,
-                     'failed', failed, 'waived', waived, 'skipped', skipped) AS details
+                     'failed', failed, 'waived', waived, 'skipped', skipped,
+                     'created', created, 'updated', updated, 'deleted', deleted) AS details
     FROM billing_run_log
   UNION ALL
   SELECT 'recurring_booking_run_log', id, 'recurring_bookings', status,

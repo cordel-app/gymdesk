@@ -112,15 +112,24 @@ describe('job processing metrics (#3009)', () => {
     expect(jobRunMetrics('promotion_lifecycle', { metrics: { processed: 5, updated: 1, skipped: 1 } })).toBeNull();
   });
   it('derives the two nightly logs from their own counters and never estimates', () => {
+    // #4522: a failed Billing Event is `failed`, never updated nor skipped.
     expect(jobRunMetrics('billing_run', { processed: 10, succeeded: 6, failed: 2, waived: 1 }))
-      .toEqual(m(10, 7, 3));
+      .toEqual({ processed: 10, created: 0, updated: 7, skipped: 1, failed: 2, deleted: 0 });
     expect(jobRunMetrics('recurring_bookings', { processed: 8, created: 5, skipped: 2, failed: 1 }))
       .toEqual(m(8, 5, 3));
-    // #3597: a run that stored `skipped` counts every status transition as updated.
+    // #3597: a run that stored `skipped` counts every other successful transition as updated.
     expect(jobRunMetrics('billing_run', { processed: 10, succeeded: 1, failed: 2, waived: 0, skipped: 3 }))
-      .toEqual(m(10, 7, 3));
-    expect(jobRunMetrics('billing_run', { processed: 2, succeeded: 0, waived: 0, skipped: 5 })).toBeNull();
-    expect(jobRunMetrics('billing_run', { processed: 2, succeeded: 5, waived: 0 })).toBeNull();
+      .toEqual({ processed: 10, created: 0, updated: 5, skipped: 3, failed: 2, deleted: 0 });
+    // #4522: a run since migration 576 stores the outcomes themselves; they must reconcile.
+    expect(jobRunMetrics('billing_run', {
+      processed: 10, succeeded: 4, failed: 2, waived: 0, skipped: 3, created: 0, updated: 5, deleted: 0,
+    })).toEqual({ processed: 10, created: 0, updated: 5, skipped: 3, failed: 2, deleted: 0 });
+    expect(jobRunMetrics('billing_run', {
+      processed: 10, succeeded: 4, failed: 2, waived: 0, skipped: 3, created: 0, updated: 6, deleted: 0,
+    })).toBeNull();
+    expect(jobRunMetrics('billing_run', { processed: 2, succeeded: 0, waived: 0, failed: 1, skipped: 2 })).toBeNull();
+    expect(jobRunMetrics('billing_run', { processed: 2, succeeded: 0, waived: 0, failed: 0, skipped: 5 })).toBeNull();
+    expect(jobRunMetrics('billing_run', { processed: 2, succeeded: 5, waived: 0, failed: 0 })).toBeNull();
     expect(jobRunMetrics('promotion_lifecycle', { expired: 2 })).toBeNull();
   });
   it('is reported on the normalized run', () => {
