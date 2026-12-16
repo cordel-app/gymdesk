@@ -156,13 +156,12 @@ export function addedPlanRemovePath(row: { id: number; status?: string | null })
 }
 
 /**
- * #4434 — whether a plan row's `⋮` offers Edit on an In Cart plan (#1725: a Draft is configured in
- * place). A plan staff added to a cart that already held one (`added_to_cart`) is an ordinary row of
- * the table but is never configured from it: its Billing & Duration and the rest of the Assigned Plan
- * configuration are what it was assigned with.
+ * #4434 / #4471 stage 2 — whether a plan row's `⋮` offers Edit on an In Cart plan (#1725: a Draft is
+ * configured in place). Every plan of a cart is an ordinary assignment, configured through its own
+ * anchor, so a plan staff added beside the cart's first one is configured exactly as that one is.
  */
-export function canConfigureInCartPlan(p: Pick<MemberPlanRow, 'status' | 'added_to_cart'>): boolean {
-  return p.status === 'in_cart' && p.added_to_cart !== true;
+export function canConfigureInCartPlan(p: Pick<MemberPlanRow, 'status'>): boolean {
+  return p.status === 'in_cart';
 }
 
 const uniqueById = <T extends { id: number }>(rows: readonly T[]): T[] => {

@@ -348,6 +348,14 @@ export async function reconfigureProjected(
   if (draft) {
     const locked = await lockDraft(tx, input.gymId, draft.id);
     if (isRefusal(locked)) return locked;
+    // #4471 stage 2: the edit is addressed to one assignment of the cart, so the writers edit that
+    // plan's own snapshot, judged against its own Membership Plan.
+    if (draft.plan_snapshot_id != null) {
+      locked.plan_snapshot_id = draft.plan_snapshot_id;
+      const { rows: plan } = await tx.query<{ membership_plan_id: number | null }>(
+        'SELECT membership_plan_id FROM plan_snapshots WHERE id = ? AND gym_id = ?', [draft.plan_snapshot_id, input.gymId]);
+      if (plan[0]?.membership_plan_id != null) locked.membership_plan_id = Number(plan[0].membership_plan_id);
+    }
     const edited = await input.mutate(tx, locked);
     if ('kind' in edited) return edited;
     await syncDraftAssignment(tx, input.gymId, locked.id, input.actor.name);
@@ -453,7 +461,8 @@ export function applyPromotionMutator(gymId: string, actor: string | null, promo
       await assignmentBeingEdited(tx, draft.id));
     if (refusal) return { kind: 'invalid', message: refusal.error };
     try {
-      await applyPromotionToProductSet(tx, gymId, actor, draft.id, promotionId);
+      await applyPromotionToProductSet(tx, gymId, actor, draft.id, promotionId,
+        draft.plan_snapshot_id !== undefined ? { planSnapshotId: draft.plan_snapshot_id } : {});
     } catch (err: any) {
       if (err?.status === 409) return { kind: 'conflict', error: err.message, message: err.message };
       if (err?.status) return { kind: 'invalid', message: err.message };
@@ -478,11 +487,14 @@ export function applyPromotionMutator(gymId: string, actor: string | null, promo
 export function revokePromotionMutator(promotionId: number, actor: string | null) {
   return async (tx: Tx, draft: LockedDraft): Promise<{ ok: true } | DraftRefusal> => {
     // M4b-2: revoking changes the plan's applied Promotions, so the version takes its own copy of the plan.
-    const { ownPrimaryPlanSnapshot } = await import('./plan-snapshot-ownership');
-    await ownPrimaryPlanSnapshot(tx, draft.gym_id, draft.id);
+    // #4471 stage 2: an edit addressed to one plan of a cart revokes on that plan's own snapshot.
+    if (draft.plan_snapshot_id === undefined) {
+      const { ownPrimaryPlanSnapshot } = await import('./plan-snapshot-ownership');
+      await ownPrimaryPlanSnapshot(tx, draft.gym_id, draft.id);
+    }
     // #3026 stage 3d-1: a Plan application is the plan snapshot's own row, removed there first
     // (a Draft's reference deleted, a confirmed application revoked and kept).
-    const onSnapshot = await removePlanPromotion(tx, draft.gym_id, draft.id, promotionId, actor);
+    const onSnapshot = await removePlanPromotion(tx, draft.gym_id, draft.id, promotionId, actor, draft.plan_snapshot_id);
     // #3026 stage 3d-3c: a Product-target application is its line's Product snapshot row, removed there
     // by the same rule.
     const onLines = await removeProductPromotion(tx, draft.gym_id, draft.id, promotionId, actor);

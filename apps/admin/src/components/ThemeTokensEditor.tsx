@@ -10,8 +10,8 @@ import { inputControlColors, secondaryTextColor, mutedTextColor } from './formCh
 // (`[locale]/system/themes`) editors (#492) — both edit the same
 // `ThemeTokens` shape and previously duplicated this rendering byte-for-byte.
 // #4237 — a field's `subgroup` draws a heading above the first field of each
-// run (`adv_subgroup_<subgroup>`): Buttons shows Primary, Secondary and Danger
-// Button, each with its background, text and Border Color.
+// run (`adv_subgroup_<subgroup>`): Buttons shows Primary, Secondary, Danger and
+// (#4476) Tertiary Button, each with its background, text and Border Color.
 export const COLOR_GROUPS: { groupKey: string; fields: { key: keyof ThemeTokens['colors']; labelKey: string; subgroup?: string }[] }[] = [
   {
     groupKey: 'group_application',
@@ -86,6 +86,10 @@ export const COLOR_GROUPS: { groupKey: string; fields: { key: keyof ThemeTokens[
       { key: 'dangerButton', labelKey: 'label_danger_btn', subgroup: 'danger_button' },
       { key: 'dangerButtonText', labelKey: 'label_danger_btn_text', subgroup: 'danger_button' },
       { key: 'dangerButtonBorder', labelKey: 'label_danger_btn_border', subgroup: 'danger_button' },
+      // #4476 — the dashed auxiliary action; its border is always dashed.
+      { key: 'tertiaryButton', labelKey: 'label_tertiary_btn', subgroup: 'tertiary_button' },
+      { key: 'tertiaryButtonText', labelKey: 'label_tertiary_btn_text', subgroup: 'tertiary_button' },
+      { key: 'tertiaryButtonBorder', labelKey: 'label_tertiary_btn_border', subgroup: 'tertiary_button' },
     ],
   },
   {

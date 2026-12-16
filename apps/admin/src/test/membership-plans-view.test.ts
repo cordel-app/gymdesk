@@ -176,15 +176,11 @@ describe('#3114 planReactivationAction — Reactivate on a plan cancelling at it
   });
 });
 
-describe('#4434 canConfigureInCartPlan', () => {
-  it('offers Edit on the cart\'s own In Cart plan only', () => {
-    expect(canConfigureInCartPlan({ status: 'in_cart', added_to_cart: false })).toBe(true);
+describe('#4434 / #4471 stage 2 canConfigureInCartPlan', () => {
+  it('offers Edit on every In Cart plan, and never on a plan past the cart', () => {
     expect(canConfigureInCartPlan({ status: 'in_cart' })).toBe(true);
-  });
-  it('never on a plan added beside the cart\'s own, nor on a plan past the cart', () => {
-    expect(canConfigureInCartPlan({ status: 'in_cart', added_to_cart: true })).toBe(false);
-    expect(canConfigureInCartPlan({ status: 'pending_payment', added_to_cart: false })).toBe(false);
-    expect(canConfigureInCartPlan({ status: 'active', added_to_cart: false })).toBe(false);
+    expect(canConfigureInCartPlan({ status: 'pending_payment' })).toBe(false);
+    expect(canConfigureInCartPlan({ status: 'active' })).toBe(false);
   });
 });
 

@@ -62,15 +62,9 @@ describe('#4073 the menu is the collapsed row\'s', () => {
   });
 });
 
-describe('#4434 a plan added beside its In Cart set\'s own', () => {
-  it('offers only Details and View billing events, in or out of the Member card', () => {
-    for (const status of ['in_cart', 'pending_payment']) {
-      expect(assignedPlanActionKeys(status, { addedToCart: true })).toEqual(['details', 'view_billing_events']);
-      expect(assignedPlanActionKeys(status, { addedToCart: true, embedded: true })).toEqual(['details', 'view_billing_events']);
-    }
-  });
-  it('leaves the cart\'s own In Cart plan as it was', () => {
-    expect(assignedPlanActionKeys('in_cart', { addedToCart: false })).toContain('edit');
-    expect(assignedPlanActionKeys('in_cart', { addedToCart: false })).toContain('save_and_pay');
+describe('#4471 stage 2 every plan of a cart', () => {
+  it('offers Edit, and Save & Pay off the Member card, as any In Cart plan does', () => {
+    expect(assignedPlanActionKeys('in_cart')).toContain('edit');
+    expect(assignedPlanActionKeys('in_cart')).toContain('save_and_pay');
   });
 });

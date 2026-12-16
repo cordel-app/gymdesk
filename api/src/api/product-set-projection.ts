@@ -2,7 +2,7 @@ import { settlePlanMerchandiseOnCancel } from './plan-merchandise-grants';
 import { Tx } from '../infra/db';
 import { syncPlanSnapshot } from './plan-snapshot-sync';
 import {
-  lockAssignmentRecord, openAssignmentOnSet, writeAssignmentPurchasedAt,
+  lockAssignmentRecord, moveCheckoutAssignments, openAssignmentOnSet, writeAssignmentPurchasedAt,
 } from './plan-assignment-sync';
 import { primaryPlanSnapshotId } from './plan-snapshot-lines';
 import { SYSTEM_ACTOR } from '../domain/auditActor';
@@ -141,6 +141,18 @@ async function reusesPredecessorsContract(
 /** Projects the (just activated) version onto its operational assignment. */
 export async function projectActiveProductSet(
   tx: Tx, gymId: string, productSetId: number, actorArg?: string | null,
+  continuesAssignmentId?: number | null,
+): Promise<number | null> {
+  const actor = actorArg === undefined ? SYSTEM_ACTOR : actorArg;
+  const umId = await projectVersionAssignment(tx, gymId, productSetId, actor, continuesAssignmentId);
+  // #4471 stage 2: every other plan the version opened as an assignment of its own (a cart's further
+  // plans) becomes Active with it; the one projected above, and every running plan, is left alone.
+  await moveCheckoutAssignments(tx, gymId, productSetId, { from: ['in_cart', 'pending_payment'], to: 'active' }, { actor });
+  return umId;
+}
+
+async function projectVersionAssignment(
+  tx: Tx, gymId: string, productSetId: number, actorArg: string | null,
   /**
    * #4471 stage 1 — the assignment this version is explicitly the new version of (the bridge's
    * in-place edit of a running plan, whose Draft may have copied the plan's snapshot). Without it the
@@ -149,7 +161,7 @@ export async function projectActiveProductSet(
   continuesAssignmentId?: number | null,
 ): Promise<number | null> {
   // #1182: who made the move. Left out means the system did (webhook, run).
-  const actor = actorArg === undefined ? SYSTEM_ACTOR : actorArg;
+  const actor = actorArg;
   const set = await loadSet(tx, gymId, productSetId);
   if (!set) return null;
   if (set.user_membership_id == null && continuesAssignmentId != null) set.user_membership_id = continuesAssignmentId;
