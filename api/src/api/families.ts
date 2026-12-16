@@ -11,6 +11,7 @@ import { isFamilyViewer, parseViewerInput } from '../domain/familyViewer';
 import { setFamilyViewer } from './family-viewer';
 import { loadFamilyMemberRemoval, removalAnalysisJson } from './family-member-removal';
 import { REMOVAL_BLOCKED_MESSAGE } from '../domain/familyMemberRemoval';
+import { MoveRefusal, moveRemovedMemberItems } from './family-member-move';
 
 /**
  * #2123 stage 1: Family, a first-class entity independent of Product Sets. Mounted at
@@ -95,6 +96,7 @@ function handle(fn: (req: Request, res: Response) => Promise<unknown>) {
   return async (req: Request, res: Response, next: NextFunction) => {
     try { await fn(req, res); } catch (err) {
       if (err instanceof FamilyError) return res.status(err.status).json({ error: err.message, code: err.code, ...(err.memberIds ? { member_ids: err.memberIds } : {}), ...(err.extra ?? {}) });
+      if (err instanceof MoveRefusal) return res.status(err.status).json({ error: err.message, code: err.code, ...(err.extra ?? {}) });
       next(err);
     }
   };
@@ -286,17 +288,27 @@ familiesRouter.delete('/members/:otherId', requireModuleWrite('MEMBERS'), handle
     if (prev.members.length === 1) throw new FamilyError(409, 'family_required', FAMILY_REQUIRED);
     // #4483 stage 1: a member included in a shared plan or a shared recurring Product of the family
     // is not separated from it; the refusal names what blocks, for the Admin's modal.
-    const removal = removalAnalysisJson(await loadFamilyMemberRemoval(tx, gymId, family.id, otherId));
+    const analysis = await loadFamilyMemberRemoval(tx, gymId, family.id, otherId);
+    const removal = removalAnalysisJson(analysis);
     if (!removal.can_remove) {
       throw new FamilyError(409, 'removal_blocked', REMOVAL_BLOCKED_MESSAGE, undefined, { blocking: removal.blocking });
     }
+    // #4483 stage 2: their individual plans and recurring Products leave the other members' sets for
+    // a new Active set of their own, with the future billing regenerated on both sides.
+    const moved = await moveRemovedMemberItems(tx, {
+      gymId, departingMemberId: otherId, analysis, actor, today: new Date().toISOString().slice(0, 10),
+    });
+    // Checked after the move, so the obligations the member now pays for themself count.
     await assertPayerChangeSafe(tx, gymId, new Map([[otherId, otherId]]));
     await tx.query('DELETE FROM family_members WHERE family_id = ? AND gym_id = ? AND member_id = ?', [family.id, gymId, otherId]);
     await createSoloFamily(tx, gymId, otherId, target.name, actor);
     await tx.query('UPDATE families SET modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ? AND gym_id = ?',
       [actor, family.id, gymId]);
-    return { previous: prev, next: await shape(tx, gymId, family), id: family.id };
+    return { previous: prev, next: await shape(tx, gymId, family), id: family.id, moved: { ...removal.moving, product_set_id: moved.departingProductSetId } };
   });
-  recordAudit(req, { action: 'remove_member', entityType: 'family', entityId: out.id, previous: out.previous, next: out.next });
-  res.json({ family: out.next });
+  recordAudit(req, {
+    action: 'remove_member', entityType: 'family', entityId: out.id, previous: out.previous,
+    next: { ...out.next, moved: out.moved },
+  });
+  res.json({ family: out.next, moved: out.moved });
 }));

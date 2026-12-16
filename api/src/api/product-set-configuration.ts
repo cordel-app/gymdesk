@@ -1103,6 +1103,13 @@ export async function activateWithEvents(tx: Tx, input: {
   actor?: string | null;
   /** #4471 stage 1 — the assignment the version explicitly continues (`projectActiveProductSet()`). */
   continuesAssignmentId?: number | null;
+  /**
+   * #4483 stage 2 — `false` skips the projection onto an assignment. Only for a version whose
+   * predecessor's plans did not end but **moved** to another member's Product Set (a family member's
+   * removal): projecting a plan-less successor would close the predecessor's first plan, which
+   * runs on in the departing member's set. Default true.
+   */
+  project?: boolean;
 }): Promise<MoveOutcome & { eventsCreated?: number; eventsReplaced?: number }> {
   const { rows } = await tx.query<{ previous_product_set_id: number | null }>(
     'SELECT previous_product_set_id FROM product_sets WHERE id = ? AND gym_id = ?',
@@ -1132,7 +1139,9 @@ export async function activateWithEvents(tx: Tx, input: {
   // #1325 PR 3a: the operational assignment that access, eligibility and the
   // screens still read is a projection of this version, written here and only
   // here, in the same transaction as the activation.
-  await projectActiveProductSet(tx, input.gymId, input.productSetId, input.actor, input.continuesAssignmentId);
+  if (input.project !== false) {
+    await projectActiveProductSet(tx, input.gymId, input.productSetId, input.actor, input.continuesAssignmentId);
+  }
   // #2659 stage 3 / #2777: the Active set carries every plan the owner is cancelling at its period
   // end, for entitlement only — whatever path activated it (a cancellation closes the plan in the
   // projection just above, as `active_cancel_at_period_end`). Idempotent; nothing is billed from it.
