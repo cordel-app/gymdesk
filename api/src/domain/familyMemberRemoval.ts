@@ -18,13 +18,15 @@
  *    (the issue's §6), so such a line neither blocks nor moves;
  *  - anything else (a plan or line of somebody else alone) stays where it is.
  *
- * Nothing is moved by this module or by stage 1: the `moving` half is the preview of what
- * stage 2's Product Set reorganization will carry.
+ * Nothing is moved by this module: the `moving` half is what `api/family-member-move.ts`
+ * (#4483 stage 2) carries to the departing member's own Product Set when the removal runs.
  */
 
 export interface RemovalPlan {
   /** The assignment's identity (`plan_snapshots.anchor_plan_snapshot_id`). */
   assignmentId: number;
+  /** #4483 stage 2: the plan snapshot the Active set links (the assignment's latest version). */
+  snapshotId?: number;
   productSetId: number;
   productSetOwnerId: number;
   membershipPlanId: number | null;
@@ -36,6 +38,8 @@ export interface RemovalPlan {
 export interface RemovalProductLine {
   /** The line's id (`product_periodical_snapshots.source_id`). */
   lineId: number;
+  /** #4483 stage 2: the line snapshot row the Active set links. */
+  lineSnapshotId?: number;
   productSetId: number;
   productSetOwnerId: number;
   productId: number | null;

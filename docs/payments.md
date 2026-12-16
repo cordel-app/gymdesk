@@ -1717,6 +1717,16 @@ its own so a maintenance failure never stops `billing-run.yml`'s charges or the 
 `concurrency` group keeps two runs from overlapping, and a red run is retried by re-running it.
 Its scheduled workflow is #3444.
 
+### B10. A family member's removal changes who pays for what they take (#4483 stage 2)
+
+Removing a non-owner member from their family (`DELETE /members/:id/family/members/:otherId`) moves their individual plans and standalone recurring Products out of the other members' Active Product Sets into an Active set of their own (`moveRemovedMemberItems()`, `api/src/api/family-member-move.ts`), in the removal's one transaction:
+
+- **The old payer**: a new Active version of each set that held a moving item, without it. `activateWithEvents()` deletes that set's obsolete future events (scheduled, after today, never attempted or cancelled, as on every version change) and materialises the window again from what is left.
+- **The new payer** (the departing member): a new Active version of their own set, or v1 of a new one, that links the moved plan snapshots and line rows unchanged. Its window is materialised on the member's own schedules. A schedule is the owner's (`UNIQUE (owner_member_id, schedule_key)`), so each schedule a moving item billed on is mirrored: the member's schedule with the same anchor and cadence when they hold one, else a new one with that anchor and cadence. The moved rows' `schedule_id` (and `member_id`) are re-pointed in place, which keeps every billing date and proration exactly as it was.
+- **Nothing already in the ledger moves**: past events, paid, attempted, waived, refunded and cancelled ones, and every `payment_requests` row, stay with the old payer's sets.
+- **The day a charge is due**: `replaceFutureScheduledEvents()` keeps an event due today (and a later one already attempted, cancelled or paid up front, such as an initial payment for a period that has not started). That charge still bills the moving item to the old payer, and the new payer's schedule is a different row, so materialising it would bill the same period a second time. The removal is therefore refused (`409 removal_billing_due`, with the dates) while any such event of a moving item's schedule, dated today or later, exists; once the date has passed it goes through and the next period is the new payer's. *Decision taken (#4483 stage 2): refuse and retry, rather than re-attributing a charged period's lines to the new schedule, because a Billing Event line does not record which plan of a set it bills.*
+- **Guards**: an involved payer with an unresolved past-due charge (`loadEditLock()`, `409 edit_locked`) or an open cart (`409 in_flight`) refuses the removal, and the payer-change check runs after the move, so a departing member who now owes recurring charges and has no stored card is refused (`409 payer_without_card`).
+
 ## D. Product purchase (member, one-off)
 
 A member buying a Product from the Members App (#1121 stage 2, §5/§6; Promotions on it

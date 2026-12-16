@@ -6,7 +6,7 @@ The record of how each ticket landed is `docs/changelog.md` — one entry per sh
 
 ## Status (2026-12-16)
 
-**`pro` is live.** The first real gym (EFORGE) has run on `pro` since 2026-12-12. Since then only critical fixes go to `pro`; everything else ships to `dev` and waits for the next agreed `pro` deploy. GitHub shows **10 open issues**: 5 are `pro` launch steps done by hand, 3 are the mobile epic, 2 are product tickets opened on 2026-12-15.
+**`pro` is live.** The first real gym (EFORGE) has run on `pro` since 2026-12-12. Since then only critical fixes go to `pro`; everything else ships to `dev` and waits for the next agreed `pro` deploy. *Open work* below lists **11 open issues**: 5 are `pro` launch steps done by hand, 3 are the mobile epic, 3 are product tickets.
 
 | Area | State | Since October (see `docs/changelog.md`) | Open |
 |---|---|---|---|
@@ -37,7 +37,6 @@ Every open issue, with what is left. An issue appears once.
 - [#4435](https://github.com/cordel-app/gymdesk/issues/4435) Live Final Price while editing a manual adjustment. PR #4457 open.
 - [#4453](https://github.com/cordel-app/gymdesk/issues/4453) Payments Dashboard money KPIs, drill-down, member debt ranking.
 - [#4454](https://github.com/cordel-app/gymdesk/issues/4454) Cordel → Payment Providers follows the theme.
-- [#4483](https://github.com/cordel-app/gymdesk/issues/4483) Safe Remove member with plan and recurring Product reassignment. Stage 1 (the removal preview and the shared-plan / shared-Product block) and stage 3 (the Admin's blocked and confirm-what-moves modals) merged; left: stage 2, the Product Set and billing reorganization that moves the member's individual plans and recurring Products into a new family and Active set of their own.
 
 **Mobile app**
 - [#1077](https://github.com/cordel-app/gymdesk/issues/1077) WP5 release: Android is on Google Play. App Review refused iOS 1.0.0 (build 52) over the Sign in with Apple button; the fix is merged (#4313) and the iOS approval is pending.
