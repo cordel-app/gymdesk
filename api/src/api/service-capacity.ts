@@ -11,6 +11,7 @@
  */
 import { effectiveEventCapacitySql } from '../domain/eventCapacity';
 import type { Tx } from '../infra/db';
+import { attachTranslations } from './professional-service-translations';
 import { serviceCapacityView, effectiveServiceCapacity, isBlockedByOtherService, type ServiceCapacityView } from '../domain/serviceCapacity';
 
 interface Queryable { query: Tx['query'] }
@@ -148,9 +149,13 @@ export interface MemberEventService {
  * `loadServiceCapacityViews()`'s (no second rule); this only adds what a member
  * sees (description and images) and drops a service the gym has switched off.
  * An occurrence that names no service has an empty list.
+ *
+ * #4537: the name and description are the member's language (`locale`, the
+ * request's `x-locale`), resolved through #2110's translation junction with
+ * its one fallback rule (`attachTranslations()`); the order stays the base name's.
  */
 export async function loadMemberEventServices(
-  q: Queryable, gymId: string, eventIds: number[],
+  q: Queryable, gymId: string, eventIds: number[], locale: string,
 ): Promise<Map<number, MemberEventService[]>> {
   const result = new Map<number, MemberEventService[]>();
   if (eventIds.length === 0) return result;
@@ -158,7 +163,7 @@ export async function loadMemberEventServices(
   const serviceIds = [...new Set([...views.values()].flat().map((v) => v.id))];
   if (serviceIds.length === 0) return result;
   const { rows } = await q.query(
-    `SELECT ps.id, ps.description, ps.image_url, ps.image_thumbnail_url, ps.booking_type, ps.min_participants
+    `SELECT ps.id, ps.name, ps.description, ps.image_url, ps.image_thumbnail_url, ps.booking_type, ps.min_participants
        FROM professional_services ps
        LEFT JOIN gym_professional_services gps
          ON gps.professional_service_id = ps.id AND gps.gym_id = ?
@@ -166,7 +171,8 @@ export async function loadMemberEventServices(
         AND COALESCE(gps.status, 'active') = 'active'`,
     [gymId, ...serviceIds],
   );
-  const info = new Map<number, any>(rows.map((r: any) => [Number(r.id), r]));
+  const localized = await attachTranslations(rows.map((r: any) => ({ ...r, id: Number(r.id) })), locale);
+  const info = new Map<number, any>(localized.map((r) => [r.id, r]));
   for (const [eventId, list] of views) {
     const shown = list
       .filter((v) => info.has(v.id))
@@ -174,8 +180,8 @@ export async function loadMemberEventServices(
         const r = info.get(v.id);
         return {
           id: v.id,
-          name: v.name,
-          description: r.description?.trim() ? r.description : null,
+          name: r.display_name?.trim() ? r.display_name : v.name,
+          description: r.display_description?.trim() ? r.display_description : null,
           image_url: r.image_url || null,
           image_thumbnail_url: r.image_thumbnail_url || null,
           capacity: v.capacity,
