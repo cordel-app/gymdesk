@@ -10,8 +10,9 @@ import { FilterField, filterControlStyle } from '@/components/FilterBar';
 import {
   JOBS_ERROR_TEXT, JOBS_MUTED_TEXT, JOBS_SUCCESS_TEXT, jobsCellStyle, jobsChevronCellStyle,
   jobsExpandedBodyStyle, jobsExpandedCellStyle, jobsHeaderCellStyle, jobsHeaderRowStyle, jobsMutedCellStyle,
-  jobsRowStyle, jobsTableStyle, onRowKey,
+  jobsRowStyle, jobsTableStyle, jobsTruncatedTextStyle, onRowKey,
 } from './jobsTableChrome';
+import { JOB_RUN_SUMMARY_COLUMN_COUNT, JobRunSummaryCells, JobRunSummaryHeaders } from './JobRunCells';
 import type { JobRunMode } from '@/lib/jobReport';
 import {
   type JobRun, type SystemJobOverview, jobDescriptionKey, jobLabelKey, manualRunErrorKey, scheduleLabel,
@@ -24,8 +25,8 @@ import { JobRunLog } from './JobRunLog';
  * it through the API (`POST …/jobs/:job/run`). Whether a job may be started is the API's
  * answer; the client holds no secret and decides nothing.
  */
-/** The chevron, Name, Description, Schedule, Last run and Play columns. */
-const COLUMNS = 6;
+/** The chevron, Name, Description, Schedule, the shared run columns of the latest run (#4534) and Play. */
+const COLUMNS = 5 + JOB_RUN_SUMMARY_COLUMN_COUNT;
 
 /** #3808: the selector's value for every gym; any other value is a gym id. */
 const ALL_GYMS = '';
@@ -115,21 +116,23 @@ export function JobsOverview({ t }: { t: (k: string, v?: any) => string }) {
         <span style={{ color: JOBS_MUTED_TEXT, fontSize: 12.5, maxWidth: 320 }}>{t('gym_scope_hint')}</span>
       </div>
       {/* #4489: the Billing Events table — its surface, header, cells, dividers and expanded row. */}
-      <table style={{ ...jobsTableStyle, minWidth: 980 }}>
+      <table style={{ ...jobsTableStyle, minWidth: 1500 }}>
         <thead>
           <tr style={jobsHeaderRowStyle}>
             <th style={{ ...jobsHeaderCellStyle, width: 32 }} />
-            <th style={jobsHeaderCellStyle}>{t('col_name')}</th>
-            <th style={jobsHeaderCellStyle}>{t('col_description')}</th>
-            <th style={jobsHeaderCellStyle}>{t('col_schedule')}</th>
-            <th style={jobsHeaderCellStyle}>{t('col_last_run')}</th>
-            <th style={{ ...jobsHeaderCellStyle, textAlign: 'right' }}>{t('col_play')}</th>
+            <th style={{ ...jobsHeaderCellStyle, whiteSpace: 'nowrap' }}>{t('col_name')}</th>
+            <th style={{ ...jobsHeaderCellStyle, whiteSpace: 'nowrap' }}>{t('col_description')}</th>
+            <th style={{ ...jobsHeaderCellStyle, whiteSpace: 'nowrap' }}>{t('col_schedule')}</th>
+            <JobRunSummaryHeaders t={t} />
+            <th style={{ ...jobsHeaderCellStyle, textAlign: 'right', whiteSpace: 'nowrap' }}>{t('col_play')}</th>
           </tr>
         </thead>
         <tbody>
           {items.map((item) => {
             const expanded = open.has(item.job);
             const descKey = jobDescriptionKey(item.job);
+            const description = descKey ? t(descKey) : '';
+            const schedule = scheduleLabel(item.schedule, t);
             const busy = running.has(item.job) || item.running;
             const run = item.latest_run;
             const started = run ? formatGymDateTime(run.started_at, fmt) : '';
@@ -147,13 +150,15 @@ export function JobsOverview({ t }: { t: (k: string, v?: any) => string }) {
                 >
                   <td style={jobsChevronCellStyle} aria-hidden="true">{expanded ? '▾' : '▸'}</td>
                   <td style={{ ...jobsCellStyle, fontWeight: 500, whiteSpace: 'nowrap' }}>{label}</td>
-                  <td style={jobsMutedCellStyle}>{descKey ? t(descKey) : ''}</td>
-                  <td style={jobsCellStyle}>{scheduleLabel(item.schedule, t)}</td>
-                  <td style={{ ...jobsCellStyle, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
-                    {run ? started : <span style={{ color: JOBS_MUTED_TEXT }}>{t('never_run')}</span>}
+                  <td style={jobsMutedCellStyle} title={description}>
+                    <div style={jobsTruncatedTextStyle(220)}>{description}</div>
                   </td>
+                  <td style={jobsCellStyle} title={schedule}>
+                    <div style={jobsTruncatedTextStyle(180)}>{schedule}</div>
+                  </td>
+                  <JobRunSummaryCells run={run} started={started} t={t} noRunLabel={t('never_run')} />
                   <td style={jobsCellStyle} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-                    <span style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                    <span style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', flexWrap: 'nowrap', whiteSpace: 'nowrap' }}>
                       {/* #3808: every job shows [Sandbox ▶] [Debug ▶] ▶. Sandbox and Debug are offered
                           only by a job whose diagnostic path exists; ▶ is the plain run of all gyms. */}
                       {(['sandbox', 'debug'] as const).map((mode) => {

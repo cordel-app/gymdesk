@@ -4,7 +4,7 @@ import es from '../../locales/base/es.json';
 import ca from '../../locales/base/ca.json';
 import {
   JOB_RUN_JOBS, JOB_RUN_STATUSES, defaultJobRunFilters, detailEntries, filtersError, formatDuration,
-  formatHttpStatus, jobLabelKey, metricsSummary, updatedItemsLabel, jobRunsQuery, pageCount, statusLabelKey, statusTone,
+  formatHttpStatus, jobLabelKey, metricCellValue, metricsSummary, jobRunsQuery, pageCount, statusLabelKey, statusTone,
 } from '../lib/jobRuns';
 
 describe('Jobs page decisions (#1996 stage 3)', () => {
@@ -72,11 +72,13 @@ describe('job descriptions and result chip (#2156)', () => {
 });
 
 describe('Jobs table metrics (#3009)', () => {
-  it('shows the updated count, and an em dash where no metrics were kept', () => {
-    expect(updatedItemsLabel({ metrics: { processed: 5, updated: 2, skipped: 3 } })).toBe('2');
-    expect(updatedItemsLabel({ metrics: { processed: 0, updated: 0, skipped: 0 } })).toBe('0');
-    expect(updatedItemsLabel({ metrics: null })).toBe('—');
-    expect(updatedItemsLabel({})).toBe('—');
+  it('shows each metric count, 0 for a counter an older response omits, and nothing where no metrics were kept', () => {
+    expect(metricCellValue({ metrics: { processed: 5, updated: 2, skipped: 3 } }, 'updated')).toBe(2);
+    expect(metricCellValue({ metrics: { processed: 5, updated: 2, skipped: 3 } }, 'deleted')).toBe(0);
+    expect(metricCellValue({ metrics: { processed: 9, created: 0, updated: 0, skipped: 0, failed: 0, deleted: 9 } }, 'deleted')).toBe(9);
+    expect(metricCellValue({ metrics: null }, 'updated')).toBeNull();
+    expect(metricCellValue({}, 'failed')).toBeNull();
+    expect(metricCellValue(null, 'created')).toBeNull();
   });
   it('summarises processed, updated and skipped, and nothing without metrics', () => {
     expect(metricsSummary({ metrics: { processed: 5, updated: 2, skipped: 3 } })).toEqual([
@@ -93,7 +95,8 @@ describe('Jobs table metrics (#3009)', () => {
   });
   it('words the columns and the summary in every locale', () => {
     for (const l of [en, es, ca] as any[]) {
-      for (const k of ['col_job', 'col_description', 'col_updated', 'col_date', 'col_duration', 'col_status',
+      for (const k of ['col_job', 'col_description', 'col_updated', 'col_date', 'col_duration', 'col_status', 'col_result',
+        'col_created', 'col_skipped', 'col_failed', 'col_deleted',
         'summary_processed', 'summary_updated', 'summary_skipped',
         'summary_created', 'summary_failed', 'summary_deleted']) {
         expect(typeof l.job_runs[k]).toBe('string');
