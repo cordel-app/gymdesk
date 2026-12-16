@@ -246,7 +246,8 @@ describe('user_memberships is being retired (#2125 M6b-3)', () => {
     expect(LEGACY_STATEMENTS['api/product-set-bridge.ts']).toBeUndefined();
     const bridge = readFileSync(join(API_SRC, 'api/product-set-bridge.ts'), 'utf8');
     expect(bridge).toContain("assignmentOfLegacyIdSql('?', 'pa')");
-    expect(bridge).toContain("assignmentOfAnchorSql(productSetPrimaryAssignmentSql('ps'), 'pa')");
+    // #4471 stage 5: the cancellation start date is the cancelled assignment's own, whichever plan of the set it is.
+    expect(bridge).toContain("assignmentOfAnchorSql('?', 'pa')");
   });
 
   it('M6b-28: the projection\'s predecessor start date and the Product Sets list\'s end date read plan_snapshots', () => {

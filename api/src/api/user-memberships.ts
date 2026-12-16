@@ -1197,7 +1197,7 @@ userMembershipsRouter.get('/:id/cancellation-preview', requireModuleWrite('PAYME
       if (rows.length === 0) return null;
       const { projectedSetFor, cancellationEndFor } = await import('./product-set-bridge');
       const set = await projectedSetFor(tx, gymId, Number(req.params.id));
-      return { ends_on: set ? await cancellationEndFor(tx, gymId, set) : null };
+      return { ends_on: set ? await cancellationEndFor(tx, gymId, set, Number(req.params.id)) : null };
     });
     if (!out) return res.status(404).json({ error: 'Not found' });
     res.json(out);

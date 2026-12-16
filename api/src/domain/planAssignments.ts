@@ -225,30 +225,6 @@ export const productSetPrimaryAssignmentSql = (alias = 'ps'): string =>
                         WHERE psp_j.product_set_id = ${alias}.id AND psp_j.entitlement_only = 0))`;
 
 /**
- * #2125 M6b-41 / #4471 stages 1-2 — predicate: the Product Set `alias` is a version of the assignment an
- * assignment id (`anchor_plan_snapshot_id`) names. For the lookups that are handed an assignment id and
- * want the set that is that assignment's version; `legacyIdExpr` is a column or a `?`.
- *
- *   - an **In Cart or Pending Payment** set (a checkout) is found through *any* plan it carries
- *     (`setCarriesAssignmentRowSql()`, stage 2): every plan of a cart is an ordinary assignment, so a
- *     plan staff added beside the cart's first one is configured, saved, paid and discarded through its
- *     own anchor, and those writers target that assignment's own snapshot in the set
- *     (`planSnapshotOfAssignment()`);
- *   - any other set is found through its primary plan (`productSetPrimaryAssignmentSql()`): the callers
- *     still cancel or retire the whole Active set they find (#4471 stage 5). The edit paths, which act
- *     on one assignment of the set, find it through any plan (`productSetCarryingAssignmentSql()`,
- *     stage 3).
- */
-export const productSetOfLegacyAssignmentSql = (legacyIdExpr: string, alias = 'ps'): string =>
-  `EXISTS (SELECT 1 FROM product_set_plan_snapshots pca_j
-             JOIN plan_snapshots pca_s ON pca_s.id = pca_j.plan_snapshot_id
-            WHERE pca_j.product_set_id = ${alias}.id AND pca_s.anchor_plan_snapshot_id = ${legacyIdExpr}
-              AND ${setCarriesAssignmentRowSql('pca_j', alias)}
-              AND (${alias}.status IN ('in_cart', 'pending_payment')
-                   OR pca_j.id = (SELECT MIN(pcp_j.id) FROM product_set_plan_snapshots pcp_j
-                                   WHERE pcp_j.product_set_id = ${alias}.id AND pcp_j.entitlement_only = 0)))`;
-
-/**
  * #4471 stage 3 — predicate: the Product Set `alias` carries the assignment `legacyIdExpr` names on
  * *any* of its plans (`setCarriesAssignmentRowSql()`), whatever the set's status. For the per-assignment
  * edit paths (`⋮ → Edit`, an Active-set edit through the bridge), which act on that one assignment of the
@@ -259,6 +235,21 @@ export const productSetCarryingAssignmentSql = (legacyIdExpr: string, alias = 'p
              JOIN plan_snapshots pcy_s ON pcy_s.id = pcy_j.plan_snapshot_id
             WHERE pcy_j.product_set_id = ${alias}.id AND pcy_s.anchor_plan_snapshot_id = ${legacyIdExpr}
               AND ${setCarriesAssignmentRowSql('pcy_j', alias)})`;
+
+/**
+ * #2125 M6b-41 / #4471 stages 1-5 — predicate: the Product Set `alias` is a version of the assignment an
+ * assignment id (`anchor_plan_snapshot_id`) names. For the lookups that are handed an assignment id and
+ * want the set that is that assignment's version; `legacyIdExpr` is a column or a `?`.
+ *
+ * Since stage 5 it is the set carrying the assignment on *any* of its plans
+ * (`productSetCarryingAssignmentSql()`), whatever the set's status: every plan of a set is an ordinary
+ * assignment, so no lookup reaches a set only through its first plan. The writers handed the set act on
+ * that one assignment of it — a cart's plan through its own snapshot (`planSnapshotOfAssignment()`,
+ * stage 2), an edit through a new version copying that plan alone (stage 3), a cancellation through a
+ * new version without that plan (`retireProjected()`, stage 5).
+ */
+export const productSetOfLegacyAssignmentSql = (legacyIdExpr: string, alias = 'ps'): string =>
+  productSetCarryingAssignmentSql(legacyIdExpr, alias);
 
 /**
  * #4471 stage 4 — every assignment the Product Set `alias` carries (`setCarriesAssignmentRowSql()`), as

@@ -1,4 +1,4 @@
-import { isCancelledAssignmentStatus } from '../domain/assignmentStatus';
+import { CANCELS_AT_PERIOD_END_STATUS, isCancelledAssignmentStatus } from '../domain/assignmentStatus';
 import { loadPaidThrough } from './cancellation-entitlement';
 import { syncPlanSnapshot } from './plan-snapshot-sync';
 import { linkRecurringLines } from './recurring-line-writer';
@@ -15,10 +15,10 @@ import { DraftRefusal, LockedDraft, isRefusal, lockDraft } from './product-set-d
 import { ensureInitialEvent, initialCharge, loadEditLock } from './product-set-checkout';
 import { createDraft, submitForPayment as submitSetForPayment } from './product-sets';
 import { linkedDraftSetFor } from './assignment-draft-set';
-import { syncDraftAssignment } from './product-set-projection';
+import { closeAssignment, syncDraftAssignment } from './product-set-projection';
 import type { BlockingEvent } from '../domain/billingEventEditLock';
 import { scheduleOwnerOfSetSql } from '../domain/scheduleOwner';
-import { linkCancellingPlans } from './entitlement-plan-links';
+import { linkCancellingPlan, linkCancellingPlans } from './entitlement-plan-links';
 import { assignmentOfAnchorSql, assignmentOfLegacyIdSql, productSetCarryingAssignmentSql, productSetOfLegacyAssignmentSql, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
 import { removePlanPromotion } from './plan-promotion-writer';
 import { copyProductApplications, removeProductPromotion } from './product-promotion-writer';
@@ -296,11 +296,16 @@ export type ReconfigureOutcome =
   | { kind: 'ok'; productSetId: number }
   | DraftRefusal;
 
-/** The Active ProductSet an assignment is the projection of, if any. */
+/**
+ * The Active ProductSet that carries an assignment, if any: since #4471 stage 5 found through *any* of
+ * its plans (`productSetOfLegacyAssignmentSql()`), so a cancellation of a plan beside the set's first
+ * finds the set that bills it. Locked.
+ */
 export async function projectedSetFor(tx: Tx, gymId: string, userMembershipId: number): Promise<{ id: number; owner_member_id: number; membership_plan_id: number | null } | null> {
   const { rows } = await tx.query<any>(
     `SELECT id, owner_member_id, membership_plan_id FROM product_sets ps
-      WHERE gym_id = ? AND ${productSetOfLegacyAssignmentSql('?')} AND status = 'active' FOR UPDATE`, [gymId, userMembershipId]);
+      WHERE gym_id = ? AND ${productSetOfLegacyAssignmentSql('?')} AND status = 'active'
+      ORDER BY id DESC LIMIT 1 FOR UPDATE`, [gymId, userMembershipId]);
   return rows[0] ? { id: Number(rows[0].id), owner_member_id: Number(rows[0].owner_member_id), membership_plan_id: rows[0].membership_plan_id != null ? Number(rows[0].membership_plan_id) : null } : null;
 }
 
@@ -455,15 +460,15 @@ export async function reconfigureProjected(
  * #1196 / #2481: the day a cancelled plan keeps its entitlement through (inclusive) — the end of the last paid
  * period, or yesterday when nothing was paid. The one computation behind both the cancellation and the
  * confirmation dialog's preview, so the date shown is the date applied. #2125 M6b-27: the assignment's
- * start date is its current plan snapshot's,
- * found since M6b-37 through the set's anchor `ps.plan_assignment_id`.
+ * start date is its current plan snapshot's. #4471 stage 5: of the assignment being cancelled, whichever
+ * plan of the set it is; the paid-through day is the set's, because the set is billed as one.
  */
-export async function cancellationEndFor(tx: Tx, gymId: string, set: { id: number }): Promise<string> {
+export async function cancellationEndFor(tx: Tx, gymId: string, set: { id: number }, userMembershipId: number): Promise<string> {
   const { rows: info } = await tx.query<any>(
     `SELECT pa.starts_at AS um_starts_at, ps.starts_at AS set_starts_at
        FROM product_sets ps
-       LEFT JOIN plan_snapshots pa ON pa.gym_id = ps.gym_id AND ${assignmentOfAnchorSql(productSetPrimaryAssignmentSql('ps'), 'pa')}
-      WHERE ps.id = ? AND ps.gym_id = ?`, [set.id, gymId]);
+       LEFT JOIN plan_snapshots pa ON pa.gym_id = ps.gym_id AND ${assignmentOfAnchorSql('?', 'pa')}
+      WHERE ps.id = ? AND ps.gym_id = ?`, [userMembershipId, set.id, gymId]);
   const paidThrough = await loadPaidThrough(tx, gymId, set.id);
   return cancellationEndDate({
     paidThrough, today: todayUtc(),
@@ -472,9 +477,42 @@ export async function cancellationEndFor(tx: Tx, gymId: string, set: { id: numbe
 }
 
 /**
- * Ends a projected plan: a new, empty, plan-less version. Its activation closes
- * the assignment (the projection), supersedes the previous version and deletes
- * its obsolete future events, so nothing more is billed.
+ * #4471 stage 5 — the plans of the Active set `setId` other than the assignment being cancelled: the
+ * set's own links (entitlement-only ones excepted, they are derived again for every version), in the
+ * set's order, each with its assignment and the dates its current snapshot states.
+ */
+async function otherPlansOfSet(
+  tx: Tx, gymId: string, setId: number, userMembershipId: number,
+): Promise<{ anchor: number; membership_plan_id: number | null; ends_at: string | null }[]> {
+  const { rows } = await tx.query<any>(
+    `SELECT s.anchor_plan_snapshot_id AS anchor, s.membership_plan_id, cur.ends_at
+       FROM product_set_plan_snapshots j
+       JOIN plan_snapshots s ON s.id = j.plan_snapshot_id
+       LEFT JOIN plan_snapshots cur ON cur.gym_id = s.gym_id AND ${assignmentOfAnchorSql('s.anchor_plan_snapshot_id', 'cur')}
+      WHERE j.product_set_id = ? AND s.gym_id = ? AND j.entitlement_only = 0
+        AND s.anchor_plan_snapshot_id IS NOT NULL AND s.anchor_plan_snapshot_id <> ?
+      ORDER BY j.id`, [setId, gymId, userMembershipId]);
+  return rows.map((r: any) => ({
+    anchor: Number(r.anchor),
+    membership_plan_id: r.membership_plan_id != null ? Number(r.membership_plan_id) : null,
+    ends_at: r.ends_at == null ? null : dateOnly(r.ends_at),
+  }));
+}
+
+/**
+ * Ends one plan of an Active set (#4471 stage 5: whichever plan of the set it is). Its activation is
+ * what stops the plan being billed: the set's obsolete future events are replaced by the new version's.
+ *
+ *  - The set's **only** plan: a new, empty, plan-less version starting on the cancellation end. Its
+ *    activation closes the assignment (the projection), supersedes the previous version and deletes its
+ *    obsolete future events, so nothing more is billed.
+ *  - One plan of **several**: a new version of the set without that plan, on the set's own dates — the
+ *    other plans stay linked unchanged and keep their assignments (the first remaining one continues
+ *    the version) — and the cancelled assignment is closed on its own. Cancelling one plan never ends
+ *    another, and no plan of the set is the one a cancellation acts on by default.
+ *
+ * Either way a plan that still runs to its last paid day is carried by the new version for entitlement
+ * only (`linkCancellingPlan()`), as the empty version does.
  */
 export async function retireProjected(
   tx: Tx,
@@ -482,18 +520,52 @@ export async function retireProjected(
 ): Promise<ReconfigureOutcome> {
   const set = await projectedSetFor(tx, input.gymId, input.userMembershipId);
   if (!set) return { kind: 'not_projected' };
-  const endsOn = await cancellationEndFor(tx, input.gymId, set);
+  const endsOn = await cancellationEndFor(tx, input.gymId, set, input.userMembershipId);
+  const others = await otherPlansOfSet(tx, input.gymId, set.id, input.userMembershipId);
+  if (others.length === 0) {
+    const created = await createDraft(tx, {
+      gymId: input.gymId, ownerMemberId: set.owner_member_id, membershipPlanId: null,
+      startsAt: endsOn, actor: input.actor, purchase: false,
+    });
+    if (created.kind === 'in_flight') return { kind: 'in_flight', productSetId: created.productSetId };
+    const out = await activateWithEvents(tx, { gymId: input.gymId, productSetId: created.productSet.id, today: todayUtc(), actor: input.actor.name });
+    if (out.kind !== 'ok') return { kind: 'not_a_draft', status: out.kind };
+    // #2659 stage 3: the activation has just closed the plan (as `active_cancel_at_period_end` when it
+    // still runs to a paid day) and linked it — with any other plan the owner is cancelling — to the
+    // new Active set for entitlement only (`activateWithEvents()`, #2777). Nothing is billed from it.
+    return { kind: 'ok', productSetId: created.productSet.id };
+  }
+
+  // #4471 stage 5: the set keeps its other plans. The new version is the set without this one, and the
+  // first plan left is the version's first (its Membership Plan and end date are the version's own).
+  const first = others[0];
+  const { rows: setRows } = await tx.query<any>('SELECT starts_at FROM product_sets WHERE id = ?', [set.id]);
   const created = await createDraft(tx, {
-    gymId: input.gymId, ownerMemberId: set.owner_member_id, membershipPlanId: null,
-    startsAt: endsOn, actor: input.actor, purchase: false,
+    gymId: input.gymId, ownerMemberId: set.owner_member_id, membershipPlanId: first.membership_plan_id,
+    startsAt: dateOnly(setRows[0].starts_at), actor: input.actor, purchase: false,
   });
   if (created.kind === 'in_flight') return { kind: 'in_flight', productSetId: created.productSetId };
-  const out = await activateWithEvents(tx, { gymId: input.gymId, productSetId: created.productSet.id, today: todayUtc(), actor: input.actor.name });
+  const draftId = created.productSet.id;
+  await cloneConfiguration(tx, input.gymId, set.id, draftId);
+  await tx.query(
+    `DELETE j FROM product_set_plan_snapshots j JOIN plan_snapshots s ON s.id = j.plan_snapshot_id
+      WHERE j.product_set_id = ? AND s.gym_id = ? AND s.anchor_plan_snapshot_id = ?`,
+    [draftId, input.gymId, input.userMembershipId]);
+  await tx.query('UPDATE product_sets SET membership_plan_id = ?, ends_at = ? WHERE id = ?',
+    [first.membership_plan_id, first.ends_at, draftId]);
+  const out = await activateWithEvents(tx, {
+    gymId: input.gymId, productSetId: draftId, today: todayUtc(), actor: input.actor.name,
+    continuesAssignmentId: first.anchor,
+  });
   if (out.kind !== 'ok') return { kind: 'not_a_draft', status: out.kind };
-  // #2659 stage 3: the activation has just closed the plan (as `active_cancel_at_period_end` when it
-  // still runs to a paid day) and linked it — with any other plan the owner is cancelling — to the
-  // new Active set for entitlement only (`activateWithEvents()`, #2777). Nothing is billed from it.
-  return { kind: 'ok', productSetId: created.productSet.id };
+  // The plan left the set, so the projection (which continued the set's first plan) did not close it:
+  // it is closed here, as the projection closes a plan-less version's, and carried for entitlement only
+  // while it still runs to its last paid day.
+  const closedAs = await closeAssignment(tx, input.gymId, input.userMembershipId, endsOn, input.actor.name);
+  if (closedAs === CANCELS_AT_PERIOD_END_STATUS) await linkCancellingPlan(tx, input.gymId, draftId, input.userMembershipId);
+  await syncPlanSnapshot(tx, input.gymId, set.id);
+  await syncPlanSnapshot(tx, input.gymId, draftId);
+  return { kind: 'ok', productSetId: draftId };
 }
 
 /* ── Mutators for the edits that are not plain Draft writers ─────────────── */
