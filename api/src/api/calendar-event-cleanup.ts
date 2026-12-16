@@ -90,19 +90,19 @@ export async function runCalendarEventCleanup(
         id: number; gym_id: string; image_url: string | null; image_thumbnail_url: string | null;
       }>(SELECT_PURGE_BATCH_SQL, [purgeBefore]);
       if (events.length === 0) return { events, deleted: 0 };
-      const { rowCount } = await tx.query(purgeBatchSql(events.length), [purgeBefore, ...events.map((ev) => ev.id)]);
+      const { rowCount } = await tx.query(purgeBatchSql(events.length), [purgeBefore, ...events.map((e) => e.id)]);
       return { events, deleted: rowCount };
     });
     progress.deleted += purged.deleted;
 
     // After the commit: the rows are gone, so their own images can go too.
-    for (const ev of purged.events) {
-      if (!ev.image_url) continue;
+    for (const event of purged.events) {
+      if (!event.image_url) continue;
       try {
-        if (!folderPrefixes.has(ev.gym_id)) folderPrefixes.set(ev.gym_id, await gymStorageFolderPrefix(ev.gym_id));
-        await sweepPurgedEventImage(folderPrefixes.get(ev.gym_id) ?? null, ev.id, ev.image_url, ev.image_thumbnail_url);
+        if (!folderPrefixes.has(event.gym_id)) folderPrefixes.set(event.gym_id, await gymStorageFolderPrefix(event.gym_id));
+        await sweepPurgedEventImage(folderPrefixes.get(event.gym_id) ?? null, event.id, event.image_url, event.image_thumbnail_url);
       } catch (err) {
-        logger.warn({ err, eventId: ev.id }, 'calendar event cleanup: purged event image was not swept');
+        logger.warn({ err, eventId: event.id }, 'calendar event cleanup: purged event image was not swept');
       }
     }
     if (purged.events.length < EVENT_PURGE_BATCH_SIZE) break;
