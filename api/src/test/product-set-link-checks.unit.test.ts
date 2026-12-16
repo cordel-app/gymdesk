@@ -41,9 +41,10 @@ describe('a Product Set\'s link to an assignment is read from the plans it carri
     expect(src).not.toMatch(/AND user_membership_id IS NULL/);
   });
 
-  it('a plain Draft is one with no anchor', () => {
+  it('a plain Draft is one carrying no assignment on any of its plans (#4471 stage 8)', () => {
     const sql = editableDraftSql('ps');
-    expect(sql).toContain(`${productSetPrimaryAssignmentSql('ps')} IS NULL`);
+    expect(sql).toContain(productSetCarriesNoAssignmentSql('ps'));
+    expect(sql).not.toContain(productSetPrimaryAssignmentSql('ps'));
     expect(sql).not.toContain('user_membership_id');
   });
 

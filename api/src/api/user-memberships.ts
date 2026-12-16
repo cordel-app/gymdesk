@@ -14,7 +14,7 @@ import { redirectEditToProductSet, redirectRetireToProductSet } from './assignme
 import { lockEditableDraft } from './editable-draft';
 import { adoptDraftForEdit, createDraftSetForAssignment, createDraftSetFromActive, deleteLinkedDraftSet, writeDiscountOnVersion, writeDraftAssignmentDates } from './assignment-draft-set';
 import { ASSIGNMENT_CONFIG_JOIN, assignmentConfig, assignmentPlanSnapshotId, assignmentVersionId, withAssignmentConfig } from './assignment-config';
-import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL, ASSIGNMENT_HISTORY_ROWS_SQL, assignmentOfLegacyIdSql, GYM_ASSIGNMENT_ROWS_SQL, editedAssignmentSql, isCurrentAssignmentSnapshotSql, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
+import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL, ASSIGNMENT_HISTORY_ROWS_SQL, assignmentOfLegacyIdSql, GYM_ASSIGNMENT_ROWS_SQL, editedAssignmentSql, isCurrentAssignmentSnapshotSql, productSetCarriedAssignmentsSql } from '../domain/planAssignments';
 import { lockAssignmentRecord, writeAssignmentReplacement } from './plan-assignment-sync';
 import { loadAssignmentAssigneeOptions, parseSection as parseUnitSection, writeUnitAssignees } from './plan-unit-assignees';
 import { activeSetCarryingAssignment, pendingSetIdForAssignment, setLinksAssignment, linkInitialPaymentToSet, openInitialEventForAssignment, productSetIdForAssignment } from './product-set-bridge';
@@ -1732,9 +1732,16 @@ userMembershipsRouter.post('/:id/edit-draft', requireRole('admin'), async (req, 
         && await setLinksAssignment(tx, gymId, clone.id, Number(um.id)) ? clone.id : null;
       const { rows: owned } = adoptClone != null ? { rows: [] as any[] } : await tx.query<any>(
         // #2125 M6b-51d-3: the Draft assignment is read and locked on its anchor (the set's link).
+        // #4471 stage 8: any In Cart assignment the owner's Draft carries, not only its first plan's —
+        // a product cart a new plan was assigned into links the running plan first. The first one the
+        // Draft links is returned when it carries several.
         `SELECT ps.id, a.anchor_plan_snapshot_id AS um_id
-           FROM product_sets ps JOIN plan_snapshots a ON a.id = ${productSetPrimaryAssignmentSql('ps')} AND a.gym_id = ps.gym_id
+           FROM product_sets ps JOIN plan_snapshots a ON a.id IN ${productSetCarriedAssignmentsSql('ps')} AND a.gym_id = ps.gym_id
           WHERE ps.gym_id = ? AND ps.owner_member_id = ? AND ps.status = 'in_cart' AND a.assignment_status = 'in_cart'
+          ORDER BY (SELECT MIN(oj.id) FROM product_set_plan_snapshots oj
+                     JOIN plan_snapshots os ON os.id = oj.plan_snapshot_id
+                    WHERE oj.product_set_id = ps.id AND os.anchor_plan_snapshot_id = a.id)
+          LIMIT 1
           FOR UPDATE`,
         [gymId, active.owner_member_id]);
       if (owned[0]) return { kind: 'created' as const, id: Number(owned[0].um_id), reused: true };

@@ -1,5 +1,5 @@
 import type { Tx } from '../infra/db';
-import { productSetLegacyAssignmentIdSql, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
+import { productSetCarriesNoAssignmentSql, productSetLegacyAssignmentIdSql } from '../domain/planAssignments';
 import { setCartLiveSql } from '../domain/cartExpiry';
 import { planSnapshotInheritedSql } from './plan-snapshot-lines';
 
@@ -16,13 +16,18 @@ import { planSnapshotInheritedSql } from './plan-snapshot-lines';
  *    the previous version (`planSnapshotInheritedSql()`, the one "inherited" rule) — `⋮ → Edit` on a
  *    running plan, which is a clone of the Active version.
  *
- * A Draft that adds a **new** plan (Assign New Plan, `POST /user-memberships`, the bulk assign) is
- * a genuinely new configuration and is not reused, and a Pending Payment version is never a Draft:
- * both still answer `in_flight`, so one in-flight version per owner stays the rule.
+ * A Draft that adds a **new** plan (Assign New Plan, `POST /user-memberships`, the bulk assign, a plan
+ * assigned into a product cart) is a genuinely new configuration and is not reused, and a Pending
+ * Payment version is never a Draft: both still answer `in_flight`, so one in-flight version per owner
+ * stays the rule.
+ *
+ * #4471 stage 8: both kinds are read over **every** plan of the Draft, never its first one — "plain" is
+ * `productSetCarriesNoAssignmentSql()`, so a product cart that links the running plan first and carries
+ * a new plan after it is not plain.
  */
 export const editableDraftSql = (ps: string): string =>
   `(${setCartLiveSql(ps)}
-    AND (${productSetPrimaryAssignmentSql(ps)} IS NULL OR NOT EXISTS (
+    AND (${productSetCarriesNoAssignmentSql(ps)} OR NOT EXISTS (
       SELECT 1 FROM product_set_plan_snapshots ej_ JOIN plan_snapshots es_ ON es_.id = ej_.plan_snapshot_id
        WHERE ej_.product_set_id = ${ps}.id AND ej_.entitlement_only = 0
          AND NOT ${planSnapshotInheritedSql('es_', `${ps}.id`)})))`;
