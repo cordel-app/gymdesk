@@ -47,6 +47,8 @@ const CARD_FILES = [
   'AssignedPlanExpandedRow.tsx',
   'AssignedPlanConfiguration.tsx',
   'AssignedPlanPromotions.tsx',
+  // #4479 — Plan History, the card's last section.
+  'AssignedPlanHistory.tsx',
 ] as const;
 
 const sources = new Map(CARD_FILES.map((f) => [f, read(f)] as const));
@@ -91,6 +93,8 @@ describe('#924 stage 5: the section order is a declaration, not the JSX', () => 
       'section_merchandise',
       'section_fee_simulation',
       'section_billing_forecast',
+      // #4479 — the assignment's earlier versions, at the very bottom.
+      'section_plan_history',
     ]);
   });
 
