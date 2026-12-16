@@ -103,29 +103,26 @@ describe('families', () => {
       .rejects.toThrow();
   });
 
-  it('dissolving a family gives each member a family of their own (#2670)', async () => {
-    const a = await member(gymId, 'Dissolve A');
-    const b = await member(gymId, 'Dissolve B');
+  it('a family cannot be dissolved: there is no dissolve route and the family stays intact (#4486)', async () => {
+    const a = await member(gymId, 'Kept A');
+    const b = await member(gymId, 'Kept B');
     const created = await api(gymId).post(`/members/${a}/family`);
     await api(gymId).post(`/members/${a}/family/members`, { member_id: b });
     const del = await api(gymId).del(`/members/${a}/family`);
-    expect(del.status).toBe(204);
+    expect(del.status).toBe(404);
     for (const m of [a, b]) {
       const f = (await api(gymId).get(`/members/${m}/family`)).body.family;
-      expect(f.id).not.toBe(created.body.family.id);
-      expect(f.members.map((x: any) => [x.member_id, x.is_owner])).toEqual([[m, true]]);
+      expect(f.id).toBe(created.body.family.id);
+      expect(f.members.map((x: any) => x.member_id).sort()).toEqual([a, b].sort());
     }
   });
 
-  it('a member alone in their family can neither leave nor dissolve it (#2670)', async () => {
+  it('a member alone in their family cannot leave it (#2670)', async () => {
     const solo = await member(gymId, 'Solo Owner');
     const c = await api(gymId).post(`/members/${solo}/family`);
     const rm = await api(gymId).del(`/members/${solo}/family/members/${solo}`);
     expect(rm.status).toBe(409);
     expect(rm.body.code).toBe('family_required');
-    const dis = await api(gymId).del(`/members/${solo}/family`);
-    expect(dis.status).toBe(409);
-    expect(dis.body.code).toBe('family_required');
     const { rows } = await db.query('SELECT member_id FROM family_members WHERE family_id = ?', [c.body.family.id]);
     expect(rows.map((r: any) => r.member_id)).toEqual([solo]);
   });

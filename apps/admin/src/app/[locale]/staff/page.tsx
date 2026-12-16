@@ -48,7 +48,8 @@ import {
 } from './staffAccessActions';
 import { inlineActionsRowStyle, secondaryBtnSmall, secondaryBtnStyle, alertTextColor, inputControlColors } from '@/components/formChrome';
 import { MemberAvatar } from '@/components/MemberAvatar';
-import { MemberImageField } from '@/components/MemberImageField';
+import { MemberImageField, MemberImagePreview, memberImagePreviewSrc } from '@/components/MemberImageField';
+import { ProfessionalServiceImageModal } from '@/components/professionalServices/ProfessionalServiceImageModal';
 import { CardGrid, CardSquareImage } from '@/components/CardGrid';
 import { ExerciseViewToggle, useExerciseViewMode } from '@/components/exercises/ExerciseViewToggle';
 import { formatGymDateOnly, formatGymDateTime } from '@/lib/gymFormat';
@@ -336,6 +337,9 @@ export default function StaffPage() {
   const [clerkLoading, setClerkLoading] = useState(false);
 
   const [detailsMember, setDetailsMember] = useState<StaffMember | null>(null);
+  // #4487: the one profile-image modal, opened from the list thumbnail, the
+  // read-only view and the Edit view alike, always on the 1080 x 1080 master.
+  const [imagePreview, setImagePreview] = useState<StaffMember | null>(null);
   const [detailsCenters, setDetailsCenters] = useState<StaffCenterAssignment[]>([]);
   const [deleting, setDeleting] = useState<StaffMember | null>(null);
   const [deactivating, setDeactivating] = useState<StaffMember | null>(null);
@@ -968,33 +972,69 @@ export default function StaffPage() {
     );
   }
 
+  /** One read-only section of `STAFF_PROFILE_SECTIONS`, by its title key. */
+  function renderReadOnlySection(member: StaffMember, titleKey: string) {
+    const section = STAFF_PROFILE_SECTIONS.find((s) => s.titleKey === titleKey);
+    if (!section) return null;
+    return (
+      <div>
+        <p style={subsectionLabelStyle}>{t(section.titleKey as any)}</p>
+        <div style={section.layout === 'grid'
+          ? { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 16 }
+          : { display: 'flex', flexDirection: 'column', gap: 16 }}>
+          {section.fields.map((field) => (
+            <ReadRow
+              key={field.key}
+              label={t(field.labelKey as any)}
+              value={formatStaffField(member, field, (key) => t(key as any), gymFmt)}
+              multiline={field.format === 'multiline'}
+            />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  /**
+   * #4487: the read-only view carries what the Edit form carries, in its
+   * order — Personal, Contact, Profile, Employment, Media, Centers, Schedule,
+   * Notes, App access — with the profile image drawn as a value.
+   */
   function renderReadOnlyProfile(member: StaffMember) {
     return (
       <div style={{ borderTop: '1px solid #e8e8ed', padding: 20 }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 28 }}>
-          {STAFF_PROFILE_SECTIONS.map((section) => (
-            <div key={section.titleKey}>
-              <p style={subsectionLabelStyle}>{t(section.titleKey as any)}</p>
-              <div style={section.layout === 'grid'
-                ? { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 16 }
-                : { display: 'flex', flexDirection: 'column', gap: 16 }}>
-                {section.fields.map((field) => (
-                  <ReadRow
-                    key={field.key}
-                    label={t(field.labelKey as any)}
-                    value={formatStaffField(member, field, (key) => t(key as any), gymFmt)}
-                    multiline={field.format === 'multiline'}
-                  />
-                ))}
-              </div>
+          {renderReadOnlySection(member, 'subsection_personal')}
+          {renderReadOnlySection(member, 'subsection_contact')}
+
+          <div>
+            <p style={subsectionLabelStyle}>{t('subsection_profile')}</p>
+            <div style={{ color: '#555', fontSize: 14 }}>
+              <p style={{ margin: '0 0 8px 0' }}><strong>{t('label_profiles')}:</strong> {profilesLabel(member)}</p>
+              <p style={{ margin: 0, color: '#888', fontSize: 13 }}>{t('permissions_note')}</p>
             </div>
-          ))}
+          </div>
+
+          {renderReadOnlySection(member, 'section_employment')}
+
+          <div>
+            <p style={subsectionLabelStyle}>{t('section_media')}</p>
+            <MemberImagePreview
+              src={memberImagePreviewSrc(member.image_url, member.modified_at)}
+              emptyLabel={t('image_none')}
+              openLabel={t('image_open')}
+              onOpen={() => setImagePreview(member)}
+            />
+          </div>
 
           {renderReadOnlyCenters(member)}
+          {renderReadOnlySection(member, 'section_schedule')}
+          {renderReadOnlySection(member, 'section_notes')}
 
           <div>
             <p style={subsectionLabelStyle}>{t('section_clerk')}</p>
             {renderReadOnlyClerk(member)}
+            <p style={{ fontSize: 12, color: '#888', margin: '12px 0 0' }}>{t('access_note')}</p>
           </div>
         </div>
       </div>
@@ -1027,6 +1067,7 @@ export default function StaffPage() {
             disabled={!canWrite}
             disabledTitle={readOnlyTitle}
             label={(key) => t(key as any)}
+            onOpen={() => setImagePreview(editing)}
           />
         ) : (
           <p style={{ color: '#888', fontSize: 13, margin: 0 }}>{t('image_save_first')}</p>
@@ -1172,7 +1213,20 @@ export default function StaffPage() {
           onClick={() => { if (!isEditing) openExpand(member); }}
         >
           {/* Avatar */}
-          <div className={CELL_CLASS.avatar}>{avatar(member)}</div>
+          {/* #4487: a stored image opens the shared profile-image modal. */}
+          <div className={CELL_CLASS.avatar}>
+            {member.image_url ? (
+              <button
+                type="button"
+                aria-label={t('image_open')}
+                title={t('image_open')}
+                onClick={(e) => { e.stopPropagation(); setImagePreview(member); }}
+                style={{ border: 'none', background: 'none', padding: 0, cursor: 'zoom-in', borderRadius: '50%', lineHeight: 0 }}
+              >
+                {avatar(member)}
+              </button>
+            ) : avatar(member)}
+          </div>
 
           {/* Name */}
           <div className={CELL_CLASS.name} title={`${member.first_name} ${member.last_name}`} style={{ minWidth: 0 }}>
@@ -1378,6 +1432,19 @@ export default function StaffPage() {
 
       {/* Details modal */}
       {detailsMember && renderDetailsModal(detailsMember)}
+
+      {/* #4487: the profile image at full size (1080 x 1080), from every entry point. */}
+      <ProfessionalServiceImageModal
+        target={imagePreview ? {
+          name: `${imagePreview.first_name} ${imagePreview.last_name}`,
+          imageUrl: imagePreview.image_url,
+          description: null,
+          version: imagePreview.modified_at,
+        } : null}
+        onClose={() => setImagePreview(null)}
+        closeLabel={t('close')}
+        noImageLabel={t('image_none')}
+      />
 
       {/* Deactivate confirm */}
       <ConfirmDialog
