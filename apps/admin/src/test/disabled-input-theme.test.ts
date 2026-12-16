@@ -44,10 +44,12 @@ describe('#4377 disabled input theming', () => {
 
   it('the Product Sharing type stays a disabled themed select in Edit mode', () => {
     const src = readFileSync(join(__dirname, '../app/[locale]/financials/products/page.tsx'), 'utf8');
-    const i = src.indexOf("{t('sharing_type')}</label>\n              <select");
+    const label = src.indexOf("{t('sharing_type')}</label>");
+    expect(label).toBeGreaterThan(-1);
+    const i = src.indexOf('<select', label);
     expect(i).toBeGreaterThan(-1);
     const block = src.slice(i, i + 400);
     expect(block).toContain('style={formControlStyle}');
-    expect(block).toContain('disabled={sharingTypeLockedToFamily(form) || sharingTypeLockedToIndividual(form)}');
+    expect(block).toContain('disabled={sharingTypeLockedToIndividual(form)}');
   });
 });

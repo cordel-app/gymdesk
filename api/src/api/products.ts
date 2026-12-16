@@ -2,7 +2,7 @@ import { Request, Response, Router } from 'express';
 import { staffOnlyMandatoryConflictBody } from '../domain/promotionEnrollment';
 import { conflictsFromProductChange } from './promotion-enrollment-guard';
 import { resolveRequestActor } from '../domain/auditActor';
-import { decideProductSharingType, normalizeSharingTypeForOnePerMember } from '../domain/productSharingType';
+import { decideProductSharingType, normalizeProductSharingType } from '../domain/productSharingType';
 import { db } from '../infra/db';
 import { getTenantContext, requireRole } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
@@ -292,7 +292,7 @@ productsRouter.post('/:id/resync', requireRole('admin'), async (req, res, next) 
   const actor = resolveRequestActor(ctx);
   try {
     const { rows } = await db.query(
-      'SELECT id, name, description, image_url, base_product_id, sharing_type, one_per_member FROM products WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
+      'SELECT id, name, type, description, image_url, base_product_id, sharing_type, one_per_member FROM products WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
       [req.params.id, ctx.gymId],
     );
     if (rows.length === 0) return res.status(404).json({ error: 'Not found' });
@@ -324,9 +324,10 @@ productsRouter.post('/:id/resync', requireRole('admin'), async (req, res, next) 
       sets.push('one_per_member = ?'); params.push(base.one_per_member ? 1 : 0);
       changed.one_per_member = { previous: Boolean(prod.one_per_member), next: Boolean(base.one_per_member) };
     }
-    // #3689: a One per Member Product is Individual, whatever a legacy template holds.
+    // #3689: a One per Member Product is Individual, whatever a legacy template
+    // holds; #4493 stage 3: any other sessions Product is Family.
     const nextOnePerMember = base.one_per_member !== undefined ? base.one_per_member : prod.one_per_member;
-    const nextSharing = normalizeSharingTypeForOnePerMember(base.sharing_type, nextOnePerMember);
+    const nextSharing = normalizeProductSharingType(base.sharing_type, { onePerMember: nextOnePerMember, type: prod.type });
     if (nextSharing && nextSharing !== prod.sharing_type) {
       sets.push('sharing_type = ?'); params.push(nextSharing);
       changed.sharing_type = { previous: prod.sharing_type, next: nextSharing };
@@ -484,11 +485,11 @@ productsRouter.post('/', requireRole('admin'), async (req, res, next) => {
       const psErr = await validateProfessionalServiceIds(gymId, professional_service_ids);
       if (psErr) return res.status(400).json(psErr);
     }
-    // #2662: a Product linked to a Professional Service is always Family.
+    // #4493 stage 3: a sessions Product's sharing follows the Professional Service.
     const linkedOnCreate = type === SESSION_TYPE && Array.isArray(professional_service_ids)
       ? new Set(professional_service_ids).size : 0;
     const sharingDecision = decideProductSharingType({
-      requested: sharing_type, linkedServiceCount: linkedOnCreate, onePerMember: Boolean(one_per_member),
+      requested: sharing_type, type, linkedServiceCount: linkedOnCreate, onePerMember: Boolean(one_per_member),
     });
     if (!sharingDecision.ok) return res.status(400).json({ error: sharingDecision.error, code: sharingDecision.code });
 
@@ -610,8 +611,9 @@ productsRouter.post('/:id/duplicate', requireRole('admin'), async (req, res, nex
           // #1349: copied as it stands, like the flag above.
           orig.one_time_purchase,
           // #3689: a One per Member copy is Individual, unless the copy keeps a
-          // Professional Service link (Family) — then it is copied as it stands.
-          linkedServiceIds.length > 0 ? orig.sharing_type : normalizeSharingTypeForOnePerMember(orig.sharing_type, orig.one_per_member),
+          // Professional Service link — then it is copied as it stands; #4493
+          // stage 3: any other sessions copy is Family.
+          linkedServiceIds.length > 0 ? orig.sharing_type : normalizeProductSharingType(orig.sharing_type, { onePerMember: orig.one_per_member, type: orig.type }),
           orig.one_per_member,
           // #3743: copied as they stand, like Mandatory.
           orig.online_product,
@@ -812,8 +814,8 @@ productsRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
       professionalServiceIdsToPersist = professional_service_ids;
     } // else: type is/stays 'sessions' and the request didn't touch the field — leave existing links untouched.
 
-    // #2662: what the Product will be linked to after this write decides whether
-    // it must be Family; an untouched link set is read from the table.
+    // #3689: a One per Member Product cannot keep a link; an untouched link set
+    // is read from the table.
     let linkedAfterWrite: number;
     if (professionalServiceIdsToPersist !== undefined) {
       linkedAfterWrite = new Set(professionalServiceIdsToPersist).size;
@@ -827,7 +829,7 @@ productsRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
     // #3689: One per Member after this write (absent keeps the stored flag) forces Individual.
     const onePerMemberAfterWrite = onePerMemberProvided ? Boolean(one_per_member) : Boolean(existing[0].current_one_per_member);
     const sharingDecision = decideProductSharingType({
-      requested: sharing_type, linkedServiceCount: linkedAfterWrite, onePerMember: onePerMemberAfterWrite,
+      requested: sharing_type, type: effectiveType, linkedServiceCount: linkedAfterWrite, onePerMember: onePerMemberAfterWrite,
     });
     if (!sharingDecision.ok) return res.status(400).json({ error: sharingDecision.error, code: sharingDecision.code });
 

@@ -14,6 +14,7 @@ import {
 } from '@/components/listChrome';
 import { formHelpTextStyle } from '@/components/formChrome';
 import { billingFrequencyLabel } from '@/lib/billingFrequency';
+import { productSharingLabelKey } from '@/lib/productSharing';
 import type { ListSort } from '@/lib/listSort';
 import { SortableHeaderLabel, headerAriaSort, sortableHeaderBandStyle } from '@/components/SortableHeader';
 import { productColumnSortKey, type ProductList, type ProductSortKey } from './productListSort';
@@ -262,7 +263,7 @@ export function ProductListRow({
         {billingFrequencyLabel(item.billing_frequency as any, tFreq as any) ?? '—'}
       </div>
       <div className={CELL_CLASS.sharing_type} style={{ ...cellStyle, ...listMutedCellTextStyle }}>
-        {item.sharing_type ? t(item.sharing_type === 'shared' ? 'sharing_shared' : 'sharing_individual') : '—'}
+        {(() => { const key = productSharingLabelKey(item); return key ? t(key) : '—'; })()}
       </div>
       <div className={CELL_CLASS.online} style={badgeCellStyle}>
         {/* #4202: only an Online product carries the chip; any other (a Base Product, which has no flag, included) reads `—`. */}

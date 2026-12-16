@@ -322,13 +322,17 @@ export function toProductFormValues(item: ProductFormRow): ProductFormValues {
 export type ProductSharingType = 'individual' | 'shared';
 
 /**
- * #2662: a Product linked to a Professional Service is always Family (stored
- * `'shared'`). The API decides it (`decideProductSharingType()`); the form
- * only mirrors it so it never offers Individual the save would refuse.
+ * #4493 stage 3: a sessions Product has no sharing type of its own — how a
+ * family's attendance spends its units is the Sharing Type of the Professional
+ * Service each booking is made through. The API decides the stored value
+ * (`decideProductSharingType()`: Family, or Individual under One per Member);
+ * the form shows no Sharing Type select for such a Product.
  */
-export function sharingTypeLockedToFamily(form: Pick<ProductFormValues, 'type' | 'professionalServiceIds'>): boolean {
-  return form.type === 'sessions' && form.professionalServiceIds.length > 0;
+export function sharingTypeFollowsService(form: Pick<ProductFormValues, 'type' | 'one_per_member'>): boolean {
+  return form.type === 'sessions' && !form.one_per_member;
 }
+
+export { productSharingLabelKey } from '@/lib/productSharing';
 
 /**
  * #3689: a One per Member Product is always Individual. The API normalizes it
@@ -349,14 +353,15 @@ export function onePerMemberChange(enabled: boolean): { one_per_member: boolean;
 }
 
 /**
- * The sharing type the form shows and submits: Family while a Professional
- * Service link locks it, Individual while One per Member does (#3689).
+ * The sharing type the form shows and submits: Individual while One per Member
+ * locks it (#3689), Family for any other sessions Product (#4493 stage 3, the
+ * value the API stores), otherwise the form's own.
  */
 export function effectiveSharingType(
-  form: Pick<ProductFormValues, 'type' | 'professionalServiceIds' | 'sharing_type' | 'one_per_member'>,
+  form: Pick<ProductFormValues, 'type' | 'sharing_type' | 'one_per_member'>,
 ): ProductSharingType {
-  if (sharingTypeLockedToFamily(form)) return 'shared';
   if (sharingTypeLockedToIndividual(form)) return 'individual';
+  if (sharingTypeFollowsService(form)) return 'shared';
   return form.sharing_type;
 }
 
