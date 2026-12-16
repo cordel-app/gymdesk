@@ -356,6 +356,9 @@ function CalendarPageContent() {
       all_day:               allDay,
       description:           e.description ?? '',
       status:                e.status ?? 'scheduled',
+      intensity_level:       e.intensity_level ? String(e.intensity_level) : '',
+      // An ad-hoc event has no Activity to inherit a Waitlist from: NULL is `disabled`.
+      waitlist_mode:         e.waitlist_mode ?? 'disabled',
       tr:                    toMultilingualTexts(e.title, e.description, e.translations).tr,
     });
     setPanelOpen(true);
@@ -379,7 +382,9 @@ function CalendarPageContent() {
       location_type:         form.location_type,
       center_id:             form.center_id && form.location_type !== 'online' ? Number(form.center_id) : null,
       trainer_membership_id: form.trainer_membership_id ? Number(form.trainer_membership_id) : null,
-      event_type:            form.event_type,
+      // #4544: a standalone event must be given a type (the panel refuses to
+      // save without one); with an Activity an unchosen type is sent as before.
+      event_type:            form.event_type || 'public',
       capacity:              form.event_type === 'professional_services' ? null : (form.capacity ? Number(form.capacity) : null),
       eligible_professional_service_ids: form.event_type === 'professional_services'
         ? form.eligible_professional_service_ids.map(Number) : [],
@@ -390,6 +395,12 @@ function CalendarPageContent() {
       description:           form.description || null,
       status:                form.status,
       ...(form.tr ? { translations: toTranslationsPayload(form.tr) } : {}),
+      // #4544: a standalone event's own intensity and Waitlist; an Activity-based
+      // one keeps taking its Activity's, so neither is sent for it.
+      ...(!form.activity_type_id ? {
+        intensity_level: form.intensity_level ? Number(form.intensity_level) : null,
+        waitlist_mode:   form.waitlist_mode,
+      } : {}),
     };
     if (editingId) {
       // editingId is the raw numeric id from extendedProps (not prefixed)

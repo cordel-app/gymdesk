@@ -1697,8 +1697,11 @@ export default function ActivityTypesPage() {
     return (
       <div style={cardStyle}>
         <div style={{ padding: '14px 20px' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 120px 120px 90px', gap: 12, marginBottom: 10 }}>
-            <div>
+          {/* #4554: Name keeps a bounded width so Duration, Buffer Time and Total
+              Reserved Time sit right beside it on one line; the row wraps on a
+              narrow screen instead of clipping or scrolling sideways. */}
+          <div style={newRowLineStyle}>
+            <div style={newNameCellStyle}>
               <label style={inlineLabelStyle}>{t('label_name')} *</label>
               <MultilingualTextControl
                 id="activity-new-name"
@@ -1711,21 +1714,23 @@ export default function ActivityTypesPage() {
                 inputStyle={inlineInputStyle}
               />
             </div>
-            <div>
+            <div style={newNarrowCellStyle}>
               <label style={inlineLabelStyle}>{t('label_duration')} *</label>
               <input type="number" min="1" step="1" value={inlineNew.duration_minutes} onChange={(e) => setInlineNew({ ...inlineNew, duration_minutes: e.target.value })} style={inlineInputStyle} />
             </div>
-            <div>
+            <div style={newNarrowCellStyle}>
               <label style={inlineLabelStyle}>{t('label_buffer_time')}</label>
               <input type="number" min="0" step="1" value={inlineNew.buffer_minutes} onChange={(e) => setInlineNew({ ...inlineNew, buffer_minutes: e.target.value })} style={inlineInputStyle} />
             </div>
-            <div>
+            <div style={newNarrowCellStyle}>
               <span style={inlineLabelStyle}>{t('label_total_reserved_time')}</span>
               <div aria-live="polite" style={readOnlyValueStyle}>
                 {reservedText(totalReservedMinutes(inlineNew.duration_minutes, inlineNew.buffer_minutes))}
               </div>
             </div>
-            <div>
+          </div>
+          <div style={newRowLineStyle}>
+            <div style={newNarrowCellStyle}>
               <label style={inlineLabelStyle}>{t('label_capacity')} *</label>
               <input type="number" min="1" step="1" value={inlineNew.max_capacity} onChange={(e) => setInlineNew({ ...inlineNew, max_capacity: e.target.value })} style={inlineInputStyle} />
             </div>
@@ -2188,6 +2193,13 @@ const ruleRowButtonStyle: React.CSSProperties = {
 // never a fixed grey or `#fff` / `#ccc` box.
 const inlineLabelStyle: React.CSSProperties = formFieldLabelStyle;
 const inlineInputStyle: React.CSSProperties = formControlStyle;
+// #4554: the "+ New Activity" row's lines. Name is bounded (it used to take
+// every spare pixel as a `1fr` column, pushing the time fields to the far
+// right edge); the time cells (and Capacity, below) keep a fixed width and the line wraps when the
+// screen is too narrow for all of them.
+const newRowLineStyle: React.CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: 12, marginBottom: 10 };
+const newNameCellStyle: React.CSSProperties = { flex: '0 1 320px', minWidth: 200, maxWidth: '100%' };
+const newNarrowCellStyle: React.CSSProperties = { flex: '0 0 130px', minWidth: 0 };
 const inlineSelectStyle: React.CSSProperties = formControlStyle;
 
 /**
