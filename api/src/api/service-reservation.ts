@@ -67,7 +67,7 @@ export async function reserveForBooking(
   memberId: number,
   bookingId: number,
   eventId: number,
-  activityTypeId: number,
+  activityTypeId: number | null,
   chosenServiceId: number | null,
   actor: string | null,
 ): Promise<'reserved' | 'not_applicable' | 'no_available'> {

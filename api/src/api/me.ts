@@ -302,6 +302,18 @@ const activityText = (req: Request, column: 'name' | 'description', alias = 'at'
   localizedTranslationSql('activity', column, `${alias}.id`, getRequestLocale(req), `${alias}.${column}`);
 const eventDescription = (req: Request, alias = 'ce') =>
   localizedTranslationSql('calendar_event', 'description', `${alias}.id`, getRequestLocale(req), `${alias}.description`);
+/**
+ * #4496: the name a member is shown for an occurrence. An ad-hoc event (no
+ * Activity Type) is named by its own title, in the member's language; an
+ * Activity occurrence keeps its Activity's name, as before.
+ */
+const occurrenceName = (req: Request, ce = 'ce', at = 'at') =>
+  `(CASE WHEN ${ce}.activity_type_id IS NULL
+         THEN ${localizedTranslationSql('calendar_event', 'name', `${ce}.id`, getRequestLocale(req), `${ce}.title`)}
+         ELSE ${activityText(req, 'name', at)} END)`;
+/** #4496: an ad-hoc event's own description; an Activity occurrence keeps its Activity's. */
+const occurrenceDescription = (req: Request, ce = 'ce', at = 'at') =>
+  `(CASE WHEN ${ce}.activity_type_id IS NULL THEN ${eventDescription(req, ce)} ELSE ${activityText(req, 'description', at)} END)`;
 
 // Called once on first sign-in: links Clerk user to members row and creates gym_memberships entry.
 // Does NOT use tenantContext — the membership row doesn't exist yet.
@@ -937,13 +949,14 @@ meRouter.get('/bookings', requireRole('member'), requireFeatureEnabled('calendar
       `SELECT ceb.id, ceb.status, ceb.waitlist_position, ceb.booked_at AS booked_on, ceb.cancelled_at,
               ceb.calendar_event_id AS class_session_id, ceb.professional_service_id AS my_professional_service_id,
               ce.starts_at, ce.ends_at, ce.status AS session_status,
-              ${activityText(req, 'name')} AS class_name, ${activityText(req, 'description')} AS description,
+              ${occurrenceName(req)} AS class_name, ${occurrenceDescription(req)} AS description,
               ${secondsUntilStartSql('ce')} AS seconds_until_start,
               ${secondsSinceBookedSql('ceb')} AS seconds_since_booked,
               ${professionalServiceLinkedSql('ce')} AS professional_service
        FROM calendar_event_bookings ceb
        JOIN calendar_events ce ON ce.id = ceb.calendar_event_id
-       JOIN activity_types at ON at.id = ce.activity_type_id
+       -- #4496: a booking of an ad-hoc Professional Services event is listed too.
+       LEFT JOIN activity_types at ON at.id = ce.activity_type_id
        WHERE ${where.join(' AND ')}
        ORDER BY ce.starts_at ASC`,
       params,
@@ -1052,7 +1065,7 @@ meRouter.get('/schedule', requireRole('member'), requireFeatureEnabled('calendar
       `SELECT ce.id, ce.activity_type_id, ce.starts_at, ce.ends_at,
               ce.status AS event_status,
               ce.allows_shared_booking,
-              ${activityText(req, 'name')} AS class_type_name, ${activityText(req, 'description')} AS class_type_description,
+              ${occurrenceName(req)} AS class_type_name, ${occurrenceDescription(req)} AS class_type_description,
               -- #2471: the occurrence's own description wins over the Activity Type's.
               COALESCE(NULLIF(TRIM(${eventDescription(req)}), ''), ${activityText(req, 'description')}) AS event_description,
               -- #1637: the event's own image (#1382), else the Activity Type's.
@@ -1615,13 +1628,13 @@ meRouter.delete('/bookings/:id', requireRole('member'), requireFeatureEnabled('c
     const { rows } = await db.query(
       `SELECT ceb.id, ceb.status, ceb.booking_group_id, ceb.calendar_event_id AS class_session_id, ce.starts_at,
               ceb.professional_service_id, ps.booking_type,
-              at.name AS title,
+              COALESCE(at.name, ce.title) AS title,
               ${secondsUntilStartSql('ce')} AS seconds_until_start,
               ${secondsSinceBookedSql('ceb')} AS seconds_since_booked,
               ${professionalServiceLinkedSql('ce')} AS professional_service
        FROM calendar_event_bookings ceb
        JOIN calendar_events ce ON ce.id = ceb.calendar_event_id
-       JOIN activity_types at ON at.id = ce.activity_type_id
+       LEFT JOIN activity_types at ON at.id = ce.activity_type_id
        LEFT JOIN professional_services ps ON ps.id = ceb.professional_service_id
        WHERE ceb.id = ? AND ceb.gym_id = ? AND ceb.member_id = ?`,
       [req.params.id, gymId, memberId],
@@ -3372,11 +3385,11 @@ meRouter.get('/upcoming', requireRole('member'), requireFeatureEnabled('member_w
 
     const { rows: sessionRows } = await db.query(
       `SELECT ceb.id AS booking_id,
-              ce.id AS entity_id, ${activityText(req, 'name')} AS title, sp.name AS space_name,
+              ce.id AS entity_id, ${occurrenceName(req)} AS title, sp.name AS space_name,
               ${memberTrainerNameSql('tm')} AS trainer_name, ce.starts_at, ce.ends_at
        FROM calendar_event_bookings ceb
        JOIN calendar_events ce ON ce.id = ceb.calendar_event_id
-       JOIN activity_types at ON at.id = ce.activity_type_id
+       LEFT JOIN activity_types at ON at.id = ce.activity_type_id
        LEFT JOIN spaces sp ON sp.id = ce.space_id
        LEFT JOIN gym_memberships tm ON tm.id = ce.trainer_membership_id
        WHERE ${where.join(' AND ')}
@@ -3412,15 +3425,15 @@ meRouter.get('/activity-history', requireRole('member'), requireFeatureEnabled('
 
     const { rows: sessionRows } = await db.query(
       `SELECT ceb.id AS booking_id,
-              ce.id AS entity_id, ${activityText(req, 'name')} AS title,
+              ce.id AS entity_id, ${occurrenceName(req)} AS title,
               ce.starts_at, ce.ends_at, ceb.status AS booking_status,
               ceb.attendance_status, ceb.cancelled_at,
               -- #2326: the event's own image, else the Activity's (as upcoming bookings).
               COALESCE(NULLIF(TRIM(ce.image_url), ''), NULLIF(TRIM(at.image_url), '')) AS class_type_image_url,
-              ${activityText(req, 'description')} AS class_type_description
+              ${occurrenceDescription(req)} AS class_type_description
        FROM calendar_event_bookings ceb
        JOIN calendar_events ce ON ce.id = ceb.calendar_event_id
-       JOIN activity_types at ON at.id = ce.activity_type_id
+       LEFT JOIN activity_types at ON at.id = ce.activity_type_id
        WHERE ${where.join(' AND ')}
        ORDER BY ce.starts_at DESC`,
       params,
