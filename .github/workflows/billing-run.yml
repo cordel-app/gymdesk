@@ -211,6 +211,7 @@ jobs:
           fi
 
           echo "expired=$expired promotion(s) past their end date."
+          echo "reactivated=$(printf '%s' "$body" | jq -r '.reactivated // 0') expired promotion(s) whose end date is later than today."
 
       - name: POST /assignment-lifecycle/run
         # #2659 stage 2: a plan cancelled at its period end becomes `cancelled`
