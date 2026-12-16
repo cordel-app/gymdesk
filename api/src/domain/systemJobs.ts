@@ -53,6 +53,8 @@ export const SYSTEM_JOBS: readonly SystemJob[] = [
   { job: 'billing_window_maintenance', path: '/billing/maintain-window', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['23 5 * * *'], diagnostics: { amount: 'eur' } },
   // #3804: deletes members' alerts older than 30 days, daily.
   { job: 'alerts_retention_cleanup', path: '/alerts-retention/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['17 2 * * *'], diagnostics: { amount: null } },
+  // #4525: reads pending payment transactions back from MONEI, every 30 minutes.
+  { job: 'payment_transaction_reconcile', path: '/payment-transactions/reconcile', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['11,41 * * * *'], diagnostics: null },
   // #4498: stores ended events' execution status (completed / not_used) and deletes events
   // that ended more than two years ago, hourly. No Debug / Sandbox path yet.
   { job: 'calendar_event_cleanup', path: '/calendar-event-cleanup/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['41 * * * *'], diagnostics: null },

@@ -143,6 +143,7 @@ import { promotionLifecycleRouter } from './api/promotion-lifecycle';
 import { planAllowanceRenewalsRouter } from './api/plan-allowance-renewals';
 import { assignmentLifecycleRouter } from './api/assignment-lifecycle';
 import { alertsRetentionRouter } from './api/alerts-retention';
+import { paymentTransactionReconcileRouter } from './api/payment-transaction-reconcile';
 import { calendarEventCleanupRouter } from './api/calendar-event-cleanup';
 import { verifactuSubmissionRouter } from './api/verifactu-submission-job';
 import { bookingRemindersRouter } from './api/booking-reminders';
@@ -304,6 +305,7 @@ app.use('/plan-allowance-renewals', internalRunLimiter as any, planAllowanceRene
 // workflow (shares its secret).
 app.use('/assignment-lifecycle', internalRunLimiter as any, assignmentLifecycleRouter);
 app.use('/alerts-retention', internalRunLimiter as any, alertsRetentionRouter);
+app.use('/payment-transactions', internalRunLimiter as any, paymentTransactionReconcileRouter);
 // #4498: consolidates ended events' execution status and purges events older than two years.
 app.use('/calendar-event-cleanup', internalRunLimiter as any, calendarEventCleanupRouter);
 // #4528: the nightly submission of pending VERI*FACTU records to the AEAT.

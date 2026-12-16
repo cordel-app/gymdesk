@@ -1,0 +1,86 @@
+name: Reconcile Payment Transactions
+
+# #4525: every 30 minutes, asks MONEI for the current state of the payment
+# transactions (payments and refunds) still pending on our side and settles
+# them from its answer, through POST /payment-transactions/reconcile (the admin
+# relay forwards it). Idempotent in the API: a settled transaction leaves the
+# scope, so a retry settles nothing twice; the concurrency group below keeps two
+# runs of one environment from overlapping. Its history is the Cordel -> Jobs
+# tab's (job_run_log, job payment_transaction_reconcile).
+on:
+  schedule:
+    - cron: '11,41 * * * *'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: GitHub environment to run against
+        type: choice
+        options: [dev, pro]
+        default: dev
+
+concurrency:
+  group: payment-transaction-reconcile-${{ inputs.environment || 'dev' }}
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    name: Reconcile pending payment transactions with MONEI
+    runs-on: ubuntu-latest
+    # On its schedule the job runs once per environment; a manual run uses the one
+    # it was dispatched with. `fail-fast: false`: a failure in one environment must
+    # not cancel the other's run.
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: ${{ fromJSON(github.event_name == 'schedule' && '["dev","pro"]' || format('["{0}"]', inputs.environment || 'dev')) }}
+    environment: ${{ matrix.environment }}
+    env:
+      API_BASE_URL: ${{ vars.API_BASE_URL }}
+
+    steps:
+      - name: Check environment configuration
+        run: |
+          set -euo pipefail
+          if [ -z "${API_BASE_URL:-}" ]; then
+            echo "::error title=API_BASE_URL is not set::The GitHub environment this job runs in has no API_BASE_URL variable (the admin app's relay prefix, https://admin.<host>/api/internal). Add it under Settings -> Environments -> <this job's environment> -> Environment variables."
+            exit 1
+          fi
+          echo "Calling $API_BASE_URL"
+
+      - name: POST /payment-transactions/reconcile
+        env:
+          INTERNAL_JOBS_SECRET: ${{ secrets.INTERNAL_JOBS_SECRET }}
+        run: |
+          set -euo pipefail
+
+          rc=0
+          body="$(curl -sS --fail-with-body -X POST "$API_BASE_URL/payment-transactions/reconcile" \
+            -H "X-Internal-Secret: $INTERNAL_JOBS_SECRET" \
+            -H "Content-Type: application/json" \
+            --max-time 600)" || rc=$?
+
+          printf 'POST /payment-transactions/reconcile -> %s\n' "$body"
+
+          if [ "$rc" -ne 0 ]; then
+            echo "::error title=Payment transaction reconcile failed::POST /payment-transactions/reconcile failed (curl exit $rc). Nothing is lost by retrying: re-run this workflow."
+            exit 1
+          fi
+
+          processed="$(printf '%s' "$body" | jq -er '.metrics.processed | numbers' 2>/dev/null)" || {
+            echo "::error title=Payment transaction reconcile answered an unreadable body::POST /payment-transactions/reconcile returned 2xx without metrics.processed."
+            exit 1
+          }
+          updated="$(printf '%s' "$body" | jq -r '.metrics.updated // 0')"
+          skipped="$(printf '%s' "$body" | jq -r '.metrics.skipped // 0')"
+          failed="$(printf '%s' "$body" | jq -r '.metrics.failed // 0')"
+          {
+            echo "### Reconcile Payment Transactions"
+            echo ""
+            echo "| Processed | Updated | Skipped (still pending) | Failed |"
+            echo "|---|---|---|---|"
+            echo "| $processed | $updated | $skipped | $failed |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$failed" -gt 0 ]; then
+            echo "::warning title=Some payment transactions were not reconciled::$failed transaction(s) could not be read back from MONEI; the next run retries them."
+          fi
+          echo "Payment transaction reconcile completed: $processed processed, $updated updated."

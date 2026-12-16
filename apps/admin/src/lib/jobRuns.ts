@@ -18,6 +18,7 @@ export const JOB_RUN_JOBS = [
   'assignment_lifecycle',
   'billing_window_maintenance',
   'alerts_retention_cleanup',
+  'payment_transaction_reconcile',
   'calendar_event_cleanup',
   'verifactu_submission',
 ] as const;
