@@ -96,13 +96,13 @@ export async function runCalendarEventCleanup(
     progress.deleted += purged.deleted;
 
     // After the commit: the rows are gone, so their own images can go too.
-    for (const e of purged.events) {
-      if (!e.image_url) continue;
+    for (const event of purged.events) {
+      if (!event.image_url) continue;
       try {
-        if (!folderPrefixes.has(e.gym_id)) folderPrefixes.set(e.gym_id, await gymStorageFolderPrefix(e.gym_id));
-        await sweepPurgedEventImage(folderPrefixes.get(e.gym_id) ?? null, e.id, e.image_url, e.image_thumbnail_url);
+        if (!folderPrefixes.has(event.gym_id)) folderPrefixes.set(event.gym_id, await gymStorageFolderPrefix(event.gym_id));
+        await sweepPurgedEventImage(folderPrefixes.get(event.gym_id) ?? null, event.id, event.image_url, event.image_thumbnail_url);
       } catch (err) {
-        logger.warn({ err, eventId: e.id }, 'calendar event cleanup: purged event image was not swept');
+        logger.warn({ err, eventId: event.id }, 'calendar event cleanup: purged event image was not swept');
       }
     }
     if (purged.events.length < EVENT_PURGE_BATCH_SIZE) break;
