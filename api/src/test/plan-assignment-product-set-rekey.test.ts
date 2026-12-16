@@ -2,10 +2,10 @@
  * #2125 M6b-36 / #4471 stage 1 — a Product Set carries the assignment of every plan snapshot it links
  * (`setCarriesAssignmentRowSql()`): there is no stored link (`projects_assignment` was dropped by
  * migration 572) and no assignment is primary by a marker. The readers that still want one assignment
- * per set read the set's primary plan (`productSetFirstCarriedAssignmentSql()`) until #4471 stage 3.
+ * per set read the first assignment the set carries (`productSetFirstCarriedAssignmentSql()`, #4471 stage 13).
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { productSetFirstCarriedAssignmentSql, productSetOfLegacyAssignmentSql, , setCarriesAssignmentRowSql } from '../domain/planAssignments';
+import { productSetFirstCarriedAssignmentSql, productSetOfLegacyAssignmentSql, setCarriesAssignmentRowSql } from '../domain/planAssignments';
 import { db } from '../infra/db';
 import { cleanupTestGyms, createTestGym, createTestMembership, request, TEST_AUTH_HEADER } from './helpers';
 import { createDraft, addCoverage } from '../api/product-sets';
