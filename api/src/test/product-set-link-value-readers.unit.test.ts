@@ -96,4 +96,3 @@ describe('a Product Set link value is read through its anchor (#2125 M6b-42)', (
     expect(found).toEqual([]);
   });
 });
-});
