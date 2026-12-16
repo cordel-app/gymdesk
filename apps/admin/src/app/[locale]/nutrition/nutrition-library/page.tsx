@@ -25,7 +25,10 @@ import {
   emptyNutritionItemForm,
   toNutritionItemFormValues,
   trimmedDescriptionTranslations,
+  displayValue,
+  formatTimestamp,
 } from '@/components/nutritionLibrary/nutritionItemProfile';
+import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { primaryBtnStyle, primaryBtnSmall, readOnlyStyle } from '@/components/ui';
 import {
   nutritionCardStyle as cardStyle,
@@ -105,6 +108,8 @@ export default function NutritionLibraryPage() {
   // #3697: the clicked header's column, sorted by the API.
   const [sort, setSort] = useState<ListSort<NutritionLibrarySortKey>>(DEFAULT_NUTRITION_LIBRARY_SORT);
   const toggleSort = (key: string) => setSort((current) => nextSort(current, key as NutritionLibrarySortKey));
+  // #4490: Created At is shown in the gym's date and time format.
+  const gymFmt = useGymFormatSettings();
 
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
@@ -133,7 +138,6 @@ export default function NutritionLibraryPage() {
   // `⋮ → Details` — the read-only modal (#799 §9). It renders the list row it is
   // given, so nothing is fetched and nothing can disagree with the expanded card.
   const [detailItem, setDetailItem] = useState<LibraryItem | null>(null);
-  const [showDeleted, setShowDeleted] = useState(false);
   const [deleting, setDeleting] = useState<LibraryItem | null>(null);
 
   // Inline edit
@@ -170,7 +174,6 @@ export default function NutritionLibraryPage() {
       if (search) params.set('search', search);
       for (const c of categoryFilter) params.append('category_id', c);
       for (const q of qualityFilter) params.append('quality_id', q);
-      if (showDeleted) params.set('status', 'deleted');
       params.set('limit', 'all');
       appendListSortParams(params, sort);
       const [data, categoriesData, qualitiesData, localesData] = await Promise.all([
@@ -189,7 +192,7 @@ export default function NutritionLibraryPage() {
     } catch (err: any) {
       toast(err.message ?? t('nutrition_library.error_generic'));
     } finally { setLoading(false); }
-  }, [apiFetch, activeGymId, search, categoryFilter, qualityFilter, showDeleted, sort]);
+  }, [apiFetch, activeGymId, search, categoryFilter, qualityFilter, sort]);
 
   useEffect(() => { if (!gymLoading && foodsVisible) load(); }, [gymLoading, foodsVisible, load]);
 
@@ -438,6 +441,7 @@ export default function NutritionLibraryPage() {
       ) },
     {
       header: t('nutrition_library.label_categories'),
+      sortKey: 'categories',
       mobile: 'secondary',
       render: (item) => (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
@@ -447,6 +451,7 @@ export default function NutritionLibraryPage() {
     },
     {
       header: t('nutrition_library.nutritional_qualities_label'),
+      sortKey: 'qualities',
       mobile: 'secondary',
       render: (item) => item.qualities.length > 0 ? (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
@@ -454,7 +459,10 @@ export default function NutritionLibraryPage() {
         </div>
       ) : <span style={{ color: 'var(--gd-text-muted, #9ca3af)', fontSize: 13 }}>—</span>,
     },
-    { header: t('nutrition_library.col_status'), width: 100, mobile: 'keep', render: (item) => <StatusBadge status={item.status} label={item.status === 'deleted' ? t('nutrition_library.status_deleted') : t('nutrition_library.status_active')} /> },
+    { header: t('nutrition_library.col_status'), sortKey: 'status', width: 100, mobile: 'keep', render: (item) => <StatusBadge status={item.status} label={item.status === 'deleted' ? t('nutrition_library.status_deleted') : t('nutrition_library.status_active')} /> },
+    // #4490: who created the food and when, right after Status.
+    { header: t('nutrition_library.created_by'), sortKey: 'created_by', width: 140, mobile: 'secondary', render: (item) => displayValue(item.created_by) },
+    { header: t('nutrition_library.created_at'), sortKey: 'created_at', width: 160, mobile: 'secondary', render: (item) => formatTimestamp(item.created_at, gymFmt) },
     {
       header: '', width: 40, mobile: 'actions',
       render: (item) => {
@@ -534,10 +542,6 @@ export default function NutritionLibraryPage() {
           selected={qualityFilter}
           onChange={setQualityFilter}
         />
-        <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 14, cursor: 'pointer' }}>
-          <input type="checkbox" checked={showDeleted} onChange={(e) => setShowDeleted(e.target.checked)} />
-          {t('nutrition_library.show_deleted')}
-        </label>
         {activeFilterCount > 0 && (
           <button onClick={clearFilters} style={{ ...secondaryBtnStyle, padding: '8px 14px' }}>{t('nutrition_library.clear_filters')}</button>
         )}
@@ -554,6 +558,8 @@ export default function NutritionLibraryPage() {
         columns={columns}
         sort={sort}
         onSort={toggleSort}
+        // #4490: the header band sits on the page, off the rows' surface, as Promotions' does.
+        transparentHeader
         rows={items}
         rowKey={(item) => item.id}
         loading={loading}

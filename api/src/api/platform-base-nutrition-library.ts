@@ -44,7 +44,7 @@ import { getRequestLocale, SUPPORTED_LOCALES, BASE_LOCALE, TRANSLATABLE_LOCALES,
  * derived here from `deleted_at`).
  */
 import { parseListSort } from '../domain/listSort';
-import { NUTRITION_LIBRARY_SORT } from '../domain/nutritionLibrarySort';
+import { BASE_NUTRITION_LIBRARY_SORT } from '../domain/nutritionLibrarySort';
 
 export const platformNutritionLibraryRouter = Router();
 
@@ -107,7 +107,7 @@ platformNutritionLibraryRouter.get('/', requireSuperadmin, async (req, res, next
 
   const { clause: pagingSql, limit, offset } = pagingClause(req.query.limit, req.query.offset);
   // #3697: the clicked header's column, through the one list-sort parser.
-  const sort = parseListSort(req.query, NUTRITION_LIBRARY_SORT);
+  const sort = parseListSort(req.query, BASE_NUTRITION_LIBRARY_SORT);
 
   try {
     const { rows: countRows } = await db.query<{ total: number }>(
