@@ -121,3 +121,36 @@ export function reconciledLifecycleStatusSql(statusExpr: string, endsAtExpr: str
 export function reconciledLifecycleStatusParams<S, E>(status: S, endsAt: E): [S, E, E, S] {
   return [status, endsAt, endsAt, status];
 }
+
+/**
+ * #4526: the statuses the scheduled Promotion Lifecycle job evaluates — its unit of work is one
+ * Promotion in one of these. They are the date-driven pair: `active` (which the job may expire)
+ * and `expired` (which it may reactivate). `inactive` is a staff decision and `deleted` is the
+ * Recycle Bin's, so neither is read, written or counted by the job.
+ */
+export const LIFECYCLE_JOB_STATUSES: readonly PromotionLifecycleStatus[] = DATE_DRIVEN_STATUSES;
+
+/**
+ * #4526: the `WHERE` clause naming every Promotion the job moves back from `expired` to
+ * `active`: one whose current End Date is **later than today** (`UTC_DATE()`, the same clock as
+ * `promotionEndedSql()`). The issue is explicit that an End Date of today or in the past is not
+ * reactivated by this rule, so the comparison is strict — even though a Promotion is still
+ * applicable on its End Date (#4155), the save path (`reconciledLifecycleStatusSql()`) is what
+ * decides that day, not the job. Matching only `expired` is what makes the rule idempotent: once
+ * reactivated, the row is `active` and the clause no longer selects it.
+ */
+export function promotionReactivationWhereSql(alias: string): string {
+  return `${alias}.lifecycle_status = 'expired'
+      AND ${alias}.ends_at IS NOT NULL
+      AND DATE(${alias}.ends_at) > UTC_DATE()`;
+}
+
+/** What the job did, or would do, to one in-scope Promotion. Each maps to exactly one counter. */
+export type PromotionLifecycleAction = 'expire' | 'reactivate' | 'none';
+
+/** The action for one evaluated row, from the two SQL flags the job selects (`expires`, `reactivates`). */
+export function promotionLifecycleAction(row: { expires: unknown; reactivates: unknown }): PromotionLifecycleAction {
+  if (Number(row.expires) === 1) return 'expire';
+  if (Number(row.reactivates) === 1) return 'reactivate';
+  return 'none';
+}
