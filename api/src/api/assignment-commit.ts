@@ -8,7 +8,7 @@ import { importAssignmentAsProductSet } from './product-set-bridge';
 import { mergeActiveVersionIntoDraft } from './plan-snapshot-add';
 import { ASSIGNMENT_BENEFICIARIES } from '../domain/assignmentBeneficiaries';
 import { assignmentReplacementOf, lockAssignmentRecord, lockAssignmentsCovering, writeAssignmentPurchasedAt, writeAssignmentReplacement } from './plan-assignment-sync';
-import { assignmentOfLegacyIdSql, productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
+import { assignmentOfLegacyIdSql, editedAssignmentSql, productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
 import { writeAssignmentLifecycle } from './assignment-lifecycle-writer';
 
 /**
@@ -78,10 +78,19 @@ async function lockAssignment(tx: Tx, gymId: string, id: number | string) {
   // #2125 M6b-35: the replacement (whether and which plan) is the assignment's plan snapshot's,
   // read after the anchor is locked so it is the one this transaction's writers left.
   const replacement = await assignmentReplacementOf(tx, gymId, Number(row.id));
+  // #4471 stage 3: an `⋮ → Edit` Draft replaces the assignment it is a copy of, and only that one: the
+  // other plans of the edited Product Set are live plans of the same owner, but this Draft carries them
+  // unchanged, so a Replace must not supersede them. Read off the Draft's lineage (`editedAssignmentSql()`).
+  let replaces = replacement.replacesUserMembershipId;
+  if (replaces == null) {
+    const { rows: edited } = await tx.query<{ id: number | null }>(
+      `SELECT ${editedAssignmentSql('?', '?')} AS id`, [Number(row.id), gymId]);
+    replaces = edited[0]?.id != null ? Number(edited[0].id) : null;
+  }
   return {
     ...row,
     replace_on_activation: replacement.replaceOnActivation ? 1 : 0,
-    replaces_user_membership_id: replacement.replacesUserMembershipId,
+    replaces_user_membership_id: replaces,
   };
 }
 

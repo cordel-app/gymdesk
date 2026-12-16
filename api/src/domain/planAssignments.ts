@@ -235,8 +235,9 @@ export const productSetPrimaryAssignmentSql = (alias = 'ps'): string =>
  *     own anchor, and those writers target that assignment's own snapshot in the set
  *     (`planSnapshotOfAssignment()`);
  *   - any other set is found through its primary plan (`productSetPrimaryAssignmentSql()`): the callers
- *     still edit, cancel or reactivate the whole Active set they find, which #4471 stage 3 makes per
- *     assignment.
+ *     still cancel or retire the whole Active set they find (#4471 stage 4). The edit paths, which act
+ *     on one assignment of the set, find it through any plan (`productSetCarryingAssignmentSql()`,
+ *     stage 3).
  */
 export const productSetOfLegacyAssignmentSql = (legacyIdExpr: string, alias = 'ps'): string =>
   `EXISTS (SELECT 1 FROM product_set_plan_snapshots pca_j
@@ -246,6 +247,30 @@ export const productSetOfLegacyAssignmentSql = (legacyIdExpr: string, alias = 'p
               AND (${alias}.status IN ('in_cart', 'pending_payment')
                    OR pca_j.id = (SELECT MIN(pcp_j.id) FROM product_set_plan_snapshots pcp_j
                                    WHERE pcp_j.product_set_id = ${alias}.id AND pcp_j.entitlement_only = 0)))`;
+
+/**
+ * #4471 stage 3 — predicate: the Product Set `alias` carries the assignment `legacyIdExpr` names on
+ * *any* of its plans (`setCarriesAssignmentRowSql()`), whatever the set's status. For the per-assignment
+ * edit paths (`⋮ → Edit`, an Active-set edit through the bridge), which act on that one assignment of the
+ * set they find and leave the set's other plans linked as they are. `legacyIdExpr` is a column or a `?`.
+ */
+export const productSetCarryingAssignmentSql = (legacyIdExpr: string, alias = 'ps'): string =>
+  `EXISTS (SELECT 1 FROM product_set_plan_snapshots pcy_j
+             JOIN plan_snapshots pcy_s ON pcy_s.id = pcy_j.plan_snapshot_id
+            WHERE pcy_j.product_set_id = ${alias}.id AND pcy_s.anchor_plan_snapshot_id = ${legacyIdExpr}
+              AND ${setCarriesAssignmentRowSql('pcy_j', alias)})`;
+
+/**
+ * #4401 / #4471 stage 3 — the running assignment the assignment whose anchor snapshot is `anchorExpr`
+ * edits: an `⋮ → Edit` Draft owns a copy of the edited assignment's snapshot and is anchored on it, so
+ * the copy's `copied_from_plan_snapshot_id` names a snapshot of the edited assignment. NULL for an
+ * assignment frozen fresh (no lineage). Derived on read; nothing is stored. `gymExpr` scopes the read.
+ */
+export const editedAssignmentSql = (anchorExpr: string, gymExpr: string): string =>
+  `(SELECT ed_src.anchor_plan_snapshot_id
+      FROM plan_snapshots ed_anc JOIN plan_snapshots ed_src ON ed_src.id = ed_anc.copied_from_plan_snapshot_id
+     WHERE ed_anc.id = ${anchorExpr} AND ed_anc.gym_id = ${gymExpr} AND ed_src.gym_id = ed_anc.gym_id
+       AND ed_src.anchor_plan_snapshot_id IS NOT NULL AND ed_src.anchor_plan_snapshot_id <> ed_anc.id)`;
 
 /**
  * #2125 M6b-42 — the assignment id of the Product Set `alias`'s primary plan; since #4471 stage 1

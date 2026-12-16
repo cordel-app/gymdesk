@@ -8,7 +8,7 @@ import { addPlanSnapshotToProductSet } from './product-set-configuration';
 import { syncDraftAssignment } from './product-set-projection';
 import { addStaffPlanToDraft, isRefusal, lockDraft, removeStaffPlanFromDraft, syncMandatoryQuantities } from './product-set-draft';
 import { cloneConfiguration } from './product-set-bridge';
-import { ownAssignmentPlanSnapshot, ownAssignmentSnapshot, ownPrimaryPlanSnapshot, discardDraftSet } from './plan-snapshot-ownership';
+import { ownAssignmentPlanSnapshot, ownAssignmentSnapshot, ownPlanSnapshot, discardDraftSet } from './plan-snapshot-ownership';
 import { planSnapshotOfAssignment, primaryPlanSnapshotId, primaryPlanSnapshotSql } from './plan-snapshot-lines';
 import { linkCancellingPlans } from './entitlement-plan-links';
 import { productSetOfLegacyAssignmentSql, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
@@ -366,23 +366,43 @@ export async function createDraftSetFromActive(tx: Tx, input: {
   }
   await tx.query('UPDATE product_sets SET ends_at = ? WHERE id = ? AND gym_id = ?', [input.endsAt, setId, input.gymId]);
   await cloneConfiguration(tx, input.gymId, input.activeSetId, setId);
-  // #2125 M4b-3: the clone links the running plan's snapshot, which is the running assignment's
-  // contract; this Draft is a **new** assignment (its own assignment id, which replaces the
-  // running one when it commits), so its plan is a proposed change by construction and is copied
-  // now — the sync below then names the Draft assignment on the copy. Any other plan stays shared.
-  await ownPrimaryPlanSnapshot(tx, input.gymId, setId);
-  // #2125 N1: the owned copy opens the Draft assignment (its id is the copy's) before the sync.
-  const assignmentId = await openAssignmentOnSet(tx, input.gymId, setId);
-  await syncDraftAssignment(tx, input.gymId, setId);
+  const assignmentId = await openEditedAssignmentCopy(tx, input.gymId, setId, input.editedUserMembershipId);
   return { setId, assignmentId };
+}
+
+/**
+ * #2125 M4b-3 / #4471 stage 3 — the clone links the running plans' snapshots, each its running
+ * assignment's contract; the Draft is a **new** assignment of the one plan being edited (its own
+ * assignment id, which replaces the edited one when it commits), so that plan — and only that one — is
+ * a proposed change by construction and is copied now (`ownPlanSnapshot()`), and the Draft
+ * assignment is opened on the copy (#2125 N1: its id is the copy's). Every other plan of the set stays
+ * linked unchanged and keeps its own assignment, whichever plan of the set it is.
+ */
+async function openEditedAssignmentCopy(
+  tx: Tx, gymId: string, setId: number, editedUserMembershipId: number,
+): Promise<number> {
+  // Strictly the edited assignment's own snapshot in the set (`planSnapshotOfAssignment()` would fall
+  // back to the set's first plan, which is exactly the other plan this must leave alone).
+  const { rows: linked } = await tx.query<{ id: number }>(
+    `SELECT s.id FROM product_set_plan_snapshots psj JOIN plan_snapshots s ON s.id = psj.plan_snapshot_id
+      WHERE s.gym_id = ? AND psj.product_set_id = ? AND s.anchor_plan_snapshot_id = ? AND psj.entitlement_only = 0
+      ORDER BY psj.id LIMIT 1`, [gymId, setId, editedUserMembershipId]);
+  const copy = linked[0] ? await ownPlanSnapshot(tx, gymId, setId, Number(linked[0].id)) : null;
+  if (copy == null) {
+    throw Object.assign(new Error('The edited plan is not one of this Product Set\'s plans'), { status: 409, code: 'not_projected' });
+  }
+  const assignmentId = await openAssignmentOnSet(tx, gymId, setId, copy);
+  await syncDraftAssignment(tx, gymId, setId);
+  return assignmentId;
 }
 
 /**
  * #2858 — `⋮ → Edit` on a running plan while the owner already holds a plain Draft (the
  * recurring-products Draft, a clone of the same Active version): that Draft **is** the edit, so it
  * is linked to the new Draft assignment instead of a second version being created. Its products,
- * quantities and Promotions stay exactly as they were, and its id does not change. The primary plan
- * is owned and re-derived exactly as `createDraftSetFromActive()` does for a fresh clone.
+ * quantities and Promotions stay exactly as they were, and its id does not change. The edited plan
+ * is owned and re-derived exactly as `createDraftSetFromActive()` does for a fresh clone. #4471 stage 3:
+ * so is a Draft that already edits another plan of the same Active set — one Draft, several edited plans.
  */
 export async function adoptDraftForEdit(tx: Tx, input: {
   gymId: string; draftSetId: number;
@@ -395,9 +415,8 @@ export async function adoptDraftForEdit(tx: Tx, input: {
       WHERE ps.id = ? AND ps.gym_id = ? AND ps.status = 'in_cart' AND ${productSetPrimaryAssignmentSql('ps')} IS NULL`,
     [input.draftSetId, input.gymId]);
   if (plain[0]) await refreshSetCart(tx, input.gymId, input.draftSetId);
-  await ownPrimaryPlanSnapshot(tx, input.gymId, input.draftSetId);
-  // #2125 N1: the owned copy opens the Draft assignment; its id is the copy's.
-  const assignmentId = await openAssignmentOnSet(tx, input.gymId, input.draftSetId);
-  await syncDraftAssignment(tx, input.gymId, input.draftSetId);
+  // #4471 stage 3: the edited plan's snapshot is the one copied, which may be any plan of the Draft —
+  // a Draft already editing another plan of the same Active set takes this edit too.
+  const assignmentId = await openEditedAssignmentCopy(tx, input.gymId, input.draftSetId, input.editedUserMembershipId);
   return { setId: input.draftSetId, assignmentId };
 }
