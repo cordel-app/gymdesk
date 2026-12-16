@@ -1,10 +1,10 @@
 // #1325 PR 3d — a Billing Event's assignment is its ProductSet chain's, and
 // `domain/billingEventOwnership.ts` is the one place that is spelled.
 import { describe, expect, it } from 'vitest';
-import { productSetCarryingAssignmentSql, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
+import { productSetCarriedAssignmentsSql, productSetCarryingAssignmentSql, setCarriesAssignmentRowSql } from '../domain/planAssignments';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { eventAssignmentSql, eventsOfAssignmentParams, eventsOfAssignmentSql } from '../domain/billingEventOwnership';
+import { eventAssignmentSql, eventCarriedAssignmentsSql, eventsOfAssignmentParams, eventsOfAssignmentSql } from '../domain/billingEventOwnership';
 
 function sources(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
@@ -19,12 +19,22 @@ describe('billingEventOwnership', () => {
   it('reads an event\'s assignment through the owner\'s latest linked Product Set (#2125 M5d-2)', () => {
     const sql = eventAssignmentSql('x');
     expect(sql).toContain('x.product_set_id');
-    expect(sql).toContain('p2.owner_member_id = p1.owner_member_id');
+    expect(sql).toContain('eas_p2.owner_member_id = eas_p1.owner_member_id');
     expect(sql).not.toContain('root_product_set_id');
-    expect(sql).toContain(`${productSetPrimaryAssignmentSql('p2')} IS NOT NULL`);
-    expect(sql).toContain('anc.anchor_plan_snapshot_id');
+    expect(sql).toContain(`EXISTS ${productSetCarriedAssignmentsSql('eas_p2')}`);
     expect(sql).not.toContain('user_membership_id IS NOT NULL');
-    expect(sql).toMatch(/ORDER BY p2\.id DESC\s+LIMIT 1/);
+    expect(sql).toMatch(/ORDER BY eas_p2\.id DESC LIMIT 1/);
+  });
+
+  it('names no plan of a set carrying several as the event\'s own (#4471 stage 6)', () => {
+    const sql = eventAssignmentSql('x');
+    // One assignment when the set carries exactly one; NULL otherwise — never its first plan.
+    expect(sql).toMatch(/CASE WHEN COUNT\(DISTINCT eas_s\.anchor_plan_snapshot_id\) = 1/);
+    expect(sql).toContain(setCarriesAssignmentRowSql('eas_j', 'eas_p'));
+    expect(sql).not.toMatch(/MIN\([a-z_]+\.id\)/);
+    const all = eventCarriedAssignmentsSql('x');
+    expect(all).toContain('x.product_set_id');
+    expect(all).toContain(setCarriesAssignmentRowSql('eca_j', 'eca_p'));
   });
 
   it('binds gym, gym, assignment for the events-of-assignment predicate', () => {

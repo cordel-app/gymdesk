@@ -14,6 +14,7 @@ import type { WebhookPayload } from '../payments/types';
 import { PENDING_PAYMENT_STATUS, commitAssignment } from './assignment-commit';
 import { activeProductSetIdForMember, productSetIdForAssignment } from './product-set-bridge';
 import { activateWithEvents } from './product-set-configuration';
+import { productSetCarriedAssignmentsSql } from '../domain/planAssignments';
 import { closeAsPaid } from './billing-event-pay-now';
 import { cancelProductPurchase, completeProductPurchase } from './me-products';
 import { billingAuditState, recordBillingEventCreatedAudit, recordPaymentOutcomeAudit } from './billing-event-audit';
@@ -133,6 +134,30 @@ async function isEventCancelled(tx: Tx, gymId: string, billingEventId: number | 
     'SELECT (cancelled_at IS NOT NULL) AS cancelled FROM billing_events WHERE id = ? AND gym_id = ?',
     [billingEventId, gymId]);
   return Number(rows[0]?.cancelled ?? 0) === 1;
+}
+
+/**
+ * #4471 stage 6 — the assignments a completed payment request pays for: the one it names
+ * (`payment_requests.anchor_plan_snapshot_id`), or, when it names none and was raised on a Billing
+ * Event, every plan the event's own Product Set carries (`productSetCarriedAssignmentsSql()`) — an
+ * event of a set carrying several plans is the whole set's, with no plan of it standing for the rest.
+ * Ordered by assignment id so two settlements lock the plans in the same order.
+ */
+async function assignmentsPaidBy(
+  tx: Tx, pr: { gym_id: string; user_membership_id: number | null; billing_event_id: number | null },
+): Promise<number[]> {
+  if (pr.user_membership_id != null) return [Number(pr.user_membership_id)];
+  if (pr.billing_event_id == null) return [];
+  const { rows } = await tx.query<{ id: number }>(
+    `SELECT DISTINCT pa.anchor_plan_snapshot_id AS id
+       FROM billing_events be JOIN product_sets ps ON ps.id = be.product_set_id AND ps.gym_id = be.gym_id
+       JOIN plan_snapshots pa ON pa.gym_id = be.gym_id AND pa.id = pa.anchor_plan_snapshot_id
+        AND pa.anchor_plan_snapshot_id IN ${productSetCarriedAssignmentsSql('ps')}
+      WHERE be.id = ? AND be.gym_id = ?
+      ORDER BY id`,
+    [pr.billing_event_id, pr.gym_id],
+  );
+  return rows.map((r) => Number(r.id));
 }
 
 export async function settlePaymentRequest(
@@ -340,15 +365,18 @@ async function settleInTransaction(
       // with the replacement confirmed at Save & Pay taken as given (a paid-up
       // member must not be left planless). A row in any other status is
       // untouched, so a renewal paid through a checkout link changes nothing.
-      if (pr.user_membership_id != null) {
+      // #4471 stage 6: a request raised on the Billing Event of a set carrying
+      // several plans names none of them (`eventAssignmentSql()`), so each plan
+      // that set carries is committed on its own.
+      for (const userMembershipId of await assignmentsPaidBy(tx, pr)) {
         const committed = await commitAssignment(tx, {
-          gymId: pr.gym_id, userMembershipId: pr.user_membership_id,
+          gymId: pr.gym_id, userMembershipId,
           fromStatuses: [PENDING_PAYMENT_STATUS], resolution: null,
           source: 'provider', actorUserId: null, actor: SYSTEM_ACTOR,
         });
         if (committed.kind !== 'committed' && committed.kind !== 'not_committable') {
           log.error(
-            { ...ctx, userMembershipId: pr.user_membership_id, outcome: committed },
+            { ...ctx, userMembershipId, outcome: committed },
             'Payment settlement: a paid membership pending payment could not be activated',
           );
         }
