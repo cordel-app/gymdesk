@@ -494,7 +494,8 @@ export function EventDetailsPanel({
 
         <div style={{ marginTop: 12 }}><FormLabel>{t('event_status')}</FormLabel></div>
         <select value={form.status} onChange={(e) => field('status', e.target.value)} style={selectStyle} disabled={!canWrite || busy}>
-          {STATUSES.map((s) => <option key={s} value={s}>{t(`status_${s}`)}</option>)}
+          {/* #4498: `not_used` is the cleanup job's verdict — shown when stored, never offered. */}
+          {(form.status === 'not_used' ? [...STATUSES, 'not_used' as const] : STATUSES).map((s) => <option key={s} value={s}>{t(`status_${s}`)}</option>)}
         </select>
 
         <div style={{ marginTop: 12 }}><FormLabel>{t('event_color')}</FormLabel></div>

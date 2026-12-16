@@ -1,0 +1,83 @@
+name: Calendar Event Cleanup
+
+# #4498: stores the execution status of every ended calendar event that is still
+# Scheduled (Completed with a booked / pre-booked booking, Not used without) and
+# then hard-deletes every event that ended more than two years ago, through
+# POST /calendar-event-cleanup/run (the admin relay forwards it). Batched and
+# idempotent in the API, so it is safe to retry; the concurrency group below keeps
+# two runs of one environment from overlapping. Its history is the Cordel -> Jobs
+# tab's (job_run_log, job calendar_event_cleanup).
+on:
+  schedule:
+    - cron: '41 * * * *'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: GitHub environment to run against
+        type: choice
+        options: [dev, pro]
+        default: dev
+
+concurrency:
+  group: calendar-event-cleanup-${{ inputs.environment || 'dev' }}
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    name: Consolidate event statuses and delete events older than two years
+    runs-on: ubuntu-latest
+    # On its schedule the job runs once per environment; a manual run uses the one
+    # it was dispatched with. `fail-fast: false`: a failure in one environment must
+    # not cancel the other's run.
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: ${{ fromJSON(github.event_name == 'schedule' && '["dev","pro"]' || format('["{0}"]', inputs.environment || 'dev')) }}
+    environment: ${{ matrix.environment }}
+    env:
+      API_BASE_URL: ${{ vars.API_BASE_URL }}
+
+    steps:
+      - name: Check environment configuration
+        run: |
+          set -euo pipefail
+          if [ -z "${API_BASE_URL:-}" ]; then
+            echo "::error title=API_BASE_URL is not set::The GitHub environment this job runs in has no API_BASE_URL variable (the admin app's relay prefix, https://admin.<host>/api/internal). Add it under Settings -> Environments -> <this job's environment> -> Environment variables."
+            exit 1
+          fi
+          echo "Calling $API_BASE_URL"
+
+      - name: POST /calendar-event-cleanup/run
+        env:
+          INTERNAL_JOBS_SECRET: ${{ secrets.INTERNAL_JOBS_SECRET }}
+        run: |
+          set -euo pipefail
+
+          rc=0
+          body="$(curl -sS --fail-with-body -X POST "$API_BASE_URL/calendar-event-cleanup/run" \
+            -H "X-Internal-Secret: $INTERNAL_JOBS_SECRET" \
+            -H "Content-Type: application/json" \
+            --max-time 300)" || rc=$?
+
+          printf 'POST /calendar-event-cleanup/run -> %s\n' "$body"
+
+          if [ "$rc" -ne 0 ]; then
+            echo "::error title=Calendar event cleanup failed::POST /calendar-event-cleanup/run failed (curl exit $rc). Nothing is lost by retrying: re-run this workflow."
+            exit 1
+          fi
+
+          deleted="$(printf '%s' "$body" | jq -er '.deleted | numbers' 2>/dev/null)" || {
+            echo "::error title=Calendar event cleanup answered an unreadable body::POST /calendar-event-cleanup/run returned 2xx without the deleted counter."
+            exit 1
+          }
+          completed="$(printf '%s' "$body" | jq -r '.marked_completed // 0')"
+          not_used="$(printf '%s' "$body" | jq -r '.marked_not_used // 0')"
+          purge_before="$(printf '%s' "$body" | jq -r '.purge_before // "unknown"')"
+          {
+            echo "### Calendar event cleanup"
+            echo ""
+            echo "| Marked completed | Marked not used | Deleted (ended before $purge_before UTC) |"
+            echo "|---|---|---|"
+            echo "| $completed | $not_used | $deleted |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Calendar event cleanup completed: $completed completed, $not_used not used, $deleted deleted."

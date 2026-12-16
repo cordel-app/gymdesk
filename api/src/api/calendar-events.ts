@@ -62,7 +62,8 @@ import { parseWaitlistModeInput, waitlistModeClosesQueue, type WaitlistMode } fr
 
 // ─── Shared helpers ──────────────────────────────────────────────────────────
 
-const SESSION_STATUSES = ['scheduled', 'cancelled', 'completed'] as const;
+// #4498: `not_used` is stored by the cleanup job, so a list may filter on it too.
+const SESSION_STATUSES = ['scheduled', 'not_used', 'cancelled', 'completed'] as const;
 const EVENT_STATUSES   = ['draft', 'scheduled', 'completed', 'cancelled'] as const;
 
 /**
@@ -98,10 +99,10 @@ async function checkConflict(
 
 /**
  * #977: no admin-facing read of `calendar_events` leaves this router without
- * its derived `execution_status`, on either of the two routers below. The
- * value is the domain module's alone — a caller that re-derived "has it ended
- * with nobody in it" would be the second place deciding what `Not used`
- * means.
+ * its `execution_status`, on either of the two routers below. Since #4498 it is
+ * the stored status, reported by the domain module and written for ended events
+ * only by the `calendar_event_cleanup` job — no read derives "has it ended with
+ * nobody in it".
  */
 /**
  * #980 stage 3 — the occurrence's **Eligible Professional Services**, as the
@@ -1171,8 +1172,8 @@ classSessionsRouter.post('/:id/cancel', requireModuleWrite('CALENDAR'), async (r
  * A past cancelled event is reactivatable on purpose: "cancelled by mistake"
  * is most often noticed after the class should have run, and refusing would
  * leave no way to put yesterday's session back and mark its attendance. It
- * reads `scheduled` (or `not_used`, if nobody is on it) exactly as any other
- * past event does — #977's rule, not this route's.
+ * reads `scheduled` until the next cleanup run decides it (`completed` or
+ * `not_used`) exactly as any other ended event — #4498's job, not this route's.
  */
 classSessionsRouter.post('/:id/reactivate', requireModuleWrite('CALENDAR'), async (req, res, next) => {
   const ctx = getTenantContext(req);
@@ -1565,8 +1566,7 @@ const EVENT_SELECT = `
     gm.name   AS trainer_name,
     -- #977: a manual calendar entry is as bookable as a session (#503 stage 1
     -- dropped the kind discriminator), so it has the same two booking
-    -- aggregates -- which is what lets execution_status classify an empty past
-    -- slot here too, and what section 9's waitlist line reads.
+    -- aggregates -- what the Full badge and section 9's waitlist line read.
     (SELECT COUNT(*) FROM calendar_event_bookings ceb WHERE ceb.calendar_event_id = ce.id AND ceb.status IN ('booked','pre_booked'))     AS booked_count,
     (SELECT COUNT(*) FROM calendar_event_bookings ceb WHERE ceb.calendar_event_id = ce.id AND ceb.status = 'waitlisted') AS waitlist_count
   FROM calendar_events ce
@@ -1854,7 +1854,12 @@ calendarEventsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res
   if (new Date(newEndsAt) <= new Date(newStartsAt)) {
     return res.status(400).json({ error: 'ends_at must be after starts_at' });
   }
-  if (status && !EVENT_STATUSES.includes(status)) {
+  // #4498: `not_used` is the cleanup job's verdict, never a person's choice — an edit
+  // may carry it back unchanged, but no edit sets it.
+  if (status === 'not_used' && existing[0].status !== 'not_used') {
+    return res.status(400).json({ error: `status must be one of: ${EVENT_STATUSES.join(', ')}` });
+  }
+  if (status && status !== 'not_used' && !EVENT_STATUSES.includes(status)) {
     return res.status(400).json({ error: `status must be one of: ${EVENT_STATUSES.join(', ')}` });
   }
   if ('center_id' in req.body && center_id && !(await isValidCenterId(gymId, center_id))) {
