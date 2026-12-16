@@ -1,3 +1,5 @@
+import { billingRunLogMetrics } from './billingRunMetrics';
+
 /**
  * #1996 stage 2: the normalized shape of one system-job execution, and the
  * judgement of the read API's filters.
@@ -160,17 +162,10 @@ export function jobRunMetrics(
   }
   const processed = count(details.processed);
   if (processed === null) return null;
+  // #4522: the billing run's standard outcomes, a failed Billing Event counted as `failed`.
+  if (job === 'billing_run') return billingRunLogMetrics(details);
   let updated: number | null = null;
-  if (job === 'billing_run') {
-    // #3597: a run since migration 501 stores what it left unchanged, so every status
-    // transition (Overdue, Failed, paid, waived) is updated. An older row has no
-    // `skipped` and keeps the earlier derivation.
-    const skipped = count(details.skipped);
-    if (skipped !== null) return skipped <= processed ? buildJobMetrics(processed - skipped, skipped) : null;
-    const succeeded = count(details.succeeded);
-    const waived = count(details.waived);
-    if (succeeded !== null && waived !== null) updated = succeeded + waived;
-  } else if (job === 'recurring_bookings') {
+  if (job === 'recurring_bookings') {
     // #4521: a run since migration 575 stores `updated`, and every counter counts booking
     // occurrences, so they are the outcomes themselves and must add up to `processed`. An
     // older row counted Members in `processed` and occurrences in the rest: two units that
