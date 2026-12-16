@@ -1,26 +1,56 @@
 import { describe, expect, it } from 'vitest';
 import { decideProductSharingType } from '../domain/productSharingType';
 
-describe('decideProductSharingType (#2662)', () => {
-  it('forces Family while linked and keeps the request otherwise', () => {
-    expect(decideProductSharingType({ requested: undefined, linkedServiceCount: 1 })).toEqual({ ok: true, value: 'shared' });
-    expect(decideProductSharingType({ requested: 'shared', linkedServiceCount: 2 })).toEqual({ ok: true, value: 'shared' });
-    expect(decideProductSharingType({ requested: 'individual', linkedServiceCount: 1 }).ok).toBe(false);
-    expect(decideProductSharingType({ requested: 'individual', linkedServiceCount: 0 })).toEqual({ ok: true, value: 'individual' });
-    expect(decideProductSharingType({ requested: undefined, linkedServiceCount: 0 })).toEqual({ ok: true, value: null });
+describe('decideProductSharingType (#4493 stage 3)', () => {
+  it('a sessions Product is Family whether linked or not, and refuses Individual', () => {
+    for (const linkedServiceCount of [0, 1, 2]) {
+      expect(decideProductSharingType({ requested: undefined, type: 'sessions', linkedServiceCount })).toEqual({ ok: true, value: 'shared' });
+      expect(decideProductSharingType({ requested: 'shared', type: 'sessions', linkedServiceCount })).toEqual({ ok: true, value: 'shared' });
+      const refused = decideProductSharingType({ requested: 'individual', type: 'sessions', linkedServiceCount });
+      expect(refused.ok === false && refused.code).toBe('sharing_type_follows_service');
+    }
+  });
+
+  it('any other type keeps the request, and an absent value leaves the column alone', () => {
+    expect(decideProductSharingType({ requested: 'individual', type: 'service', linkedServiceCount: 0 })).toEqual({ ok: true, value: 'individual' });
+    expect(decideProductSharingType({ requested: 'shared', type: 'fee', linkedServiceCount: 0 })).toEqual({ ok: true, value: 'shared' });
+    expect(decideProductSharingType({ requested: undefined, type: 'fee', linkedServiceCount: 0 })).toEqual({ ok: true, value: null });
+  });
+
+  it('a One per Member sessions Product stays Individual (#3689)', () => {
+    expect(decideProductSharingType({ requested: 'individual', type: 'sessions', linkedServiceCount: 0, onePerMember: true }))
+      .toEqual({ ok: true, value: 'individual' });
+  });
+
+  it('normalizeProductSharingType: One per Member, then sessions, then the stored value', async () => {
+    const { normalizeProductSharingType } = await import('../domain/productSharingType');
+    expect(normalizeProductSharingType('shared', { onePerMember: true, type: 'sessions' })).toBe('individual');
+    expect(normalizeProductSharingType('individual', { onePerMember: false, type: 'sessions' })).toBe('shared');
+    expect(normalizeProductSharingType('individual', { onePerMember: false, type: 'fee' })).toBe('individual');
+  });
+
+  it('parseBaseProductInput: a sessions template is Family and refuses Individual', async () => {
+    const { parseBaseProductInput } = await import('../domain/baseProducts');
+    const created = parseBaseProductInput({ name: 'X', type: 'sessions', units: 5 });
+    expect('value' in created && created.value.sharing_type).toBe('shared');
+    expect('error' in parseBaseProductInput({ name: 'X', type: 'sessions', units: 5, sharing_type: 'individual' })).toBe(true);
+    // A legacy sessions template holding Individual is put right by an unrelated edit.
+    const legacy = { ...(created as any).value, sharing_type: 'individual' };
+    const edited = parseBaseProductInput({ notes: 'n' }, legacy);
+    expect('value' in edited && edited.value.sharing_type).toBe('shared');
   });
 });
 
 describe('One per Member forces Individual (#3689)', () => {
   it('normalizes to Individual whatever was asked, and refuses a Professional Service link', () => {
-    expect(decideProductSharingType({ requested: 'shared', linkedServiceCount: 0, onePerMember: true }))
+    expect(decideProductSharingType({ requested: 'shared', type: 'service', linkedServiceCount: 0, onePerMember: true }))
       .toEqual({ ok: true, value: 'individual' });
-    expect(decideProductSharingType({ requested: undefined, linkedServiceCount: 0, onePerMember: true }))
+    expect(decideProductSharingType({ requested: undefined, type: 'service', linkedServiceCount: 0, onePerMember: true }))
       .toEqual({ ok: true, value: 'individual' });
-    const linked = decideProductSharingType({ requested: undefined, linkedServiceCount: 1, onePerMember: true });
+    const linked = decideProductSharingType({ requested: undefined, type: 'sessions', linkedServiceCount: 1, onePerMember: true });
     expect(linked.ok).toBe(false);
     expect(linked.ok === false && linked.code).toBe('one_per_member_requires_individual');
-    expect(decideProductSharingType({ requested: 'shared', linkedServiceCount: 0, onePerMember: false }))
+    expect(decideProductSharingType({ requested: 'shared', type: 'service', linkedServiceCount: 0, onePerMember: false }))
       .toEqual({ ok: true, value: 'shared' });
   });
 

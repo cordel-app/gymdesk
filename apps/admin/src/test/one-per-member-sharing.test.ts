@@ -3,7 +3,9 @@ import {
   effectiveSharingType,
   newProductFormValues,
   onePerMemberChange,
+  sharingTypeFollowsService,
   sharingTypeLockedToIndividual,
+  productSharingLabelKey,
   toProductPayload,
 } from '../app/[locale]/financials/products/productProfile';
 
@@ -26,5 +28,28 @@ describe('One per Member sharing type (#3689)', () => {
     const legacy = { ...base, one_per_member: true, sharing_type: 'shared' as const };
     expect(effectiveSharingType(legacy)).toBe('individual');
     expect((toProductPayload(legacy, 'sessions') as any).sharing_type).toBe('individual');
+  });
+});
+
+// #4493 stage 3 — a sessions Product's sharing is each Professional Service's.
+describe('a sessions Product follows the Professional Service (#4493 stage 3)', () => {
+  const sessions = { ...newProductFormValues(), type: 'sessions' as const, professionalServiceIds: [] as number[] };
+
+  it('shows no select and submits Family, linked or not; One per Member keeps Individual', () => {
+    for (const ids of [[], [7]]) {
+      const form = { ...sessions, professionalServiceIds: ids, sharing_type: 'individual' as const };
+      expect(sharingTypeFollowsService(form)).toBe(true);
+      expect(effectiveSharingType(form)).toBe('shared');
+    }
+    const opm = { ...sessions, ...onePerMemberChange(true) };
+    expect(sharingTypeFollowsService(opm)).toBe(false);
+    expect(effectiveSharingType(opm)).toBe('individual');
+  });
+
+  it('reads "Set by each Professional Service" for a Family sessions Product only', () => {
+    expect(productSharingLabelKey({ type: 'sessions', sharing_type: 'shared' })).toBe('sharing_by_service');
+    expect(productSharingLabelKey({ type: 'sessions', sharing_type: 'individual' })).toBe('sharing_individual');
+    expect(productSharingLabelKey({ type: 'service', sharing_type: 'shared' })).toBe('sharing_shared');
+    expect(productSharingLabelKey({ type: 'service', sharing_type: null })).toBeNull();
   });
 });
