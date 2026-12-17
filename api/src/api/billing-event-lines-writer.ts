@@ -29,10 +29,10 @@ export async function writeEventLines(
       const r = reasons[i];
       await tx.query(
         `INSERT INTO billing_event_line_reasons
-           (gym_id, billing_event_line_id, position, reason_type, source, reason_code, action, value, name,
+           (gym_id, billing_event_line_id, position, reason_type, source, reason_code, action, value, gross_value, name,
             duration_count, duration_unit)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [gymId, Number(insertId), i + 1, r.type, r.source, r.code, r.action, r.value, r.name,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [gymId, Number(insertId), i + 1, r.type, r.source, r.code, r.action, r.value, r.gross_value ?? null, r.name,
           r.duration?.count ?? null, r.duration?.unit ?? null],
       );
     }

@@ -32,7 +32,7 @@ describe('LineReasonText (#3284)', () => {
     expect(render(en, 'en')).toEqual([
       '<strong>Promotion</strong> Black Friday — 50% discount (once)',
       '<strong>Benefit</strong> waive',
-      '<strong>Manual adjustment</strong> Direct discount 50%',
+      '<strong>Manual adjustment</strong>: 50% discount',
       '<strong>Initial payment</strong>: waived',
     ]);
   });
@@ -41,13 +41,13 @@ describe('LineReasonText (#3284)', () => {
     expect(render(es, 'es')).toEqual([
       '<strong>Promoción</strong> Black Friday — 50% de descuento (una vez)',
       '<strong>Beneficio</strong> exención',
-      '<strong>Ajuste manual</strong> Descuento directo 50%',
+      '<strong>Ajuste manual</strong>: 50% de descuento',
       '<strong>Pago inicial</strong>: exento',
     ]);
     expect(render(ca, 'ca')).toEqual([
       '<strong>Promoció</strong> Black Friday — 50% de descompte (un cop)',
       '<strong>Benefici</strong> exempció',
-      '<strong>Ajust manual</strong> Descompte directe 50%',
+      '<strong>Ajust manual</strong>: 50% de descompte',
       '<strong>Pagament inicial</strong>: exempt',
     ]);
   });

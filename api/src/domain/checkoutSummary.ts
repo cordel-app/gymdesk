@@ -89,6 +89,7 @@ export function lineReasonsView(raw: unknown): LineReason[] {
       code: r.code ?? r.reason_code ?? null,
       action: String(r.action),
       value: r.value != null ? Number(r.value) : null,
+      ...(r.gross_value != null && Number.isFinite(Number(r.gross_value)) ? { gross_value: Number(r.gross_value) } : {}),
       name: r.name ?? null,
       ...durationOfReason(r),
     }];

@@ -167,7 +167,7 @@ describe('an Assigned Membership Plan (a Draft)', () => {
     const fee = lines.find((l: any) => l.reasons.some((r: any) => r.code === 'personal_fee_benefit'));
     expect(fee.amount).toBe(30);
     expect(fee.reasons).toEqual([
-      { type: 'manual_adjustment', source: 'personal', code: 'personal_fee_benefit', action: 'fixed_price', value: 30, name: null },
+      { type: 'manual_adjustment', source: 'personal', code: 'personal_fee_benefit', action: 'fixed_price', value: 30, gross_value: 30, name: null },
     ]);
     const lockerLine = lines.find((l: any) => l.reasons.some((r: any) => r.code === 'direct_fixed_discount'));
     expect(lockerLine.amount).toBe(34);

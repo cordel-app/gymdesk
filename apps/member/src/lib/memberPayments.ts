@@ -25,6 +25,7 @@
 //    a settled charge and a rejected one.
 
 /** `payment_requests.status` folded onto the event, as `#640` derives it. */
+import type { MemberLineReason } from './memberProducts';
 import { DEFAULT_GYM_FORMAT, formatGymAmount, formatGymDateOnly, type GymFormatSettings } from './gymFormat';
 
 /** #3332: no `recorded` fallback; `null` = the event records no payment. */
@@ -122,6 +123,8 @@ export interface MemberBillingEventLine {
   promotion_name: string | null;
   /** What the line charged (DECIMAL as a string). */
   amount: string;
+  /** #4563 — every treatment that explains the line, as the server classified and stored it. */
+  reasons?: MemberLineReason[];
 }
 
 /** #2936 — one downloadable document of a payment, as `GET /me/billing-events` reports it. */

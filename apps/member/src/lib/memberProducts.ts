@@ -758,6 +758,8 @@ export interface MemberLineReason {
   code: string | null;
   action: string;
   value: number | null;
+  /** #4563 — a manual Fixed Discount / Fixed Price's VAT-inclusive amount per unit; absent otherwise. */
+  gross_value?: number | null;
   name: string | null;
   /** #3282 — how long the Promotion lasts; absent when it states none. */
   duration?: { count: number; unit: string } | null;
@@ -942,6 +944,8 @@ export interface SummaryLineReason {
   values?: Record<string, string | number>;
   /** #4371 — values of `key` that are themselves translated (a Promotion's benefit and duration). */
   parts?: Record<string, { key: string; values?: Record<string, string | number> }>;
+  /** #4563 — values of `key` that are amounts, formatted by the caller with the gym's format. */
+  amounts?: Record<string, number>;
   percent: number | null;
 }
 
@@ -966,13 +970,44 @@ export function promotionDurationPart(duration: { count: number; unit: string } 
 
 /** #4371 — a reason's detail in the active language, its translated parts resolved first. */
 export function summaryReasonText(
-  reason: Pick<SummaryLineReason, 'text' | 'key' | 'values' | 'parts'>,
+  reason: Pick<SummaryLineReason, 'text' | 'key' | 'values' | 'parts' | 'amounts'>,
   translate: (key: string, values?: Record<string, string | number>) => string,
+  formatAmount: (amount: number) => string = (amount) => amount.toFixed(2),
 ): string {
   if (!reason.key) return reason.text ?? '';
   const values: Record<string, string | number> = { ...(reason.values ?? {}) };
+  for (const [name, amount] of Object.entries(reason.amounts ?? {})) values[name] = formatAmount(amount);
   for (const [name, part] of Object.entries(reason.parts ?? {})) values[name] = translate(part.key, part.values);
   return translate(reason.key, values);
+}
+
+/**
+ * #4563 — the detail of a manual adjustment reason (`membership` namespace), one per supported type:
+ * `Waive`, `{percent}% discount`, `{amount} fixed discount`, `Fixed price {amount}` — the Admin's
+ * `manualAdjustmentDetail()` in the Member's words. A fixed amount is the VAT-inclusive figure per unit
+ * (`gross_value`), formatted by the caller; without one the type reads alone. `null` for any other action.
+ */
+export function manualAdjustmentReasonDetail(
+  r: Pick<MemberLineReason, 'action' | 'value' | 'gross_value'>,
+): Pick<SummaryLineReason, 'key' | 'values' | 'amounts'> | null {
+  const gross = r.gross_value != null && Number.isFinite(Number(r.gross_value)) ? Number(r.gross_value) : null;
+  switch (r.action) {
+    case 'waive':
+    case 'included':
+      return { key: 'membership.summary_reason_manual_waive' };
+    case 'percentage_discount':
+      return r.value != null ? { key: 'membership.summary_reason_manual_percent', values: { percent: Number(r.value) } } : null;
+    case 'fixed_discount':
+      return gross != null
+        ? { key: 'membership.summary_reason_manual_fixed_discount', amounts: { amount: gross } }
+        : { key: 'membership.summary_reason_manual_fixed_discount_plain' };
+    case 'fixed_price':
+      return gross != null
+        ? { key: 'membership.summary_reason_manual_fixed_price', amounts: { amount: gross } }
+        : { key: 'membership.summary_reason_manual_fixed_price_plain' };
+    default:
+      return null;
+  }
 }
 
 /**
@@ -1011,13 +1046,14 @@ export function reviewLineReasons(line: MemberSetReviewLine): SummaryLineReason[
         percent: null,
       };
     }
+    // #4563 — a manual adjustment states its type and figure, as the Admin's Billing Event reads it.
+    if (r.type === 'manual_adjustment') {
+      const manual = manualAdjustmentReasonDetail(r);
+      if (manual) return { typeKey, ...manual, percent: null };
+    }
     if (r.action === 'waive') return { typeKey, key: 'membership.summary_reason_waive', percent: null };
     if (percent != null) {
-      return {
-        typeKey,
-        key: r.code === 'direct_discount' ? 'membership.summary_reason_direct_percent' : 'membership.summary_reason_percent',
-        values: { percent }, percent: null,
-      };
+      return { typeKey, key: 'membership.summary_reason_percent', values: { percent }, percent: null };
     }
     return { typeKey, key: 'membership.summary_reason_discount', percent: null };
   });

@@ -100,6 +100,12 @@ export interface LineReason {
   code: string | null;
   action: string;
   value: number | null;
+  /**
+   * #4563 — a manual Fixed Discount / Fixed Price's VAT-inclusive amount per unit, the figure both apps
+   * print (`Manual adjustment: €10.00 fixed discount`); `value` may be the line's net basis. Absent on
+   * every other reason, and on one persisted before migration 579.
+   */
+  gross_value?: number | null;
   /** A Promotion's name; `null` for a Plan benefit or a manual adjustment (the line names the item). */
   name: string | null;
   /**
@@ -146,11 +152,23 @@ export function lineReasons(benefits: readonly SimulationBenefit[]): LineReason[
       code: type === 'manual_adjustment' ? b.code ?? null : null,
       action: b.action === 'included' ? 'waive' : b.action,
       value: b.value != null ? Number(b.value) : null,
+      ...manualAdjustmentGrossValue(type, b),
       name: b.source === 'promotion' ? b.name ?? null : null,
       ...(b.source === 'promotion' && b.duration ? { duration: b.duration } : {}),
     });
   }
   return out;
+}
+
+/**
+ * #4563 — the amount a manual Fixed Discount / Fixed Price reason prints: the figure staff typed
+ * (`gross_value`), else the engine's own `value` (an adjustment whose figure needed no conversion,
+ * the Personal Membership Fee Benefit). Nothing for any other reason.
+ */
+function manualAdjustmentGrossValue(type: LineReasonType, b: SimulationBenefit): { gross_value?: number } {
+  if (type !== 'manual_adjustment' || (b.action !== 'fixed_discount' && b.action !== 'fixed_price')) return {};
+  const v = b.gross_value ?? b.value;
+  return v != null && Number.isFinite(Number(v)) ? { gross_value: roundCents(Number(v)) } : {};
 }
 
 export interface LineContext {
