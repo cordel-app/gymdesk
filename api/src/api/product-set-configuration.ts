@@ -883,6 +883,28 @@ async function dropPaidFirstCycle(
     .filter((e) => e.lines.length > 0);
 }
 
+/**
+ * #4531 — the Billing Events one `materialiseScheduledEvents()` call touched, by id, for the Billing
+ * Window Maintenance's standard metrics (whose unit is the Billing Event). A sink the caller owns,
+ * filled as the writer goes, so it survives a throw that rolls the call's transaction back.
+ *
+ * - `covered`: existing events found already holding a planned obligation (persisted for its
+ *   `(schedule, period)`, held by an earlier version, or paid up front), each id once however many
+ *   consolidated obligations it holds. Never rewritten: the job's `skipped`.
+ * - `created`: events this call inserted. A later obligation of the same call may find one as
+ *   existing and add it to `covered` too: the caller counts it once, as created.
+ * - `failed`: inserts of one identified event that threw — a lines-sum mismatch or a failed write.
+ */
+export interface WindowEventOutcomes {
+  covered: Set<number>;
+  created: Set<number>;
+  failed: number;
+}
+
+export function emptyWindowEventOutcomes(): WindowEventOutcomes {
+  return { covered: new Set(), created: new Set(), failed: 0 };
+}
+
 /** #3445 stage 2 — what one `materialiseScheduledEvents()` call did, for the maintenance counters. */
 export interface MaterialiseResult {
   /** Billing Events inserted. */
@@ -931,8 +953,14 @@ export async function materialiseScheduledEvents(tx: Tx, input: {
    * no write: `insertEvent()`, the one writer here, only counts what it would have inserted.
    */
   simulate?: boolean;
+  /** #4531 — where the touched Billing Events are recorded, by id (`WindowEventOutcomes`). */
+  eventOutcomes?: WindowEventOutcomes;
 }): Promise<MaterialiseResult> {
   const { gymId, productSetId, today } = input;
+  const outcomes = input.eventOutcomes;
+  const cover = (rows: unknown[]) => {
+    for (const r of rows) outcomes?.covered.add(Number((r as { id: number }).id));
+  };
   const result: MaterialiseResult = {
     created: 0, obligations_examined: 0, lines_consolidated: 0, zero_value_skipped: 0, already_covered: 0,
     window_dates: [], created_amount: 0,
@@ -961,22 +989,30 @@ export async function materialiseScheduledEvents(tx: Tx, input: {
     scheduleId: number | null, date: string, periodEnd: string | null, lines: BillingEventLineRow[],
   ) => {
     const amount = linesTotal(lines);
-    if (!linesMatchTotal(lines, amount)) throw new Error('Billing event lines do not sum to the event amount');
+    try {
+      if (!linesMatchTotal(lines, amount)) throw new Error('Billing event lines do not sum to the event amount');
+      if (!simulate) {
+        // #3727: a scheduled obligation is named for its month and what it bills.
+        const name = await scheduledEventNameFor(tx, gymId, date, lines);
+        const { insertId } = await tx.query(
+          `INSERT INTO billing_events
+             (gym_id, member_id, event_type, name, source, amount, product_set_id, schedule_id,
+              period_start, period_end, billing_date, status, created_by)
+           VALUES (?, ?, 'charge_created', ?, 'system', ?, ?, ?, ?, ?, ?, 'scheduled', ?)`,
+          [gymId, setRows[0].owner_member_id, name, amount, productSetId, scheduleId,
+            date, periodEnd, date, actor],
+        );
+        await writeEventLines(tx, gymId, Number(insertId), lines);
+        await recordBillingEventCreatedAudit(tx, gymId, Number(insertId));
+        outcomes?.created.add(Number(insertId));
+      }
+    } catch (err) {
+      // #4531: one identified event's insert failed; the caller's transaction rolls the set back.
+      if (outcomes) outcomes.failed += 1;
+      throw err;
+    }
     result.created += 1;
     result.created_amount = Math.round((result.created_amount + amount) * 100) / 100;
-    if (simulate) return;
-    // #3727: a scheduled obligation is named for its month and what it bills.
-    const name = await scheduledEventNameFor(tx, gymId, date, lines);
-    const { insertId } = await tx.query(
-      `INSERT INTO billing_events
-         (gym_id, member_id, event_type, name, source, amount, product_set_id, schedule_id,
-          period_start, period_end, billing_date, status, created_by)
-       VALUES (?, ?, 'charge_created', ?, 'system', ?, ?, ?, ?, ?, ?, 'scheduled', ?)`,
-      [gymId, setRows[0].owner_member_id, name, amount, productSetId, scheduleId,
-        date, periodEnd, date, actor],
-    );
-    await writeEventLines(tx, gymId, Number(insertId), lines);
-    await recordBillingEventCreatedAudit(tx, gymId, Number(insertId));
   };
 
   // The obligations still owed, per date (scheduled) or as their own event (one-off).
@@ -1006,7 +1042,7 @@ export async function materialiseScheduledEvents(tx: Tx, input: {
         `SELECT id FROM billing_events
           WHERE product_set_id = ? AND schedule_id IS NULL AND billing_date = ? AND event_type = 'charge_created'${lock}`,
         [productSetId, event.date])).rows;
-    if (existing.length > 0) { result.already_covered += 1; continue; }
+    if (existing.length > 0) { cover(existing); result.already_covered += 1; continue; }
 
     // #4100: a one-off obligation (no schedule, e.g. a plan's Registration Fee) an earlier version of
     // this Product Set history already holds is not new: the predecessor's initial payment settled it
@@ -1025,7 +1061,7 @@ export async function materialiseScheduledEvents(tx: Tx, input: {
               AND bl.product_id IN (${productIds.map(() => '?').join(',')})
             LIMIT 1${lock}`,
           [gymId, ...history, event.date, event.date, ...productIds]);
-        if (held.length > 0) { result.already_covered += 1; continue; }
+        if (held.length > 0) { cover(held); result.already_covered += 1; continue; }
       }
     }
 
@@ -1043,7 +1079,7 @@ export async function materialiseScheduledEvents(tx: Tx, input: {
             AND bl.product_id IN (${productIds.map(() => '?').join(',')})
           LIMIT 1`,
         [gymId, productSetId, event.date, ...productIds]);
-      if (paidUp.length > 0) { result.already_covered += 1; continue; }
+      if (paidUp.length > 0) { cover(paidUp); result.already_covered += 1; continue; }
     }
 
     if (scheduleId == null) {
