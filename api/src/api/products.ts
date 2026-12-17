@@ -2,7 +2,7 @@ import { Request, Response, Router } from 'express';
 import { staffOnlyMandatoryConflictBody } from '../domain/promotionEnrollment';
 import { conflictsFromProductChange } from './promotion-enrollment-guard';
 import { resolveRequestActor } from '../domain/auditActor';
-import { decideProductSharingType, normalizeProductSharingType } from '../domain/productSharingType';
+import { decideProductSharingType, normalizeProductSharingType, professionalServiceRequirement, sessionsProductSharingType } from '../domain/productSharingType';
 import { db } from '../infra/db';
 import { getTenantContext, requireRole } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
@@ -11,6 +11,7 @@ import {
   loadProfessionalServicesMap,
   replaceProfessionalServices,
   validateProfessionalServiceIds,
+  type LinkedProfessionalService,
 } from '../domain/productProfessionalServices';
 import { classifyProduct } from '../domain/productClassification';
 import { getRequestLocale } from '../infra/locale';
@@ -162,12 +163,19 @@ function attachBenefitCategory(row: any) {
 // #546: Professional Services can only be linked to Session-type ('sessions') items.
 const SESSION_TYPE = 'sessions';
 
-function attachProfessionalServices(row: any, map: Record<number, { id: number; name: string; is_system: number }[]>) {
-  return { ...row, professional_services: map[row.id] ?? [] };
+function attachProfessionalServices(row: any, map: Record<number, LinkedProfessionalService[]>) {
+  const services = map[row.id] ?? [];
+  // #4557: a sessions Product's Sharing Type reads from its linked service(s);
+  // `null` for any other type, whose `sharing_type` is its own.
+  return {
+    ...row,
+    professional_services: services,
+    service_sharing_type: row.type === SESSION_TYPE ? sessionsProductSharingType(services) : null,
+  };
 }
 
 /** Shapes product rows for a response, with translations and the request locale's display values (#2254). */
-async function shapeRows(req: Request, rows: any[], psMap: Record<number, { id: number; name: string; is_system: number }[]>) {
+async function shapeRows(req: Request, rows: any[], psMap: Record<number, LinkedProfessionalService[]>) {
   // #3992: whether `⋮ → Delete` is offered is the API's answer, not the page's.
   const shaped = rows.map((r) => ({
     ...attachBenefitCategory(attachProfessionalServices(attachPriceFields(r), psMap)),
@@ -492,6 +500,11 @@ productsRouter.post('/', requireRole('admin'), async (req, res, next) => {
       requested: sharing_type, type, linkedServiceCount: linkedOnCreate, onePerMember: Boolean(one_per_member),
     });
     if (!sharingDecision.ok) return res.status(400).json({ error: sharingDecision.error, code: sharingDecision.code });
+    // #4557: a sessions Product is created with a Professional Service linked.
+    const serviceRequirement = professionalServiceRequirement({
+      type, onePerMember: Boolean(one_per_member), linkedServiceCount: linkedOnCreate,
+    });
+    if (!serviceRequirement.ok) return res.status(400).json({ error: serviceRequirement.error, code: serviceRequirement.code });
 
     const { insertId } = await db.transaction(async (tx) => {
       const { insertId } = await tx.query(
@@ -832,6 +845,17 @@ productsRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
       requested: sharing_type, type: effectiveType, linkedServiceCount: linkedAfterWrite, onePerMember: onePerMemberAfterWrite,
     });
     if (!sharingDecision.ok) return res.status(400).json({ error: sharingDecision.error, code: sharingDecision.code });
+    // #4557: a save that sets the links (the form always sends them) or makes
+    // the Product a sessions one must leave a service linked. A partial update
+    // that touches neither leaves a legacy unlinked Product editable.
+    const savesServiceSelection = effectiveType === SESSION_TYPE
+      && (Array.isArray(professional_service_ids) || existing[0].current_type !== SESSION_TYPE);
+    if (savesServiceSelection) {
+      const serviceRequirement = professionalServiceRequirement({
+        type: effectiveType, onePerMember: onePerMemberAfterWrite, linkedServiceCount: linkedAfterWrite,
+      });
+      if (!serviceRequirement.ok) return res.status(400).json({ error: serviceRequirement.error, code: serviceRequirement.code });
+    }
 
     // #3620: a Product that is a Mandatory line of a Public Product Promotion
     // cannot become Staff Only; the change is refused and both statuses kept.

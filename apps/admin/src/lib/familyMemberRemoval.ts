@@ -14,6 +14,8 @@ export interface RemovalPlanItem {
 
 export interface RemovalProductItem {
   line_id: number;
+  /** The catalogue Product the line was sold from (#4559: its detail modal reads it); null if gone. */
+  product_id?: number | null;
   product_set_owner_member_id: number;
   name: string;
   image_thumbnail_url: string | null;

@@ -12,16 +12,18 @@ export interface LinkedProfessionalService {
   id: number;
   name: string;
   is_system: number;
+  /** #4557: the service's Sharing Type (#4493), from which a sessions Product's reads. */
+  sharing_type: string;
 }
 
-/** Return linked Professional Services for a set of product IDs, as a map: product_id -> [{id, name, is_system}]. */
+/** Return linked Professional Services for a set of product IDs, as a map: product_id -> [{id, name, is_system, sharing_type}]. */
 export async function loadProfessionalServicesMap(
   productIds: number[],
 ): Promise<Record<number, LinkedProfessionalService[]>> {
   if (productIds.length === 0) return {};
   const marks = productIds.map(() => '?').join(',');
-  const { rows } = await db.query<{ product_id: number; id: number; name: string; is_system: number }>(
-    `SELECT sips.product_id, ps.id, ps.name, ps.is_system
+  const { rows } = await db.query<{ product_id: number; id: number; name: string; is_system: number; sharing_type: string }>(
+    `SELECT sips.product_id, ps.id, ps.name, ps.is_system, ps.sharing_type
      FROM product_professional_services sips
      JOIN professional_services ps ON ps.id = sips.professional_service_id
      WHERE sips.product_id IN (${marks}) AND ps.deleted_at IS NULL
@@ -31,7 +33,7 @@ export async function loadProfessionalServicesMap(
   const map: Record<number, LinkedProfessionalService[]> = {};
   for (const row of rows) {
     if (!map[row.product_id]) map[row.product_id] = [];
-    map[row.product_id].push({ id: row.id, name: row.name, is_system: row.is_system });
+    map[row.product_id].push({ id: row.id, name: row.name, is_system: row.is_system, sharing_type: row.sharing_type });
   }
   return map;
 }
@@ -39,9 +41,9 @@ export async function loadProfessionalServicesMap(
 /**
  * Validate that `ids` references Professional Services visible to this gym
  * (a global system row, or a row owned by this gym) and not soft-deleted —
- * the same visibility rule `GET /professional-services` uses. Empty/omitted
- * selection is allowed (#546 requirement 14 — no invented "at least one"
- * rule; a Session item may have zero linked services).
+ * the same visibility rule `GET /professional-services` uses. An empty or
+ * omitted selection passes here; whether a sessions Product may be saved
+ * without one is `professionalServiceRequirement()`'s to decide (#4557).
  */
 export async function validateProfessionalServiceIds(
   gymId: string,
