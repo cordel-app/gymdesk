@@ -20,6 +20,13 @@ import { GymWebsiteIntegrationSection } from '@/components/gyms/GymWebsiteIntegr
 import { TaxProfileSection } from '@/app/[locale]/tax-compliance/TaxProfileSection';
 import type { TaxProfileOptions } from '@/app/[locale]/tax-compliance/taxComplianceView';
 import { GymForm } from '@/components/gyms/GymForm';
+import { Tabs } from '@/components/Tabs';
+import { YesNoToggle, YesNoToggleValue } from '@/components/YesNoToggle';
+import { TAX_PROFILE_LAYOUT } from '@/app/[locale]/tax-compliance/taxComplianceView';
+import {
+  GYM_CARD_TABS, GYM_MODULES, gymModuleForm, gymModuleLabelKey,
+  type GymCardTab, type GymModuleStates,
+} from '@/lib/gymModules';
 import {
   GYM_CONTACT_LAYOUT,
   emptyGymForm,
@@ -88,6 +95,8 @@ interface Gym {
   storage_configured: boolean;
   storage_folder_prefix: string | null;
   storage_initialized_at: string | null;
+  /** #4580: every Application Module resolved to on/off. */
+  modules?: Partial<GymModuleStates>;
 }
 
 // #3614: `maintenance` blocks both apps until a superadmin changes it back by hand.
@@ -99,7 +108,12 @@ type EditForm = {
   status: (typeof STATUSES)[number];
   /** #3614: `datetime-local` value (browser zone), only sent while `status` is maintenance. */
   maintenance_until: string;
+  /** #4580: the Modules tab's toggles, committed by the same Save. */
+  modules: GymModuleStates;
 };
+
+/** #4580: the fiscal fields live on the Tax Information tab; every other field on General. */
+const FISCAL_FIELDS = new Set<string>(TAX_PROFILE_LAYOUT.map((l) => l.key));
 
 type InlineNew = {
   /** #3931: general, contact and fiscal information; #636: provider pre-populated. */
@@ -220,7 +234,11 @@ export default function SystemGymsPage() {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [editingId, setEditingId] = useState<string | null>(null);
   const [statusSavingId, setStatusSavingId] = useState<string | null>(null);
-  const [editForm, setEditForm] = useState<EditForm>({ gym: emptyGymForm(null), status: 'active', maintenance_until: '' });
+  const [editForm, setEditForm] = useState<EditForm>({ gym: emptyGymForm(null), status: 'active', maintenance_until: '', modules: gymModuleForm(null) });
+  // #4580: the tab each expanded card shows (General until another is picked).
+  const [cardTabs, setCardTabs] = useState<Record<string, GymCardTab>>({});
+  const tabOf = (gymId: string): GymCardTab => cardTabs[gymId] ?? 'general';
+  const selectTab = (gymId: string, tab: GymCardTab) => setCardTabs((prev) => ({ ...prev, [gymId]: tab }));
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
   const [editFieldErrors, setEditFieldErrors] = useState<Partial<Record<GymFormField, string>>>({});
@@ -323,6 +341,7 @@ export default function SystemGymsPage() {
       gym: gymToForm(gym as any, gym.payment_provider?.id ?? gym.payment_provider_id ?? defaultProviderId()),
       status: gym.status === 'deleted' ? 'active' : gym.status,
       maintenance_until: toDateTimeLocalValue(gym.maintenance_until),
+      modules: gymModuleForm(gym.modules),
     });
     setEditError(null);
     setEditFieldErrors({});
@@ -336,9 +355,15 @@ export default function SystemGymsPage() {
     // saved without one; once on file it is required (replaced, never cleared).
     const fieldErrors = gymFormErrors(editForm.gym, { requireTermsUrl: !!gym.terms_conditions_url });
     setEditFieldErrors(fieldErrors);
-    if (Object.keys(fieldErrors).length > 0) { setEditError(t('error_form_incomplete')); return; }
+    if (Object.keys(fieldErrors).length > 0) {
+      // #4580: the form spans two tabs; show the one holding the first missing field.
+      const fields = Object.keys(fieldErrors);
+      selectTab(gym.id, fields.every((f) => FISCAL_FIELDS.has(f)) ? 'tax' : 'general');
+      setEditError(t('error_form_incomplete'));
+      return;
+    }
     const maintenanceUntil = editForm.status === 'maintenance' ? fromDateTimeLocalValue(editForm.maintenance_until) : null;
-    if (editForm.status === 'maintenance' && !maintenanceUntil) { setEditError(t('error_maintenance_until_required')); return; }
+    if (editForm.status === 'maintenance' && !maintenanceUntil) { selectTab(gym.id, 'general'); setEditError(t('error_maintenance_until_required')); return; }
     setEditSaving(true); setEditError(null);
     try {
       await apiFetch(`/platform/gyms/${gym.id}`, {
@@ -348,6 +373,8 @@ export default function SystemGymsPage() {
           ...toGymPayload(editForm.gym),
           status: editForm.status,
           ...(editForm.status === 'maintenance' ? { maintenance_until: maintenanceUntil } : {}),
+          // #4580: the Modules tab's toggles, every module named.
+          modules: editForm.modules,
         }),
       });
       setEditingId(null);
@@ -529,6 +556,47 @@ export default function SystemGymsPage() {
     );
   }
 
+  /**
+   * #4580: the Modules tab — one switch per Application Module. Read-only in
+   * the expanded card (#797: a value, not a control); `⋮ → Edit` makes them
+   * toggles committed by the form's Save. Switching a module off hides its
+   * sections in both apps for this gym; it deletes nothing.
+   */
+  function renderModules(gym: Gym, editing: boolean) {
+    const states = editing ? editForm.modules : gymModuleForm(gym.modules);
+    return (
+      <>
+        <SectionHeader title={t('section_modules')} />
+        <p style={{ margin: '0 0 8px', fontSize: 13, color: mutedTextColor }}>{t('modules_hint')}</p>
+        {GYM_MODULES.map((module) => {
+          const label = t(gymModuleLabelKey(module) as any);
+          return (
+            <div key={module} style={{ display: 'grid', gridTemplateColumns: '1fr auto', alignItems: 'center', gap: 10, padding: '6px 0' }}>
+              <div style={{ fontSize: 13, fontWeight: 500, color: bodyTextColor }}>{label}</div>
+              {editing ? (
+                <YesNoToggle
+                  checked={states[module]}
+                  disabled={editSaving}
+                  onChange={(on) => setEditForm({ ...editForm, modules: { ...editForm.modules, [module]: on } })}
+                  yesLabel={t('module_enabled')}
+                  noLabel={t('module_disabled')}
+                  ariaLabel={label}
+                />
+              ) : (
+                <YesNoToggleValue
+                  checked={states[module]}
+                  yesLabel={t('module_enabled')}
+                  noLabel={t('module_disabled')}
+                  ariaLabel={label}
+                />
+              )}
+            </div>
+          );
+        })}
+      </>
+    );
+  }
+
   function renderGymRow(gym: Gym) {
     const isExpanded = expanded.has(gym.id);
     const isEditing = editingId === gym.id;
@@ -571,42 +639,86 @@ export default function SystemGymsPage() {
 
         {(isExpanded || isEditing) && renderStatusToggleRow(gym)}
 
+        {/* #4580: the card's four tabs — General, Tax Information, Web
+            Integration and Modules — in the read-only card and in the Edit
+            form alike. The Edit form's draft is the page's, so switching tabs
+            discards nothing, and its one Save commits every tab. */}
+        {(isExpanded || isEditing) && (
+          <div style={{ padding: '4px 20px 0' }}>
+            <Tabs
+              tabs={GYM_CARD_TABS}
+              active={tabOf(gym.id)}
+              onChange={(tab) => selectTab(gym.id, tab)}
+              label={(key) => t(key as any)}
+              ariaLabel={gym.name}
+            />
+          </div>
+        )}
+
         {/* Inline edit */}
         {isEditing && (
           <div style={{ padding: '8px 20px 16px' }}>
-            <GymForm
-              idPrefix={`gym-${gym.id}`}
-              values={editForm.gym}
-              onChange={(next) => setEditForm({ ...editForm, gym: next })}
-              errors={editFieldErrors}
-              termsUrlRequired={!!gym.terms_conditions_url}
-              paymentProviders={[
-                ...paymentProviders,
-                // #636: a provider deactivated since assignment is still listed
-                // for this gym — otherwise saving any other field would move it.
-                ...(gym.payment_provider && !paymentProviders.some((p) => p.id === gym.payment_provider!.id)
-                  ? [{ id: gym.payment_provider.id, name: `${gym.payment_provider.name} (${tStatus(gym.payment_provider.status)})` }]
-                  : []),
-              ]}
-              options={taxOptions}
-              generalExtra={(
-                <>
-                  {editForm.status === 'maintenance' && (
-                    <div>
-                      <label style={formFieldLabelStyle} htmlFor={`maintenance-until-${gym.id}`}>{t('label_maintenance_until')} *</label>
-                      <input
-                        id={`maintenance-until-${gym.id}`}
-                        type="datetime-local"
-                        value={editForm.maintenance_until}
-                        onChange={(e) => setEditForm({ ...editForm, maintenance_until: e.target.value })}
-                        style={formControlStyle}
-                      />
-                      <p style={{ margin: '4px 0 0', fontSize: 12, color: mutedTextColor }}>{t('maintenance_until_help')}</p>
-                    </div>
+            {tabOf(gym.id) === 'general' && (
+                <GymForm
+                  idPrefix={`gym-${gym.id}`}
+                  values={editForm.gym}
+                  onChange={(next) => setEditForm({ ...editForm, gym: next })}
+                  errors={editFieldErrors}
+                  termsUrlRequired={!!gym.terms_conditions_url}
+                  part="general"
+                  paymentProviders={[
+                    ...paymentProviders,
+                    // #636: a provider deactivated since assignment is still listed
+                    // for this gym — otherwise saving any other field would move it.
+                    ...(gym.payment_provider && !paymentProviders.some((p) => p.id === gym.payment_provider!.id)
+                      ? [{ id: gym.payment_provider.id, name: `${gym.payment_provider.name} (${tStatus(gym.payment_provider.status)})` }]
+                      : []),
+                  ]}
+                  options={taxOptions}
+                  generalExtra={(
+                    <>
+                      {editForm.status === 'maintenance' && (
+                        <div>
+                          <label style={formFieldLabelStyle} htmlFor={`maintenance-until-${gym.id}`}>{t('label_maintenance_until')} *</label>
+                          <input
+                            id={`maintenance-until-${gym.id}`}
+                            type="datetime-local"
+                            value={editForm.maintenance_until}
+                            onChange={(e) => setEditForm({ ...editForm, maintenance_until: e.target.value })}
+                            style={formControlStyle}
+                          />
+                          <p style={{ margin: '4px 0 0', fontSize: 12, color: mutedTextColor }}>{t('maintenance_until_help')}</p>
+                        </div>
+                      )}
+                    </>
                   )}
-                </>
-              )}
-            />
+                />
+            )}
+            {tabOf(gym.id) === 'tax' && (
+                <GymForm
+                  idPrefix={`gym-${gym.id}`}
+                  values={editForm.gym}
+                  onChange={(next) => setEditForm({ ...editForm, gym: next })}
+                  errors={editFieldErrors}
+                  paymentProviders={[
+                    ...paymentProviders,
+                    // #636: a provider deactivated since assignment is still listed
+                    // for this gym — otherwise saving any other field would move it.
+                    ...(gym.payment_provider && !paymentProviders.some((p) => p.id === gym.payment_provider!.id)
+                      ? [{ id: gym.payment_provider.id, name: `${gym.payment_provider.name} (${tStatus(gym.payment_provider.status)})` }]
+                      : []),
+                  ]}
+                  options={taxOptions}
+                  part="fiscal"
+                />
+            )}
+            {tabOf(gym.id) === 'web' && (
+              <>
+                <SectionHeader title={tWebsite('title')} />
+                <GymWebsiteIntegrationSection gymId={gym.id} />
+              </>
+            )}
+            {tabOf(gym.id) === 'modules' && renderModules(gym, true)}
 
             {editError && <p style={errorStyle}>{editError}</p>}
             <div style={{ ...inlineActionsRowStyle, marginTop: 16 }}>
@@ -618,78 +730,89 @@ export default function SystemGymsPage() {
           </div>
         )}
 
-        {/* Read-only expanded sections */}
+        {/* Read-only expanded tabs */}
         {isExpanded && !isEditing && (
           <div style={{ padding: '0 20px 16px' }}>
-            <SectionHeader title={t('section_general')} />
-            <DetailRow label={t('label_description')} value={gym.description ?? '—'} />
-            <DetailRow label={t('label_terms_conditions_url')} value={gym.terms_conditions_url ?? '—'} />
-            <DetailRow label={t('label_status')} value={tStatus(gym.status)} />
-            {gym.status === 'maintenance' && (
-              <DetailRow label={t('label_maintenance_until')} value={gym.maintenance_until ? formatGymDateTime(gym.maintenance_until, maintenanceFormatSettings(fmt, gym as any)) : '—'} />
-            )}
-
-            <SectionHeader title={t('section_configuration')} />
-            <DetailRow label={t('label_plan')} value={gym.plan} />
-            <DetailRow label={t('label_theme')} value={gym.theme?.name ?? '—'} />
-            <DetailRow label={t('label_payment_provider')} value={gym.payment_provider?.name ?? '—'} />
-
-            <SectionHeader title={t('section_storage')} />
-            <DetailRow
-              label={t('label_status')}
-              value={gym.storage_initialized_at ? t('storage_initialized') : t('storage_not_initialized')}
-            />
-            {gym.storage_initialized_at && (
+            {tabOf(gym.id) === 'general' && (
               <>
-                <DetailRow label={t('storage_initialized_at')} value={fmtDate(gym.storage_initialized_at)} />
-                <DetailRow label={t('storage_folder')} value={gym.storage_folder_prefix ?? '—'} />
+                <SectionHeader title={t('section_general')} />
+                <DetailRow label={t('label_description')} value={gym.description ?? '—'} />
+                <DetailRow label={t('label_terms_conditions_url')} value={gym.terms_conditions_url ?? '—'} />
+                <DetailRow label={t('label_status')} value={tStatus(gym.status)} />
+                {gym.status === 'maintenance' && (
+                  <DetailRow label={t('label_maintenance_until')} value={gym.maintenance_until ? formatGymDateTime(gym.maintenance_until, maintenanceFormatSettings(fmt, gym as any)) : '—'} />
+                )}
+
+                <SectionHeader title={t('section_configuration')} />
+                <DetailRow label={t('label_plan')} value={gym.plan} />
+                <DetailRow label={t('label_theme')} value={gym.theme?.name ?? '—'} />
+                <DetailRow label={t('label_payment_provider')} value={gym.payment_provider?.name ?? '—'} />
+
+                <SectionHeader title={t('section_storage')} />
+                <DetailRow
+                  label={t('label_status')}
+                  value={gym.storage_initialized_at ? t('storage_initialized') : t('storage_not_initialized')}
+                />
+                {gym.storage_initialized_at && (
+                  <>
+                    <DetailRow label={t('storage_initialized_at')} value={fmtDate(gym.storage_initialized_at)} />
+                    <DetailRow label={t('storage_folder')} value={gym.storage_folder_prefix ?? '—'} />
+                  </>
+                )}
+                {!gym.storage_configured && (
+                  <p style={{ margin: '8px 0 0', fontSize: 13, color: errorTextColor }}>{t('storage_not_configured')}</p>
+                )}
+                <div style={{ marginTop: 8 }}>
+                  <button
+                    onClick={() => handleInitializeStorage(gym)}
+                    disabled={initializingStorageId === gym.id}
+                    style={secondaryBtnSmall}
+                  >
+                    {initializingStorageId === gym.id ? t('initializing_storage') : t('btn_initialize_storage')}
+                  </button>
+                </div>
+                {storageFailure?.gymId === gym.id && (
+                  <StorageFailurePanel
+                    failure={storageFailure}
+                    report={storageFailureReport(storageFailure)}
+                    onDismiss={() => setStorageFailure(null)}
+                    onCopied={() => toast(t('storage_report_copied'), 'success')}
+                    t={t}
+                  />
+                )}
+
+                {/* #3931: the contact person, read-only; `⋮ → Edit` writes it. */}
+                <SectionHeader title={t('section_contact')} />
+                {GYM_CONTACT_LAYOUT.map(({ key }) => (
+                  <DetailRow key={key} label={t(key === 'contact_region' ? 'label_region' : `label_${key}`)} value={(gym as any)[key] || '—'} />
+                ))}
+
+                <SectionHeader title={t('section_notes')} />
+                <p style={{ margin: '4px 0 0', fontSize: 13, color: mutedTextColor, fontStyle: 'italic' }}>{t('notes_placeholder')}</p>
               </>
             )}
-            {!gym.storage_configured && (
-              <p style={{ margin: '8px 0 0', fontSize: 13, color: errorTextColor }}>{t('storage_not_configured')}</p>
+            {tabOf(gym.id) === 'tax' && (
+              <>
+                {/* #2648 stage 8: Cordel → Gyms → [Gym] → Fiscal Information, the
+                    same Tax Profile editor Settings → Tax & Compliance renders,
+                    run against this row's gym. These fields are what every
+                    receipt and invoice prints as the issuer. */}
+                <SectionHeader title={t('section_fiscal')} />
+                {/* #3931: read-only here — `⋮ → Edit` is the one entry point that
+                    edits the gym's fiscal information. */}
+                <TaxProfileSection gymId={gym.id} canWrite={false} />
+              </>
             )}
-            <div style={{ marginTop: 8 }}>
-              <button
-                onClick={() => handleInitializeStorage(gym)}
-                disabled={initializingStorageId === gym.id}
-                style={secondaryBtnSmall}
-              >
-                {initializingStorageId === gym.id ? t('initializing_storage') : t('btn_initialize_storage')}
-              </button>
-            </div>
-            {storageFailure?.gymId === gym.id && (
-              <StorageFailurePanel
-                failure={storageFailure}
-                report={storageFailureReport(storageFailure)}
-                onDismiss={() => setStorageFailure(null)}
-                onCopied={() => toast(t('storage_report_copied'), 'success')}
-                t={t}
-              />
+            {tabOf(gym.id) === 'web' && (
+              <>
+                {/* #1052: Cordel → Gyms → [Gym] → Website Integration. The section
+                    reads this row's gym, not the selected one, and is loaded when
+                    the card is expanded. */}
+                <SectionHeader title={tWebsite('title')} />
+                <GymWebsiteIntegrationSection gymId={gym.id} />
+              </>
             )}
-
-            {/* #2648 stage 8: Cordel → Gyms → [Gym] → Fiscal Information, the
-                same Tax Profile editor Settings → Tax & Compliance renders,
-                run against this row's gym. These fields are what every
-                receipt and invoice prints as the issuer. */}
-            {/* #3931: the contact person, read-only; `⋮ → Edit` writes it. */}
-            <SectionHeader title={t('section_contact')} />
-            {GYM_CONTACT_LAYOUT.map(({ key }) => (
-              <DetailRow key={key} label={t(key === 'contact_region' ? 'label_region' : `label_${key}`)} value={(gym as any)[key] || '—'} />
-            ))}
-
-            <SectionHeader title={t('section_fiscal')} />
-            {/* #3931: read-only here — `⋮ → Edit` is the one entry point that
-                edits the gym's fiscal information. */}
-            <TaxProfileSection gymId={gym.id} canWrite={false} />
-
-            {/* #1052: Cordel → Gyms → [Gym] → Website Integration. The section
-                reads this row's gym, not the selected one, and is loaded when
-                the card is expanded. */}
-            <SectionHeader title={tWebsite('title')} />
-            <GymWebsiteIntegrationSection gymId={gym.id} />
-
-            <SectionHeader title={t('section_notes')} />
-            <p style={{ margin: '4px 0 0', fontSize: 13, color: mutedTextColor, fontStyle: 'italic' }}>{t('notes_placeholder')}</p>
+            {tabOf(gym.id) === 'modules' && renderModules(gym, false)}
           </div>
         )}
       </div>

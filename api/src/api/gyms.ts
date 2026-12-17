@@ -1,4 +1,6 @@
 import { ROLES_OF_MEMBERSHIP_SQL, membershipRoles } from '../domain/staffProfiles';
+import { applyGymModulesInput, disabledModulesColumn, gymModuleStates, normalizeDisabledModules } from '../domain/gymModules';
+import { invalidateGymModulesCache } from '../infra/featureFlags';
 import { resolvePlatformActor } from '../domain/auditActor';
 import { generateSlug } from '../domain/entitySlug';
 import { allocateGlobalSlug } from './entity-slugs';
@@ -123,8 +125,12 @@ function attachTheme(row: any) {
   } : null;
   // #417: platform-wide flag (same for every gym on this deployment), not a
   // per-row DB column — lets the admin UI disable the init action.
+  // #4580: the Application Modules, every one resolved to on/off rather than
+  // the stored list of the disabled ones.
+  const { disabled_modules, ...restWithoutModules } = rest as Record<string, unknown>;
   return {
-    ...rest,
+    ...restWithoutModules,
+    ...('disabled_modules' in rest ? { modules: gymModuleStates(disabled_modules) } : {}),
     theme,
     ...(selectedProvider ? { payment_provider } : {}),
     storage_configured: isStorageConfigured(),
@@ -415,6 +421,7 @@ export async function updateGym(
     name === undefined && theme_id === undefined && description === undefined
     && status === undefined && payment_provider_id === undefined && maintenance_until === undefined
     && !hasContact && !hasFiscal && body.terms_conditions_url === undefined
+    && body.modules === undefined
   ) {
     return refuseGym(400, { error: 'At least one field must be provided' });
   }
@@ -456,6 +463,13 @@ export async function updateGym(
   const terms = parseTermsConditionsUrlInput(body.terms_conditions_url, { required: false });
   if (!terms.ok) return refuseGym(400, { error: terms.error });
   const termsChanged = terms.value !== undefined && terms.value !== (existing[0].terms_conditions_url ?? null);
+  // #4580: `modules` names the toggles it changes; an unnamed module keeps its state.
+  let modulesColumn: string | null | undefined;
+  if (body.modules !== undefined) {
+    const parsed = applyGymModulesInput(existing[0].disabled_modules, body.modules);
+    if (!parsed.ok) return refuseGym(400, { error: parsed.error });
+    modulesColumn = disabledModulesColumn(parsed.disabled);
+  }
 
   const themeIdValue = 'theme_id' in body ? (theme_id ?? null) : undefined;
   const actorName = resolvePlatformActor(req.superadminName ?? null);
@@ -480,6 +494,7 @@ export async function updateGym(
       ...contactChanged.map((k) => [k, contact.changes[k] ?? null] as const),
       ...fiscalChanged.map((k) => [k, fiscalChanges[k] ?? null] as const),
       ...(termsChanged ? [['terms_conditions_url', terms.value as string] as const] : []),
+      ...(modulesColumn !== undefined ? [['disabled_modules', modulesColumn] as const] : []),
     ];
     await tx.query(
     `UPDATE gyms SET
@@ -519,6 +534,8 @@ export async function updateGym(
     return { ok: true } as const;
   });
   if ('error' in fiscalOutcome) return refuseGym(400, { error: fiscalOutcome.error as string });
+
+  if (modulesColumn !== undefined) invalidateGymModulesCache(gymId);
 
   const row = await loadPlatformGym(gymId);
   recordAudit(req, { action: 'update', entityType: 'gym', entityId: gymId, previous: stripGymSecrets(existing[0]), next: row });
@@ -595,9 +612,11 @@ platformRouter.post('/gyms/:id/duplicate', requireSuperadmin, async (req, res) =
   // #636: the copy keeps the source gym's Payment Provider — the column is NOT
   // NULL, and a duplicate that silently switched providers would be a surprise.
   await db.query(
-    `INSERT INTO gyms (id, name, slug, plan, theme_id, payment_provider_id, description, status, created_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [newId, newName, newSlug, src.plan, src.theme_id ?? null, src.payment_provider_id, src.description ?? null, 'active', actorName],
+    `INSERT INTO gyms (id, name, slug, plan, theme_id, payment_provider_id, description, status, created_by, disabled_modules)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    // #4580: the copy keeps the source gym's Application Modules.
+    [newId, newName, newSlug, src.plan, src.theme_id ?? null, src.payment_provider_id, src.description ?? null, 'active', actorName,
+      disabledModulesColumn(normalizeDisabledModules(src.disabled_modules))],
   );
   // #4086: the copy has no Center either; none is created for it.
   // #4087: the copy gets the same tax rate and, like a new gym, no Products.

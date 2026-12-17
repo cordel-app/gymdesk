@@ -12,6 +12,7 @@ import interactionPlugin from '@fullcalendar/interaction';
 import esLocale from '@fullcalendar/core/locales/es';
 import caLocale from '@fullcalendar/core/locales/ca';
 import { useApp } from '@/context/AppContext';
+import { useFeatureFlags, isFeatureEnabled } from '@/context/FeatureFlagsContext';
 import { useApiClient } from '@/lib/apiClient';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { useEventFormatSettings } from '@/lib/useEventFormatSettings';
@@ -127,7 +128,8 @@ export default function MemberCalendarPage() {
   const eventFormat = useEventFormatSettings();
   const router = useRouter();
   const { apiFetch } = useApiClient();
-  const { isLinked, loading: appLoading } = useApp();
+  const { isLinked, loading: appLoading, supportMode } = useApp();
+  const { flags: featureFlags, loading: flagsLoading } = useFeatureFlags();
 
   const calendarRef = useRef<InstanceType<typeof FullCalendar>>(null);
   const calendarHostRef = useRef<HTMLDivElement>(null);
@@ -186,8 +188,11 @@ export default function MemberCalendarPage() {
   const [holidays, setHolidays] = useState<HolidayDTO[]>([]);
 
   useEffect(() => {
-    if (appLoading) return;
+    if (appLoading || flagsLoading) return;
     if (!isLinked) { router.replace(`/${locale}`); return; }
+    // #4580: the calendar is `calendar.calendar`'s (the key `/me/schedule` is
+    // served behind), so a gym whose Calendar module is off sends it Home.
+    if (!supportMode && !isFeatureEnabled(featureFlags, 'calendar.calendar')) { router.replace(`/${locale}`); return; }
     // #2 review: the staff `/activity-types` answers a member 403; the member-facing
     // list is `/me/activity-types` (id, name, colour of the active ones).
     apiFetch<ActivityType[]>('/me/activity-types')
@@ -201,7 +206,7 @@ export default function MemberCalendarPage() {
     apiFetch<{ weekly: WeeklyShiftDTO[]; holidays: HolidayDTO[] }>('/me/operating-hours')
       .then(({ weekly, holidays }) => { setWeeklyHours(weekly); setHolidays(holidays); })
       .catch(() => {});
-  }, [appLoading, isLinked, locale]);
+  }, [appLoading, flagsLoading, isLinked, locale, supportMode, featureFlags]);
 
   // #3926: the location filter offers the member's entitled locations only and
   // starts, once, on their own one (`GET /me/locations`) — never again

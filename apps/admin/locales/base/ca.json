@@ -1862,7 +1862,21 @@
     "error_field_required": "Obligatori",
     "error_form_incomplete": "Completa els camps obligatoris marcats amb *.",
     "label_terms_conditions_url": "URL de Termes i Condicions",
-    "error_terms_conditions_url_invalid": "Introdueix una adreça completa http:// o https://"
+    "error_terms_conditions_url_invalid": "Introdueix una adreça completa http:// o https://",
+    "tab_general": "General",
+    "tab_tax": "Informació fiscal",
+    "tab_web": "Integració web",
+    "tab_modules": "Mòduls",
+    "section_modules": "Mòduls de l'aplicació",
+    "modules_hint": "Un mòdul desactivat s'amaga a l'App d'administració i a l'App de membres per a aquest gimnàs. Les seves dades es conserven i, en tornar-lo a activar, es tornen a mostrar.",
+    "module_training": "Entrenament",
+    "module_nutrition": "Nutrició",
+    "module_calendar": "Calendari",
+    "module_bookings": "Reserves",
+    "module_products": "Productes",
+    "module_goals": "Objectius",
+    "module_enabled": "Activat",
+    "module_disabled": "Desactivat"
   },
   "themes": {
     "details_slug": "Slug",

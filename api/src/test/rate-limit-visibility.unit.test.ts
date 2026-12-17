@@ -20,7 +20,9 @@ describe(' 429 visibility', () => {
     it(`${app}: a refused flags poll keeps the flags and getToken cannot relaunch the effect`, () => {
       const src = read(`${app}/src/context/FeatureFlagsContext.tsx`);
       expect(src).toContain('getTokenRef');
-      expect(src).toMatch(/\[isLoaded, isSignedIn\]\)/);
+      // #4580: the selected gym is a dependency (the map is that gym's); the token function never is.
+      expect(src).toMatch(/\[isLoaded, isSignedIn(, (activeGymId|gymId))?\]\)/);
+      expect(src).not.toMatch(/\[[^\]]*getToken[^\]]*\]\)/);
       expect(src).toMatch(/if \(!res\.ok\) \{\s*if \(!cancelled && isInitial\) setFlags\(\{\}\);\s*return;/);
       expect(src).toContain('document.hidden');
     });

@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useState, useEffect, useRef, ReactNode } from 'react';
 import { useAuth } from '@clerk/nextjs';
+import { useApp } from '@/context/AppContext';
 
 interface FeatureFlagsContextValue {
   flags: Record<string, boolean>;
@@ -26,6 +27,9 @@ function sameFlags(a: Record<string, boolean>, b: Record<string, boolean>): bool
 
 export function FeatureFlagsProvider({ children }: { children: ReactNode }) {
   const { getToken, isLoaded, isSignedIn } = useAuth();
+  // #4580: the map is the member's gym's — the platform flags narrowed by the
+  // gym's disabled Application Modules — so it is reloaded when the gym changes.
+  const { gymId } = useApp();
   const [flags, setFlags] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   // `getToken` is a dependency only by identity. Held in a ref, a change
@@ -59,6 +63,7 @@ export function FeatureFlagsProvider({ children }: { children: ReactNode }) {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         };
+        if (gymId) headers['x-gym-id'] = gymId;
         const res = await fetch('/api/proxy/feature-flags', { headers });
         // a refused poll (429, 5xx) keeps the flags already known. Replacing
         // them with `{}` meant "everything enabled", so a rate-limited tab
@@ -89,7 +94,7 @@ export function FeatureFlagsProvider({ children }: { children: ReactNode }) {
     document.addEventListener('visibilitychange', onVisible);
 
     return () => { cancelled = true; clearInterval(interval); document.removeEventListener('visibilitychange', onVisible); };
-  }, [isLoaded, isSignedIn]);
+  }, [isLoaded, isSignedIn, gymId]);
 
   return (
     <FeatureFlagsContext.Provider value={{ flags, loading }}>
