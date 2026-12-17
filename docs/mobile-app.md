@@ -244,9 +244,9 @@ because WP3 builds the shell against these choices.
   refreshes the row and takes a shared handset over. The delete is authenticated as the member
   whose device it is, so it has to run **before** `signOut()` — `lib/nativePush.ts` keeps the
   token in `localStorage` for exactly that, and the one sign-out in the app today (the invitation
-  page's, #759) calls it. A tapped notification opens `/notifications` and **no per-type route**:
-  the `data` block carries the type and entity for a later ticket, and guessing a destination
-  would answer the wrong screen. A push arriving in the foreground refreshes the unread badge.
+  page's, #759) calls it. A tapped notification opens `/notifications`, except a Staff booking alert
+  (#4602), which opens its event in the Calendar from the `data` block's type and entity
+  (`pushTapPath()` in `lib/alertEventLink.ts`); no other type guesses a destination. A push arriving in the foreground refreshes the unread badge.
 - **A splash and an error screen with a retry** (`NativeAppState`, native-only so web behaviour is
   unchanged): the first WebView load on a clean install is close to a minute, and an unreachable
   API used to render as "you have no gym". `AppContext` gained `loadError` (a thrown `fetch` or a
