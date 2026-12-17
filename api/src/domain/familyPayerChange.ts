@@ -10,6 +10,8 @@
  *    charge guard would otherwise see two payers for one obligation), or
  *  - an affected beneficiary has scheduled or owed obligations and their new payer has no
  *    stored card (the nightly run skips a card-less payer silently).
+ * #4560: a family-member removal counts only past, unsettled obligations (the SQL half narrows
+ * `hasObligations`), so future scheduled charges never block it for want of a card.
  * Nothing is transferred: stored cards and every historical row stay as they are.
  */
 export type PayerChangeBlockCode = 'payment_in_flight' | 'payer_without_card';
@@ -39,3 +41,7 @@ export const PAYER_CHANGE_MESSAGES: Record<PayerChangeBlockCode, string> = {
   payment_in_flight: 'A payment for this family is still being processed; try again once it is settled',
   payer_without_card: 'The member who would become the payer has no stored card but has scheduled or unsettled charges',
 };
+
+/** #4560: the removal's wording — only past, unsettled charges block it. */
+export const REMOVAL_PAYER_WITHOUT_CARD_MESSAGE =
+  'The member has past charges that remain unpaid and no stored card to pay them; settle them before removing the member';
