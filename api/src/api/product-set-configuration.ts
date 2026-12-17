@@ -45,7 +45,7 @@ import { membershipFeeUnitsSql, toMembershipFeeScope } from '../domain/membershi
 import { feeMemberDiscountsSql, parseFeeMemberDiscounts } from '../domain/feeMemberDiscounts';
 import { toPlanMemberLimit } from '../domain/planBeneficiaries';
 import { scheduledEventNameFor } from './billing-event-name';
-import { recordBillingEventCreatedAudit } from './billing-event-audit';
+import { recordBillingEventCreatedAudit, withBillingEventAudit } from './billing-event-audit';
 import { onScheduleSql } from '../domain/billingEventPersistedStatus';
 import {
   FOUR_WEEK_GRID_CADENCE, SessionScheduleCandidate, fourWeekGridScheduleKey, isFourWeekCadence, sessionLineScheduleKey,
@@ -1123,6 +1123,79 @@ export async function replaceFutureScheduledEvents(tx: Tx, input: {
 }
 
 /**
+ * #4570 — the future obligations a new version **no longer owes** that `replaceFutureScheduledEvents()`
+ * keeps because they hold a Payment Transaction: a plan or a recurring Product cancelled (or ended)
+ * by this version leaves them `scheduled` or `failed`, to be collected for something that has ended.
+ * They are marked `cancelled` (`cancelled_at`, #2480's mechanism, audited), never deleted, so every
+ * transaction and its history stays. Selected across the Product Set history (an attempted event
+ * stays on the version that created it), `billing_date > today`, persisted status `scheduled` or
+ * `failed` only: `overdue`, `pending` (an attempt in flight) and every final status are untouched,
+ * and events with no transaction are `replaceFutureScheduledEvents()`'s, deleted as before.
+ *
+ * "No longer owed" is decided by the new version's own plan, run to the latest such date
+ * (`planScheduledEvents()` with `horizonUntil`, never the two-date window, so a period merely
+ * outside the window is not mistaken for a cancelled one): an event is kept when any obligation
+ * of the new version falls on its `(schedule, period)` or on one of its lines'. An event with no
+ * schedule on the row or its lines (a one-off) is left as it is. Returns the cancelled ids.
+ */
+export async function cancelAttemptedObsoleteEvents(tx: Tx, input: {
+  gymId: string; productSetId: number; today: string; actor?: string | null;
+}): Promise<number[]> {
+  const { gymId, productSetId, today } = input;
+  const history = (await productSetHistoryIds(tx, gymId, productSetId)).filter((id) => id !== productSetId);
+  if (history.length === 0) return [];
+  const { rows: candidates } = await tx.query<{ id: number; schedule_id: number | null; period_start: unknown; billing_date: unknown }>(
+    `SELECT be.id, be.schedule_id, be.period_start, be.billing_date FROM billing_events be
+      WHERE be.gym_id = ? AND be.product_set_id IN (${history.map(() => '?').join(',')})
+        AND be.billing_date > ? AND be.cancelled_at IS NULL AND be.status IN ('scheduled', 'failed')
+        AND EXISTS (SELECT 1 FROM payment_requests pr WHERE pr.billing_event_id = be.id)
+      ORDER BY be.id FOR UPDATE`,
+    [gymId, ...history, today]);
+  if (candidates.length === 0) return [];
+
+  const ids = candidates.map((c) => Number(c.id));
+  const { rows: lineRows } = await tx.query<{ billing_event_id: number; schedule_id: number; period_start: unknown }>(
+    `SELECT billing_event_id, schedule_id, period_start FROM billing_event_lines
+      WHERE billing_event_id IN (${ids.map(() => '?').join(',')}) AND schedule_id IS NOT NULL AND period_start IS NOT NULL`,
+    ids);
+  const key = (scheduleId: unknown, date: unknown) => `${Number(scheduleId)}|${toDateOnly(date)}`;
+  const periodsOf = new Map<number, Set<string>>();
+  for (const c of candidates) {
+    const keys = new Set<string>();
+    if (c.schedule_id != null && c.period_start != null) keys.add(key(c.schedule_id, c.period_start));
+    periodsOf.set(Number(c.id), keys);
+  }
+  for (const l of lineRows) periodsOf.get(Number(l.billing_event_id))?.add(key(l.schedule_id, l.period_start));
+
+  const until = candidates.map((c) => toDateOnly(c.billing_date)).sort().at(-1)!;
+  const planned = await planScheduledEvents(gymId, productSetId, today, Number.POSITIVE_INFINITY, tx, { horizonUntil: until });
+  const scheduleIds = new Map<string, number>();
+  const { rows: schedules } = await tx.query<{ id: number; schedule_key: string }>(
+    `SELECT id, schedule_key FROM product_set_schedules WHERE ${scheduleOwnerOfSetSql()}`, [productSetId]);
+  for (const s of schedules) scheduleIds.set(String(s.schedule_key), Number(s.id));
+  const owed = new Set<string>();
+  for (const e of planned) {
+    const scheduleId = e.scheduleKey ? scheduleIds.get(e.scheduleKey) : undefined;
+    if (scheduleId != null) owed.add(key(scheduleId, e.date));
+  }
+
+  const obsolete = ids.filter((id) => {
+    const keys = periodsOf.get(id)!;
+    return keys.size > 0 && ![...keys].some((k) => owed.has(k));
+  });
+  if (obsolete.length === 0) return [];
+  const actor = input.actor === undefined ? SYSTEM_ACTOR : input.actor;
+  const marks = obsolete.map(() => '?').join(',');
+  await withBillingEventAudit(tx, gymId, obsolete, 'cancelled', async () => {
+    await tx.query(
+      `UPDATE billing_events SET cancelled_at = UTC_TIMESTAMP(), cancelled_by = ?, modified_at = UTC_TIMESTAMP(), modified_by = ?
+        WHERE gym_id = ? AND cancelled_at IS NULL AND id IN (${marks})`,
+      [actor, actor, gymId, ...obsolete]);
+  });
+  return obsolete;
+}
+
+/**
  * `draft | pending_payment → active` **with** its obligations: the previous
  * version is superseded, its obsolete future Scheduled events are deleted, and
  * the new version's are generated — in the caller's one transaction, so there is
@@ -1172,6 +1245,10 @@ export async function activateWithEvents(tx: Tx, input: {
     gymId: input.gymId, productSetId: input.productSetId, today: input.today, cycles: input.cycles,
     actor: input.actor,
   });
+  // #4570: an attempted future obligation of what this version cancelled is cancelled, not left to collect.
+  if (previousId != null) {
+    await cancelAttemptedObsoleteEvents(tx, { gymId: input.gymId, productSetId: input.productSetId, today: input.today, actor: input.actor });
+  }
   // #1325 PR 3a: the operational assignment that access, eligibility and the
   // screens still read is a projection of this version, written here and only
   // here, in the same transaction as the activation.

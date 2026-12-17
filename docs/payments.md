@@ -1467,6 +1467,26 @@ is left for the next run.
 >   own guards (`cancelPendingPurchase()`, refusing a payment still unresolved) are unchanged, because
 >   that cancels the purchase too, not only the event.
 
+> **Decisions (#4570)** — what a cancelled plan or recurring Product leaves in the future:
+> - **"The plan or Product was cancelled" is read as "the new version no longer owes that period"**:
+>   a cancellation commits a new Product Set version, and `cancelAttemptedObsoleteEvents()`
+>   (`api/src/api/product-set-configuration.ts`, run by `activateWithEvents()` after the new window
+>   is materialised) asks the new version's own plan, run to the latest candidate date
+>   (`planScheduledEvents()` with `horizonUntil`, not the two-date window), whether any obligation
+>   falls on the event's `(schedule, period)` or one of its lines'. Nothing names the cancelled item,
+>   because a Billing Event line does not record which plan of a set it bills (as #4483 stage 2 found).
+> - **Candidates**: across the Product Set history (an attempted event stays on the version that
+>   created it), `billing_date > today`, persisted status `scheduled` or `failed`, not cancelled,
+>   with at least one `payment_requests` row. `overdue`, `pending` (an attempt in flight) and every
+>   final status are untouched; events with no transaction stay `replaceFutureScheduledEvents()`'s
+>   (deleted). An event with no schedule on its row or lines (a one-off) is left as it is.
+> - **Marked, never deleted**: `cancelled_at` / `cancelled_by` (the activation's actor, `System` when
+>   none), audited as `cancelled` through `withBillingEventAudit()`. Its transactions keep their own
+>   status and nothing is refunded or waived.
+> - **A consolidated event still billing something is kept whole**: an event that also carries a
+>   period of a plan or Product that runs on is still owed and stays open, the conservative choice,
+>   because cancelling it would hold that period for ever (#4099) and the running item would never
+>   be billed for it.
 #### Refund Receipts (#2935, migration 426)
 
 Every refund transaction that **completes** is documented by a Refund Receipt
