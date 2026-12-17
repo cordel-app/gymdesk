@@ -77,11 +77,48 @@ describe('family payer change guard', () => {
     expect((await api.put(`/members/${owner}/family/owner`, { member_id: kid })).status).toBe(200);
   });
 
-  it('refuses removing a member who would become a card-less payer of their own obligations', async () => {
+  it('#4560: removes a member with no stored card whose own charges are only scheduled for the future', async () => {
     const owner = await member('O4', true);
     const kid = await member('K4'); // no card
     await makeFamily(owner, kid);
-    await scheduledEvent(kid);
+    const eventId = await scheduledEvent(kid);
+    const res = await api.del(`/members/${owner}/family/members/${kid}`);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.family.members.map((m: any) => m.member_id)).not.toContain(kid);
+    // The charge stays where it was, and nothing tried to collect it.
+    const { rows } = await db.query<any>('SELECT member_id FROM billing_events WHERE id = ?', [eventId]);
+    expect(Number(rows[0].member_id)).toBe(kid);
+    const { rows: attempts } = await db.query<any>(
+      'SELECT COUNT(*) AS n FROM payment_requests WHERE billing_event_id = ?', [eventId]);
+    expect(Number(attempts[0].n)).toBe(0);
+  });
+
+  it('#4560: still refuses removing a card-less member with a past charge that was never completed', async () => {
+    const owner = await member('O5', true);
+    const kid = await member('K5'); // no card
+    await makeFamily(owner, kid);
+    const s = await db.query(
+      `INSERT INTO product_sets (gym_id, owner_member_id, status, starts_at) VALUES (?, ?, 'active', '2020-01-01')`, [gymId, kid]);
+    await db.query(
+      `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date)
+       VALUES (?, ?, 'failed_billing', 'system', 25, ?, '2020-02-01')`, [gymId, kid, s.insertId]);
+    const res = await api.del(`/members/${owner}/family/members/${kid}`);
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('payer_without_card');
+    expect(res.body.member_ids).toEqual([kid]);
+    const after = await request.get(`/members/${owner}/family`).set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
+    expect(after.body.family.members.map((m: any) => m.member_id)).toContain(kid);
+  });
+
+  it('#4560: still refuses removing a card-less member with a scheduled charge whose date has passed', async () => {
+    const owner = await member('O7', true);
+    const kid = await member('K7'); // no card
+    await makeFamily(owner, kid);
+    const s = await db.query(
+      `INSERT INTO product_sets (gym_id, owner_member_id, status, starts_at) VALUES (?, ?, 'active', '2020-01-01')`, [gymId, kid]);
+    await db.query(
+      `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date)
+       VALUES (?, ?, 'charge_created', 'system', 25, ?, '2020-02-01')`, [gymId, kid, s.insertId]);
     const res = await api.del(`/members/${owner}/family/members/${kid}`);
     expect(res.status).toBe(409);
     expect(res.body.code).toBe('payer_without_card');

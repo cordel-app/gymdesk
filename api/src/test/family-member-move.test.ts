@@ -260,15 +260,23 @@ describe('Remove member — individual items move to the departing member', () =
     });
   });
 
-  it('is refused when the member would now owe recurring charges and has no stored card, and nothing moves', async () => {
+  it('#4560: moves the items to a member with no stored card, and initiates no payment', async () => {
     await onDate(MID_MONTH, async () => {
       const f = await family(MID_MONTH, { leaverCard: false });
       const res = await del(`/members/${f.owner}/family/members/${f.leaver}`);
-      expect(res.status, JSON.stringify(res.body)).toBe(409);
-      expect(res.body.code).toBe('payer_without_card');
-      expect(await activeSetOf(f.owner)).toBe(f.setId);
-      expect(await activeSetOf(f.leaver)).toBeNull();
-      expect((await futureEvents(f.owner, MID_MONTH))[0].items).toContain('Locker');
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      const leaverSet = await activeSetOf(f.leaver);
+      expect(leaverSet).not.toBeNull();
+      // The leaver's recurring Product is theirs to pay now, on future dates only.
+      const leaverAfter = await futureEvents(f.leaver, MID_MONTH);
+      expect(leaverAfter.length).toBeGreaterThan(0);
+      expect(leaverAfter.every((e) => e.items.includes('Locker'))).toBe(true);
+      expect((await futureEvents(f.owner, MID_MONTH)).some((e) => e.items.includes('Locker'))).toBe(false);
+      expect(leaverAfter.every((e) => e.memberId === f.leaver && e.setId === leaverSet)).toBe(true);
+      const { rows: attempts } = await db.query<any>(
+        `SELECT COUNT(*) AS n FROM payment_requests pr JOIN billing_events be ON be.id = pr.billing_event_id
+          WHERE pr.gym_id = ? AND be.member_id = ?`, [gymId, f.leaver]);
+      expect(Number(attempts[0].n)).toBe(0);
     });
   });
 
