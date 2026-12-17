@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decideProductSharingType } from '../domain/productSharingType';
+import { decideProductSharingType, professionalServiceRequirement, sessionsProductSharingType } from '../domain/productSharingType';
 
 describe('decideProductSharingType (#4493 stage 3)', () => {
   it('a sessions Product is Family whether linked or not, and refuses Individual', () => {
@@ -64,5 +64,26 @@ describe('One per Member forces Individual (#3689)', () => {
     const legacy = { ...(off as any).value, one_per_member: true, sharing_type: 'shared' };
     const edited = parseBaseProductInput({ notes: 'n' }, legacy);
     expect('value' in edited && edited.value.sharing_type).toBe('individual');
+  });
+});
+
+describe('sessionsProductSharingType / professionalServiceRequirement (#4557)', () => {
+  it("reads the linked services' one Sharing Type, mixed when they disagree, null with none", () => {
+    expect(sessionsProductSharingType([])).toBeNull();
+    expect(sessionsProductSharingType([{ sharing_type: 'family' }])).toBe('family');
+    expect(sessionsProductSharingType([{ sharing_type: 'individual' }])).toBe('individual');
+    expect(sessionsProductSharingType([{ sharing_type: 'individual' }, { sharing_type: 'individual' }])).toBe('individual');
+    expect(sessionsProductSharingType([{ sharing_type: 'family' }, { sharing_type: 'individual' }])).toBe('mixed');
+    expect(sessionsProductSharingType([{ sharing_type: null }])).toBe('family');
+  });
+
+  it('requires a service of a sessions Product only, and never of a One per Member one', () => {
+    const refused = professionalServiceRequirement({ type: 'sessions', onePerMember: false, linkedServiceCount: 0 });
+    expect(refused.ok === false && refused.code).toBe('professional_service_required');
+    expect(professionalServiceRequirement({ type: 'sessions', onePerMember: false, linkedServiceCount: 1 }).ok).toBe(true);
+    expect(professionalServiceRequirement({ type: 'sessions', onePerMember: true, linkedServiceCount: 0 }).ok).toBe(true);
+    for (const type of ['fee', 'service', 'merchandise', 'other']) {
+      expect(professionalServiceRequirement({ type, onePerMember: false, linkedServiceCount: 0 }).ok).toBe(true);
+    }
   });
 });

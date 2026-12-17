@@ -23,6 +23,7 @@
  * Professional Service link (which requires Family), and that is refused.
  */
 import type { PRODUCT_SHARING_TYPES } from './baseProducts';
+import { DEFAULT_SERVICE_SHARING_TYPE, isServiceSharingType, type ServiceSharingType } from './serviceSharingType';
 
 export type ProductSharingTypeValue = (typeof PRODUCT_SHARING_TYPES)[number];
 
@@ -91,4 +92,43 @@ export function decideProductSharingType(input: {
     return { ok: true, value: FAMILY_SHARING_TYPE };
   }
   return { ok: true, value: (requested as ProductSharingTypeValue | null) };
+}
+
+/**
+ * #4557: the Sharing Type a sessions Product reads, derived from the
+ * Professional Services it is linked to: the linked service's own Sharing Type
+ * (#4493), `mixed` for a legacy Product holding several services that disagree
+ * (#1827 keeps such a set), `null` with no link. It is read, never stored: the
+ * column stays what `decideProductSharingType()` writes, so no wallet or
+ * allocation reader moves. A missing or unknown value is the default, as
+ * `sharesFamilyUnit()` reads it.
+ */
+export type SessionsProductSharingType = ServiceSharingType | 'mixed';
+
+export function sessionsProductSharingType(
+  services: readonly { sharing_type?: string | null }[],
+): SessionsProductSharingType | null {
+  if (services.length === 0) return null;
+  const values = new Set(services.map((s) => (isServiceSharingType(s.sharing_type) ? s.sharing_type : DEFAULT_SERVICE_SHARING_TYPE)));
+  return values.size === 1 ? [...values][0] : 'mixed';
+}
+
+/**
+ * #4557: a sessions Product is saved only with a Professional Service linked —
+ * its units are spent through one, and its sharing is read from it. One per
+ * Member is the exception: #3689 refuses that Product a link
+ * (`decideProductSharingType()`), so it is saved without one, as before.
+ */
+export function professionalServiceRequirement(input: {
+  /** The Product's type once the write commits. */
+  type: string | null | undefined;
+  onePerMember: boolean;
+  linkedServiceCount: number;
+}): { ok: true } | { ok: false; code: 'professional_service_required'; error: string } {
+  if (input.type !== SESSIONS_PRODUCT_TYPE || input.onePerMember || input.linkedServiceCount > 0) return { ok: true };
+  return {
+    ok: false,
+    code: 'professional_service_required',
+    error: 'A sessions product must be linked to at least one professional service',
+  };
 }
