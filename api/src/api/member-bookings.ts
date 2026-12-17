@@ -11,7 +11,7 @@ import {
   PAST_BOOKING_SORT, UPCOMING_BOOKING_SORT, bookingDateRangeSql, parseBookingDateRange,
 } from '../domain/memberBookingSort';
 import { loadGymTimeZone } from './event-times';
-import { PLACE_HOLDING_STATUSES_SQL } from '../domain/bookingStatus';
+import { LIVE_BOOKING_STATUSES_SQL, PLACE_HOLDING_STATUSES_SQL } from '../domain/bookingStatus';
 import { resolveTimeZone, todayInZone } from '../domain/homeDashboard';
 import { DEFAULT_GYM_LOCALIZATION } from '../domain/gymLocalization';
 import {
@@ -38,6 +38,9 @@ import {
  * #4217 stage 2 — `GET /analytics` is the tab's overview: booked / attended per
  * gym-local week and the Top 10 activities by attendance, both decided by
  * `domain/memberBookingAnalytics.ts`.
+ *
+ * #4598 — each Upcoming row carries its `beneficiaries`: every Member holding a
+ * live booking in the same booking unit (`loadBookingBeneficiaries()`).
  */
 export const memberBookingsRouter = Router({ mergeParams: true });
 
@@ -64,6 +67,52 @@ async function resolveMember(req: Request, gymId: string | number): Promise<numb
   if (!Number.isInteger(memberId) || memberId < 1) return null;
   const { rows } = await db.query('SELECT id FROM members WHERE id = ? AND gym_id = ?', [memberId, gymId]);
   return rows.length ? memberId : null;
+}
+
+/**
+ * #4598 — the Members a booking is for: everyone holding a live booking
+ * (`booked`, `pre_booked`, `waitlisted`) in the same unit as it, the booking's
+ * own Member first, then by name. The unit is the existing one, never a new rule:
+ * a Duo booking's `booking_group_id` (#1984), else — for a booking of a
+ * Professional Service — the family's bookings of the same occurrence and
+ * service (#2813's family booking, a Schedule entry's per-member bookings; the
+ * rows `service-consumption.ts` treats as one family unit, #4493). Any other
+ * booking is its own Member's alone. Read-only.
+ */
+export async function loadBookingBeneficiaries(
+  gymId: string | number,
+  bookingIds: readonly number[],
+): Promise<Map<number, { member_id: number; name: string | null }[]>> {
+  const out = new Map<number, { member_id: number; name: string | null }[]>();
+  const ids = bookingIds.map(Number).filter((id) => Number.isInteger(id) && id > 0);
+  if (ids.length === 0) return out;
+  const { rows } = await db.query(
+    `SELECT ceb.id AS booking_id, o.member_id, m.name, (o.id = ceb.id) AS is_own
+       FROM calendar_event_bookings ceb
+       JOIN calendar_event_bookings o ON o.gym_id = ceb.gym_id AND o.calendar_event_id = ceb.calendar_event_id
+       JOIN members m ON m.id = o.member_id AND m.gym_id = o.gym_id
+      WHERE ceb.gym_id = ? AND ceb.id IN (${ids.map(() => '?').join(', ')})
+        AND (o.id = ceb.id OR (
+              o.status IN ${LIVE_BOOKING_STATUSES_SQL} AND m.deleted_at IS NULL AND (
+                (ceb.booking_group_id IS NOT NULL AND o.booking_group_id = ceb.booking_group_id)
+                OR (ceb.booking_group_id IS NULL AND o.booking_group_id IS NULL
+                    AND ceb.professional_service_id IS NOT NULL
+                    AND o.professional_service_id = ceb.professional_service_id
+                    AND EXISTS (SELECT 1 FROM family_members f1
+                                  JOIN family_members f2 ON f2.family_id = f1.family_id AND f2.gym_id = f1.gym_id
+                                 WHERE f1.gym_id = ceb.gym_id AND f1.member_id = ceb.member_id
+                                   AND f2.member_id = o.member_id)))))
+      ORDER BY ceb.id, is_own DESC, m.name, o.member_id`,
+    [gymId, ...ids],
+  );
+  for (const r of rows as any[]) {
+    const id = Number(r.booking_id);
+    const list = out.get(id) ?? [];
+    const memberId = Number(r.member_id);
+    if (!list.some((b) => b.member_id === memberId)) list.push({ member_id: memberId, name: r.name ?? null });
+    out.set(id, list);
+  }
+  return out;
 }
 
 /** Each filter's options: the values that occur in the member's own past bookings. */
@@ -204,7 +253,9 @@ memberBookingsRouter.get('/', async (req: Request, res: Response, next: NextFunc
         `SELECT ${BOOKING_COLUMNS} ${BOOKING_FROM} AND ${UPCOMING_BOOKING_SQL} ORDER BY ${sort.orderBy}`,
         [gymId, memberId],
       );
-      return res.json({ upcoming: (rows as any[]).map(shape), sort: { key: sort.key, order: sort.direction } });
+      const beneficiaries = await loadBookingBeneficiaries(gymId, (rows as any[]).map((r) => Number(r.id)));
+      const withBeneficiaries = (rows as any[]).map((r) => ({ ...shape(r), beneficiaries: beneficiaries.get(Number(r.id)) ?? [] }));
+      return res.json({ upcoming: withBeneficiaries, sort: { key: sort.key, order: sort.direction } });
     }
 
     const { rows } = await db.query(

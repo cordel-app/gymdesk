@@ -119,12 +119,18 @@ export const MEMBER_TABS: readonly MemberTab[] = [
     ],
   },
   // #2720 — the Member's bookings, between Products and Professional Services.
-  { id: 'bookings', featureKey: 'membership.members.bookings', labelKey: 'tab_bookings', sections: ['section_bookings'] },
+  // #4598 — with the Professional Services Schedule inside it, above Upcoming Bookings.
+  {
+    id: 'bookings',
+    featureKey: 'membership.members.bookings',
+    labelKey: 'tab_bookings',
+    sections: ['section_bookings', 'section_pt_slots'],
+  },
   {
     id: 'professional_services',
     featureKey: 'membership.members.professional_services',
     labelKey: 'tab_professional_services',
-    sections: ['section_professional_services', 'section_pt_slots'],
+    sections: ['section_professional_services'],
   },
   { id: 'nutrition', featureKey: 'membership.members.nutrition', labelKey: 'tab_nutrition', sections: ['section_nutrition_plans'] },
   // #948 §4 shipped the assignments this tab shows, so it is never an empty

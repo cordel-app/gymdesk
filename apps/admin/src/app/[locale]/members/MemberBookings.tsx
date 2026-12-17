@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
@@ -18,7 +18,7 @@ import {
   DEFAULT_PAST_SORT, DEFAULT_UPCOMING_SORT, EMPTY_PAST_BOOKING_FILTERS, bookingLocation, bookingStatusKey,
   bookingStatusTone, defaultPastRange, eventCancelled, hasPastBookingFilters, nextBookingSort,
   pastBookingsPageCount, pastBookingsQuery, pastRangeInvalid, pastStatusFilterKey, upcomingBookingsQuery,
-  type MemberBooking, type MemberBookingSortKey, type MemberUpcomingBookingsResponse, type PastBookingFilters,
+  bookingBeneficiaryNames, type MemberBooking, type MemberBookingSortKey, type MemberUpcomingBookingsResponse, type PastBookingFilters,
   type PastBookingOption, type PastBookingRange, type PastBookingsPage,
 } from './bookingsTabView';
 import { MemberBookingsOverview } from './MemberBookingsOverview';
@@ -40,8 +40,12 @@ import { MemberBookingsOverview } from './MemberBookingsOverview';
  *
  * #4217 stage 2 — the tab opens with `MemberBookingsOverview`: the weekly
  * booked / attended chart and the Top 10 activities by attendance.
+ *
+ * #4598 — `schedule` (the card's Professional Services Schedule section) renders
+ * between that overview and Upcoming Bookings, and Upcoming adds a Beneficiaries
+ * column: the API's `beneficiaries` of each booking, one name per line.
  */
-export function MemberBookings({ memberId }: { memberId: number | string }) {
+export function MemberBookings({ memberId, schedule }: { memberId: number | string; schedule?: ReactNode }) {
   const t = useTranslations();
   const { apiFetch } = useApiClient();
   const gym = useGymFormatSettings();
@@ -211,7 +215,22 @@ export function MemberBookings({ memberId }: { memberId: number | string }) {
       </Link>
     ) : null),
   };
-  const upcomingColumns = [...columns, calendarColumn];
+  // #4598 — Upcoming only: who each booking is for, one name per line, as the API lists them.
+  const beneficiariesColumn: Column<MemberBooking> = {
+    key: 'beneficiaries',
+    header: t('members.bookings_col_beneficiaries'),
+    mobile: 'secondary',
+    render: (b) => {
+      const names = bookingBeneficiaryNames(b);
+      if (names.length === 0) return '—';
+      return (
+        <span style={{ display: 'flex', flexDirection: 'column' }} data-testid={`member-booking-beneficiaries-${b.id}`}>
+          {names.map((name, i) => <span key={i}>{name}</span>)}
+        </span>
+      );
+    },
+  };
+  const upcomingColumns = [...columns, beneficiariesColumn, calendarColumn];
 
   const optionSelect = (key: keyof PastBookingFilters, label: string, options: PastBookingOption[]) => (
     <FilterField label={label} htmlFor={`past-${key}-${memberId}`}>
@@ -228,11 +247,20 @@ export function MemberBookings({ memberId }: { memberId: number | string }) {
   );
   const pageCount = past ? pastBookingsPageCount(past.total, past.page_size) : 1;
 
-  if (failed) return <p style={formErrorStyle}>{t('members.bookings_error')}</p>;
+  // #4598 — a failed read still shows the Professional Services Schedule, which loads on its own.
+  if (failed) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        {schedule}
+        <p style={formErrorStyle}>{t('members.bookings_error')}</p>
+      </div>
+    );
+  }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <MemberBookingsOverview memberId={memberId} />
+      {schedule}
       <div>
         <div style={cardSectionLabelStyle}>{t('members.bookings_upcoming')}</div>
         <DataTable
