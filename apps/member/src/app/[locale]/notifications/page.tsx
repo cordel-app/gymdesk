@@ -61,7 +61,16 @@ function timeAgo(iso: string, locale: string): string {
 type CategoryFilter = 'all' | 'staff' | 'auto';
 const CATEGORY_FILTERS: CategoryFilter[] = ['all', 'staff', 'auto'];
 
-const DETAIL_TYPES = ['event_reactivated', 'waitlist_closed', 'waitlist_removed', 'booking_reminder_2h', 'booking_cancelled_by_partner', 'activity_discontinued', 'family_booking_cancelled'];
+// #4536: the two Staff booking alerts need one too — the label says staff did
+// it, the detail says what happened to the member's place.
+const DETAIL_TYPES = ['event_reactivated', 'waitlist_closed', 'waitlist_removed', 'booking_reminder_2h', 'booking_cancelled_by_partner', 'activity_discontinued', 'family_booking_cancelled', 'staff_booking_added', 'staff_booking_cancelled'];
+
+/**
+ * #4536: the alert types whose label names the staff member who acted, when the
+ * payload carries their first name (`type_<type>_from`), exactly as a staff
+ * communication does. Declared, because next-intl prints a missing key verbatim.
+ */
+const SENDER_LABEL_TYPES = ['staff_message', 'staff_booking_added', 'staff_booking_cancelled'];
 
 export default function NotificationsPage() {
   const t = useTranslations('notifications');
@@ -105,8 +114,8 @@ export default function NotificationsPage() {
   }, [appLoading, isLinked, locale]);
 
   function typeLabel(type: string, payload?: Notification['payload']): ReactNode {
-    if (type === 'staff_message' && payload?.sender_first_name) {
-      return t.rich('type_staff_message_from', {
+    if (SENDER_LABEL_TYPES.includes(type) && payload?.sender_first_name) {
+      return t.rich(`type_${type}_from` as any, {
         name: payload.sender_first_name,
         // The sender's first name is highlighted (#2452 follow-up).
         nameTag: (chunks) => <strong style={styles.senderName}>{chunks}</strong>,
