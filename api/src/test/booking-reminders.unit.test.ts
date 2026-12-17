@@ -336,11 +336,14 @@ describe('the workflow that fires it', () => {
   });
 
   it('reads the counters the run reports (#778)', () => {
-    for (const counter of ['.candidates', '.created', '.gyms', '.failures', '.capped']) {
+    for (const counter of ['.processed', '.created', '.failed', '.failures', '.capped']) {
       expect(WORKFLOW).toContain(counter);
     }
-    expect(code(ROUTER)).toContain('candidates: candidates.length');
-    expect(code(ROUTER)).toContain('created,');
+    // #4527: gyms is not a counter of this job.
+    expect(WORKFLOW).not.toContain('.gyms');
+    expect(code(ROUTER)).toContain('processed: metrics.processed');
+    expect(code(ROUTER)).toContain('created: metrics.created');
+    expect(code(ROUTER)).toContain('failed: metrics.failed');
     expect(code(ROUTER)).toContain('capped:');
   });
 
