@@ -61,6 +61,9 @@ export const SYSTEM_JOBS: readonly SystemJob[] = [
   // #4528: submits pending VERI*FACTU records to the AEAT, nightly (until then, inside the
   // 15-minute booking reminder run). Sandbox sends nothing to the AEAT.
   { job: 'verifactu_submission', path: '/verifactu-submission/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['13 1 * * *'], diagnostics: { amount: null } },
+  // #4529: converts the Professional Service reservations of started events into consumptions,
+  // every 15 minutes (until then, inside the booking reminder run). Sandbox writes nothing.
+  { job: 'service_reservation_conversion', path: '/service-reservation-conversion/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['*/15 * * * *'], diagnostics: { amount: null } },
 ];
 
 /**

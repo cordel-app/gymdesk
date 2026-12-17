@@ -194,52 +194,165 @@ export async function settleReservationOnCancel(tx: Tx, gymId: string, bookingId
   else await releaseReservation(tx, gymId, bookingId);
 }
 
-/** Cap per pass; the rest is picked up by the next one (a reservation stays `reserved`). */
-export const EVENT_START_CONVERSION_MAX_PER_RUN = 500;
-
-export interface EventStartConversion {
-  candidates: number;
-  consumed: number;
-  released: number;
-}
+/**
+ * #4529: the conversion reads its candidates in batches of this size, walking
+ * `(starts_at, reservation id)` forward, so a reservation left `reserved`
+ * because its member has no balance never holds a place a later one needs.
+ */
+export const EVENT_START_CONVERSION_BATCH_SIZE = 500;
+/** #4529: at most this many reservations are evaluated per pass; the next pass (15 minutes) starts over. */
+export const EVENT_START_CONVERSION_MAX_PER_RUN = 5000;
 
 /**
- * #2604: at event start the reservation becomes the consumption. Walks every
- * `reserved` row of a booked booking on a scheduled occurrence that has started
- * and spends it through `spendSessionForBooking()` — the one writer, idempotent
- * per booking — then marks the reservation `consumed`. A cancelled event or an
- * in-time cancellation already released its row, so it is never a candidate;
- * a booking whose spend finds nothing to spend (no service, no balance) releases
- * its reservation so the pass cannot loop on it. A repeated pass changes nothing.
+ * #4529: what became of one evaluated reservation.
+ *  - `consumed`: the spend was made (or a spend already existed) and the reservation is now `consumed`;
+ *  - `released`: the occurrence no longer requires any Professional Service, so the unit is given back;
+ *  - `no_balance`: the member has nothing to spend — the reservation is left exactly as it was;
+ *  - `already_settled`: another row of the same pass (a family's shared unit) or an overlapping pass
+ *    settled it first — nothing to do;
+ *  - `failed`: the conversion threw; its transaction rolled back.
  */
-export async function convertStartedReservations(): Promise<EventStartConversion> {
-  const { rows } = await db.query(
-    `SELECT r.gym_id, r.calendar_event_booking_id AS booking_id
-       FROM professional_service_reservations r
-       JOIN calendar_event_bookings ceb ON ceb.id = r.calendar_event_booking_id
-       JOIN calendar_events ce ON ce.id = r.calendar_event_id
-      WHERE r.status = 'reserved'
-        AND ceb.status = 'booked'
-        AND ce.status = 'scheduled'
-        AND ce.deleted_at IS NULL
-        AND ce.starts_at <= UTC_TIMESTAMP()
-      ORDER BY ce.starts_at
-      LIMIT ${EVENT_START_CONVERSION_MAX_PER_RUN}`,
-  );
-  const out: EventStartConversion = { candidates: rows.length, consumed: 0, released: 0 };
-  for (const row of rows as { gym_id: string; booking_id: number }[]) {
-    await db.transaction(async (tx: Tx) => {
-      const res = await spendSessionForBooking(tx, row.gym_id, Number(row.booking_id), 'event_start', 'System');
-      if (res.spent || res.skipped === 'already_spent') {
-        await markReservationConsumed(tx, row.gym_id, Number(row.booking_id));
-        if (res.spent) out.consumed++;
-      } else {
-        await releaseReservation(tx, row.gym_id, Number(row.booking_id));
-        out.released++;
-      }
-    });
+export type ReservationConversionOutcome = 'consumed' | 'released' | 'no_balance' | 'already_settled' | 'failed';
+
+export interface ReservationConversionRow {
+  reservation_id: number;
+  gym_id: string;
+  gym_name: string | null;
+  booking_id: number;
+  member_id: number;
+  member_name: string | null;
+  calendar_event_id: number;
+  event_title: string | null;
+  starts_at: string;
+  professional_service_id: number;
+  professional_service_name: string | null;
+  outcome: ReservationConversionOutcome;
+  error: string | null;
+}
+
+export interface EventStartConversion {
+  rows: ReservationConversionRow[];
+  /** The pass stopped at `EVENT_START_CONVERSION_MAX_PER_RUN`; the next one picks up the rest. */
+  capped: boolean;
+}
+
+/** #4529: the standard outcome a conversion outcome counts as (`updated` = the reservation's state changed). */
+export function conversionMetricOutcome(o: ReservationConversionOutcome): 'updated' | 'skipped' | 'failed' {
+  if (o === 'consumed' || o === 'released') return 'updated';
+  if (o === 'failed') return 'failed';
+  return 'skipped';
+}
+
+const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
+const DRY_RUN = Symbol('dry-run');
+
+/**
+ * #2604 / #4529: at event start the reservation becomes the consumption. Walks every
+ * `reserved` row of a booked booking on a scheduled occurrence that has started
+ * (optionally of one gym) and spends it through `spendSessionForBooking()` — the one
+ * writer, idempotent per booking — then marks the reservation `consumed`.
+ *
+ * Each reservation is its own transaction, opened by re-reading its row `FOR UPDATE`:
+ * a reservation another pass (or another row of the same family unit) settled first is
+ * `already_settled` and left alone, so overlapping passes never spend one booking twice,
+ * and a reservation whose conversion throws is `failed` without costing the others.
+ *
+ * A member with no balance to spend (`no_balance`) is **left as it is** (#4529): nothing
+ * is spent, released or changed, and a later pass converts it once the balance exists.
+ * An occurrence that no longer requires any service releases its reservation, as before.
+ *
+ * `dryRun` (Sandbox) runs each conversion and rolls it back, so the outcome reported is
+ * the one a real pass would reach and nothing is written. A cancelled event or an
+ * in-time cancellation already released its row, so it is never a candidate.
+ */
+export async function convertStartedReservations(
+  opts: { gymId?: string | null; dryRun?: boolean } = {},
+): Promise<EventStartConversion> {
+  const gymId = opts.gymId ?? null;
+  const out: EventStartConversion = { rows: [], capped: false };
+  let after: { startsAt: Date | string; id: number } | null = null;
+  for (;;) {
+    const room = EVENT_START_CONVERSION_MAX_PER_RUN - out.rows.length;
+    if (room <= 0) { out.capped = true; break; }
+    const limit = Math.min(EVENT_START_CONVERSION_BATCH_SIZE, room);
+    const params: unknown[] = [];
+    if (gymId) params.push(gymId);
+    if (after) params.push(after.startsAt, after.startsAt, after.id);
+    const { rows } = await db.query(
+      `SELECT r.id AS reservation_id, r.gym_id, g.name AS gym_name, r.calendar_event_booking_id AS booking_id,
+              ceb.member_id, m.name AS member_name, ce.id AS calendar_event_id, ce.title AS event_title,
+              ce.starts_at, r.professional_service_id, ps.name AS professional_service_name
+         FROM professional_service_reservations r
+         JOIN calendar_event_bookings ceb ON ceb.id = r.calendar_event_booking_id
+         JOIN calendar_events ce ON ce.id = r.calendar_event_id
+         JOIN gyms g ON g.id = r.gym_id
+         LEFT JOIN members m ON m.id = ceb.member_id
+         LEFT JOIN professional_services ps ON ps.id = r.professional_service_id
+        WHERE r.status = 'reserved'
+          AND ceb.status = 'booked'
+          AND ce.status = 'scheduled'
+          AND ce.deleted_at IS NULL
+          AND ce.starts_at <= UTC_TIMESTAMP()
+          ${gymId ? 'AND r.gym_id = ?' : ''}
+          ${after ? 'AND (ce.starts_at > ? OR (ce.starts_at = ? AND r.id > ?))' : ''}
+        ORDER BY ce.starts_at, r.id
+        LIMIT ${limit}`,
+      params,
+    );
+    for (const c of rows as any[]) {
+      out.rows.push(await convertOne(c, opts.dryRun === true));
+    }
+    if (rows.length < limit) break;
+    const last = rows[rows.length - 1] as any;
+    after = { startsAt: last.starts_at, id: Number(last.reservation_id) };
   }
   return out;
+}
+
+/** One reservation, in its own transaction (rolled back in a dry run). */
+async function convertOne(c: any, dryRun: boolean): Promise<ReservationConversionRow> {
+  const row: ReservationConversionRow = {
+    reservation_id: Number(c.reservation_id),
+    gym_id: c.gym_id,
+    gym_name: c.gym_name ?? null,
+    booking_id: Number(c.booking_id),
+    member_id: Number(c.member_id),
+    member_name: c.member_name ?? null,
+    calendar_event_id: Number(c.calendar_event_id),
+    event_title: c.event_title ?? null,
+    starts_at: iso(c.starts_at),
+    professional_service_id: Number(c.professional_service_id),
+    professional_service_name: c.professional_service_name ?? null,
+    outcome: 'failed',
+    error: null,
+  };
+  try {
+    await db.transaction(async (tx: Tx) => {
+      const { rows: locked } = await tx.query(
+        'SELECT status FROM professional_service_reservations WHERE id = ? FOR UPDATE', [row.reservation_id]);
+      if (locked.length === 0 || locked[0].status !== 'reserved') {
+        row.outcome = 'already_settled';
+      } else {
+        const res = await spendSessionForBooking(tx, row.gym_id, row.booking_id, 'event_start', 'System');
+        if (res.spent || res.skipped === 'already_spent') {
+          await markReservationConsumed(tx, row.gym_id, row.booking_id);
+          row.outcome = 'consumed';
+        } else if (res.skipped === 'no_balance') {
+          row.outcome = 'no_balance';
+        } else {
+          await releaseReservation(tx, row.gym_id, row.booking_id);
+          row.outcome = 'released';
+        }
+      }
+      if (dryRun) throw DRY_RUN;
+    });
+  } catch (err) {
+    if (err !== DRY_RUN) {
+      row.outcome = 'failed';
+      row.error = (err as Error).message;
+    }
+  }
+  return row;
 }
 
 export interface ReservationBackfill {

@@ -38,6 +38,8 @@ describe('the allowlist', () => {
       '/calendar-event-cleanup/run',
       // #4528: the VERI*FACTU submission.
       '/verifactu-submission/run',
+      // #4529: the Professional Service reservation conversion.
+      '/service-reservation-conversion/run',
     ]);
   });
 

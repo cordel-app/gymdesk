@@ -8,7 +8,7 @@ describe('system job registry (#3471)', () => {
   });
 
   it('every route is an internal run route', () => {
-    for (const j of SYSTEM_JOBS) expect(j.path).toMatch(/^\/(billing|recurring-bookings|promotion-lifecycle|plan-allowance-renewals|assignment-lifecycle|booking-reminders|alerts-retention|payment-transactions|calendar-event-cleanup|verifactu-submission)\//);
+    for (const j of SYSTEM_JOBS) expect(j.path).toMatch(/^\/(billing|recurring-bookings|promotion-lifecycle|plan-allowance-renewals|assignment-lifecycle|booking-reminders|alerts-retention|payment-transactions|calendar-event-cleanup|verifactu-submission|service-reservation-conversion)\//);
   });
 
   it('decides a manual start', () => {
