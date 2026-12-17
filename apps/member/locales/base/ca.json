@@ -655,6 +655,12 @@
     "summary_reason_type_benefit": "Benefici",
     "summary_reason_type_discount": "Promoció",
     "summary_reason_type_manual_adjustment": "Ajust manual",
+    "summary_reason_manual_waive": "Exempció",
+    "summary_reason_manual_percent": "{percent}% de descompte",
+    "summary_reason_manual_fixed_discount": "Descompte fix de {amount}",
+    "summary_reason_manual_fixed_price": "Preu fix {amount}",
+    "summary_reason_manual_fixed_discount_plain": "Descompte fix",
+    "summary_reason_manual_fixed_price_plain": "Preu fix",
     "summary_reason_type_initial_payment": "Pagament inicial",
     "summary_reason_type_proration": "Prorrateig",
     "summary_reason_proration": "{days} de {period} dies",
@@ -671,7 +677,6 @@
     "summary_reason_duration_year": "{count, plural, one {# any} other {# anys}}",
     "summary_reason_waive": "exempt",
     "summary_reason_percent": "{percent}% de descompte",
-    "summary_reason_direct_percent": "Descompte directe {percent}%",
     "summary_reason_discount": "descompte",
     "summary_reason_off": "{percent}%",
     "summary_total": "Total pagament inicial (IVA incl.)",
@@ -857,7 +862,8 @@
     "prepaid_payment_week": "Prepagament de {count, plural, one {# setmana} other {# setmanes}}",
     "prepaid_payment_year": "Prepagament de {count, plural, one {# any} other {# anys}}",
     "prepaid_payment_four_weeks": "Prepagament de {count} × 4 setmanes",
-    "prepaid_payment_periods": "Prepagament de {count, plural, one {# període} other {# períodes}}"
+    "prepaid_payment_periods": "Prepagament de {count, plural, one {# període} other {# períodes}}",
+    "payment_method": "Mètode de pagament: {name}"
   },
   "purchases": {
     "date": "Comprat el {date}",

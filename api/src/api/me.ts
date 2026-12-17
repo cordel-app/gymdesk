@@ -1,3 +1,5 @@
+import { lineReasonsView } from '../domain/checkoutSummary';
+import type { LineReason } from '../domain/billingEventLines';
 import { MEMBER_NAME_MAX_LENGTH, memberNameColumns, splitMemberName, type MemberName } from '../domain/memberName';
 import { resolvedMembersAppFeatures } from '../domain/membersAppFeatures';
 import { namesDirectAdjustment } from '../domain/lineDirectAdjustment';
@@ -3481,7 +3483,7 @@ meRouter.get('/activity-history', requireRole('member'), requireFeatureEnabled('
 async function loadMemberBillingEventLines(gymId: number | string, eventIds: number[]) {
   const byEvent = new Map<number, Array<{
     id: number; kind: string; source: string | null; item_name: string; quantity: number;
-    regular_unit_price: string | null; promotion_name: string | null; amount: string;
+    regular_unit_price: string | null; promotion_name: string | null; amount: string; reasons: LineReason[];
   }>>();
   const ids = eventIds.filter((id) => Number.isInteger(id) && id > 0);
   if (ids.length === 0) return byEvent;
@@ -3492,12 +3494,30 @@ async function loadMemberBillingEventLines(gymId: number | string, eventIds: num
       ORDER BY billing_event_id, id`,
     [gymId, ...ids],
   );
+  // #4563 — every treatment that explains each line (the Admin's Billing Event read), so the Members
+  // App names a manual adjustment and its figure beside the line it priced.
+  const reasonsByLine = new Map<number, any[]>();
+  if (rows.length > 0) {
+    const { rows: reasonRows } = await db.query<any>(
+      `SELECT billing_event_line_id, reason_type, source, reason_code, action, value, gross_value, name,
+              duration_count, duration_unit
+         FROM billing_event_line_reasons
+        WHERE gym_id = ? AND billing_event_line_id IN (${rows.map(() => '?').join(', ')})
+        ORDER BY billing_event_line_id, position`,
+      [gymId, ...rows.map((r: any) => Number(r.id))],
+    );
+    for (const r of reasonRows) {
+      const key = Number(r.billing_event_line_id);
+      reasonsByLine.set(key, [...(reasonsByLine.get(key) ?? []), r]);
+    }
+  }
   for (const r of rows) {
     const key = Number(r.billing_event_id);
     const list = byEvent.get(key) ?? [];
     list.push({
       id: Number(r.id), kind: r.kind, source: r.source ?? null, item_name: r.item_name, quantity: Number(r.quantity),
       regular_unit_price: r.regular_unit_price, promotion_name: r.promotion_name, amount: r.amount,
+      reasons: lineReasonsView(reasonsByLine.get(Number(r.id)) ?? []),
     });
     byEvent.set(key, list);
   }

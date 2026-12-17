@@ -165,7 +165,7 @@ export function CartSummary({ review, defaultOpen = false }: { review: MemberSet
                   {reasons.map((r, m) => (
                     <div key={`l-${n}-r-${m}`} style={S.reason} data-summary-reason>
                       <span style={{ fontWeight: 600 }}>{t(r.typeKey as any)}:</span>{' '}
-                      <span>{summaryReasonText(r, (k, v) => t(k as any, v as any))}</span>
+                      <span>{summaryReasonText(r, (k, v) => t(k as any, v as any), (n) => money(n) ?? '')}</span>
                       {r.percent != null && <span>{' · '}{t('membership.summary_reason_off', { percent: r.percent })}</span>}
                     </div>
                   ))}
