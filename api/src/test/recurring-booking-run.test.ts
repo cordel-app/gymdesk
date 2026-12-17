@@ -532,6 +532,37 @@ describe('POST /recurring-bookings/run — 23-hour rate limit', () => {
     expect(res.body.error).toMatch(/in progress/i);
   });
 
+  it('#4567: a manual run (Cordel → Jobs) runs again after today\u2019s run completed, each with its own row', async () => {
+    expect((await runJob()).status).toBe(200);
+
+    const first = await request.post('/recurring-bookings/run')
+      .set('x-internal-secret', SECRET).set('x-job-trigger', 'manual').send({});
+    expect(first.status).toBe(200);
+    expect(first.body).not.toHaveProperty('skipped_reason');
+    expect(Array.isArray(first.body.members)).toBe(true);
+
+    const second = await request.post('/recurring-bookings/run')
+      .set('x-internal-secret', SECRET).set('x-job-trigger', 'manual').send({});
+    expect(second.status).toBe(200);
+    expect(second.body).not.toHaveProperty('skipped_reason');
+
+    // Three completed runs today, one row each — and no `skipped` row.
+    const { rows } = await db.query<{ status: string }>(
+      'SELECT status FROM recurring_booking_run_log WHERE run_date = UTC_DATE() ORDER BY id',
+    );
+    expect(rows.map((r) => r.status)).toEqual(['completed', 'completed', 'completed']);
+  });
+
+  it('#4567: a manual run is still refused while another run is in progress', async () => {
+    await db.query(
+      `INSERT INTO recurring_booking_run_log (run_date, status, started_at)
+       VALUES (UTC_DATE(), 'in_progress', UTC_TIMESTAMP())`,
+    );
+    const res = await request.post('/recurring-bookings/run')
+      .set('x-internal-secret', SECRET).set('x-job-trigger', 'manual').send({});
+    expect(res.status).toBe(429);
+  });
+
   it('stores the run\u2019s counters on its history row', async () => {
     expect((await runJob()).status).toBe(200);
 

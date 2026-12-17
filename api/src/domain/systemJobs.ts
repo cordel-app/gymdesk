@@ -68,7 +68,7 @@ export const SYSTEM_JOBS: readonly SystemJob[] = [
 
 /**
  * #3566: the header the in-process trigger (`callJobRoute()`) sets on a manual start.
- * It only lifts the once-per-UTC-day rule of the billing run; the route still compares
+ * It only lifts the once-per-UTC-day rule of the billing and recurring booking runs (#4567); the route still compares
  * the secret, and the admin relay does not forward it, so the scheduler cannot send it.
  */
 export const MANUAL_RUN_HEADER = 'x-job-trigger';
