@@ -1,6 +1,6 @@
 name: Calendar Event Cleanup
 
-# #4498: stores the execution status of every ended calendar event that is still
+# #4498: every Sunday at 23:00 UTC (#4569), stores the execution status of every ended calendar event that is still
 # Scheduled (Completed with a booked / pre-booked booking, Not used without) and
 # then hard-deletes every event that ended more than two years ago, through
 # POST /calendar-event-cleanup/run (the admin relay forwards it). Batched and
@@ -9,7 +9,7 @@ name: Calendar Event Cleanup
 # tab's (job_run_log, job calendar_event_cleanup).
 on:
   schedule:
-    - cron: '41 * * * *'
+    - cron: '0 23 * * 0'
   workflow_dispatch:
     inputs:
       environment:

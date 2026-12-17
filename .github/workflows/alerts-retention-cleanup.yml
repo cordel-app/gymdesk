@@ -1,13 +1,13 @@
 name: Alerts Retention Cleanup
 
-# #3804: deletes members' alerts (member_notifications) older than 30 days, read
+# #3804: every Sunday at 22:00 UTC (#4569), deletes members' alerts (member_notifications) older than 30 days, read
 # or unread, through POST /alerts-retention/run (the admin relay forwards it).
 # Batched and idempotent in the API, so it is safe to retry; the concurrency
 # group below keeps two runs of one environment from overlapping. Its history
 # is the Cordel -> Jobs tab's (job_run_log, job alerts_retention_cleanup).
 on:
   schedule:
-    - cron: '17 2 * * *'
+    - cron: '0 22 * * 0'
   workflow_dispatch:
     inputs:
       environment:

@@ -1679,11 +1679,11 @@ over, and it is reported beside the totals rather than folded into `expired`.
 ### B8b. Reconcile Payment Transactions (#4525)
 
 `POST /payment-transactions/reconcile` (`api/src/api/payment-transaction-reconcile.ts`, job
-`payment_transaction_reconcile`) runs every 30 minutes (`payment-transaction-reconcile.yml`,
-`11,41 * * * *`, dev and pro) and asks MONEI for the current state of every payment transaction
+`payment_transaction_reconcile`) runs every 15 minutes (`payment-transaction-reconcile.yml`,
+`*/15 * * * *`, dev and pro, since #4569) and asks MONEI for the current state of every payment transaction
 still `pending` on our side. Where `POST /billing/cleanup` only asks before it writes an
-abandoned request off, this job asks within the hour, so a webhook that never arrived costs a
-member at most half an hour rather than a day.
+abandoned request off, this job asks within the quarter hour, so a webhook that never arrived costs a
+member at most fifteen minutes rather than a day.
 
 **Scope** — a `payment_requests` row is reconciled when all of these hold, and is otherwise
 neither read back, written nor counted:
@@ -1764,8 +1764,18 @@ transaction each under its row lock, the same writer, so an obligation already p
 `(schedule, period)` — attempted, paid or not — is never touched, and `UNIQUE (schedule_id,
 period_start)` is the backstop for a concurrent call. It charges nothing and writes no payment
 request. It answers `{ run_date, product_sets_examined, product_sets_updated, events_created,
-obligations_examined, lines_consolidated, zero_value_skipped, already_covered, failures }`, and `500` when any set failed (the others are still done; a retry is safe). It claims
+obligations_examined, lines_consolidated, zero_value_skipped, already_covered, failures, …, metrics }`,
+and `500` when any set failed (the others are still done; a retry is safe). It claims
 no run-log slot (it is idempotent) and records a `job_run_log` row as `billing_window_maintenance`.
+Its standard `metrics` (#4531) count **Billing Events**, never Product Sets: `created` an event
+inserted (in a Sandbox, one that would be), `skipped` an existing event found already holding a
+planned obligation — counted once by id however many consolidated obligations it holds, so it is
+never `already_covered`, which counts obligations — and `failed` an identified event whose insert
+failed; `updated` and `deleted` are 0, since the pass never rewrites or removes an event. A set
+that fails rolls back, so nothing it inserted counts as created; a set with nothing to materialise
+counts nothing. Every Product Set counter (`product_sets_*`, `failures`) stays beside them as a
+supplementary diagnostic, and the scheduled run, Debug and Sandbox go through one per-set pass
+(`passProductSet()`) and one tally, so the three count alike.
 It is fired daily at 05:23 UTC (and on demand, `workflow_dispatch`) by
 `.github/workflows/billing-window-maintenance.yml` through the admin relay (#3444), a workflow of
 its own so a maintenance failure never stops `billing-run.yml`'s charges or the reverse; a
