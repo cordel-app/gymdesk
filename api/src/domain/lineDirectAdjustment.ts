@@ -222,10 +222,9 @@ export function adjustmentInStoredBasis(
   adj: DirectAdjustment | null, taxBehavior: string | null | undefined, ratePercent: number | null | undefined,
 ): DirectAdjustment | null {
   if (!adj || adj.value == null || adj.action === 'percentage_discount') return adj;
-  return {
-    action: adj.action, value: grossToStoredAmount(adj.value, taxBehavior, ratePercent),
-    gross_value: adj.gross_value ?? adj.value,
-  };
+  const stored = grossToStoredAmount(adj.value, taxBehavior, ratePercent);
+  if (stored === adj.value) return adj;
+  return { action: adj.action, value: stored, gross_value: adj.gross_value ?? adj.value };
 }
 
 /**
