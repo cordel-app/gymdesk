@@ -192,6 +192,21 @@ describe('who is offered what (#1521 decisions 1 and 3)', () => {
     expect((caById.get(translated) as any).display_name).toBe('Locker Rental EN');
   });
 
+  it('#4561 — follows the staff member’s language, not the viewed Member’s preferred language', async () => {
+    const m = await member();
+    await db.query(`UPDATE members SET preferred_locale = 'ca' WHERE id = ?`, [m]);
+    const p = await product({ name: 'Shaker EN' });
+    await db.query(
+      `INSERT INTO product_translations (product_id, locale, name, description)
+       VALUES (?, 'es', 'Mezclador', NULL), (?, 'ca', 'Barrejador', NULL)`,
+      [p, p]);
+    const res = await auth(request.get(`${base(m)}/catalogue`)).set('x-locale', 'es');
+    expect(res.status).toBe(200);
+    const item = res.body.items.find((i: any) => i.id === p);
+    expect(item.display_name).toBe('Mezclador');
+    expect(item.name).toBe('Shaker EN');
+  });
+
   it('is scoped to the caller’s gym', async () => {
     const other = await createTestGym('Staff Purchase Other Gym');
     const { insertId: foreign } = await db.query(
