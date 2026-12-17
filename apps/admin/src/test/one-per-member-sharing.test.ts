@@ -6,6 +6,8 @@ import {
   sharingTypeFollowsService,
   sharingTypeLockedToIndividual,
   productSharingLabelKey,
+  productFormErrorKey,
+  selectedServicesSharingLabelKey,
   toProductPayload,
 } from '../app/[locale]/financials/products/productProfile';
 
@@ -51,5 +53,31 @@ describe('a sessions Product follows the Professional Service (#4493 stage 3)', 
     expect(productSharingLabelKey({ type: 'sessions', sharing_type: 'individual' })).toBe('sharing_individual');
     expect(productSharingLabelKey({ type: 'service', sharing_type: 'shared' })).toBe('sharing_shared');
     expect(productSharingLabelKey({ type: 'service', sharing_type: null })).toBeNull();
+  });
+});
+
+// #4557 — a sessions Product's Sharing type is read from its Professional Service.
+describe('Sharing type read from the selected Professional Service (#4557)', () => {
+  it('shows the selected service\'s Sharing Type, refreshed with the selection', () => {
+    expect(selectedServicesSharingLabelKey([])).toBe('sharing_select_service');
+    expect(selectedServicesSharingLabelKey([{ sharing_type: 'family' }])).toBe('sharing_shared');
+    expect(selectedServicesSharingLabelKey([{ sharing_type: 'individual' }])).toBe('sharing_individual');
+    expect(selectedServicesSharingLabelKey([{}])).toBe('sharing_shared');
+    expect(selectedServicesSharingLabelKey([{ sharing_type: 'family' }, { sharing_type: 'individual' }])).toBe('sharing_by_service');
+  });
+
+  it("a saved sessions Product reads the API's derived value", () => {
+    expect(productSharingLabelKey({ type: 'sessions', sharing_type: 'shared', service_sharing_type: 'individual' })).toBe('sharing_individual');
+    expect(productSharingLabelKey({ type: 'sessions', sharing_type: 'shared', service_sharing_type: 'family' })).toBe('sharing_shared');
+    expect(productSharingLabelKey({ type: 'sessions', sharing_type: 'shared', service_sharing_type: 'mixed' })).toBe('sharing_by_service');
+    expect(productSharingLabelKey({ type: 'sessions', sharing_type: 'shared', service_sharing_type: null })).toBe('sharing_by_service');
+  });
+
+  it('blocks saving a sessions Product with no service, except One per Member', () => {
+    const sessions = { ...newProductFormValues(), name: 'PT Pack', type: 'sessions' as const };
+    expect(productFormErrorKey(sessions, { isSystem: false })).toBe('error_professional_service_required');
+    expect(productFormErrorKey({ ...sessions, professionalServiceIds: [3] }, { isSystem: false })).toBeNull();
+    expect(productFormErrorKey({ ...sessions, ...onePerMemberChange(true) }, { isSystem: false })).toBeNull();
+    expect(productFormErrorKey({ ...sessions, type: 'fee' as const }, { isSystem: false })).toBeNull();
   });
 });

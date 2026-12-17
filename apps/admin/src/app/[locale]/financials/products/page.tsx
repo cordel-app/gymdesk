@@ -78,6 +78,7 @@ import {
   effectiveSharingType,
   sharingTypeFollowsService,
   productSharingLabelKey,
+  selectedServicesSharingLabelKey,
   sharingTypeLockedToIndividual,
   onePerMemberChange,
   onlineProductChange,
@@ -137,6 +138,7 @@ interface LinkedProfessionalService {
   id: number;
   name: string;
   is_system: number;
+  sharing_type?: string;
 }
 
 interface Product {
@@ -163,6 +165,8 @@ interface Product {
   online_product?: number | boolean;
   mandatory_online?: number | boolean;
   sharing_type?: 'individual' | 'shared';
+  /** #4557: a sessions Product's Sharing Type, read by the API from its linked service(s). */
+  service_sharing_type?: 'individual' | 'family' | 'mixed' | null;
   description: string | null;
   translations?: Partial<Record<'es' | 'ca', { name: string; description: string | null }>>;
   display_name?: string;
@@ -218,6 +222,8 @@ interface ProfessionalService {
   name: string;
   is_system: number;
   status: 'active' | 'inactive';
+  /** #4493: the service's Sharing Type, from which a sessions Product's reads (#4557). */
+  sharing_type?: string;
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -356,6 +362,16 @@ export default function ProductsPage() {
   function professionalServiceOptions(selectedIds: number[]) {
     const options = professionalServices.filter((ps) => ps.status === 'active' || selectedIds.includes(ps.id));
     return options;
+  }
+
+  /**
+   * #4557: the selected services as the catalog lists them, with their Sharing
+   * Type; a selected id the catalog no longer lists falls back to the edited
+   * Product's own link, so the derived Sharing type never loses it.
+   */
+  function selectedServices(ids: number[]): { sharing_type?: string }[] {
+    const linked = items.flatMap((p) => p.professional_services);
+    return ids.map((id) => professionalServices.find((ps) => ps.id === id) ?? linked.find((ps) => ps.id === id) ?? {});
   }
 
   function toggleServiceId(ids: number[], id: number): number[] {
@@ -878,10 +894,10 @@ export default function ProductsPage() {
             </ProductFlagRow>
             <div>
               <label style={formFieldLabelStyle}>{t('sharing_type')}</label>
-              {/* #4493 stage 3: a sessions Product's sharing is each Professional Service's — no select. */}
+              {/* #4557: a sessions Product's sharing is read from the selected Professional Service — no select. */}
               {sharingTypeFollowsService(form) ? (
                 <>
-                  <div style={productValueStyle}>{t('sharing_by_service')}</div>
+                  <div style={productValueStyle}>{t(selectedServicesSharingLabelKey(selectedServices(form.professionalServiceIds)))}</div>
                   <div style={formHelpTextStyle}>{t('sharing_follows_service_help')}</div>
                 </>
               ) : (

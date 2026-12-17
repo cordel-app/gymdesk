@@ -332,7 +332,7 @@ export function sharingTypeFollowsService(form: Pick<ProductFormValues, 'type' |
   return form.type === 'sessions' && !form.one_per_member;
 }
 
-export { productSharingLabelKey } from '@/lib/productSharing';
+export { productSharingLabelKey, selectedServicesSharingLabelKey } from '@/lib/productSharing';
 
 /**
  * #3689: a One per Member Product is always Individual. The API normalizes it
@@ -455,6 +455,11 @@ export function newProductFormValues(defaultTaxRateId = ''): ProductFormValues {
 export function productFormErrorKey(form: ProductFormValues, { isSystem }: { isSystem: boolean }): string | null {
   if (!isSystem && !hasTextInAnyLanguage(form, 'name')) return 'error_name_required';
   if (!form.type) return 'error_type_required';
+  // #4557: a sessions Product is saved with a Professional Service, as the API
+  // requires (`professionalServiceRequirement()`); One per Member cannot hold one (#3689).
+  if (sharingTypeFollowsService(form) && form.professionalServiceIds.length === 0) {
+    return 'error_professional_service_required';
+  }
   if (form.units !== '') {
     const n = Number(form.units);
     if (isNaN(n) || !Number.isInteger(n) || n <= 0) return 'error_units_positive';
