@@ -9,6 +9,9 @@ const t = (k: string, v?: any) => {
     schedule_every_minutes: 'Every {minutes} minutes',
     schedule_cron: 'Cron {expression} (UTC)',
     schedule_and: 'and',
+    schedule_weekly_at: 'Every {day} at {times} UTC',
+    schedule_day_0: 'Sunday',
+    schedule_day_1: 'Monday',
   };
   return (m[k] ?? k).replace(/\{(\w+)\}/g, (_, n) => String(v?.[n]));
 };
@@ -29,9 +32,16 @@ describe('job schedule (#3652)', () => {
     expect(scheduleLabel(['*/15 * * * *'], t)).toBe('Every 15 minutes');
   });
 
+  // #4569: Alerts Retention and Calendar event cleanup run weekly.
+  it('reads a weekly cron as its day and time', () => {
+    expect(scheduleLabel(['0 22 * * 0'], t)).toBe('Every Sunday at 22:00 UTC');
+    expect(scheduleLabel(['0 23 * * 7'], t)).toBe('Every Sunday at 23:00 UTC');
+    expect(scheduleLabel(['30 8 * * 1', '0 6 * * 1'], t)).toBe('Every Monday at 06:00 and 08:30 UTC');
+  });
+
   it('shows any other expression as it is configured', () => {
-    expect(schedulePhrases(['0 8 * * 1'])).toEqual([{ key: 'schedule_cron', expression: '0 8 * * 1' }]);
-    expect(scheduleLabel(['0 8 * * 1'], t)).toBe('Cron 0 8 * * 1 (UTC)');
+    expect(schedulePhrases(['0 8 1 * *'])).toEqual([{ key: 'schedule_cron', expression: '0 8 1 * *' }]);
+    expect(scheduleLabel(['0 8 * * 1-5'], t)).toBe('Cron 0 8 * * 1-5 (UTC)');
   });
 
   it('joins three times with commas and the locale word', () => {

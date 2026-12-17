@@ -12,7 +12,7 @@ import {
 } from '../domain/alertsRetention';
 
 /**
- * #3804: the daily retention cleanup of members' alerts (`alerts_retention_cleanup`).
+ * #3804: the weekly (#4569) retention cleanup of members' alerts (`alerts_retention_cleanup`).
  *
  * The shape of every other system job: system-wide, mounted outside
  * `tenantContext` behind the internal-run limiter, authenticated by

@@ -1,6 +1,6 @@
 name: Reconcile Payment Transactions
 
-# #4525: every 30 minutes, asks MONEI for the current state of the payment
+# #4525: every 15 minutes (#4569), asks MONEI for the current state of the payment
 # transactions (payments and refunds) still pending on our side and settles
 # them from its answer, through POST /payment-transactions/reconcile (the admin
 # relay forwards it). Idempotent in the API: a settled transaction leaves the
@@ -9,7 +9,7 @@ name: Reconcile Payment Transactions
 # tab's (job_run_log, job payment_transaction_reconcile).
 on:
   schedule:
-    - cron: '11,41 * * * *'
+    - cron: '*/15 * * * *'
   workflow_dispatch:
     inputs:
       environment:

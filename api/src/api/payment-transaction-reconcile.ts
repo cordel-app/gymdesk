@@ -15,7 +15,7 @@ import {
 type Log = Pick<typeof logger, 'info' | 'warn' | 'error'>;
 
 /**
- * #4525: **Reconcile Payment Transactions** (`payment_transaction_reconcile`), every 30 minutes.
+ * #4525: **Reconcile Payment Transactions** (`payment_transaction_reconcile`), every 15 minutes (#4569).
  *
  * Asks MONEI for the current state of every payment transaction (`payment_requests`) that is
  * still `pending` on our side and that MONEI can be asked about, and settles it from the
