@@ -135,3 +135,30 @@ export function selectionsForCenter(
     ? form.default_trainer_membership_id : '';
   return { default_center_id: centerId, default_space_id: space, default_trainer_membership_id: trainer };
 }
+
+/**
+ * #4556: the colour an Activity's colour picker shows when the activity has
+ * none, and the colour a new activity starts with. The New form used to show
+ * this swatch while holding an empty value, so an activity saved without
+ * touching the picker was stored with no colour (the Calendar painted it with
+ * the theme's event colour) while its Edit form showed this blue. A new
+ * activity now starts with it as its value, so what the form shows is what is
+ * saved; an explicit pick replaces it as before.
+ */
+export const DEFAULT_ACTIVITY_COLOR = '#3b82f6';
+
+/** What a colour picker displays for a stored colour: the colour itself, or the default when there is none. */
+export function activityColorSwatch(color: string | null | undefined): string {
+  return color || DEFAULT_ACTIVITY_COLOR;
+}
+
+/** The fields a fresh New-activity form opens with (#4556: the colour is the displayed default, not empty). */
+export function newActivityFormDefaults() {
+  return {
+    duration_minutes: '',
+    buffer_minutes: '0',
+    max_capacity: '',
+    color: DEFAULT_ACTIVITY_COLOR,
+    location_type: 'physical' as const,
+  };
+}
