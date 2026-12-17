@@ -57,6 +57,8 @@ export const INTERNAL_RUN_API_PATHS = [
   '/payment-transactions/reconcile',
   // #4498: the hourly calendar event status consolidation and two-year purge.
   '/calendar-event-cleanup/run',
+  // #4528: the nightly VERI*FACTU submission to the AEAT.
+  '/verifactu-submission/run',
 ] as const;
 
 /**
