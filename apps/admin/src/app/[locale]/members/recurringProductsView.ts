@@ -7,12 +7,12 @@
 
 import type { ProductSetSummary } from './membershipConfiguration';
 
-export type RecurringChip = 'active' | 'draft';
+export type RecurringChip = 'active' | 'in_cart';
 
 export interface RecurringState {
-  /** The status chip — only Active or Draft are ever shown (§2). */
+  /** The status chip — only Active or In Cart are ever shown (§2; #4575: never `draft`). */
   chip: RecurringChip | null;
-  /** A Pending Payment version reads as a Draft with a "payment pending" hint. */
+  /** A Pending Payment version reads as In Cart with a "payment pending" hint. */
   paymentPending: boolean;
   /** Lines and the commit are editable: a Draft that has not expired. */
   editing: boolean;
@@ -37,12 +37,12 @@ export function recurringState(current: ProductSetSummary | null, canWrite: bool
   if (current.status === 'in_cart') {
     const expired = !!current.expired;
     return {
-      ...none, chip: 'draft', expired,
+      ...none, chip: 'in_cart', expired,
       editing: canWrite && !expired, canSaveAndPay: canWrite && !expired, canCancel: canWrite,
     };
   }
   if (current.status === 'pending_payment') {
-    return { ...none, chip: 'draft', paymentPending: true, canSaveAndPay: canWrite, canCancel: canWrite };
+    return { ...none, chip: 'in_cart', paymentPending: true, canSaveAndPay: canWrite, canCancel: canWrite };
   }
   return none;
 }

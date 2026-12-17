@@ -40,10 +40,12 @@ describe('setLineStatusKey', () => {
   it("reads the line's own status in the plans' status map", () => {
     expect(setLineStatusKey({ status: 'active' })).toBe('membership.status.active');
     expect(setLineStatusKey({ status: 'cancels_on_end_date' })).toBe('membership.status.cancels_on_end_date');
-    expect(setLineStatusKey({ status: 'draft' })).toBe('membership.status.draft');
+    expect(setLineStatusKey({ status: 'in_cart' })).toBe('membership.status.in_cart');
   });
   it('shows no chip for a missing or unknown status', () => {
     expect(setLineStatusKey({})).toBeNull();
     expect(setLineStatusKey({ status: 'superseded' })).toBeNull();
+    // #4575: a Product in the cart reads `in_cart`, never `draft`.
+    expect(setLineStatusKey({ status: 'draft' })).toBeNull();
   });
 });

@@ -73,7 +73,7 @@ describe('the same Membership Plan added again (#3303)', () => {
     expect(review.body.changes).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'plan_changed' })]));
     const plans = review.body.summary_items.filter((i: any) => i.type === 'plan');
     expect(plans).toHaveLength(2);
-    expect(plans.map((p: any) => p.state).sort()).toEqual(['cancelling', 'draft']);
+    expect(plans.map((p: any) => p.state).sort()).toEqual(['cancelling', 'in_cart']);
   });
 
   it('committed with Add, keeps the running instance and adds the new one', async () => {
