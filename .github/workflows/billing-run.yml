@@ -244,6 +244,7 @@ jobs:
           fi
 
           echo "cancelled=$cancelled_count plan(s) past their cancellation end date."
+          echo "metrics: $(printf '%s' "$body" | jq -c '.metrics // {}')"
 
       # #3647: the Session Benefit allowance renewal (POST /plan-allowance-renewals/run)
       # is no longer a step of this workflow: it runs on its own schedule in

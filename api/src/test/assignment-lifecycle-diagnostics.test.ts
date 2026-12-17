@@ -2,6 +2,9 @@
 // job. Debug ends the plans past their cancellation End Date (as the sweep does, audited) and
 // reports every cancelling plan it evaluated; Sandbox reports the same and changes nothing;
 // the gym scope narrows what the job selects.
+// #4530 — the standard metrics count one due Membership Plan assignment each: `updated` when it is
+// cancelled, `skipped` when another writer moved it first; a plan not yet due is in the report but
+// in no counter, and the scheduled, Debug and Sandbox runs count the same way.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { db } from '../infra/db';
 import {
@@ -129,7 +132,8 @@ describe('Assignment Lifecycle diagnostics (#3808 stage 2)', () => {
     expect(res.status).toBe(200);
     const latest = res.body.latest_run;
     expect(latest).toMatchObject({ mode: 'sandbox', gym_scope: { id: gymA }, report_available: true });
-    expect(latest.metrics).toEqual({ processed: 2, created: 0, updated: 1, skipped: 1, failed: 0, deleted: 0 });
+    // #4530: only the due plan is a processed unit; the not-yet-due one is reported but not counted.
+    expect(latest.metrics).toEqual({ processed: 1, created: 0, updated: 1, skipped: 0, failed: 0, deleted: 0 });
 
     expect(await statusOf(dueA)).toBe(CANCELS_AT_PERIOD_END_STATUS);
     expect(await statusOf(runningA)).toBe(CANCELS_AT_PERIOD_END_STATUS);
@@ -148,7 +152,7 @@ describe('Assignment Lifecycle diagnostics (#3808 stage 2)', () => {
     expect(due.internal_message).toMatch(/^Would cancel/);
     const running = rep.body.rows.find((r: any) => r.entity_id === String(runningA));
     expect(running.process_status).toBe('skipped');
-    expect(running.internal_message).toMatch(/^Still entitled/);
+    expect(running.internal_message).toMatch(/^Not due/);
   });
 
   it('Debug cancels the due plan within the scope, audits it, and reports each', async () => {
@@ -159,15 +163,77 @@ describe('Assignment Lifecycle diagnostics (#3808 stage 2)', () => {
     expect(await statusOf(dueB)).toBe(CANCELS_AT_PERIOD_END_STATUS);
     expect(await auditCount(gymA, dueA)).toBe(1);
 
+    expect(res.body.latest_run.metrics).toEqual({ processed: 1, created: 0, updated: 1, skipped: 0, failed: 0, deleted: 0 });
+
     const rep = await report(res.body.latest_run.id);
     const due = rep.body.rows.find((r: any) => r.entity_id === String(dueA));
     expect(due.process_status).toBe('processed');
     expect(due.internal_message).toMatch(/^Cancelled/);
 
-    // A second Debug run no longer selects the cancelled plan and audits nothing more.
+    // A second Debug run no longer selects the cancelled plan, audits nothing more and processes nothing.
     const again = await run({ mode: 'debug', gym_id: gymA });
+    expect(again.body.latest_run.metrics).toEqual({ processed: 0, created: 0, updated: 0, skipped: 0, failed: 0, deleted: 0 });
     const rep2 = await report(again.body.latest_run.id);
     expect(rep2.body.rows.map((r: any) => r.entity_id)).toEqual([String(runningA)]);
     expect(await auditCount(gymA, dueA)).toBe(1);
+  });
+
+  it('a due plan another writer moved first is skipped, not cancelled and not audited', async () => {
+    const gym = await createTestGym('AL Diag Gym Race');
+    const m = await member(gym, 'Rae Race');
+    const moved = await assign(gym, m, 'Moved Plan');
+    const due = await assign(gym, m, 'Due Plan Race');
+    await markCancelling(moved, -2);
+    await markCancelling(due, -2);
+    // Another writer reactivates the assignment on its anchor before the sweep's guarded write;
+    // its current snapshot still reads as cancelling, so the sweep selects it.
+    await db.query(`UPDATE plan_snapshots SET assignment_status = 'active' WHERE id = ? AND anchor_plan_snapshot_id = id`, [moved]);
+
+    const res = await run({ mode: 'debug', gym_id: gym });
+    expect(res.status).toBe(200);
+    expect(res.body.latest_run.metrics).toEqual({ processed: 2, created: 0, updated: 1, skipped: 1, failed: 0, deleted: 0 });
+    expect(await statusOf(due)).toBe('cancelled');
+    expect(await auditCount(gym, due)).toBe(1);
+    expect(await auditCount(gym, moved)).toBe(0);
+
+    const rep = await report(res.body.latest_run.id);
+    const row = rep.body.rows.find((r: any) => r.entity_id === String(moved));
+    expect(row.process_status).toBe('skipped');
+    expect(row.internal_message).toMatch(/moved by another writer/);
+  });
+
+  it('the scheduled run persists the same reconciled metrics, with cancelled equal to updated', async () => {
+    const gym = await createTestGym('AL Sched Gym');
+    const m = await member(gym, 'Sol Sched');
+    const due = await assign(gym, m, 'Due Plan Sched');
+    const running = await assign(gym, m, 'Running Plan Sched');
+    await markCancelling(due, -3);
+    await markCancelling(running, 3);
+
+    const res = await request.post('/assignment-lifecycle/run').set('X-Internal-Secret', process.env.INTERNAL_JOBS_SECRET!);
+    expect(res.status).toBe(200);
+    expect(await statusOf(due)).toBe('cancelled');
+    expect(await statusOf(running)).toBe(CANCELS_AT_PERIOD_END_STATUS);
+    expect(await auditCount(gym, due)).toBe(1);
+
+    // The sweep is system-wide, so other gyms' due plans may be counted too: assert the shape, not totals.
+    const { metrics, cancelled } = res.body;
+    expect(cancelled).toBe(metrics.updated);
+    expect(cancelled).toBeGreaterThanOrEqual(1);
+    expect(metrics.created).toBe(0);
+    expect(metrics.deleted).toBe(0);
+    expect(metrics.failed).toBe(0);
+    expect(metrics.processed).toBe(metrics.created + metrics.updated + metrics.skipped + metrics.failed + metrics.deleted);
+
+    const { rows } = await db.query<{ details: any }>(
+      `SELECT details FROM job_run_log WHERE job = 'assignment_lifecycle' AND run_mode IS NULL ORDER BY id DESC LIMIT 1`);
+    const details = typeof rows[0].details === 'string' ? JSON.parse(rows[0].details) : rows[0].details;
+    expect(details.metrics).toEqual(metrics);
+    expect(details.cancelled).toBe(metrics.updated);
+
+    // Repeated: the cancelled plan is no longer selected and gets no second audit row.
+    const again = await request.post('/assignment-lifecycle/run').set('X-Internal-Secret', process.env.INTERNAL_JOBS_SECRET!);
+    expect(again.status).toBe(200);
+    expect(await auditCount(gym, due)).toBe(1);
   });
 });

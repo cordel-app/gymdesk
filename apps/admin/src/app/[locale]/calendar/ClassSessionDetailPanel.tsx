@@ -25,6 +25,8 @@ import { WAITLIST_MODES, waitlistModeClosesQueue, type WaitlistMode } from '@/li
 import { MemberSearchInput, type MemberResult } from './MemberSearchInput';
 import { SERVICE_SELECTION_CODE, OVERRIDABLE_ACCESS_CODES, serviceOptionsFrom, type ServiceOption } from '@/lib/bookingAdd';
 import { EventImageControl } from './EventImageControl';
+import { ServiceParticipantsEditor } from './ServiceParticipantsEditor';
+import { offeredServices } from '@/lib/participantSave';
 import { listNameBadgeStyle } from '@/components/listChrome';
 import { holdsPlace, isPreBooked, type BookingEntitlementState } from '@/lib/bookingEntitlement';
 import { eventPanelSurfaceStyle } from './EventPanelChrome';
@@ -121,7 +123,7 @@ interface Booking {
 interface Space { id: number; name: string; status?: string; center_id?: number | null }
 interface Trainer { gym_membership_id: number; name: string }
 interface CenterOption { id: number; name: string }
-interface ProfessionalServiceOption { id: number; name: string; status: 'active' | 'inactive'; max_capacity?: number | null; min_participants?: number | null; display_name?: string | null }
+interface ProfessionalServiceOption { id: number; name: string; status: 'active' | 'inactive'; max_capacity?: number | null; min_participants?: number | null; display_name?: string | null; booking_type?: string | null }
 
 interface Props {
   sessionId: number;
@@ -756,6 +758,8 @@ export function ClassSessionDetailPanel({
   }
 
   const isCancelled = session.status === 'cancelled';
+  // #4542 stage 2: the services the event offers, each with its Booking Type.
+  const serviceOffer = offeredServices(session, professionalServices);
   const waitlistOpen = session.effective_waitlist_mode === 'open';
   // #977 — the four execution statuses, read from the API. `scheduled` is
   // also what a past event with bookings reads until somebody confirms it
@@ -1198,7 +1202,18 @@ export function ClassSessionDetailPanel({
             + Add member
           </button>
         )}
-        {canWrite && !isCancelled && addMode === 'enroll' && (
+        {/* #4542 stage 2: an event offering Professional Services is booked the
+            Members App's way — the service first, then the Members, one Save. */}
+        {canWrite && !isCancelled && addMode === 'enroll' && serviceOffer.length > 0 && (
+          <ServiceParticipantsEditor
+            sessionId={session.id}
+            services={serviceOffer}
+            bookedMemberIds={[...enrolled, ...waitlist].map((b) => b.member_id)}
+            onSaved={async () => { setAddMode('none'); await load(); onMutated(); }}
+            onCancel={() => setAddMode('none')}
+          />
+        )}
+        {canWrite && !isCancelled && addMode === 'enroll' && serviceOffer.length === 0 && (
           <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
             <MemberSearchInput onSelect={(m) => handleMemberSelect('enroll', m)} disabled={adding} />
             {selectedMember && (
