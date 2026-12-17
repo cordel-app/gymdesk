@@ -173,12 +173,13 @@ describe('POST /alerts-retention/run — the recurring-booking skip dedupe', () 
 });
 
 describe('alerts_retention_cleanup — registration', () => {
-  it('is a system job with its history in job_run_log, scheduled once a day', () => {
+  it('is a system job with its history in job_run_log, scheduled every Sunday at 22:00 UTC', () => {
     expect(JOB_RUN_JOBS).toContain('alerts_retention_cleanup');
     expect(JOB_RUN_SOURCES.alerts_retention_cleanup).toBe('job_run_log');
     const job = SYSTEM_JOBS.find((j) => j.job === 'alerts_retention_cleanup')!;
     expect(job).toMatchObject({ path: '/alerts-retention/run', manual: true });
     expect(job.schedule).toHaveLength(1);
-    expect(job.schedule[0]).toMatch(/^\d+ \d+ \* \* \*$/);
+    // #4569: every Sunday at 22:00 UTC.
+    expect(job.schedule).toEqual(['0 22 * * 0']);
   });
 });
