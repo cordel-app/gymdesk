@@ -38,6 +38,12 @@ describe('custom event view', () => {
     expect(customEventView(form({ capacity: '12' }), lookups).capacity).toEqual({ enrolled: 0, total: 12 });
   });
 
+  it("reads a stored event's enrolment against its effective capacity, none when unlimited (#4576)", () => {
+    expect(customEventView(form({ capacity: '12' }), lookups, { enrolled: 3, capacity: 8 }).capacity).toEqual({ enrolled: 3, total: 8 });
+    expect(customEventView(form({ event_type: 'professional_services' }), lookups, { enrolled: 1, capacity: '4' }).capacity).toEqual({ enrolled: 1, total: 4 });
+    expect(customEventView(form({ capacity: '' }), lookups, { enrolled: 2, capacity: null }).capacity).toBeNull();
+  });
+
   it('resolves the stored ids through the page lookups, including the Professional Service', () => {
     const v = customEventView(form({
       activity_type_id: '3', space_id: '4', center_id: '5', trainer_membership_id: '6', professional_service_id: '7',
@@ -78,11 +84,13 @@ describe('session event view', () => {
 });
 
 describe('capabilities', () => {
-  it('enrolment, waiting list, attendance and change time are session-only', () => {
+  it('a standalone event takes members like a session; only change time is session-only (#4576)', () => {
     expect(eventCapabilities('session')).toEqual({
       enrollment: true, waitingList: true, attendance: true, changeTime: true, capacity: true,
     });
-    expect(Object.values(eventCapabilities('custom')).every((x) => x === false)).toBe(true);
+    expect(eventCapabilities('custom')).toEqual({
+      enrollment: true, waitingList: true, attendance: true, changeTime: false, capacity: true,
+    });
   });
 });
 
@@ -128,10 +136,14 @@ describe('both panels render the shared layout', () => {
     expect(read('ClassSessionDetailPanel.tsx')).not.toMatch(/^function DetailRow/m);
   });
 
-  // #4544: the custom panel configures its own Waitlist *setting* (as an
-  // occurrence's Edit details does), but still lists no enrolled or queued members.
-  it('the custom panel offers no enrolment or waiting list', () => {
-    expect(read('EventDetailsPanel.tsx')).not.toMatch(/Enrolled members|'waitlisted'|waitlist_position|MemberSearchInput/i);
+  // #4576: a standalone event takes members through the Activity panel's own
+  // participants section; neither panel keeps a private copy of it.
+  it('both panels render the one participants section and keep no enrolment code of their own', () => {
+    for (const f of ['ClassSessionDetailPanel.tsx', 'EventDetailsPanel.tsx']) {
+      const src = read(f);
+      expect(src).toContain('<EventParticipantsSection');
+      expect(src).not.toMatch(/Enrolled members|'waitlisted'|waitlist_position|MemberSearchInput|ServiceParticipantsEditor/i);
+    }
   });
 });
 

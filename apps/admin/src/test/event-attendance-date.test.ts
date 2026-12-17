@@ -36,8 +36,9 @@ describe('hasEventDateArrived', () => {
   });
 });
 
-describe('the session panel gates the two attendance actions on it', () => {
-  const src = readFileSync(join(__dirname, '../app/[locale]/calendar/ClassSessionDetailPanel.tsx'), 'utf8');
+describe('the participants section both panels share gates the two attendance actions on it', () => {
+  // #4576: attendance moved from the session panel into the shared section.
+  const src = readFileSync(join(__dirname, '../app/[locale]/calendar/EventParticipantsSection.tsx'), 'utf8');
   it('wraps Mark Present / Mark Absent and leaves Remove on its own rule', () => {
     expect(src).toContain('hasEventDateArrived(session.starts_at, gymFormat.time_zone)');
     expect(src).toMatch(/canWrite && !isCancelled && attendanceDateArrived && \(\s*<div style=\{\{ display: 'flex', gap: 6 \}\}>\s*\{b\.attendance_status !== 'present'/);

@@ -11,6 +11,8 @@ import { EventImageControl } from './EventImageControl';
 import { EventPanelHeader, eventPanelSurfaceStyle } from './EventPanelChrome';
 import { CalendarEventHeader, CalendarEventInfoCard } from './CalendarEventDetails';
 import { customEventView } from './calendarEventView';
+import { EventParticipantsSection, useEventBookings, type ParticipantsEvent } from './EventParticipantsSection';
+import { offeredServices } from '@/lib/participantSave';
 import { EventLocationRadios } from '../../../components/EventLocationRadios';
 import { centerForLocation, spaceForLocation, toEventLocationType } from '../../../lib/eventLocation';
 import { useApiClient } from '@/lib/apiClient';
@@ -45,7 +47,16 @@ interface ActivityType {
 interface Space { id: number; name: string; center_id?: number | null }
 interface Center { id: number; name: string }
 interface Trainer { gym_membership_id: number; name: string }
-interface ProfessionalService { id: number; name: string; status: 'active' | 'inactive' }
+interface ProfessionalService { id: number; name: string; status: 'active' | 'inactive'; booking_type?: string | null }
+
+/**
+ * #4576 — a stored standalone event as its participants section reads it: the
+ * event's own capacity, Waitlist and service list (never an Activity's).
+ */
+export interface EventParticipation extends ParticipantsEvent {
+  status: string;
+  eligible_professional_services: { id: number; name: string }[];
+}
 
 export interface EventMeta {
   created_by: string | null;
@@ -65,7 +76,7 @@ export interface EventImageInfo {
 
 interface Props {
   open: boolean;
-  editing: { id: number; meta: EventMeta; image: EventImageInfo } | null;
+  editing: { id: number; meta: EventMeta; image: EventImageInfo; participation?: EventParticipation | null } | null;
   initialForm: CalendarEventForm;
   activityTypes: ActivityType[];
   spaces: Space[];
@@ -78,6 +89,8 @@ interface Props {
   onDelete: () => Promise<void>;
   onClose: () => void;
   canWrite: boolean;
+  /** #4576: a member was added to or removed from the event (the grid's occupancy). */
+  onParticipantsChanged?: () => void;
 }
 
 const STATUSES = ['draft', 'scheduled', 'completed', 'cancelled'] as const;
@@ -108,7 +121,7 @@ function formatDateTime(iso: string | null, s: GymFormatSettings): string | null
 
 export function EventDetailsPanel({
   open, editing, initialForm, activityTypes, spaces, centers, trainers, professionalServices,
-  onSave, onImageChanged, onDelete, onClose, canWrite,
+  onSave, onImageChanged, onDelete, onClose, canWrite, onParticipantsChanged,
 }: Props) {
   const t = useTranslations('calendar');
   const tAt = useTranslations('activity_types');
@@ -118,6 +131,9 @@ export function EventDetailsPanel({
   const [deleteState, setDeleteState] = useState<DeleteState>('idle');
   const [error, setError] = useState<string | null>(null);
   const [stagedImage, setStagedImage] = useState<Blob | null>(null);
+  // #4576: the stored event's participants, through the section the Activity panel uses.
+  const participation = editing?.participation ?? null;
+  const participants = useEventBookings(open && participation ? participation.id : null);
   // #1891: an existing event opens read-only, in the layout the Activity panel uses; Edit opens the form.
   const [editMode, setEditMode] = useState(!editing);
   // #4062: the Name and Description show, and the form edits, the staff member's
@@ -258,7 +274,11 @@ export function EventDetailsPanel({
     const shownTexts = formTexts(initialForm);
     const shownTitle = localizedText(textValues(shownTexts, 'name'), locale) || initialForm.title;
     const shownDescription = localizedText(textValues(shownTexts, 'description'), locale);
-    const view = customEventView({ ...initialForm, title: shownTitle }, { activityTypes, spaces, centers, trainers: trainers, professionalServices });
+    const view = customEventView(
+      { ...initialForm, title: shownTitle },
+      { activityTypes, spaces, centers, trainers: trainers, professionalServices },
+      participation ? { enrolled: participants.enrolled.length, capacity: participation.effective_capacity } : undefined,
+    );
     const btn: React.CSSProperties = { width: '100%', padding: '9px 0', borderRadius: 6, fontSize: 14, cursor: 'pointer' };
     return (
       <div style={eventPanelSurfaceStyle}>
@@ -291,6 +311,19 @@ export function EventDetailsPanel({
               </div>
               <div style={{ fontSize: 13, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{shownDescription}</div>
             </div>
+          )}
+          {/* #4576: the participants, `+ Add member` and the queue —
+              the Activity panel's own section, over this event's own values. */}
+          {participation && (
+            <EventParticipantsSection
+              event={participation}
+              standalone
+              bookings={participants}
+              serviceOffer={participation.status === 'cancelled' ? [] : offeredServices(participation, professionalServices)}
+              isCancelled={participation.status === 'cancelled'}
+              canWrite={canWrite}
+              onMutated={() => onParticipantsChanged?.()}
+            />
           )}
           {meta && (
             <div style={{ paddingTop: 16, borderTop: '1px solid var(--gd-card-border, #e5e7eb)' }}>

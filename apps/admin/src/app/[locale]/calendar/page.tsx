@@ -20,7 +20,7 @@ import { EMPTY_FORM, type CalendarEventForm } from './CalendarEventModal';
 import { localizedText, rowTextValues, toMultilingualTexts, toTranslationsPayload } from '@/lib/multilingualText';
 import { allDayDate, gymInputValue, gymWallIso, toWallDate, wallInputValue, wallIso, wallToInstant, wallToLocalDate } from '@/lib/gymZoneTime';
 import { toEventLocationType } from '../../../lib/eventLocation';
-import { EventDetailsPanel, type EventImageInfo, type EventMeta } from './EventDetailsPanel';
+import { EventDetailsPanel, type EventImageInfo, type EventMeta, type EventParticipation } from './EventDetailsPanel';
 import { ClassSessionDetailPanel } from './ClassSessionDetailPanel';
 import { weeklyToBusinessHours, closedWeekdays, closedDayClassNames, holidayBackgroundEvents, type WeeklyShiftDTO, type HolidayDTO } from '@/lib/operatingHoursDisplay';
 import { CalendarThemeStyles } from '@/components/CalendarThemeStyles';
@@ -143,6 +143,8 @@ function CalendarPageContent() {
   const [editingMeta, setEditingMeta] = useState<EventMeta | null>(null);
   const [editingImage, setEditingImage] = useState<EventImageInfo>({ image_url: null, effective_image_url: null, modified_at: null });
   const [initialForm, setInitialForm] = useState<CalendarEventForm>(EMPTY_FORM);
+  // #4576: the stored event's participants section reads these, never an Activity's.
+  const [editingParticipation, setEditingParticipation] = useState<EventParticipation | null>(null);
 
   // Class session panel
   const [sessionPanelId, setSessionPanelId] = useState<number | null>(null);
@@ -265,6 +267,7 @@ function CalendarPageContent() {
     setSessionPanelId(null);
     setEditingId(null);
     setEditingMeta(null);
+    setEditingParticipation(null);
     setInitialForm({
       ...EMPTY_FORM,
       starts_at: wallInputValue(start, allDay),
@@ -320,6 +323,16 @@ function CalendarPageContent() {
     const allDay = !!e.all_day;
     setSessionPanelId(null);
     setEditingId(e.id);
+    setEditingParticipation({
+      id: Number(e.id),
+      starts_at: e.starts_at,
+      ends_at: e.ends_at,
+      effective_capacity: e.effective_capacity ?? null,
+      // An ad-hoc event has no Activity to inherit a Waitlist from: NULL is `disabled`.
+      effective_waitlist_mode: e.effective_waitlist_mode ?? e.waitlist_mode ?? 'disabled',
+      status: e.status ?? 'scheduled',
+      eligible_professional_services: Array.isArray(e.eligible_professional_services) ? e.eligible_professional_services : [],
+    });
     setEditingImage({
       image_url: e.image_url ?? null,
       effective_image_url: e.effective_image_url ?? e.image_url ?? null,
@@ -368,6 +381,7 @@ function CalendarPageContent() {
     setPanelOpen(false);
     setEditingId(null);
     setEditingMeta(null);
+    setEditingParticipation(null);
   }
 
   function closeSessionPanel() {
@@ -807,7 +821,7 @@ function CalendarPageContent() {
             <div style={{ width: panelWidth, flexShrink: 0, overflow: 'hidden' }}>
               <EventDetailsPanel
                 open={panelOpen}
-                editing={editingId && editingMeta ? { id: editingId, meta: editingMeta, image: editingImage } : null}
+                editing={editingId && editingMeta ? { id: editingId, meta: editingMeta, image: editingImage, participation: editingParticipation } : null}
                 initialForm={initialForm}
                 activityTypes={activityTypes}
                 spaces={spaces}
@@ -819,6 +833,7 @@ function CalendarPageContent() {
                 onDelete={handleDelete}
                 onClose={closePanel}
                 canWrite={canWrite}
+                onParticipantsChanged={refetch}
               />
             </div>
           </>

@@ -5,20 +5,22 @@ import { join } from 'node:path';
 const APP = join(__dirname, '..', 'app', '[locale]', 'calendar');
 const panel = readFileSync(join(APP, 'ClassSessionDetailPanel.tsx'), 'utf-8');
 const image = readFileSync(join(APP, 'EventImageControl.tsx'), 'utf-8');
+// #4576: the participants (attendance, Remove) are the section both panels share.
+const participants = readFileSync(join(APP, 'EventParticipantsSection.tsx'), 'utf-8');
 const LOCALES = join(__dirname, '..', '..', 'locales', 'base');
 
 describe('Calendar event details (#1382)', () => {
   it('hides Remove once the event has started, for enrolled and waiting members alike', () => {
-    expect(panel).toContain('const hasStarted = new Date(session.starts_at).getTime() <= Date.now()');
-    const guarded = panel.match(/canWrite && !isCancelled && !hasStarted && \(\s*<button\s*onClick=\{\(\) => setRemovingBooking\(b\)\}/g) ?? [];
+    expect(participants).toContain('const hasStarted = new Date(session.starts_at).getTime() <= Date.now()');
+    const guarded = participants.match(/canWrite && !isCancelled && !hasStarted && \(\s*<button\s*onClick=\{\(\) => setRemovingBooking\(b\)\}/g) ?? [];
     expect(guarded).toHaveLength(2);
   });
 
   it('records attendance per attendee and keeps unconfirmed distinct from absent', () => {
-    expect(panel).toContain('/bookings/${b.id}/attendance');
-    expect(panel).toContain("b.attendance_status === 'pending' ? 'unconfirmed'");
+    expect(participants).toContain('/bookings/${b.id}/attendance');
+    expect(participants).toContain("b.attendance_status === 'pending' ? 'unconfirmed'");
     // The saved booking replaces only its own row.
-    expect(panel).toMatch(/r\.id === b\.id \? \{ \.\.\.r, \.\.\.updated \}/);
+    expect(participants).toMatch(/r\.id === b\.id \? \{ \.\.\.r, \.\.\.updated \}/);
   });
 
   it('offers Refund Balance only for an explicitly absent, unreturned consumption', () => {
