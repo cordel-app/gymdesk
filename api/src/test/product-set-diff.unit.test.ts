@@ -111,7 +111,7 @@ describe('several Membership Plans in one version (#2446 stage 4)', () => {
     const changes = diffConfigurations(before, after);
     expect(changes.map((c) => c.kind).sort()).toEqual(['added', 'plan_changed']);
     expect(summaryItems(before, after).filter((i) => i.type === 'product').map((i) => `${i.state}:${i.source}`))
-      .toEqual(['active:0', 'draft:1']);
+      .toEqual(['active:0', 'in_cart:1']);
   });
 
   it('reads a single assignment exactly as an array of one', () => {
