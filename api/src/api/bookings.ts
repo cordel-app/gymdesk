@@ -147,18 +147,13 @@ export async function bookMemberOnSession(
    */
   prebookWhenNoBalance = false,
   /**
-   * #3895 stage 2: the occurrence lies past the recurring-slot booking horizon
+   * #3895 stage 2, #4568: the occurrence lies past the recurring-slot booking horizon
    * (`domain/prebooking.ts`). With `prebookWhenNoBalance`, it is kept Pre-booked even
-   * while a unit is available, whenever the member holds a renewing source of the
-   * service; otherwise it is booked as before.
+   * while a unit is available, whatever the source of the member's balance (a one-off
+   * package or a staff correction as much as a plan): no unit is reserved for it until
+   * `confirmPrebookings()` books it inside the horizon.
    */
   prebookAhead = false,
-  /**
-   * #4137: the manual staff Book. With `prebookAhead`, the occurrence is kept
-   * Pre-booked whatever the source of the member's balance (a one-off package
-   * included), not only while a renewing source is held.
-   */
-  prebookAnySource = false,
 ) {
   const run = async (tx: Tx) => {
     const { rows: session } = await tx.query(
@@ -267,7 +262,7 @@ export async function bookMemberOnSession(
       if (reserveService && !negativeBalanceOk) {
         if (prebookWhenNoBalance && prebookAhead && !overrideAccess && !force) {
           const { markPrebookedIfExpected } = await import('./prebookings');
-          if (await markPrebookedIfExpected(tx, gymId, memberId, insertId, Number(session[0].id), activityTypeId, chosenServiceId, prebookAnySource)) {
+          if (await markPrebookedIfExpected(tx, gymId, memberId, insertId, Number(session[0].id), activityTypeId, chosenServiceId, true)) {
             return { id: insertId, status: 'pre_booked', waitlist_position: null, over_capacity: false, prebooked: true };
           }
         }

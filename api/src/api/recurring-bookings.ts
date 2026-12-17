@@ -17,6 +17,7 @@ import {
   loadSelections,
 } from './member-personal-training-slots';
 import { settlePrebookings } from './prebookings';
+import { bookingHorizonEndDate } from '../domain/prebooking';
 import { JobReport, finishJobRun, startJobRun } from '../infra/job-run-log';
 import { jobRunOptionsFromHeaders, type JobRunOptions } from '../domain/jobDiagnostics';
 import { buildOutcomeMetrics } from '../domain/jobRuns';
@@ -335,7 +336,7 @@ async function memberPass(
   const alreadySent = await loadSentNotificationKeys(gymId, memberId);
 
   if (sandbox) {
-    const slots = plannedSlotRun(projection.days, selections);
+    const slots = plannedSlotRun(projection.days, selections, bookingHorizonEndDate(projection.timezone));
     const alerts = planSkipNotifications(slots, alreadySent);
     return {
       ...countPassOutcomes(gymId, memberId, slots, settled),

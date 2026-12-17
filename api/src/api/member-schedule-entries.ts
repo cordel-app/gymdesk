@@ -248,7 +248,7 @@ async function addAndBook(gymId: string, memberIds: number[], slots: SlotIdentit
       await replaceSelections(gymId, id, [...current, ...added], current, actor);
     }
     const projection = await loadProjection(gymId, id, await loadSelections(gymId, id));
-    const run = await bookSelectedSlots(gymId, id, slots, projection.days, actor, true);
+    const run = await bookSelectedSlots(gymId, id, slots, projection.days, actor);
     created += run.created;
     prebooked += run.prebooked;
     skipped += run.skipped;

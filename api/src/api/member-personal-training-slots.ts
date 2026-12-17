@@ -670,12 +670,6 @@ export async function bookSelectedSlots(
   selections: SlotIdentity[],
   days: WeeklySlotDay[],
   actor: string | null = null,
-  /**
-   * #4137: a staff action (Book, Book for the family, a schedule rule) rather than
-   * the nightly run — past the horizon an occurrence is Pre-booked whatever the
-   * source of the member's balance.
-   */
-  manual = false,
 ): Promise<SlotBookingRun> {
   const plans = planSlotBookings(days, selections);
   const slots: SlotRunReport[] = [];
@@ -695,14 +689,16 @@ export async function bookSelectedSlots(
   for (const plan of plans) skipped += plan.skip.length;
 
   // #3895 stage 2: only the dates inside the rolling booking horizon take a unit
-  // now; a later one is kept Pre-booked until it enters the horizon.
+  // now; a later one is kept Pre-booked until it enters the horizon — since #4568
+  // on every path (the staff actions, the scheduled and the Debug run) whatever the
+  // source of the member's balance, so no date past the horizon is stored `booked`.
   const horizonEnd = bookingHorizonEndDate(await loadGymTimezone(gymId));
 
   for (const { plan, occurrence } of chronologicalOccurrences(plans)) {
     // #3895 stage 1: booked under the slot's own service, so the booking counts
     // toward that service's places and is spent from it.
     const result = await bookOccurrence(gymId, memberId, occurrence, actor, Number(plans[plan].selection.professional_service_id),
-      !isWithinBookingHorizon(occurrence.date, horizonEnd), manual);
+      !isWithinBookingHorizon(occurrence.date, horizonEnd));
     if (result.outcome === 'booked') { created += 1; if (result.prebooked) prebooked += 1; }
     else if (result.outcome === 'skipped') skipped += 1;
     else failed += 1;
@@ -815,7 +811,7 @@ memberPersonalTrainingSlotsRouter.post('/book', requireModuleWrite('MEMBERS'), a
     }
 
     const { created, prebooked, skipped, failed, slots: slotReports } =
-      await bookSelectedSlots(gymId, memberId, selections, projection.days, resolveRequestActor(getTenantContext(req)), true);
+      await bookSelectedSlots(gymId, memberId, selections, projection.days, resolveRequestActor(getTenantContext(req)));
 
     recordAudit(req, {
       action: 'book_recurring_slots',
@@ -908,7 +904,7 @@ memberPersonalTrainingSlotsRouter.post('/book-family', requireModuleWrite('MEMBE
       const currentKeys = new Set(current.map(slotIdentityKey));
       const wanted = [...current, ...parsed.slots.filter((s) => !currentKeys.has(slotIdentityKey(s)))];
       await replaceSelections(gymId, id, wanted, current, actor);
-      const run = await bookSelectedSlots(gymId, id, parsed.slots, projection.days, actor, true);
+      const run = await bookSelectedSlots(gymId, id, parsed.slots, projection.days, actor);
       created += run.created;
       skipped += run.skipped;
       failed += run.failed;
@@ -940,13 +936,12 @@ async function bookOccurrence(
   actor: string | null,
   professionalServiceId?: number,
   prebookAhead = false,
-  prebookAnySource = false,
 ): Promise<BookingResult> {
   try {
     const booking = await db.transaction(async (tx) => {
       const result = await bookMemberOnSession(
         gymId, memberId, occurrence.calendar_event_id, false, false, tx, false, actor,
-        professionalServiceId, true, true, prebookAhead, prebookAnySource,
+        professionalServiceId, true, true, prebookAhead,
       );
       if (result.status !== 'booked' && result.status !== 'pre_booked') {
         // Rolls the waitlist row back — see the route comment above.

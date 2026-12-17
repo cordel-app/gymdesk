@@ -77,19 +77,21 @@ beforeAll(async () => {
     'INSERT INTO professional_services (gym_id, name, is_system, system_key) VALUES (?, ?, 0, NULL)', [gymId, `RBM PT ${uniq()}`]);
   await db.query("INSERT INTO gym_professional_services (gym_id, professional_service_id, status) VALUES (?, ?, 'active')", [gymId, serviceId]);
 
-  // A one-off package of 3 sessions: the first dates book, the rest fail for want of a unit.
+  // A one-off package of 1 session: the confirmed Pre-booking takes it, so the second slot's date
+  // inside the booking horizon fails for want of a unit, while every date past the horizon is
+  // Pre-booked and reserves nothing (#4568).
   const pkgName = `RBM Package ${uniq()}`;
   const { insertId: pkgId } = await db.query(
-    "INSERT INTO class_packages (gym_id, name, number_of_sessions, price, validity_days, status) VALUES (?, ?, 3, 30, 365, 'active')",
+    "INSERT INTO class_packages (gym_id, name, number_of_sessions, price, validity_days, status) VALUES (?, ?, 1, 30, 365, 'active')",
     [gymId, pkgName]);
   const { insertId: productId } = await db.query(
     `INSERT INTO products (gym_id, name, type, units, amount, currency, billing_frequency, status, availability, is_system, class_package_id)
-     VALUES (?, ?, 'sessions', 3, 30, 'EUR', NULL, 'active', 'available', 0, ?)`, [gymId, pkgName, pkgId]);
+     VALUES (?, ?, 'sessions', 1, 30, 'EUR', NULL, 'active', 'available', 0, ?)`, [gymId, pkgName, pkgId]);
   await db.query('INSERT INTO product_professional_services (gym_id, product_id, professional_service_id) VALUES (?, ?, ?)',
     [gymId, productId, serviceId]);
   await db.query(
     `INSERT INTO user_class_packages (gym_id, member_id, class_package_id, expires_at, sessions_remaining, status)
-     VALUES (?, ?, ?, UTC_TIMESTAMP() + INTERVAL 120 DAY, 3, 'active')`, [gymId, memberId, pkgId]);
+     VALUES (?, ?, ?, UTC_TIMESTAMP() + INTERVAL 120 DAY, 1, 'active')`, [gymId, memberId, pkgId]);
 
   const { insertId: activityId } = await db.query(
     "INSERT INTO activity_types (gym_id, name, max_capacity, public_event, status) VALUES (?, ?, 5, 1, 'active')",
@@ -98,8 +100,17 @@ beforeAll(async () => {
   await db.query('INSERT INTO activity_type_eligible_professional_services (gym_id, activity_type_id, professional_service_id) VALUES (?, ?, ?)',
     [gymId, activityId, serviceId]);
 
-  // A weekly series three days from today onwards, with the third week left out (a skipped date).
+  // A weekly series three days from today onwards, with the third week left out (a skipped date),
+  // and a second one five days from today onwards.
   const weekday = DateTime.utc().plus({ days: 3 }).weekday;
+  const weekday2 = DateTime.utc().plus({ days: 5 }).weekday;
+  for (let c = DateTime.utc().plus({ days: 5 }).startOf('day'); c < DateTime.utc().plus({ months: 2, days: 10 }); c = c.plus({ weeks: 1 })) {
+    const start = c.set({ hour: 10, minute: 0 });
+    await db.query(
+      `INSERT INTO calendar_events (gym_id, title, activity_type_id, professional_service_id, starts_at, ends_at, status)
+       VALUES (?, ?, ?, ?, ?, ?, 'scheduled')`,
+      [gymId, `RBM2 ${c.toFormat('yyyy-MM-dd')}`, activityId, serviceId, start.toFormat(SQL), start.plus({ hours: 1 }).toFormat(SQL)]);
+  }
   let cursor = DateTime.utc().minus({ days: 10 }).startOf('day');
   cursor = cursor.plus({ days: (weekday - cursor.weekday + 7) % 7 });
   const end = DateTime.utc().plus({ months: 2, days: 10 });
@@ -126,12 +137,14 @@ beforeAll(async () => {
   const grid = await request.get(`/members/${memberId}/personal-training-slots`)
     .set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
   expect(grid.status).toBe(200);
-  const slot = grid.body.days.find((d: any) => d.weekday === weekday).slots[0];
-  await db.query(
-    `INSERT INTO member_recurring_slots (gym_id, member_id, iso_weekday, start_time, end_time, activity_type_id, professional_service_id, center_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    [gymId, memberId, slot.weekday, `${slot.start_time}:00`, `${slot.end_time}:00`, slot.activity_type_id,
-      slot.professional_service_id, slot.center_id ?? null]);
+  for (const wd of [weekday, weekday2]) {
+    const slot = grid.body.days.find((d: any) => d.weekday === wd).slots[0];
+    await db.query(
+      `INSERT INTO member_recurring_slots (gym_id, member_id, iso_weekday, start_time, end_time, activity_type_id, professional_service_id, center_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [gymId, memberId, slot.weekday, `${slot.start_time}:00`, `${slot.end_time}:00`, slot.activity_type_id,
+        slot.professional_service_id, slot.center_id ?? null]);
+  }
 });
 
 afterEach(async () => {
@@ -149,14 +162,16 @@ describe('POST /recurring-bookings/run counts booking occurrences (#4521)', () =
     const res = await runJob();
     expect(res.status).toBe(200);
 
-    // This Member: the Pre-booked date confirmed (updated, counted once), three dates booked
-    // with the package's units, the left-out week skipped, every later date failed.
+    // This Member: the Pre-booked date confirmed with the package's unit (updated, counted once),
+    // the second slot's date inside the horizon failed for want of a unit, the left-out week
+    // skipped, every date past the horizon created as a Pre-booking.
     const mine = res.body.members.find((m: any) => m.gym_id === gymId && m.member_id === memberId);
     const dates = mine.slots.flatMap((s: any) => s.results);
     expect(mine.updated).toBe(1);
-    expect(mine.created).toBe(2);
+    expect(mine.failed).toBe(1);
     expect(mine.skipped).toBe(1);
-    expect(mine.failed).toBeGreaterThan(0);
+    expect(mine.created).toBeGreaterThan(1);
+    expect(dates.filter((d: any) => d.outcome === 'booked').every((d: any) => d.prebooked === true)).toBe(true);
     expect(dates.filter((d: any) => d.outcome === 'failed').every((d: any) => d.reason === 'no_available_balance')).toBe(true);
     expect(mine.created + mine.updated + mine.skipped + mine.failed).toBe(dates.length);
     const { rows: confirmed } = await db.query<any>(

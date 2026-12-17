@@ -20,8 +20,10 @@ import { SYSTEM_ACTOR } from '../domain/auditActor';
 
 /**
  * Keep the just-inserted booking as Pre-booked when a renewing source is held — or,
- * with `anySource` (#4137: the manual staff Book, past the booking horizon), whatever
- * the source of the member's balance.
+ * with `anySource` (#4137, #4568: every recurring-slot path, past the booking
+ * horizon), unconditionally: whatever the source of the member's balance, and even
+ * when the occurrence names no required service (`confirmPrebookings()` books such
+ * a row once its date enters the horizon, and it is never released as undue).
  */
 export async function markPrebookedIfExpected(
   tx: Tx,
@@ -33,9 +35,9 @@ export async function markPrebookedIfExpected(
   chosenServiceId: number | null,
   anySource = false,
 ): Promise<boolean> {
-  const required = await loadRequiredServices(tx, gymId, activityTypeId, eventId);
-  if (required.length === 0) return false;
   if (!anySource) {
+    const required = await loadRequiredServices(tx, gymId, activityTypeId, eventId);
+    if (required.length === 0) return false;
     const grants = await loadMemberProfessionalServiceGrants(gymId, memberId);
     if (!expectsRenewedCredit(grants, required.map((s) => s.id), chosenServiceId)) return false;
   }
