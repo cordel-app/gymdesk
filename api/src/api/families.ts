@@ -3,7 +3,7 @@ import { db, Tx } from '../infra/db';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
 import { resolveRequestActor } from '../domain/auditActor';
-import { PAYER_CHANGE_MESSAGES } from '../domain/familyPayerChange';
+import { PAYER_CHANGE_MESSAGES, REMOVAL_PAYER_WITHOUT_CARD_MESSAGE } from '../domain/familyPayerChange';
 import { checkFamilyPayerChange } from './family-payer-change';
 import { createSoloFamily } from './family-membership';
 import { repointFamilyLedger } from './family-wallet';
@@ -50,9 +50,14 @@ class FamilyError extends Error {
 }
 
 /** #2123 stage 4: refuse a change of payer that would strand a billable obligation. */
-async function assertPayerChangeSafe(tx: Tx, gymId: string, newPayers: Map<number, number>) {
-  const block = await checkFamilyPayerChange(tx, gymId, newPayers);
-  if (block) throw new FamilyError(409, block.code, PAYER_CHANGE_MESSAGES[block.code], block.memberIds);
+async function assertPayerChangeSafe(
+  tx: Tx, gymId: string, newPayers: Map<number, number>, opts: { pastDueBefore?: string } = {},
+) {
+  const block = await checkFamilyPayerChange(tx, gymId, newPayers, opts);
+  if (!block) return;
+  const message = opts.pastDueBefore != null && block.code === 'payer_without_card'
+    ? REMOVAL_PAYER_WITHOUT_CARD_MESSAGE : PAYER_CHANGE_MESSAGES[block.code];
+  throw new FamilyError(409, block.code, message, block.memberIds);
 }
 
 type Q = Pick<Tx, 'query'> | typeof db;
@@ -372,11 +377,13 @@ familiesRouter.delete('/members/:otherId', requireModuleWrite('MEMBERS'), handle
     }
     // #4483 stage 2: their individual plans and recurring Products leave the other members' sets for
     // a new Active set of their own, with the future billing regenerated on both sides.
+    const today = new Date().toISOString().slice(0, 10);
     const moved = await moveRemovedMemberItems(tx, {
-      gymId, departingMemberId: otherId, analysis, actor, today: new Date().toISOString().slice(0, 10),
+      gymId, departingMemberId: otherId, analysis, actor, today,
     });
-    // Checked after the move, so the obligations the member now pays for themself count.
-    await assertPayerChangeSafe(tx, gymId, new Map([[otherId, otherId]]));
+    // Checked after the move, so the obligations the member now pays for themself count. #4560: only
+    // past, unsettled charges block a card-less member; future scheduled ones never do.
+    await assertPayerChangeSafe(tx, gymId, new Map([[otherId, otherId]]), { pastDueBefore: today });
     await tx.query('DELETE FROM family_members WHERE family_id = ? AND gym_id = ? AND member_id = ?', [family.id, gymId, otherId]);
     await createSoloFamily(tx, gymId, otherId, target.name, actor);
     await tx.query('UPDATE families SET modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ? AND gym_id = ?',
