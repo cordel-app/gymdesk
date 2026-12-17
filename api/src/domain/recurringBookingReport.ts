@@ -7,6 +7,7 @@
  * evaluated, not only the bookings it made. Gym and Member are the caller's to add.
  */
 import type { JobReportProcessStatus } from './jobDiagnostics';
+import { RECURRING_BOOKING_HORIZON_DAYS, isWithinBookingHorizon } from './prebooking';
 import {
   planSlotBookings,
   skipNotificationKey,
@@ -40,9 +41,11 @@ const SKIP_WORDING: Record<string, string> = {
 /**
  * The slot report a Sandbox pass stands for: the run's own plan (`planSlotBookings()`), with
  * every date the plan would hand to the booking path reported as booked and every date it passes
- * over reported with the projection's reason. Nothing is written to obtain it.
+ * over reported with the projection's reason. Nothing is written to obtain it. With
+ * `horizonEnd` (`bookingHorizonEndDate()`), a date past the booking horizon is reported as the
+ * Pre-booking the booking path would store there (#4568), never as a booked unit.
  */
-export function plannedSlotRun(days: WeeklySlotDay[], selections: SlotIdentity[]): SlotRunReport[] {
+export function plannedSlotRun(days: WeeklySlotDay[], selections: SlotIdentity[], horizonEnd?: string): SlotRunReport[] {
   return planSlotBookings(days, selections).map((plan: SlotBookingPlan) => ({
     selection: plan.selection,
     slot: plan.slot,
@@ -50,7 +53,10 @@ export function plannedSlotRun(days: WeeklySlotDay[], selections: SlotIdentity[]
       ...plan.skip.map((s) => ({
         date: s.date, calendar_event_id: s.calendar_event_id, outcome: 'skipped' as const, reason: s.reason,
       })),
-      ...plan.book.map((b) => ({ date: b.date, calendar_event_id: b.calendar_event_id, outcome: 'booked' as const })),
+      ...plan.book.map((b) => ({
+        date: b.date, calendar_event_id: b.calendar_event_id, outcome: 'booked' as const,
+        ...(horizonEnd !== undefined && !isWithinBookingHorizon(b.date, horizonEnd) ? { prebooked: true } : {}),
+      })),
     ].sort((a, b) => a.date.localeCompare(b.date)),
   }));
 }
@@ -91,8 +97,10 @@ export function recurringBookingReportRows(
       };
       if (r.outcome === 'booked') {
         const message = sandbox
-          ? 'Would book: the date is available (the booking path re-checks capacity and balance when it books)'
-          : `Booked${r.prebooked ? ' as Pre-booked (awaiting a renewed unit)' : ''}${r.booking_id ? ` (booking ${r.booking_id})` : ''}`;
+          ? (r.prebooked
+            ? `Would pre-book: the date is past the ${RECURRING_BOOKING_HORIZON_DAYS}-day booking horizon, so no unit is reserved (the booking path re-checks capacity and eligibility when it books)`
+            : 'Would book: the date is available (the booking path re-checks capacity and balance when it books)')
+          : `${r.prebooked ? 'Pre-booked: no unit reserved until one can be confirmed inside the booking horizon' : 'Booked'}${r.booking_id ? ` (booking ${r.booking_id})` : ''}`;
         rows.push({ ...base, process_status: 'processed', amount: 1, internal_message: message });
       } else if (r.outcome === 'skipped') {
         const why = SKIP_WORDING[r.reason ?? ''] ?? r.reason ?? 'not bookable';

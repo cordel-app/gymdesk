@@ -116,11 +116,11 @@ export function bookingEntitlementStateSql(alias: string): string {
 
 /**
  * #3895 stage 2: the rolling **booking horizon** of a recurring slot. A staff
- * recurring-slot booking (the manual Book and the nightly run) reserves a unit only
- * for an occurrence inside it; a later occurrence is kept Pre-booked, even while the
- * member has balance left — on the manual Book whatever the source of that balance
- * (#4137), on the nightly run when the member holds a renewing source of the
- * service — and `confirmPrebookings()` books it once its date enters the horizon. The
+ * recurring-slot booking (the manual Book, the scheduled and the Debug run) reserves
+ * a unit only for an occurrence inside it; a later occurrence is kept Pre-booked, even
+ * while the member has balance left and whatever the source of that balance (#4137 on
+ * the manual Book, #4568 on every path), and `confirmPrebookings()` books it once its
+ * date enters the horizon and a unit can be reserved. The
  * horizon is the gym-local day the run happens on and the six days after it.
  */
 export const RECURRING_BOOKING_HORIZON_DAYS = 7;
