@@ -22,6 +22,7 @@ import { jobRunOptionsFromHeaders, type JobRunOptions } from '../domain/jobDiagn
 import { buildOutcomeMetrics } from '../domain/jobRuns';
 import { bookingOccurrenceKey, countPassOutcomes, settledForMember } from '../domain/recurringBookingMetrics';
 import { plannedSlotRun, recurringBookingReportRows } from '../domain/recurringBookingReport';
+import { MANUAL_RUN_HEADER, MANUAL_RUN_HEADER_VALUE } from '../domain/systemJobs';
 
 /**
  * #647 stage 4: the rolling 2-month Personal Training booking window.
@@ -366,7 +367,9 @@ async function memberPass(
  * /billing/run` is: a run that already completed today (UTC) answers
  * `200 { skipped_reason: 'already_completed_today', run_date, …zeroed counters }`,
  * a run that started less than `STALE_RUN_MINUTES` ago and has not finished
- * answers `429`, and a run that crashed blocks nothing. A **scoped** run
+ * answers `429`, and a run that crashed blocks nothing. A manual full run
+ * (`MANUAL_RUN_HEADER`, Cordel → Jobs) is not refused because today's run
+ * completed (#4567), only by the overlap. A **scoped** run
  * (`gym_id`/`member_id`) is a manual re-run and is never guarded.
  *
  * Body (all optional, all for operators rather than the nightly cron):
@@ -436,7 +439,12 @@ recurringBookingsRouter.post('/run', async (req: Request, res: Response) => {
     // nothing: it walks a subset nobody else is walking, and refusing it
     // because the night's full run succeeded would make it useless.
     if (!scoped) {
-      const claim = await claimRun(RECURRING_BOOKING_RUN_LOG);
+      // #4567: a run started from Cordel → Jobs is not refused because today's
+      // run already completed, exactly as `POST /billing/run` (#3566); overlap
+      // is still refused. The projection books only free, unbooked dates, so a
+      // second full run the same day creates no duplicate.
+      const manual = req.headers[MANUAL_RUN_HEADER] === MANUAL_RUN_HEADER_VALUE;
+      const claim = await claimRun(RECURRING_BOOKING_RUN_LOG, new Date(), { allowAfterCompleted: manual });
       if (!claim.claimed) {
         if (claim.reason === 'already_completed_today') {
           // 200 with zeroed counters, for the reason `POST /billing/run` gives
