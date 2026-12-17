@@ -11,6 +11,7 @@
  */
 
 import { COMMUNICATION_ICON_EMOJI, isCommunicationIcon } from './staffCommunication';
+import { notificationCategory } from './notificationCategory';
 
 /** One Firebase project's service account, as this deployment holds it. */
 export interface FcmServiceAccount {
@@ -167,12 +168,16 @@ export function pushBody(content: PushNotificationContent): string {
  * communication that carries an icon (#3563) it is prefixed with that icon's
  * emoji (`COMMUNICATION_ICON_EMOJI`): the only way an icon reaches a handset,
  * since FCM has no per-message small icon. The stored payload is never touched,
- * so the Alerts page still draws the real icon from `payload.icon`. An absent or
- * unknown icon, and every other type, leaves the title as it is.
+ * so the Alerts page still draws the real icon from `payload.icon`. Since #4602
+ * that is any Staff alert (`notificationCategory()`), so a Staff booking alert's
+ * calendar reaches the handset too. An absent or unknown icon, and every Auto
+ * type, leaves the title as it is.
  */
 export function pushTitle(content: PushNotificationContent): string {
   const title = typeof content.payload?.title === 'string' ? content.payload.title.trim() : '';
-  if (!title || content.type !== 'staff_message') return title;
+  // #4602: every Staff alert carries its icon the same way (the Staff booking
+  // alerts are sent with the calendar); an Auto alert never draws one.
+  if (!title || notificationCategory(content.type) !== 'staff') return title;
   const icon = content.payload.icon;
   return isCommunicationIcon(icon) ? `${COMMUNICATION_ICON_EMOJI[icon]} ${title}` : title;
 }

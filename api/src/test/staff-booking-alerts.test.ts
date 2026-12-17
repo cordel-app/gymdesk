@@ -93,12 +93,14 @@ describe('staff books a member into a session', () => {
     expect(rows[0].payload.starts_at).toBeTruthy();
     expect(rows[0].payload.sender_staff_id).toBe(staffId);
     expect(rows[0].payload.sender_first_name).toBeTruthy();
+    // #4602: the calendar icon is set on the alert, as a staff message's icon is.
+    expect(rows[0].payload.icon).toBe('calendar');
     // Not the Auto booking alert as well.
     await settle();
     expect(await alerts(ev, 'booking_confirmed')).toHaveLength(0);
   });
 
-  it('keeps waitlist_joined for a staff-made waiting-list entry and sends no booked alert', async () => {
+  it('raises a Staff waitlisted alert for a staff-made waiting-list entry, not the Auto one (#4602)', async () => {
     const booked = await member();
     const waiting = await member();
     const ev = await session(1);
@@ -107,10 +109,15 @@ describe('staff books a member into a session', () => {
     expect(res.status).toBe(201);
     expect(res.body.status).toBe('waitlisted');
 
-    const joined = await eventually(() => alerts(ev, 'waitlist_joined'), (r) => r.length >= 1);
-    expect(joined.map((r: any) => Number(r.member_id))).toEqual([waiting]);
-    expect(notificationCategory('waitlist_joined')).toBe('auto');
+    const rows = await eventually(() => alerts(ev, 'staff_booking_waitlisted'), (r) => r.length >= 1);
+    expect(rows.map((r: any) => Number(r.member_id))).toEqual([waiting]);
+    expect(notificationCategory(rows[0].type)).toBe('staff');
+    expect(rows[0].payload.title).toBe(activityName);
+    expect(rows[0].payload.starts_at).toBeTruthy();
+    expect(rows[0].payload.sender_staff_id).toBe(staffId);
+    expect(rows[0].payload.icon).toBe('calendar');
     await settle();
+    expect(await alerts(ev, 'waitlist_joined')).toHaveLength(0);
     const added = await alerts(ev, 'staff_booking_added');
     expect(added.map((r: any) => Number(r.member_id))).toEqual([booked]);
   });
@@ -176,6 +183,7 @@ describe('staff removes or cancels a member\'s booking', () => {
     expect(rows[0].payload.title).toBe(activityName);
     expect(rows[0].payload.starts_at).toBeTruthy();
     expect(rows[0].payload.sender_staff_id).toBe(staffId);
+    expect(rows[0].payload.icon).toBe('calendar');
 
     // Already cancelled: refused, so nothing more is sent.
     const again = await request.delete(`/bookings/${added.body.id}`).set(headers());

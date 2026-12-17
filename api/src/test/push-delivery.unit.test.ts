@@ -171,6 +171,8 @@ describe('buildPushMessage', () => {
 
     // An icon on another type is not ours to draw.
     expect(staff({ title: 'Yoga', icon: 'trophy' }, 'booking_confirmed').notification).toEqual({ title: 'Yoga' });
+    // #4602: a Staff booking alert draws its calendar as a staff message does.
+    expect(staff({ title: 'Yoga', icon: 'calendar' }, 'staff_booking_waitlisted').notification?.title).toMatch(/^\S+ Yoga$/);
   });
 
   it('has an emoji for every communication icon', () => {

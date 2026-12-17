@@ -35,7 +35,7 @@ const STAFF_BOOKINGS = readFileSync(join(API_SRC, 'api', 'bookings.ts'), 'utf8')
 const APP = readFileSync(join(API_SRC, 'app.ts'), 'utf8');
 // The newest migration that rewrites the CHECK list (the superset test reads it).
 const LATEST_CHECK_MIGRATION = readFileSync(
-  join(API_SRC, 'infra', 'migrations', '578_staff_booking_notifications.js'),
+  join(API_SRC, 'infra', 'migrations', '581_staff_booking_waitlisted_notification.js'),
   'utf8',
 );
 const MIGRATION = readFileSync(
@@ -378,8 +378,11 @@ describe('a member’s own action raises no alert (#1113 §1, §4, §7)', () => 
 
   it('leaves the staff-side alerts exactly where they were', () => {
     // §4's distinction is who acted: somebody else putting a member on, or
-    // taking them off, a waiting list is news (#980 stage 2).
-    expect(code(STAFF_BOOKINGS)).toContain("'waitlist_joined'");
+    // taking them off, a waiting list is news (#980 stage 2). Since #4602 the
+    // staff-made waiting-list entry is the Staff `staff_booking_waitlisted`,
+    // decided in `domain/staffBookingAlerts.ts` and sent by the staff routes.
+    expect(code(STAFF_BOOKINGS)).toContain('sendStaffBookingAlerts');
+    expect(code(STAFF_BOOKINGS)).not.toContain("'waitlist_joined'");
     expect(code(STAFF_BOOKINGS)).toContain("'waitlist_removed'");
     expect(code(STAFF_BOOKINGS)).toContain("'promoted_from_waitlist'");
   });

@@ -10,6 +10,7 @@ import { formatGymDateTime } from '@/lib/gymFormat';
 import { memberTheme, primaryButtonStyle, secondaryButtonStyle, sectionCardStyle } from '@/lib/memberChrome';
 import { CommunicationIcon, isCommunicationIconId } from '@/components/communicationIcons';
 import { AlertSenderIcon, type AlertSender } from '@/components/AlertSenderIcon';
+import { alertEventPath, isStaffBookingAlert } from '@/lib/alertEventLink';
 
 interface Notification {
   id: number;
@@ -61,16 +62,16 @@ function timeAgo(iso: string, locale: string): string {
 type CategoryFilter = 'all' | 'staff' | 'auto';
 const CATEGORY_FILTERS: CategoryFilter[] = ['all', 'staff', 'auto'];
 
-// #4536: the two Staff booking alerts need one too — the label says staff did
-// it, the detail says what happened to the member's place.
-const DETAIL_TYPES = ['event_reactivated', 'waitlist_closed', 'waitlist_removed', 'booking_reminder_2h', 'booking_cancelled_by_partner', 'activity_discontinued', 'family_booking_cancelled', 'staff_booking_added', 'staff_booking_cancelled'];
+const DETAIL_TYPES = ['event_reactivated', 'waitlist_closed', 'waitlist_removed', 'booking_reminder_2h', 'booking_cancelled_by_partner', 'activity_discontinued', 'family_booking_cancelled'];
 
 /**
- * #4536: the alert types whose label names the staff member who acted, when the
- * payload carries their first name (`type_<type>_from`), exactly as a staff
- * communication does. Declared, because next-intl prints a missing key verbatim.
+ * #4602: the Staff booking alerts (`staff_booking_added`, `_cancelled`,
+ * `_waitlisted`) read as a message from the staff member who acted — the label
+ * is the staff communication's own *Message from {name}*, the line below it is
+ * their calendar icon and the sentence of what they did with the event's name
+ * (`title_<type>`, or `title_<type>_anon` when the payload names nobody), and
+ * the alert opens that event in the Calendar (`alertEventPath()`).
  */
-const SENDER_LABEL_TYPES = ['staff_message', 'staff_booking_added', 'staff_booking_cancelled'];
 
 export default function NotificationsPage() {
   const t = useTranslations('notifications');
@@ -114,8 +115,8 @@ export default function NotificationsPage() {
   }, [appLoading, isLinked, locale]);
 
   function typeLabel(type: string, payload?: Notification['payload']): ReactNode {
-    if (SENDER_LABEL_TYPES.includes(type) && payload?.sender_first_name) {
-      return t.rich(`type_${type}_from` as any, {
+    if ((type === 'staff_message' || isStaffBookingAlert(type)) && payload?.sender_first_name) {
+      return t.rich('type_staff_message_from', {
         name: payload.sender_first_name,
         // The sender's first name is highlighted (#2452 follow-up).
         nameTag: (chunks) => <strong style={styles.senderName}>{chunks}</strong>,
@@ -123,6 +124,15 @@ export default function NotificationsPage() {
     }
     const key = `type_${type}` as any;
     try { return t(key); } catch { return type; }
+  }
+
+  /** #4602: what a Staff booking alert says happened, with the event's name. */
+  function staffBookingSentence(n: Notification): string {
+    const event = n.payload?.title ?? '';
+    const name = n.payload?.sender_first_name;
+    return name
+      ? t(`title_${n.type}` as any, { name, event })
+      : t(`title_${n.type}_anon` as any, { event });
   }
 
   const visible = items.filter((n) => category === 'all' || (n.category ?? 'auto') === category);
@@ -151,10 +161,23 @@ export default function NotificationsPage() {
         <p style={styles.hint}>{t('empty_category')}</p>
       ) : (
         <ul style={styles.list}>
-          {visible.map((n) => (
+          {visible.map((n) => {
+            const staffBooking = isStaffBookingAlert(n.type);
+            const iconId = n.payload?.icon;
+            const href = alertEventPath(locale, n);
+            return (
             <li
               key={n.id}
-              style={{ ...styles.item, ...(n.read_at ? null : styles.itemUnread) }}
+              style={{ ...styles.item, ...(n.read_at ? null : styles.itemUnread), ...(href ? styles.itemLink : null) }}
+              {...(href
+                ? {
+                    role: 'link',
+                    tabIndex: 0,
+                    'aria-label': t('open_event', { event: n.payload?.title ?? '' }),
+                    onClick: () => router.push(href),
+                    onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); router.push(href); } },
+                  }
+                : {})}
             >
               <AlertSenderIcon category={n.category ?? 'auto'} sender={n.sender ?? null} />
               <div style={styles.itemBody}>
@@ -165,7 +188,14 @@ export default function NotificationsPage() {
                 </span>
                 <span style={styles.timeLabel}>{timeAgo(n.created_at, locale)}</span>
               </div>
-              {n.payload?.title && (
+              {staffBooking ? (
+                <div style={styles.titleWithIcon}>
+                  {isCommunicationIconId(iconId) && (
+                    <span style={styles.titleIcon}><CommunicationIcon id={iconId} size={20} /></span>
+                  )}
+                  <div style={styles.title2}>{staffBookingSentence(n)}</div>
+                </div>
+              ) : n.payload?.title && (
                 n.type === 'staff_message' && isCommunicationIconId(n.payload.icon) ? (
                   // #3563: the communication's icon, left of the title, in the
                   // message text's own colour, with no background of its own.
@@ -194,7 +224,8 @@ export default function NotificationsPage() {
               </div>
               {!n.read_at && <div style={styles.unreadDot} />}
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
     </main>
@@ -212,6 +243,7 @@ const styles: Record<string, React.CSSProperties> = {
     display: 'flex', alignItems: 'flex-start', gap: 12,
   },
   itemBody: { flex: 1, minWidth: 0 },
+  itemLink: { cursor: 'pointer' },
   // An unread alert is tinted with the theme's own accent rather than a fixed
   // lilac wash: the same `color-mix` the status pills use (#983).
   itemUnread: { background: `color-mix(in srgb, ${memberTheme.primaryButton} 8%, ${memberTheme.surface})` },
