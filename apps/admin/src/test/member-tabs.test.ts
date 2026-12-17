@@ -96,10 +96,11 @@ describe('Member card tabs: the declaration (#961)', () => {
     ]);
     // #2123: the Family tab, between Profile and Products.
     expect(sectionsForTab('family')).toEqual(['section_family']);
-    // #2720: Bookings, between Products and Professional Services.
-    expect(sectionsForTab('bookings')).toEqual(['section_bookings']);
+    // #2720: Bookings, between Products and Professional Services; #4598: with the
+    // Professional Services Schedule moved into it.
+    expect(sectionsForTab('bookings')).toEqual(['section_bookings', 'section_pt_slots']);
     // #1227: the Member's Professional Service balance is a tab of its own.
-    expect(sectionsForTab('professional_services')).toEqual(['section_professional_services', 'section_pt_slots']);
+    expect(sectionsForTab('professional_services')).toEqual(['section_professional_services']);
     expect(sectionsForTab('nutrition')).toEqual(['section_nutrition_plans']);
     expect(sectionsForTab('personal_goals')).toEqual(['section_personal_goals']);
     expect(sectionsForTab('training_plan')).toEqual(['section_training_plans']);

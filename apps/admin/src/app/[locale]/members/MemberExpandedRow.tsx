@@ -778,9 +778,19 @@ export function MemberExpandedRow({
 
       {tab === 'bookings' && (
         <>
-          {/* Bookings (#2720) — read-only: upcoming then past bookings of this Member. */}
+          {/* Bookings (#2720) — read-only: upcoming then past bookings of this Member.
+              #4598 — the Professional Services Schedule (#647 stages 2–3, #1461) moved here
+              unchanged from the Professional Services tab: below the overview chart and the
+              Top 10 activities, above Upcoming Bookings. */}
           <Section label={t('members.section_bookings')} divider={false}>
-            <MemberBookings memberId={memberId} />
+            <MemberBookings
+              memberId={memberId}
+              schedule={(
+                <Section label={t('members.section_pt_slots')}>
+                  <MemberPersonalTrainingSlots memberId={memberId} />
+                </Section>
+              )}
+            />
           </Section>
         </>
       )}
@@ -791,13 +801,6 @@ export function MemberExpandedRow({
               read from the same derived balance the booking gate uses. */}
           <Section label={t('members.section_professional_services')} divider={false}>
             <MemberProfessionalServices memberId={memberId} />
-          </Section>
-
-          {/* Personal Training Class Slots (#647 stages 2–3, moved here by #1461) — the Mon–Sun weekly
-              availability grid, with slot selection and Book. The nightly rolling
-              2-month window is stage 4. */}
-          <Section label={t('members.section_pt_slots')}>
-            <MemberPersonalTrainingSlots memberId={memberId} />
           </Section>
         </>
       )}

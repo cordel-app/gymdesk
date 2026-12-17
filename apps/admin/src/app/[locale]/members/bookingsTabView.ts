@@ -24,6 +24,13 @@ export interface MemberBooking {
   space_name: string | null;
   trainer_name: string | null;
   professional_service_name: string | null;
+  /** #4598: who the booking is for (Upcoming only), the card's Member first — the API decides the unit. */
+  beneficiaries?: { member_id: number; name: string | null }[];
+}
+
+/** #4598: the Beneficiaries column's lines — each name once, in the API's order; an unnamed Member reads `#id`. */
+export function bookingBeneficiaryNames(b: Pick<MemberBooking, 'beneficiaries'>): string[] {
+  return (b.beneficiaries ?? []).map((x) => (x.name && x.name.trim()) || `#${x.member_id}`);
 }
 
 export interface MemberBookingsResponse {
