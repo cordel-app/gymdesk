@@ -154,6 +154,12 @@ export async function bookMemberOnSession(
    * `confirmPrebookings()` books it inside the horizon.
    */
   prebookAhead = false,
+  /**
+   * #4576: staff assigning a member from the Admin's event panel. A standalone
+   * event (no Activity Type) of any type takes such a booking; a member's own
+   * booking keeps the #4496 rule (Professional Services Based only).
+   */
+  staffAssignment = false,
 ) {
   const run = async (tx: Tx) => {
     const { rows: session } = await tx.query(
@@ -165,9 +171,11 @@ export async function bookMemberOnSession(
        WHERE ce.id = ? AND ce.gym_id = ? AND ce.deleted_at IS NULL FOR UPDATE`,
       [sessionId, gymId],
     );
-    // #4496: an ad-hoc event (no Activity Type) takes bookings only when it is a
-    // Professional Services Based event; any other ad-hoc entry stays unbookable.
-    if (session.length === 0 || (session[0].activity_type_id == null && !isAdHocBookable(session[0].event_type))) {
+    // #4496: an ad-hoc event (no Activity Type) takes a member's own booking only
+    // when it is a Professional Services Based event; #4576: staff assign members
+    // to a standalone event of any type.
+    if (session.length === 0 || (session[0].activity_type_id == null
+        && !isAdHocBookable(session[0].event_type, staffAssignment ? 'staff' : 'member'))) {
       throw Object.assign(new Error('Session not found'), { status: 404 });
     }
     const activityTypeId: number | null = session[0].activity_type_id == null ? null : Number(session[0].activity_type_id);
@@ -249,7 +257,10 @@ export async function bookMemberOnSession(
       );
       if (otherServiceOccupies) serviceFull = true;
     }
-    const overCapacity = booked >= Number(session[0].effective_capacity) || serviceFull;
+    // #4576: a standalone event with no limit from any source (`effective_capacity`
+    // NULL, #3735) has no ceiling; an Activity occurrence keeps its rule unchanged.
+    const unlimited = activityTypeId == null && session[0].effective_capacity == null;
+    const overCapacity = (!unlimited && booked >= Number(session[0].effective_capacity)) || serviceFull;
 
     if (!overCapacity || (force && !otherServiceOccupies)) {
       const { insertId } = await tx.query(
@@ -502,6 +513,8 @@ bookingsRouter.post('/', requireModuleWrite('MEMBERS'), async (req, res, next) =
         // A replacement takes the seat of the absent participant, so capacity is not re-checked.
         gymId, member_id, class_session_id, Boolean(force) || original != null, Boolean(waitlist),
         tx, Boolean(override_eligibility), actor, chosenService,
+        // #4576: the staff assignment flow, which reaches a standalone event of any type.
+        true, false, false, true,
       );
       if (original) {
         const groupId: string = original.booking_group_id ?? crypto.randomUUID();

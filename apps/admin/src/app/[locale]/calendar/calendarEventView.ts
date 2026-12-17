@@ -31,7 +31,7 @@ export interface CalendarEventView {
   online: boolean;
   center: string | null;
   status: string;
-  /** `null` where the event has no enrolment (a custom event). */
+  /** `null` where no limit applies (#4576: a standalone event with none set). */
   capacity: { enrolled: number; total: number } | null;
 }
 
@@ -44,9 +44,14 @@ export interface CalendarEventCapabilities {
   capacity: boolean;
 }
 
+/**
+ * #4576: a standalone event takes members, a waiting list and attendance through
+ * the same participants section as an Activity occurrence; only the session's
+ * own Change time action stays its own (a standalone event's time is its form's).
+ */
 export function eventCapabilities(kind: CalendarEventKind): CalendarEventCapabilities {
   const session = kind === 'session';
-  return { enrollment: session, waitingList: session, attendance: session, changeTime: session, capacity: session };
+  return { enrollment: true, waitingList: true, attendance: true, changeTime: session, capacity: true };
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -112,13 +117,19 @@ export function eventDetailRows(view: CalendarEventView): EventDetailRow[] {
 interface Named { id: number; name: string }
 interface TrainerRef { gym_membership_id: number; name: string }
 
-/** A custom event, read through its stored form values and the page's lookups. */
+/**
+ * A custom event, read through its stored form values and the page's lookups.
+ * #4576: `participation` is the stored event's enrolment — its enrolled count and
+ * its effective capacity (the API's, `null` when no limit applies) — so the card
+ * reads `enrolled / total` as an Activity occurrence's does.
+ */
 export function customEventView(
   form: CalendarEventForm,
   lookups: {
     activityTypes: Named[]; spaces: Named[]; centers: Named[];
     trainers: TrainerRef[]; professionalServices: Named[];
   },
+  participation?: { enrolled: number; capacity: number | string | null },
 ): CalendarEventView {
   const byId = (list: Named[], id: string) => (id ? list.find((x) => String(x.id) === id)?.name ?? null : null);
   return {
@@ -139,7 +150,10 @@ export function customEventView(
     online: form.location_type === 'online',
     center: byId(lookups.centers, form.center_id),
     status: form.status,
-    capacity: form.event_type !== 'professional_services' && form.capacity ? { enrolled: 0, total: Number(form.capacity) } : null,
+    capacity: participation
+      ? (participation.capacity != null && Number(participation.capacity) > 0
+          ? { enrolled: participation.enrolled, total: Number(participation.capacity) } : null)
+      : (form.event_type !== 'professional_services' && form.capacity ? { enrolled: 0, total: Number(form.capacity) } : null),
   };
 }
 
