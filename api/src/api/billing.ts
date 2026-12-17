@@ -4,13 +4,12 @@ import { db } from '../infra/db';
 import { ClaimResult, RunLogTable, claimRun, finishRun } from '../infra/run-log';
 import { JobReport, finishJobRun, startJobRun } from '../infra/job-run-log';
 import { jobRunOptionsFromHeaders } from '../domain/jobDiagnostics';
-import { buildJobMetrics } from '../domain/jobRuns';
 import { billingRunMetrics } from '../domain/billingRunMetrics';
 import { executeDueScheduledEvents } from './scheduled-event-execution';
 import { diagnoseBillingRun } from './billing-run-diagnostics';
 import { issueDueSimplifiedInvoices } from './billing-invoices';
 import { paidDocumentsSince, reconcilePaidEventDocuments } from './paid-event-documents';
-import { diagnoseBillingWindow, maintainBillingWindow } from './billing-window-maintenance';
+import { diagnoseBillingWindow, maintainBillingWindow, windowRunDetails } from './billing-window-maintenance';
 import { diagnoseBillingCleanup, runBillingCleanup } from './billing-cleanup';
 import { MANUAL_RUN_HEADER, MANUAL_RUN_HEADER_VALUE } from '../domain/systemJobs';
 
@@ -338,11 +337,10 @@ billingRouter.post('/maintain-window', async (req: Request, res: Response) => {
       const result = await diagnoseBillingWindow(today, options, report);
       await report.flush();
       const failed = result.failures > 0 || result.product_sets_incomplete > 0;
-      const metrics = buildJobMetrics(result.product_sets_updated, result.product_sets_examined - result.product_sets_updated);
-      await finishJobRun(diagRunId, failed ? 'failed' : 'completed', {
-        httpStatus: failed ? 500 : 200, details: { run_date: today, ...result, metrics },
-      });
-      req.log.info({ ...result, mode: options.mode, gym: options.gymId }, 'billing/maintain-window diagnostic run');
+      // #4531: the scheduled run's details and metrics, Billing Events as the standard unit.
+      const details = windowRunDetails(today, result);
+      await finishJobRun(diagRunId, failed ? 'failed' : 'completed', { httpStatus: failed ? 500 : 200, details });
+      req.log.info({ ...details, mode: options.mode, gym: options.gymId }, 'billing/maintain-window diagnostic run');
       res.status(failed ? 500 : 200).json({ run_date: today, ...result, mode: options.mode });
     } catch (err) {
       await report.flush();
@@ -358,18 +356,13 @@ billingRouter.post('/maintain-window', async (req: Request, res: Response) => {
     const today = new Date().toISOString().slice(0, 10);
     const result = await maintainBillingWindow(today, req.log);
     const body = { run_date: today, ...result };
-    const metrics = buildJobMetrics(result.product_sets_updated, result.product_sets_examined - result.product_sets_updated);
     // #3444: a set left below its planned window is an incomplete run too; a legitimate
     // shortfall (the contract owes fewer future obligations) is not.
     const failed = result.failures > 0 || result.product_sets_incomplete > 0;
-    // The full per-set list is the response's; the run log and the log line keep the sets that
-    // did not reach the target, so a large gym does not write one row per healthy set.
-    const { product_sets: sets, ...counters } = body;
-    const belowTarget = sets.filter((s) => s.status !== 'at_target' && s.status !== 'replenished');
-    await finishJobRun(jobRunId, failed ? 'failed' : 'completed', {
-      httpStatus: failed ? 500 : 200, details: { ...counters, product_sets_below_target: belowTarget, metrics },
-    });
-    req.log.info({ ...counters, product_sets_below_target: belowTarget }, 'billing/maintain-window: done');
+    // #4531: the standard metrics count Billing Events; the Product Set counters ride alongside.
+    const details = windowRunDetails(today, result);
+    await finishJobRun(jobRunId, failed ? 'failed' : 'completed', { httpStatus: failed ? 500 : 200, details });
+    req.log.info(details, 'billing/maintain-window: done');
     res.status(failed ? 500 : 200).json(body);
   } catch (err) {
     await finishJobRun(jobRunId, 'failed', { httpStatus: 500, error: err });
