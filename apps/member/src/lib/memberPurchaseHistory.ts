@@ -25,6 +25,10 @@ export interface PurchaseHistoryItem {
   can_pay?: boolean;
   can_cancel?: boolean;
   owner: PurchaseHistoryMember;
+  /** #4564: every Member the purchase is for, each once (the API's `purchaseBeneficiaries()`). */
+  beneficiaries?: PurchaseHistoryMember[];
+  /** #4564: the method the purchase is paid with; null before any payment attempt. */
+  payment_method_name?: string | null;
   plans: Array<{
     name: string | null;
     status: string;

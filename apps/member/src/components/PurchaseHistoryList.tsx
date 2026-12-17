@@ -7,17 +7,17 @@
 // label resolved by the page (`text`) — so it calls no `t()` and spells no
 // colour outside `memberChrome.ts` (#983). Each purchase is the app's one
 // collapsible card (`MemberCollapsibleCard`); opening one fetches nothing.
+// #4564: opened, it states the items, the beneficiaries and the payment method,
+// and no payment records — those are the Payments tab's, one tap away.
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
-import { memberTheme, primaryButtonStyle, rowDividerStyle, secondaryButtonStyle, statusPillStyle, statusTone } from '../lib/memberChrome';
+import { memberTheme, primaryButtonStyle, secondaryButtonStyle, statusPillStyle, statusTone } from '../lib/memberChrome';
 import { MemberCollapsibleCard } from './MemberCollapsibleCard';
 import {
   appendPurchasePage,
   beneficiaryName,
   hasMorePurchases,
-  purchaseEventStatusKey,
   purchaseHistoryPath,
-  purchasePaymentStatusKey,
   purchaseStatusKey,
   purchaseStatusToneValue,
   purchaseHeaderAmount,
@@ -151,42 +151,17 @@ export function PurchaseHistoryList({ load, text, formatDate, formatMoney, onOpe
           );
         })}
 
-        <h4 style={styles.heading}>{text('purchases.payments_heading')}</h4>
-        {p.billing_events.length === 0 ? (
-          <p style={styles.muted}>{text('purchases.no_payment')}</p>
-        ) : (
-          p.billing_events.map((e) => {
-            const eventKey = purchaseEventStatusKey(e.status);
-            const paymentKey = purchasePaymentStatusKey(e.payment_status);
-            const eventAmount = formatMoney(e.amount != null ? Number(e.amount) : null);
-            return (
-              <div key={e.id} style={styles.eventRow}>
-                <div style={styles.itemRow}>
-                  <span>{e.name ?? formatDate(e.created_at)}</span>
-                  {eventAmount && <strong>{eventAmount}</strong>}
-                </div>
-                <div style={styles.pills}>
-                  {eventKey && (
-                    <span style={statusPillStyle(statusTone(e.status ?? ''))}>
-                      {text('purchases.event_status_label', { status: text(eventKey) })}
-                    </span>
-                  )}
-                  {paymentKey && (
-                    <span style={statusPillStyle(statusTone(e.payment_status === 'completed' ? 'paid' : e.payment_status ?? ''))}>
-                      {text('purchases.payment_status_label', { status: text(paymentKey) })}
-                    </span>
-                  )}
-                </div>
-                {(e.payment_method_name || e.paid_at) && (
-                  <p style={styles.note}>
-                    {[e.payment_method_name, e.paid_at ? text('purchases.paid_on', { date: formatDate(e.paid_at) }) : null]
-                      .filter(Boolean).join(' · ')}
-                  </p>
-                )}
-              </div>
-            );
-          })
+        {/* #4564: who the purchase is for and how it is paid — never the payment records, which
+            are the Payments tab's (View in Payments). */}
+        {(p.beneficiaries ?? []).length > 0 && (
+          <>
+            <h4 style={styles.heading}>{text('purchases.beneficiaries_heading')}</h4>
+            <p style={styles.text}>{(p.beneficiaries ?? []).map((b) => b.name ?? '—').join(', ')}</p>
+          </>
         )}
+        <p style={styles.paymentMethod} data-purchase-payment-method>
+          {text('purchases.payment_method', { method: p.payment_method_name ?? '—' })}
+        </p>
         {p.billing_events.length > 0 && onOpenPayments && (
           <button type="button" onClick={onOpenPayments} style={styles.button}>{text('purchases.view_payments')}</button>
         )}
@@ -223,10 +198,10 @@ const styles: Record<string, CSSProperties> = {
   itemRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, fontSize: 14, color: memberTheme.text },
   nested: { paddingLeft: 14 },
   kind: { fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: memberTheme.textMuted },
-  eventRow: { ...rowDividerStyle, display: 'flex', flexDirection: 'column', gap: 4, paddingTop: 6 },
-  pills: { display: 'flex', gap: 6, flexWrap: 'wrap' },
   note: { margin: 0, fontSize: 12, color: memberTheme.textMuted },
   muted: { margin: 0, fontSize: 13, color: memberTheme.textMuted },
+  text: { margin: 0, fontSize: 14, color: memberTheme.text },
+  paymentMethod: { margin: '10px 0 0', fontSize: 14, color: memberTheme.text },
   button: { ...secondaryButtonStyle, alignSelf: 'flex-start', fontSize: 13, padding: '6px 12px' },
   retry: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 6 },
   sentinel: { height: 1 },
