@@ -65,7 +65,20 @@ export type NotificationType =
    * cancels it for every family member attending. The payload's
    * `cancelled_by_name` names who cancelled; the cancelling member gets none.
    */
-  | 'family_booking_cancelled';
+  | 'family_booking_cancelled'
+  /**
+   * #4536: staff booked this member into a session (`POST /bookings`, `POST
+   * /bookings/batch`) and the booking came out `booked`. A Staff alert
+   * (`STAFF_NOTIFICATION_TYPES`): somebody at the gym acted on the member's
+   * behalf, and the payload names who (`sender_first_name`, `sender_staff_id`).
+   */
+  | 'staff_booking_added'
+  /**
+   * #4536: staff removed or cancelled this member's place on a session
+   * (`DELETE /bookings/:id` on a place-holding booking). A waiting-list entry
+   * taken off keeps `waitlist_removed`. Also a Staff alert.
+   */
+  | 'staff_booking_cancelled';
 
 export interface NotificationPayload {
   title: string;

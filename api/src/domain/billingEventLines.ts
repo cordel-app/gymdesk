@@ -103,7 +103,7 @@ export interface LineReason {
   /**
    * #4563 — a manual Fixed Discount / Fixed Price's VAT-inclusive amount per unit, the figure both apps
    * print (`Manual adjustment: €10.00 fixed discount`); `value` may be the line's net basis. Absent on
-   * every other reason, and on one persisted before migration 578.
+   * every other reason, and on one persisted before migration 579.
    */
   gross_value?: number | null;
   /** A Promotion's name; `null` for a Plan benefit or a manual adjustment (the line names the item). */

@@ -92,7 +92,7 @@ async function liveReservations(eventId: number) {
 }
 async function confirmations(eventId: number) {
   const { rows } = await db.query(
-    "SELECT member_id FROM member_notifications WHERE gym_id = ? AND type = 'booking_confirmed' AND entity_id = ? ORDER BY member_id",
+    "SELECT member_id FROM member_notifications WHERE gym_id = ? AND type = 'staff_booking_added' AND entity_id = ? ORDER BY member_id",
     [gymId, eventId]);
   return (rows as any[]).map((r) => Number(r.member_id));
 }

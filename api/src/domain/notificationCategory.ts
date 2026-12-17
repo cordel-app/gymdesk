@@ -9,8 +9,17 @@ import type { NotificationType } from '../infra/notifications';
 
 export type NotificationCategory = 'staff' | 'auto';
 
-/** Types that are written by a person. Everything else is Auto. */
-export const STAFF_NOTIFICATION_TYPES: readonly NotificationType[] = ['staff_message'];
+/**
+ * Types that a person caused. Everything else is Auto. #4536 adds the two
+ * booking alerts raised when staff book, remove or cancel a member's place:
+ * their copy is ours (locale keys), but the act is a staff member's, and the
+ * payload names who.
+ */
+export const STAFF_NOTIFICATION_TYPES: readonly NotificationType[] = [
+  'staff_message',
+  'staff_booking_added',
+  'staff_booking_cancelled',
+];
 
 export function notificationCategory(type: string): NotificationCategory {
   return (STAFF_NOTIFICATION_TYPES as readonly string[]).includes(type) ? 'staff' : 'auto';
