@@ -5479,7 +5479,7 @@
     "reactivate": "Reactivar evento",
     "reactivating": "Reactivando…",
     "reactivate_confirm_title": "¿Reactivar el evento?",
-    "reactivate_confirm_message": "El evento se reactivará y los miembros que estaban inscritos antes de la cancelación seguirán inscritos.",
+    "reactivate_confirm_message": "El evento volverá a estar programado. Al cancelarlo se eliminaron todas las reservas y plazas en lista de espera, así que vuelve sin miembros: tendrán que reservar de nuevo.",
     "reactivate_blocked_slot": "Otro evento ha ocupado este entrenador o esta sala desde la cancelación. Resuelve ese evento primero.",
     "reactivate_blocked_not_cancelled": "Este evento ya no está cancelado.",
     "edit_details": "Editar",

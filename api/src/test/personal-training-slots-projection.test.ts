@@ -163,6 +163,20 @@ describe('projectWeeklySlots', () => {
     expect(slot.available_count).toBe(slot.occurrence_count - 1);
   });
 
+  it('#4601: a cancelled occurrence is not scheduled even with a stale booking or Pre-booking on it', () => {
+    const slot = onlySlot(project(mondaySeries(4, (i) => (
+      i === 0 ? { status: 'cancelled', member_booked: 1 }
+        : i === 1 ? { status: 'cancelled', member_booked: 1, member_prebooked: 1 }
+          : i === 2 ? { status: 'cancelled', member_cancelled: 1 }
+            : { member_booked: 1, member_prebooked: 1 }
+    ))));
+    expect(slot.dates.slice(0, 3).map((d) => d.status)).toEqual(['not_scheduled', 'not_scheduled', 'not_scheduled']);
+    expect(slot.dates.slice(0, 3).every((d) => !('entitlement_state' in d))).toBe(true);
+    // A scheduled occurrence the Member holds still reads as theirs.
+    expect(slot.dates[3]).toMatchObject({ status: 'already_booked', entitlement_state: 'pre_booked' });
+    expect(slot.already_booked_count).toBe(1);
+  });
+
   it("counts the Member's own bookings separately from free dates", () => {
     const slot = onlySlot(project(mondaySeries(9, (i) => (i < 2 ? { member_booked: 1 } : {}))));
     expect(slot.already_booked_count).toBe(2);

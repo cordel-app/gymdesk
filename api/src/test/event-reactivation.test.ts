@@ -1,11 +1,10 @@
 // #979 — Reactivate a cancelled event: `Scheduled → Cancelled → Scheduled`.
 //
-// What this file pins down is the half of the ticket that is a *property of
-// the existing data model* rather than new code: cancelling a session never
-// touched `calendar_event_bookings`, so the enrolled members, the waitlist and
-// its ordering survive the round trip untouched, and reactivation inserts
-// nothing (§4, §5, §11). The rest is the gate (only a cancelled event, and
-// only while its slot is still free), the member alert and the audit row.
+// Since #4601 cancelling a session cancels its bookings and waiting list and
+// returns their balances, so reactivation brings the session back empty: it
+// restores nobody and inserts nothing (§11). The rest is the gate (only a
+// cancelled event, and only while its slot is still free), the member alert
+// (to nobody, now) and the audit row.
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
@@ -252,79 +251,37 @@ describe('POST /class-sessions/:id/reactivate — the transition (#979)', () => 
   });
 });
 
-describe('Reactivation preserves enrollments rather than recreating them (#979)', () => {
-  it('keeps the enrolled member, their booking row and its id', async () => {
-    const id = await createSession({ startsHours: 24, endsHours: 25, slot: false });
-    const memberId = await createMember();
-    const bookingId = await book(memberId, id);
-
-    await cancel(id);
-    // §4 — the cancellation never touched the booking in the first place.
-    expect((await bookingRows(id)).map((r: any) => r.id)).toEqual([bookingId]);
-
-    const res = await reactivate(id);
-    expect(res.status).toBe(200);
-    expect(Number(res.body.booked_count)).toBe(1);
-
-    const rows = await bookingRows(id);
-    expect(rows).toHaveLength(1);
-    expect(rows[0].id).toBe(bookingId);
-    expect(rows[0].member_id).toBe(memberId);
-    expect(rows[0].status).toBe('booked');
-  });
-
-  it('keeps the waiting list and its ordering', async () => {
+describe('Reactivation restores nobody: the cancellation took every place (#4601)', () => {
+  it('brings the session back with no booking and no waiting list', async () => {
     const id = await createSession({ startsHours: 24, endsHours: 25, slot: false });
     const booked = await createMember();
-    await book(booked, id);
-    const first = await createMember();
-    const second = await createMember();
-    await book(first, id, 'waitlisted', 1);
-    await book(second, id, 'waitlisted', 2);
-
-    await cancel(id);
-    const res = await reactivate(id);
-    expect(res.status).toBe(200);
-    // §5 — same queue, same positions.
-    expect(Number(res.body.waitlist_count)).toBe(2);
-    const queue = (await bookingRows(id))
-      .filter((r: any) => r.status === 'waitlisted')
-      .map((r: any) => [r.member_id, r.waitlist_position]);
-    expect(queue).toEqual([[first, 1], [second, 2]]);
-  });
-
-  it('creates no duplicate booking and no duplicate waitlist entry', async () => {
-    const id = await createSession({ startsHours: 24, endsHours: 25, slot: false });
-    const memberId = await createMember();
-    await book(memberId, id);
+    const bookingId = await book(booked, id);
     const waiting = await createMember();
     await book(waiting, id, 'waitlisted', 1);
 
     await cancel(id);
-    await reactivate(id);
-    await reactivate(id); // the second call is refused, so it cannot double up
-
-    const { rows } = await db.query(
-      `SELECT COUNT(*) AS cnt FROM calendar_event_bookings WHERE calendar_event_id = ?`,
-      [id],
-    );
-    expect(Number(rows[0].cnt)).toBe(2);
-  });
-
-  it('leaves a booking the member cancelled themselves cancelled', async () => {
-    const id = await createSession({ startsHours: 24, endsHours: 25, slot: false });
-    const memberId = await createMember();
-    const bookingId = await book(memberId, id);
-    await db.query(`UPDATE calendar_event_bookings SET status = 'cancelled' WHERE id = ?`, [bookingId]);
-
-    await cancel(id);
     const res = await reactivate(id);
     expect(res.status).toBe(200);
-    // Reactivating the event is not a licence to re-book somebody who left.
     expect(Number(res.body.booked_count)).toBe(0);
+    expect(Number(res.body.waitlist_count)).toBe(0);
+
+    // Nothing re-booked, nothing inserted: the two cancelled rows are all there is.
     const rows = await bookingRows(id);
-    expect(rows).toHaveLength(1);
-    expect(rows[0].status).toBe('cancelled');
+    expect(rows.map((r: any) => [r.id === bookingId ? 'booking' : 'queue', r.status]))
+      .toEqual([['booking', 'cancelled'], ['queue', 'cancelled']]);
+  });
+
+  it('lets a member book the reactivated session again', async () => {
+    const id = await createSession({ startsHours: 24, endsHours: 25, slot: false });
+    const memberId = await createMember();
+    await book(memberId, id);
+    await cancel(id);
+    expect((await reactivate(id)).status).toBe(200);
+
+    // The cancelled row no longer holds the member's duplicate key.
+    await book(memberId, id);
+    const live = (await bookingRows(id)).filter((r: any) => r.status === 'booked');
+    expect(live).toHaveLength(1);
   });
 });
 
@@ -387,7 +344,7 @@ describe('Reactivation and the trainer/space slot (#979)', () => {
 });
 
 describe('Reactivation alerts and audit (#979)', () => {
-  it('alerts the enrolled members with event_reactivated, not a new booking', async () => {
+  it('tells a member the session was cancelled, and nothing on reactivation (#4601)', async () => {
     const id = await createSession({ startsHours: 24, endsHours: 25, slot: false });
     const memberId = await createMember();
     await book(memberId, id);
@@ -402,10 +359,9 @@ describe('Reactivation alerts and audit (#979)', () => {
       [gymId, memberId, id],
     );
     const types = rows.map((r: any) => r.type);
-    // §6 — the cancellation alert, then the reactivation one, and no
-    // `booking_confirmed`: the member booked nothing.
-    expect(types).toEqual(['event_cancelled', 'event_reactivated']);
-    expect(types).not.toContain('booking_confirmed');
+    // The cancellation took the member's booking, so reactivation gave them
+    // nothing back to be told about — and certainly not a `booking_confirmed`.
+    expect(types).toEqual(['event_cancelled']);
   });
 
   it('does not alert a waitlisted member, who was never told it was cancelled', async () => {
@@ -437,7 +393,7 @@ describe('Reactivation alerts and audit (#979)', () => {
     expect(Number(rows[0].cnt)).toBe(0);
   });
 
-  it('records the transition, the reason it undid and who got their place back', async () => {
+  it('records the transition, the reason it undid and that nobody got a place back', async () => {
     const id = await createSession({ startsHours: 24, endsHours: 25, slot: false });
     const memberId = await createMember();
     await book(memberId, id);
@@ -463,8 +419,8 @@ describe('Reactivation alerts and audit (#979)', () => {
     // longer holds.
     expect(prev).toMatchObject({ status: 'cancelled', cancellation_reason: 'Double booked' });
     expect(next).toMatchObject({ status: 'scheduled', cancellation_reason: null });
-    expect(next.restored_member_ids).toEqual([memberId]);
-    expect(next.restored_waitlist_member_ids).toEqual([waiting]);
+    expect(next.restored_member_ids).toEqual([]);
+    expect(next.restored_waitlist_member_ids).toEqual([]);
   });
 
   it('offers reactivate as a filterable audit action', async () => {

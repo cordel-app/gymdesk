@@ -302,8 +302,13 @@ export function occurrenceFreePlaces(row: SlotOccurrenceRow): number | null {
 }
 
 function dateStatus(row: SlotOccurrenceRow): SlotDateStatus {
+  // #4601: a cancelled event is not scheduled, whatever booking row it still
+  // carries. Its own status comes first so a stale place-holding row (or the
+  // row the cancellation itself cancelled) never reads as `already_booked` or
+  // as a date the Member gave up.
+  if (row.status === 'cancelled') return 'not_scheduled';
   if (Number(row.member_booked) === 1 || row.member_booked === true) return 'already_booked';
-  // #3761: checked before the event's own status, because a Member who cancelled
+  // #3761: checked before a completed event's status, because a Member who cancelled
   // the date is not owed a "your session was cancelled" alert for it afterwards.
   if (Number(row.member_cancelled) === 1 || row.member_cancelled === true) return 'member_cancelled';
   if (row.status !== 'scheduled') return 'not_scheduled';
