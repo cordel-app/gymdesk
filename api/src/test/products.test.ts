@@ -498,10 +498,13 @@ describe('Product enrollment_status', () => {
 
 describe('POST /products', () => {
   let gymId: string;
+  // #4557: a sessions Product is created with a Professional Service linked.
+  let psId: number;
 
   beforeAll(async () => {
     gymId = await createTestGym('Charges POST Gym');
     await createTestMembership(gymId, 'admin');
+    psId = await createProfessionalService(gymId, 'POST Gym Training');
   });
 
   it('returns 400 when name is missing', async () => {
@@ -555,7 +558,7 @@ describe('POST /products', () => {
       .post('/products')
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId)
-      .send({ name: 'Session Pack 10', type: 'sessions', units: 10, amount: 90 });
+      .send({ name: 'Session Pack 10', type: 'sessions', units: 10, amount: 90, professional_service_ids: [psId] });
     expect(res.status).toBe(201);
     expect(res.body.units).toBe(10);
     expect(res.body.type).toBe('sessions');
@@ -566,7 +569,7 @@ describe('POST /products', () => {
       .post('/products')
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId)
-      .send({ name: '4-Week Package', type: 'sessions', units: 10, amount: 90, billing_frequency: 'four_weeks' });
+      .send({ name: '4-Week Package', type: 'sessions', units: 10, amount: 90, billing_frequency: 'four_weeks', professional_service_ids: [psId] });
     expect(res.status).toBe(201);
     expect(res.body.billing_frequency).toBe('four_weeks');
   });
@@ -624,7 +627,7 @@ describe('POST /products', () => {
       .post('/products')
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId)
-      .send({ name: 'Personal Training Package', type: 'sessions', units: 10, amount: 500, billing_frequency: 'once' });
+      .send({ name: 'Personal Training Package', type: 'sessions', units: 10, amount: 500, billing_frequency: 'once', professional_service_ids: [psId] });
     expect(res.status).toBe(201);
     expect(res.body.type).toBe('sessions');
     expect(res.body.units).toBe(10);
@@ -1009,10 +1012,12 @@ describe('GET /products — computed price fields', () => {
 
 describe('GET /products — benefit_category', () => {
   let gymId: string;
+  let psId: number;
 
   beforeAll(async () => {
     gymId = await createTestGym('Benefit Category Gym');
     await createTestMembership(gymId, 'admin');
+    psId = await createProfessionalService(gymId, 'Benefit Category Training');
   });
 
   it('classifies a Sessions-type item as session', async () => {
@@ -1020,7 +1025,7 @@ describe('GET /products — benefit_category', () => {
       .post('/products')
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId)
-      .send({ name: 'BC Group Class', type: 'sessions' });
+      .send({ name: 'BC Group Class', type: 'sessions', professional_service_ids: [psId] });
     expect(res.status).toBe(201);
     expect(res.body.benefit_category).toBe('session');
   });
@@ -1050,7 +1055,7 @@ describe('GET /products — benefit_category', () => {
       .post('/products')
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId)
-      .send({ name: 'BC List Item', type: 'sessions' });
+      .send({ name: 'BC List Item', type: 'sessions', professional_service_ids: [psId] });
     expect(created.status).toBe(201);
 
     const list = await request
@@ -1200,6 +1205,7 @@ describe('POST /products/:id/duplicate', () => {
 
     gymAccountant = await createTestGym('Charges Duplicate Accountant Gym');
     await createTestMembership(gymAccountant, 'accountant');
+    const psId = await createProfessionalService(gymId, 'Duplicate Gym Training');
 
     const create = await request
       .post('/products')
@@ -1217,6 +1223,7 @@ describe('POST /products/:id/duplicate', () => {
         notes: 'Internal notes',
         package_information: 'Valid for 90 days',
         validity_days: 90,
+        professional_service_ids: [psId],
       });
     expect(create.status).toBe(201);
     customSourceId = create.body.id;
@@ -1388,14 +1395,19 @@ describe('Products — Professional Services linkage (#546)', () => {
     expect(res.body.error).toMatch(/at most one/);
   });
 
-  it('creates a sessions item with no Professional Services selected (empty is allowed, not required)', async () => {
-    const res = await request
-      .post('/products')
-      .set('Authorization', TEST_AUTH_HEADER)
-      .set('x-gym-id', gymId)
-      .send({ name: 'Unassigned Session Pack', type: 'sessions', units: 5 });
-    expect(res.status).toBe(201);
-    expect(res.body.professional_services).toEqual([]);
+  // #4557 (replaces #546 requirement 14): a sessions Product needs a Professional Service.
+  it('refuses a sessions item with no Professional Service selected and writes nothing', async () => {
+    for (const [name, links] of [['Unassigned Session Pack', undefined], ['Empty Session Pack', []]] as const) {
+      const res = await request
+        .post('/products')
+        .set('Authorization', TEST_AUTH_HEADER)
+        .set('x-gym-id', gymId)
+        .send({ name, type: 'sessions', units: 5, professional_service_ids: links });
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe('professional_service_required');
+      const { rows } = await db.query('SELECT id FROM products WHERE gym_id = ? AND name = ?', [gymId, name]);
+      expect(rows).toHaveLength(0);
+    }
   });
 
   it('ignores professional_service_ids for a non-sessions type (field not applicable)', async () => {
@@ -1594,7 +1606,7 @@ describe('Products — Professional Services linkage (#546)', () => {
       expect(res.body.professional_services).toEqual([]);
     });
 
-    it('shows the field (allows selection) when type changes to sessions, without auto-selecting any service', async () => {
+    it('changes a type to sessions only with a service selected, never auto-selecting one (#4557)', async () => {
       const created = await request
         .post('/products')
         .set('Authorization', TEST_AUTH_HEADER)
@@ -1607,17 +1619,18 @@ describe('Products — Professional Services linkage (#546)', () => {
         .set('Authorization', TEST_AUTH_HEADER)
         .set('x-gym-id', gymId)
         .send({ type: 'sessions' });
-      expect(toSessions.status).toBe(200);
-      expect(toSessions.body.type).toBe('sessions');
-      // No default/auto-selected service — architecture has no such precedent.
-      expect(toSessions.body.professional_services).toEqual([]);
+      expect(toSessions.status).toBe(400);
+      expect(toSessions.body.code).toBe('professional_service_required');
+      const { rows } = await db.query<{ type: string }>('SELECT type FROM products WHERE id = ?', [created.body.id]);
+      expect(rows[0].type).toBe('fee');
 
       const withSelection = await request
         .put(`/products/${created.body.id}`)
         .set('Authorization', TEST_AUTH_HEADER)
         .set('x-gym-id', gymId)
-        .send({ professional_service_ids: [psOne] });
+        .send({ type: 'sessions', professional_service_ids: [psOne] });
       expect(withSelection.status).toBe(200);
+      expect(withSelection.body.type).toBe('sessions');
       expect(withSelection.body.professional_services.map((s: any) => s.id)).toEqual([psOne]);
     });
   });
