@@ -45,7 +45,7 @@ import { StatusToggle } from '@/components/StatusToggle';
 import { IntensitySlider } from './IntensitySlider';
 import { EventLocationRadios } from '../../../components/EventLocationRadios';
 import { centerForLocation, eventLocationLabelKey, spaceForLocation, toEventLocationType, type EventLocationType } from '../../../lib/eventLocation';
-import { bufferFormValue, intensityText, selectionsForCenter, totalReservedMinutes, type ActivityGeneralField, type ActivityGeneralFieldSpec } from './activityProfile';
+import { activityColorSwatch, bufferFormValue, intensityText, newActivityFormDefaults, selectionsForCenter, totalReservedMinutes, type ActivityGeneralField, type ActivityGeneralFieldSpec } from './activityProfile';
 import { detailCollectionState, detailIdsToRefetch } from './activityDetailCache';
 import { cardScheduleSummary, DEFAULT_ACTIVITY_STATUS_FILTER, matchesActivityStatusFilter, type CardScheduleEntry } from './activityCardSummary';
 import { MultilingualTextControl } from '@/components/MultilingualTextControl';
@@ -472,7 +472,7 @@ export default function ActivityTypesPage() {
 
   function openInlineNew() {
     const texts = toMultilingualTexts('', '', null);
-    setInlineNew({ ...texts, duration_minutes: '', buffer_minutes: '0', max_capacity: '', color: '', location_type: 'physical', image: null, saving: false, error: null });
+    setInlineNew({ ...texts, ...newActivityFormDefaults(), image: null, saving: false, error: null });
     setNewTextLocale(pickTextLocale(textValues(texts, 'name'), locale));
     setTimeout(() => newNameRef.current?.focus(), 50);
   }
@@ -1385,7 +1385,7 @@ export default function ActivityTypesPage() {
         /></>;
       case 'color':
         return <>{label}<div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <input id={id} type="color" value={editForm.color || '#3b82f6'} onChange={(e) => setEditForm({ ...editForm, color: e.target.value })} style={{ width: 36, height: 34, border: 'none', cursor: 'pointer', padding: 0 }} />
+          <input id={id} type="color" value={activityColorSwatch(editForm.color)} onChange={(e) => setEditForm({ ...editForm, color: e.target.value })} style={{ width: 36, height: 34, border: 'none', cursor: 'pointer', padding: 0 }} />
           {editForm.color && <button onClick={() => setEditForm({ ...editForm, color: '' })} style={{ fontSize: 12, color: mutedTextColor, background: 'none', border: 'none', cursor: 'pointer' }}>Clear</button>}
         </div></>;
       case 'default_center':
@@ -1747,7 +1747,7 @@ export default function ActivityTypesPage() {
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <input
                   type="color"
-                  value={inlineNew.color || '#3b82f6'}
+                  value={activityColorSwatch(inlineNew.color)}
                   onChange={(e) => setInlineNew({ ...inlineNew, color: e.target.value })}
                   style={{ width: 36, height: 34, border: 'none', cursor: 'pointer', padding: 0 }}
                 />
