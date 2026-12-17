@@ -6,6 +6,8 @@ import { getTenantContext, requireRole, requireModuleWrite } from '../infra/tena
 import { handleDupEntry } from '../infra/db-helpers';
 import { recordAudit } from '../infra/audit';
 import { sendNotification } from '../infra/notifications';
+import { sendStaffBookingAlerts } from './staff-booking-alerts';
+import { staffBookingAlertType } from '../domain/staffBookingAlerts';
 import { resolveRequestActor, SYSTEM_ACTOR } from '../domain/auditActor';
 import { isLateCancellation, reasonForAttendance } from '../domain/serviceConsumption';
 import { isServiceFull, isBlockedByOtherService } from '../domain/serviceCapacity';
@@ -538,6 +540,13 @@ bookingsRouter.post('/', requireModuleWrite('MEMBERS'), async (req, res, next) =
       sendNotification(gymId, Number(member_id), 'waitlist_joined', 'session',
         Number(class_session_id), { title: rows[0].class_type_name, starts_at: rows[0].session_starts_at });
     }
+    // #4536: a place staff booked for the member is a Staff alert. A waiting-list
+    // entry has its own `waitlist_joined` above and gets nothing more.
+    const addedType = staffBookingAlertType({ kind: 'added', status: result.status });
+    if (addedType && rows[0]) {
+      await sendStaffBookingAlerts(getTenantContext(req), addedType, [Number(member_id)],
+        { id: Number(class_session_id), title: rows[0].class_type_name, starts_at: rows[0].session_starts_at });
+    }
     res.status(201).json({ ...rows[0], over_capacity: result.over_capacity });
   } catch (err: any) {
     if (err.status) {
@@ -561,7 +570,8 @@ bookingsRouter.post('/', requireModuleWrite('MEMBERS'), async (req, res, next) =
  * (`api/event-participant-save.ts`). `409 capacity_exceeded` names each limit
  * the selection is outside of and writes nothing until `confirm_over_capacity`
  * is sent; a balance is never overridden. The Members App hears of it only
- * here, after the commit: one `booking_confirmed` per booked member.
+ * here, after the commit: one Staff `staff_booking_added` per booked member
+ * (#4536; it was the Auto `booking_confirmed` until then, and is never both).
  */
 bookingsRouter.post('/batch', requireModuleWrite('MEMBERS'), async (req, res, next) => {
   const { gymId } = getTenantContext(req);
@@ -571,10 +581,7 @@ bookingsRouter.post('/batch', requireModuleWrite('MEMBERS'), async (req, res, ne
   try {
     const { saveEventParticipants } = await import('./event-participant-save');
     const result = await saveEventParticipants(gymId, parsed.value, resolveRequestActor(getTenantContext(req)));
-    for (const memberId of result.member_ids) {
-      sendNotification(gymId, memberId, 'booking_confirmed', 'session', result.event.id,
-        { title: result.event.title, starts_at: result.event.starts_at });
-    }
+    await sendStaffBookingAlerts(getTenantContext(req), 'staff_booking_added', result.member_ids, result.event);
     res.status(201).json({ booking_ids: result.booking_ids, member_ids: result.member_ids, over_capacity: result.over_capacity });
   } catch (err: any) {
     if (err.status) {
@@ -609,12 +616,16 @@ bookingsRouter.delete('/:id', requireModuleWrite('MEMBERS'), async (req, res, ne
     }
     // #980 stage 2 — staff took this member off the waiting list. Not
     // `waitlist_closed`, which says the list itself is gone: this one is still
-    // open and the member may rejoin it. A cancelled *booking* raises nothing
-    // here, exactly as before — that is the existing behaviour and a different
-    // question from the waiting list.
+    // open and the member may rejoin it.
     if (cancelResult.previousStatus === 'waitlisted' && sessionRows.length > 0) {
       sendNotification(gymId, cancelResult.memberId, 'waitlist_removed', 'session',
         sessionRows[0].calendar_event_id, { title: sessionRows[0].title, starts_at: sessionRows[0].starts_at });
+    }
+    // #4536 — staff removed or cancelled a place the member held: a Staff alert.
+    const cancelledType = staffBookingAlertType({ kind: 'cancelled', previousStatus: cancelResult.previousStatus });
+    if (cancelledType && sessionRows.length > 0) {
+      await sendStaffBookingAlerts(getTenantContext(req), cancelledType, [cancelResult.memberId],
+        { id: Number(sessionRows[0].calendar_event_id), title: sessionRows[0].title, starts_at: sessionRows[0].starts_at });
     }
     res.status(204).send();
   } catch (err: any) {
