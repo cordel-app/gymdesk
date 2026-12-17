@@ -1679,11 +1679,11 @@ over, and it is reported beside the totals rather than folded into `expired`.
 ### B8b. Reconcile Payment Transactions (#4525)
 
 `POST /payment-transactions/reconcile` (`api/src/api/payment-transaction-reconcile.ts`, job
-`payment_transaction_reconcile`) runs every 30 minutes (`payment-transaction-reconcile.yml`,
-`11,41 * * * *`, dev and pro) and asks MONEI for the current state of every payment transaction
+`payment_transaction_reconcile`) runs every 15 minutes (`payment-transaction-reconcile.yml`,
+`*/15 * * * *`, dev and pro, since #4569) and asks MONEI for the current state of every payment transaction
 still `pending` on our side. Where `POST /billing/cleanup` only asks before it writes an
-abandoned request off, this job asks within the hour, so a webhook that never arrived costs a
-member at most half an hour rather than a day.
+abandoned request off, this job asks within the quarter hour, so a webhook that never arrived costs a
+member at most fifteen minutes rather than a day.
 
 **Scope** — a `payment_requests` row is reconciled when all of these hold, and is otherwise
 neither read back, written nor counted:
