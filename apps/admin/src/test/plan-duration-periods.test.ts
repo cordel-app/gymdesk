@@ -129,7 +129,6 @@ describe('#892: every Plan surface renders through the one formatter', () => {
     const src = read(ASSIGNED_CONFIG);
     expect(src).toContain('durationText(');
     expect(src).toContain("t('periods_value_plain', { n: value })");
-    expect(src).toContain("t('duration_periods_hint')");
   });
 });
 
@@ -141,7 +140,7 @@ describe('#892: locale coverage', () => {
   ];
   const ASSIGNED_KEYS = [
     'label_free_periods', 'label_paid_periods', 'label_pay_beforehand_periods', 'label_bonus_periods',
-    'periods_value_plain', 'duration_periods_hint', 'months_value',
+    'periods_value_plain', 'months_value',
   ];
 
   for (const code of LOCALE_CODES) {

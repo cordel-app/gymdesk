@@ -107,39 +107,18 @@ describe('Membership Plans: every subsection action is beside its title (#963)',
     expect(plansSrc).toContain('const sectionLabelSt: React.CSSProperties = cardSectionTitleStyle;');
   });
 
-  it('renders each section editor\'s Save/Cancel at the bottom of its editor (#1131)', () => {
-    // Exactly one call per section that has an editor, and none of them in a header.
-    expect(plansSrc.match(/\? sectionSaveActions\(\{/g) ?? []).toHaveLength(0);
-    expect(plansSrc.match(/\{sectionSaveActions\(\{/g) ?? []).toHaveLength(4);
-    for (const handler of [
-      'onCancel: closePricingForm,',
-      'onCancel: cancelDurationEdit,',
-      'onCancel: cancelBenefitEdit,',
-      'onCancel: () => setCentersForPlanId(null),',
-    ]) {
-      expect(plansSrc, handler).toContain(handler);
-    }
-  });
-
-  it('keeps the same buttons, handlers, labels and saving state', () => {
-    // Styling and behaviour are unchanged: the existing neutral Cancel and the
-    // existing themed Save, with each section's own label and `saving` flag.
-    expect(plansSrc).toContain("<button onClick={onCancel} style={btnSmall('#888')}>{t('plans.cancel')}</button>");
-    expect(plansSrc).toContain('<button onClick={onSave} disabled={saving} style={primaryBtnSmall()}>');
-    expect(plansSrc).toContain("{saving ? t('plans.saving') : saveLabel}");
-    // Every section-level editor says `Save` (#2484).
-    expect(plansSrc.match(/saveLabel: t\('plans\.save'\),/g) ?? []).toHaveLength(4);
-    expect(plansSrc).not.toContain("saveLabel: t('plans.save_changes')");
-    expect(plansSrc).toContain('saving: pricingSaving,');
-    expect(plansSrc).toContain('saving: durationSaving,');
-    expect(plansSrc).toContain('saving: benefitSaving,');
+  // #4606 retired #1131's per-section Save/Cancel: every section is saved by
+  // the card's one pair, so no section renders a pair of its own.
+  it('renders no section-level Save/Cancel (#4606)', () => {
+    expect(plansSrc).not.toContain('sectionSaveActions');
+    expect(plansSrc).not.toContain('saveLabel: ');
   });
 
   it('moves PRICING\'s own apply-to-assigned action beside the PRICING title too', () => {
     // It is a PRICING action and it was the other button sitting at the far
     // right. It still belongs to Edit mode, since it reprices existing members.
     expect(plansSrc).toMatch(
-      /isEditing && pricingForPlanId !== plan\.id \? \([\s\S]*?<SectionEditButton[\s\S]*?plan\.current_price != null && \([\s\S]*?apply_price_to_assigned/,
+      /action=\{isEditing && plan\.current_price != null \? \([\s\S]*?apply_price_to_assigned/,
     );
     expect(plansSrc).not.toMatch(/justifyContent: 'flex-end', margin: '6px 0 10px'/);
   });
@@ -155,8 +134,8 @@ describe('Membership Plans: every subsection action is beside its title (#963)',
   });
 
   it('changes no permission gate', () => {
-    expect(plansSrc.match(/<SectionEditButton/g) ?? []).toHaveLength(4);
-    expect(plansSrc.match(/disabled=\{!canWrite\}/g) ?? []).not.toHaveLength(0);
+    expect(plansSrc).not.toContain('<SectionEditButton');
+    expect(plansSrc.match(/disabled=\{!canWrite/g) ?? []).not.toHaveLength(0);
   });
 });
 

@@ -2532,7 +2532,6 @@
     "details_benefits": "Beneficis",
     "details_promotions": "Promocions",
     "section_pricing": "Preu",
-    "edit_pricing": "Editar",
     "save": "Desar",
     "label_price_incl_tax": "Preu (IVA inclòs) *",
     "pricing_save_hint": "En desar se substitueix el preu actual: l'anterior passa a l'historial de preus i ja no es modifica.",
@@ -5931,9 +5930,6 @@
     "save_changes": "Desa els Canvis",
     "section_members": "Membres",
     "beneficiaries_draft_hint": "Pots canviar a qui cobreix el pla fins que es confirmi. Tria exactament tants membres de la família com indica Membres per Membresia.",
-    "action_beneficiaries_save": "Desa els beneficiaris",
-    "action_beneficiaries_cancel": "Descarta els canvis",
-    "beneficiaries_unsaved": "Desa o descarta primer els canvis de beneficiaris.",
     "label_owner": "Titular",
     "section_pricing": "Preu i Facturació",
     "label_billing_frequency": "Freqüència de Facturació",
@@ -5987,8 +5983,6 @@
     "label_free_months": "Període Gratuït (mesos)",
     "label_paid_months": "Durada de Pagament (mesos)",
     "label_bonus_months": "Durada de Bonificació (mesos)",
-    "label_billing_interval": "Interval de Facturació",
-    "label_billing_unit": "Unitat de Facturació",
     "label_membership_fee": "Quota de Membresia",
     "months_value": "{n} mesos",
     "billing_periods_value": "{n} període(s) de facturació",
@@ -6067,7 +6061,6 @@
     "promo_item_action_fixed_price": "Preu fix",
     "label_pay_beforehand_months": "Durada Prepagada (mesos)",
     "section_membership_fee_benefit": "Benefici de la Quota de Membresia",
-    "duration_invalid": "Les durades han de ser nombres enters de 0 o més.",
     "label_personal_fee_benefit": "Benefici Personal de la Quota de Membresia",
     "label_personal_fee_benefit_percentage": "Descompte (%)",
     "personal_fee_benefit_no_benefit": "Sense benefici",
@@ -6085,7 +6078,6 @@
     "label_bonus_periods": "Durada de Bonificació (períodes de facturació)",
     "label_pay_beforehand_periods": "Durada Prepagada (períodes de facturació)",
     "periods_value_plain": "{n} període(s)",
-    "duration_periods_hint": "Les quatre durades són recomptes dels períodes de la freqüència de facturació d’aquest Pla Assignat, no de mesos naturals.",
     "section_fee_simulation": "Simulació de la Quota de Membresia",
     "col_cycle": "Cicle",
     "col_period": "Període",
@@ -7608,5 +7600,10 @@
     "4": "Dj",
     "5": "Dv",
     "6": "Ds"
+  },
+  "edit_session": {
+    "save_failed_title": "És possible que alguns canvis no s'hagin desat",
+    "save_failed_message": "El desament s'ha aturat a mitges: algunes seccions d'aquest pla s'han desat i d'altres no, de manera que és possible que s'hagin perdut canvis. Actualitza per veure el pla tal com està desat ara.",
+    "refresh": "Actualitza"
   }
 }

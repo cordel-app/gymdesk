@@ -1920,7 +1920,19 @@ The control half of the same problem: when two cards carry the *same action* and
 - **Unifying the look must not move the availability.** Whether the button is rendered at all stays with each page: absent, not disabled, outside `⋮ → Edit` (#897/#816), and disabled with `readOnlyTitle` for a role that may not write. A test that pins the look should pin the gates beside it.
 - **Source-scanning test, same shape as #879's.** Both pages import and render the shared component, *and* neither page's old styling survives (`btnSmall('#6c63ff')`, `readOnlyStyle(linkBtn`), *and* the orphaned page-local style constant is deleted rather than left behind. See `apps/admin/src/test/section-edit-button.test.ts`.
 
-Reference implementation: `apps/admin/src/components/SectionEditButton.tsx` + the section headers of `apps/admin/src/app/[locale]/plans/page.tsx` and `.../promotions/page.tsx`.
+Reference implementation: `apps/admin/src/components/SectionEditButton.tsx` + the section headers of `apps/admin/src/app/[locale]/promotions/page.tsx` (the Membership Plan card dropped its section buttons for one card-wide edit session in #4606 — see *One Edit, one Save across a card's sections*).
+
+### One Edit, one Save across a card's sections (#4606)
+
+When a card's sections persist through **separate endpoints** but the user should edit them as one thing (the Membership Plan card; the Assigned Plan card, an In Cart plan included), keep the endpoints and make the *session* one:
+
+- **Seed every draft at once.** `⋮ → Edit` builds a draft per section from the row on screen and remembers what it seeded. There is no section `Edit`, so there is no "which section is open" state — and no section Save/Cancel pair.
+- **Save is a sequence, decided in one pure module.** `runEditSession(steps)` (`apps/admin/src/lib/editSession.ts`) takes `{ key, dirty, validate?, save }` per section, sends only the dirty ones, runs every `validate` before the first `save`, and stops at the first failure. Put the order in the steps (the Plan card: GENERAL with the durations, Billing Policy, Pricing, Centers, the three Benefit sections; the Assigned Plan: `editSessionOrder.ts`). A section whose write supersedes history (Pricing opens a new price) must be dirty-checked, never resent.
+- **Two failure shapes, two answers.** Nothing written (an invalid field, or the first request refused): stay in Edit mode with the drafts and show the error where it belongs. Something written, then a refusal: `partiallySaved(result)` is true, so open `SaveFailedDialog` and offer only *Refresh* (leave Edit mode, re-read) — the drafts were measured against values that may no longer hold.
+- **Sections in other components register.** A card whose editable sections are separate components owns an `EditSessionRegistry` behind `EditSessionProvider`; each section calls `useEditSessionStep(key, order, active, step)`, and the card's Save runs `registry.collect()`. The step is read when Save runs, so it always sees the current draft.
+- **A re-read while editing keeps what was changed.** If something on the card writes at once and re-reads it (an applied Promotion), re-seed only the sections whose draft is unchanged.
+
+Reference implementation: `apps/admin/src/app/[locale]/plans/page.tsx` (`handleInlineSave`), `apps/admin/src/components/assignedPlan/AssignedPlanExpandedRow.tsx` (`saveSession`) with `AssignedPlanConfiguration.tsx` and `DraftBeneficiariesEditor.tsx`; tests `apps/admin/src/test/edit-session.test.ts` and `assigned-plan-section-actions.test.ts`.
 
 ### Where that action goes: beside the section title (#963)
 

@@ -96,10 +96,12 @@ describe('#924 §1/§4: the snapshot sections render from the shared grid', () =
     // Frequency (`writeBenefitSection`), so the editor offers the same controls
     // as the Plans card and saves through the same validate-then-send engine.
     // #2835: the section is edited in place on the read-only grid, and the
-    // draft still goes through the same validate-then-send engine.
+    // draft still goes through the same validate-then-send engine (#4606: the
+    // card's one Save runs it for every section).
     expect(configSrc).not.toContain('<ProductBenefitEditor');
     expect(configSrc).toContain('frequencyColumn={viewFrequencyColumn}');
-    expect(configSrc).toContain('saveBenefitSection(');
+    expect(configSrc).toContain('invalidBenefitValueRow(');
+    expect(configSrc).toContain('toBenefitItems(');
   });
 
   it('maps the frozen line into the shared row rather than re-reading the entity', () => {

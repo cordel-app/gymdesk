@@ -349,7 +349,7 @@ describe('Plans: Apply new price to assigned plans follows the Primary Button (#
     expect(label).toBeGreaterThan(-1);
     const button = plansSrc.slice(plansSrc.lastIndexOf('<button', label), label);
     expect(button).toContain('readOnlyStyle(primaryBtnSmall(), !canWrite)');
-    expect(button).toContain('disabled={!canWrite}');
+    expect(button).toContain('disabled={!canWrite');
     expect(button).not.toMatch(/[(\s]btnSmall\(\)/);
   });
 });
@@ -380,9 +380,9 @@ describe('Plans: Add and Save actions follow the Primary Button (#4472)', () => 
 
   it('styles every Save button with primaryBtnSmall()', () => {
     // The inline edit and inline create rows say "Save changes" while saving
-    // toggles to "Saving…"; the section editors share one helper.
+    // toggles to "Saving…" (#4606: the card's one Save is the only edit Save).
     const saves = buttonsLabelled("? t('plans.saving')");
-    expect(saves.length).toBeGreaterThanOrEqual(3);
+    expect(saves.length).toBeGreaterThanOrEqual(2);
     for (const button of saves) {
       expect(button).toContain('primaryBtnSmall()');
     }

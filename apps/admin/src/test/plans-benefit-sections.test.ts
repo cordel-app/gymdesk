@@ -66,11 +66,13 @@ describe('Plans: Billing & Duration (#635 §7)', () => {
     }
   });
 
-  it('is edited independently of every other section', () => {
-    expect(pageSrc).toContain('durationEditForPlanId');
-    expect(pageSrc).toContain('openDurationEdit');
-    expect(pageSrc).toContain('cancelDurationEdit');
-    expect(pageSrc).toContain('saveDurationEdit');
+  // #4606: it opens with every other section under the card's one Edit, and
+  // stays editable on the Plan — it is where a Plan's durations are set.
+  it('is seeded with every other section and saved by the card\'s one Save (#4606)', () => {
+    expect(pageSrc).toContain('duration: durationFormOf(plan),');
+    expect(pageSrc).toContain("key: 'billing_policy',");
+    expect(pageSrc).toContain('durationBody(durationForm)');
+    expect(pageSrc).not.toContain('openDurationEdit');
   });
 
   it('sends an emptied field as null, so it reads as "not configured" rather than 0', () => {
@@ -112,10 +114,11 @@ describe('Plans: One-off / Session / Period Benefits (#635 §3–§5)', () => {
     expect(pageSrc).toContain("endpoint: 'periodical-benefits'");
   });
 
-  it('edits exactly one section of one plan at a time (§10)', () => {
-    expect(pageSrc).toContain('benefitEditFor');
-    expect(pageSrc).toMatch(/planId: number; section: BenefitSection/);
-    expect(pageSrc).toContain('isEditingBenefit');
+  // #4606 replaced §10's one-section-at-a-time rule: one plan is edited at a
+  // time, with a draft for each of its three sections.
+  it('holds a draft for each section of the plan being edited (#4606)', () => {
+    expect(pageSrc).toContain('useState<Record<BenefitSection, ProductBenefitRow[]>>(EMPTY_BENEFIT_DRAFTS)');
+    expect(pageSrc).not.toContain('isEditingBenefit');
   });
 
   it('reuses the shared editor rather than a second copy of the markup', () => {

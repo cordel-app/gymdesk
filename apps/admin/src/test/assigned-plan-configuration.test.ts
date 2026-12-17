@@ -70,21 +70,20 @@ describe('Assigned Plan: Billing & Duration (#635 §7/§9)', () => {
   });
 
   it('also exposes the frozen cadence and Membership Fee of the snapshot', () => {
-    for (const key of ['label_billing_interval', 'label_billing_unit', 'label_membership_fee']) {
+    for (const key of ['label_billing_frequency', 'label_membership_fee']) {
       expect(src, `the section does not render "${key}"`).toContain(key);
     }
   });
 
-  // Stage 13: the Pre-paid Duration is sent like the other three — blank means
-  // "not configured", which the API stores as NULL and reads differently from 0.
-  it('sends the Pre-paid Duration, blank included', () => {
-    // #2093 stage 3: the payload is built in lib/durationEditing (tested there).
-    expect(src).toContain('billingDurationPayload(durationForm)');
+  // #4606: it is the agreement as it was assigned, so the card never edits it —
+  // there is no duration form and no Billing & Duration write.
+  it('is read-only, in Edit mode too (#4606)', () => {
+    expect(src).not.toContain('durationForm');
+    expect(src).not.toContain('endpoints.billingDuration');
   });
 
-  it('saves it to the assignment, never to the Membership Plan (§15)', () => {
+  it('writes to the assignment, never to the Membership Plan (§15)', () => {
     // #2966 stage 10: the paths are configurationEndpoints()'s (tested in its own file).
-    expect(src).toContain('apiFetch(endpoints.billingDuration');
     expect(src, 'the editor writes to a membership-plans endpoint').not.toContain('/membership-plans/');
   });
 });
@@ -113,7 +112,7 @@ describe('Assigned Plan: One-off / Session / Period Benefits (#635 §3–§5/§9
     for (const endpoint of ['oneoff-benefits', 'session-benefits', 'periodical-benefits']) {
       expect(src, `no route for "${endpoint}"`).toContain(endpoint);
     }
-    expect(src).toContain('apiFetch(endpoints.benefits(section, endpoint)');
+    expect(src).toContain('apiFetch(endpoints.benefits(section, def.endpoint)');
   });
 
   // #924 stage 1: the hand-rolled table this section used to render — its own
@@ -128,11 +127,12 @@ describe('Assigned Plan: One-off / Session / Period Benefits (#635 §3–§5/§9
 });
 
 describe('Assigned Plan configuration: editing rules (#635 §10)', () => {
-  it('unlocks one section at a time', () => {
-    // A single `editing` value names the open section; every other section's
-    // Edit button is disabled while it is set.
-    expect(src).toMatch(/const \[editing, setEditing\] = useState<'billing' \| 'fee_benefit' \| BenefitSection \| null>/);
-    expect(src).toMatch(/disabled=\{editing !== null\}/);
+  // #4606 replaced §10's one-section-at-a-time rule: Edit opens every section
+  // at once, each with its own draft, and the card's one Save sends them.
+  it('opens every section at once, each with its own draft (#4606)', () => {
+    expect(src).toContain('const [sectionDrafts, setSectionDrafts] = useState<Partial<Record<BenefitSection, SectionDraft>>>({})');
+    expect(src).not.toContain('SectionEditButton');
+    expect(src).not.toMatch(/const \[editing, setEditing\]/);
   });
 
   it('introduces no editing modal (the #2478 detail modals only read)', () => {
@@ -185,9 +185,9 @@ describe('Assigned Plan configuration: locales', () => {
     'section_billing_duration',
     'label_pay_beforehand_periods',
     'label_free_periods', 'label_paid_periods', 'label_bonus_periods',
-    'label_billing_interval', 'label_billing_unit', 'label_membership_fee',
+    'label_billing_frequency', 'label_membership_fee',
     // #892 — a duration reads in the unit it is counted in.
-    'months_value', 'periods_value_plain', 'duration_periods_hint',
+    'months_value', 'periods_value_plain',
     'not_configured', 'snapshot_edit_hint',
     'col_product', 'col_quantity', 'col_frequency', 'inactive_item_tag',
     // #924 stage 1 — the three columns the shared grid added to these sections,

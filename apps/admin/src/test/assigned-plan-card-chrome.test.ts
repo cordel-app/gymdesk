@@ -204,12 +204,10 @@ describe('#924 stage 5: one declaration of the chrome (#929)', () => {
       expect(src, `${file} hardcodes a button colour`).not.toContain("'#6c63ff'");
       expect(src, `${file} hardcodes a button colour`).not.toContain("'#111'");
     }
-    // The section editors' Save, and the inline Add of a product.
-    expect(configSrc).toContain('primaryBtnSmall()');
-    for (const src of [configSrc]) {
-      expect(src).toMatch(/import \{[^}]*\bprimaryBtnSmall\b[^}]*\} from '@\/components\/ui'/);
-      expect(src).toContain('secondaryBtnSmall');
-    }
+    // #4606: the card's one Save / Save & Pay, beside its neutral Cancel.
+    expect(rowSrc).toContain('primaryBtnSmall()');
+    expect(rowSrc).toMatch(/import \{[^}]*\bprimaryBtnSmall\b[^}]*\} from '@\/components\/ui'/);
+    expect(rowSrc).toContain('secondaryBtnSmall');
   });
 
   it('separates each section from the one above it, and the first from nothing', () => {
@@ -261,12 +259,9 @@ describe('#924 stage 5: expanding reads, ⋮ → Edit writes (#797/#897)', () =>
     expect(rowSrc).toContain('editing={editing}');
   });
 
-  it('has no section Edit button outside Edit mode — absent, not disabled', () => {
+  it('has no section Edit button at all — the card\'s Edit opens every section (#4606)', () => {
     expect(configSrc).toContain('const editable = cardEditing && canWrite && EDITABLE_STATUSES.includes(planStatus)');
-    expect(configSrc).toMatch(/function editButton[\s\S]{0,120}if \(!editable\) return null/);
-    // And inside it, the one shared subsection action (#901).
-    expect(configSrc).toContain("import { SectionEditButton } from '@/components/SectionEditButton'");
-    expect(configSrc).toContain('<SectionEditButton');
+    expect(configSrc).not.toContain('SectionEditButton');
     expect(configSrc, 'the section Edit action is styled by the page again').not.toContain('linkBtn');
   });
 
@@ -276,8 +271,8 @@ describe('#924 stage 5: expanding reads, ⋮ → Edit writes (#797/#897)', () =>
     expect(promotionsSrc).toMatch(/if \(!gate\.cardEditing\) return null;\s*const standing[\s\S]*<input/);
   });
 
-  it('closes every section editor when the mode is left (#897)', () => {
-    expect(configSrc).toMatch(/if \(!cardEditing\) cancelEdit\(\)/);
+  it('discards every draft when the mode is left (#897, #4606)', () => {
+    expect(configSrc).toMatch(/if \(!editable\) \{\s*setSectionDrafts\(\{\}\);\s*setFeeAdjustments\(\[\]\);/);
   });
 });
 

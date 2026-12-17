@@ -112,9 +112,9 @@ describe('#879: the Plan summary', () => {
     }
   });
 
-  it('leaves the section header and its Edit action alone (§7)', () => {
-    expect(plansSrc).toContain("title={t('plans.section_billing_duration')}");
-    expect(plansSrc).toContain('openDurationEdit(plan)');
+  it('keeps the section header, which carries no Edit of its own (#4606)', () => {
+    expect(plansSrc).toContain("<SectionHeader title={t('plans.section_billing_duration')} />");
+    expect(plansSrc).not.toContain('openDurationEdit');
   });
 });
 
