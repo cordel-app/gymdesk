@@ -1,6 +1,6 @@
 'use client';
 
-import React, { ReactNode } from 'react';
+import React, { ReactNode, useEffect, type CSSProperties } from 'react';
 import { modalStyle, overlayStyle, primaryBtnStyle } from './ui';
 import { errorTextColor, modalActionsRowStyle, secondaryBtnStyle } from './formChrome';
 
@@ -20,26 +20,34 @@ interface CrudModalProps {
   extraFooter?: ReactNode;
   /** #3498 — optional node at the header's right (the payment modal's amount); the header wraps on a narrow screen. */
   headerAside?: ReactNode;
+  /**
+   * #4573 — keep the dialog inside the viewport: the header and the Cancel/Save
+   * footer stay put while only the content between them scrolls, and the page
+   * behind does not scroll while the dialog is open. The payment modal (Save &
+   * Pay, Pay now) opts in; content that fits looks exactly as before.
+   */
+  scrollBody?: boolean;
 }
 
-export function CrudModal({ open, title, error, saving, saveDisabled, hideSave, cancelLabel, saveLabel, onCancel, onSave, children, extraFooter, headerAside }: CrudModalProps) {
+export function CrudModal({ open, title, error, saving, saveDisabled, hideSave, cancelLabel, saveLabel, onCancel, onSave, children, extraFooter, headerAside, scrollBody }: CrudModalProps) {
+  useBodyScrollLock(open && !!scrollBody);
   if (!open) return null;
 
   return (
-    <div style={overlayStyle} onClick={onCancel}>
-      <div style={modalStyle} onClick={(e) => e.stopPropagation()}>
+    <div style={scrollBody ? scrollOverlayStyle : overlayStyle} onClick={onCancel}>
+      <div style={scrollBody ? scrollModalStyle : modalStyle} data-crud-modal-scroll={scrollBody ? '' : undefined} onClick={(e) => e.stopPropagation()}>
         {headerAside ? (
-          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, margin: '0 0 20px' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, margin: '0 0 20px', flexShrink: 0 }}>
             <h2 style={{ margin: 0 }}>{title}</h2>
             {headerAside}
           </div>
         ) : (
-          <h2 style={{ margin: '0 0 20px' }}>{title}</h2>
+          <h2 style={{ margin: '0 0 20px', flexShrink: 0 }}>{title}</h2>
         )}
 
-        {children}
+        {scrollBody ? <div data-crud-modal-body style={scrollBodyStyle}>{children}</div> : children}
 
-        {error && <p style={{ color: errorTextColor, margin: '8px 0 0', fontSize: 14 }}>{error}</p>}
+        {error && <p style={{ color: errorTextColor, margin: '8px 0 0', fontSize: 14, flexShrink: 0 }}>{error}</p>}
 
         {/*
           * #1028: a form's action group is left-aligned, from the one shared
@@ -61,6 +69,31 @@ export function CrudModal({ open, title, error, saving, saveDisabled, hideSave, 
     </div>
   );
 }
+
+/** #4573 — while `active`, the page behind a dialog does not scroll; the previous value is restored on close. */
+function useBodyScrollLock(active: boolean) {
+  useEffect(() => {
+    if (!active || typeof document === 'undefined') return;
+    const body = document.body;
+    const previous = body.style.overflow;
+    body.style.overflow = 'hidden';
+    return () => { body.style.overflow = previous; };
+  }, [active]);
+}
+
+// #4573 — the fixed overlay is the visible viewport, padded so the dialog keeps
+// off its edges; the dialog is a column capped at the overlay's height, and only
+// its body scrolls, that scroll never chaining to the page behind.
+const scrollOverlayStyle: CSSProperties = { ...overlayStyle, padding: 16, boxSizing: 'border-box', overscrollBehavior: 'contain' };
+const scrollModalStyle: CSSProperties = {
+  ...modalStyle,
+  display: 'flex',
+  flexDirection: 'column',
+  maxHeight: '100%',
+  boxSizing: 'border-box',
+  maxWidth: '100%',
+};
+const scrollBodyStyle: CSSProperties = { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain' };
 
 export function FormLabel({ children }: { children: ReactNode }) {
   return <label style={labelStyle}>{children}</label>;

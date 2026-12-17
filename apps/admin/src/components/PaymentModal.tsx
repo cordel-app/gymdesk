@@ -54,6 +54,7 @@ export function PaymentModal({
       saveLabel={saveLabel}
       onCancel={onCancel}
       onSave={onSave}
+      scrollBody
     >
       <div data-payment-modal>
         <div style={cardSectionLabelStyle}>{itemsLabel}</div>
