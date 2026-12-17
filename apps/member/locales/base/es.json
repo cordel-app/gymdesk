@@ -661,6 +661,12 @@
     "summary_reason_type_benefit": "Beneficio",
     "summary_reason_type_discount": "Promoción",
     "summary_reason_type_manual_adjustment": "Ajuste manual",
+    "summary_reason_manual_waive": "Exención",
+    "summary_reason_manual_percent": "{percent}% de descuento",
+    "summary_reason_manual_fixed_discount": "Descuento fijo de {amount}",
+    "summary_reason_manual_fixed_price": "Precio fijo {amount}",
+    "summary_reason_manual_fixed_discount_plain": "Descuento fijo",
+    "summary_reason_manual_fixed_price_plain": "Precio fijo",
     "summary_reason_type_initial_payment": "Pago inicial",
     "summary_reason_type_proration": "Prorrateo",
     "summary_reason_proration": "{days} de {period} días",
@@ -677,7 +683,6 @@
     "summary_reason_duration_year": "{count, plural, one {# año} other {# años}}",
     "summary_reason_waive": "exento",
     "summary_reason_percent": "{percent}% de descuento",
-    "summary_reason_direct_percent": "Descuento directo {percent}%",
     "summary_reason_discount": "descuento",
     "summary_reason_off": "{percent}%",
     "summary_total": "Total pago inicial (IVA incl.)",
@@ -863,7 +868,8 @@
     "prepaid_payment_week": "Prepago de {count, plural, one {# semana} other {# semanas}}",
     "prepaid_payment_year": "Prepago de {count, plural, one {# año} other {# años}}",
     "prepaid_payment_four_weeks": "Prepago de {count} × 4 semanas",
-    "prepaid_payment_periods": "Prepago de {count, plural, one {# periodo} other {# periodos}}"
+    "prepaid_payment_periods": "Prepago de {count, plural, one {# periodo} other {# periodos}}",
+    "payment_method": "Método de pago: {name}"
   },
   "purchases": {
     "date": "Comprado el {date}",

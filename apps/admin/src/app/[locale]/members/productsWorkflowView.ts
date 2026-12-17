@@ -261,6 +261,8 @@ export interface LineReasonLike {
   code: string | null;
   action: string;
   value: number | null;
+  /** #4563 — a manual Fixed Discount / Fixed Price's VAT-inclusive amount per unit; absent otherwise. */
+  gross_value?: number | null;
   name: string | null;
   /** #3282 — how long the Promotion lasts (a count of one billing period); absent when it states none. */
   duration?: { count: number; unit: string } | null;
@@ -317,6 +319,8 @@ export interface DiscountEntry {
   values?: Record<string, string | number>;
   /** #4371 — values of `key` that are themselves translated (a Promotion's benefit and duration). */
   parts?: Record<string, ReasonPart>;
+  /** #4563 — values of `key` that are amounts, formatted by the caller with the gym's format. */
+  amounts?: Record<string, number>;
   /** The locale key of the bold label before the detail, `null` for a line read without reasons (a legacy single treatment). */
   typeKey: string | null;
   /** What goes between the bold label and the detail (#3284: `Initial payment: waived`, `Benefit waive`). */
@@ -350,18 +354,18 @@ export function discountEntries(l: InitialPaymentLike['lines'][number]): Discoun
         typeKey, separator: ' ',
       };
     }
-    // #4338 / #4339 stage 2 — a Direct Adjustment names itself; the fixed amounts are not repeated
-    // here because a recurring line's reason may hold the line's net basis rather than the figure staff typed.
-    const directKey = r.code ? DIRECT_ADJUSTMENT_REASON_KEYS[r.code] : undefined;
-    if (directKey) return { key: directKey, typeKey, separator: ' ' };
+    // #4563 — a manual adjustment states its type and figure: `Manual adjustment: 10% discount`,
+    // `Manual adjustment: 10,00 € fixed discount`. The amount is the VAT-inclusive figure staff typed
+    // (`gross_value`); a reason stored without one (before #4563) reads its type alone.
+    if (r.type === 'manual_adjustment') {
+      const manual = manualAdjustmentDetail(r);
+      if (manual) return { ...manual, typeKey, separator: ': ' };
+    }
     if (r.action === 'waive') return { key: 'checkout_reason_detail_waive', typeKey, separator: ' ' };
     if (r.action === 'fixed_price') return { key: 'checkout_reason_detail_fixed_price', typeKey, separator: ' ' };
     if (r.action === 'fixed_discount') return { key: 'checkout_reason_detail_fixed_discount', typeKey, separator: ' ' };
     if (r.action === 'percentage_discount' && r.value != null) {
-      return {
-        key: r.code === 'direct_discount' ? 'checkout_discount_direct_percent' : 'checkout_discount_percent',
-        values: { percent: r.value }, typeKey, separator: ' ',
-      };
+      return { key: 'checkout_discount_percent', values: { percent: r.value }, typeKey, separator: ' ' };
     }
     return { key: 'checkout_discount_direct', typeKey, separator: ' ' };
   });
@@ -369,24 +373,45 @@ export function discountEntries(l: InitialPaymentLike['lines'][number]): Discoun
 
 /** #4371 — the detail of a reason in the active language, its translated parts resolved first. */
 export function reasonDetailText(
-  entry: Pick<DiscountEntry, 'text' | 'key' | 'values' | 'parts'>,
+  entry: Pick<DiscountEntry, 'text' | 'key' | 'values' | 'parts' | 'amounts'>,
   translate: (key: string, values?: Record<string, string | number>) => string,
+  formatAmount: (amount: number) => string = (amount) => amount.toFixed(2),
 ): string {
   if (!entry.key) return entry.text ?? '';
   const values: Record<string, string | number> = { ...(entry.values ?? {}) };
+  for (const [name, amount] of Object.entries(entry.amounts ?? {})) values[name] = formatAmount(amount);
   for (const [name, part] of Object.entries(entry.parts ?? {})) values[name] = translate(part.key, part.values);
   return translate(entry.key, values);
 }
 
 /**
- * #4338 / #4339 stage 2 — the label of a Direct Adjustment reason other than a percentage (which keeps
- * `checkout_discount_direct_percent` with its figure), by the code the engine records (`members` namespace).
+ * #4563 — the detail of a manual adjustment reason (`members` namespace), one per supported type:
+ * `Waive`, `{percent}% discount`, `{amount} fixed discount`, `Fixed price {amount}`. A fixed amount is
+ * the VAT-inclusive figure per unit (`gross_value`), formatted by the caller; without one the type
+ * reads alone. `null` for an action outside the four (the caller falls back).
  */
-export const DIRECT_ADJUSTMENT_REASON_KEYS: Record<string, string> = {
-  direct_waive: 'checkout_reason_direct_waive',
-  direct_fixed_discount: 'checkout_reason_direct_fixed_discount',
-  direct_fixed_price: 'checkout_reason_direct_fixed_price',
-};
+export function manualAdjustmentDetail(
+  r: Pick<LineReasonLike, 'action' | 'value' | 'gross_value'>,
+): Pick<DiscountEntry, 'key' | 'values' | 'amounts'> | null {
+  const gross = r.gross_value != null && Number.isFinite(Number(r.gross_value)) ? Number(r.gross_value) : null;
+  switch (r.action) {
+    case 'waive':
+    case 'included':
+      return { key: 'checkout_reason_manual_waive' };
+    case 'percentage_discount':
+      return r.value != null ? { key: 'checkout_reason_manual_percent', values: { percent: Number(r.value) } } : null;
+    case 'fixed_discount':
+      return gross != null
+        ? { key: 'checkout_reason_manual_fixed_discount', amounts: { amount: gross } }
+        : { key: 'checkout_reason_manual_fixed_discount_plain' };
+    case 'fixed_price':
+      return gross != null
+        ? { key: 'checkout_reason_manual_fixed_price', amounts: { amount: gross } }
+        : { key: 'checkout_reason_manual_fixed_price_plain' };
+    default:
+      return null;
+  }
+}
 
 /** #3284 stage 2 — the reason code of the staff Initial Payment waive (`initialPaymentWaiver.ts`). */
 export const INITIAL_PAYMENT_WAIVE_CODE = 'initial_payment_waive';

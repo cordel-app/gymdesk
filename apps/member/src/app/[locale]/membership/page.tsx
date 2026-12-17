@@ -195,6 +195,8 @@ import {
   checkoutRequestBody,
   planFeeScopeNote,
   planShowsCharge,
+  reviewLineReasons,
+  summaryReasonText,
 } from '@/lib/memberProducts';
 import {
   type BillingEventForecast,
@@ -2677,7 +2679,12 @@ export default function MembershipPage() {
       name: line.item_name,
       meta: [
         line.quantity > 1 ? t('payments.quantity', { count: line.quantity }) : null,
-        line.promotion_name,
+        // #4563 — the treatments stored with the line (a manual adjustment with its type and figure),
+        // worded as the Summary words them; a line stored without reasons keeps its Promotion's name.
+        ...((line.reasons ?? []).length > 0
+          ? reviewLineReasons({ reasons: line.reasons } as any).map((r) =>
+            `${t(r.typeKey as any)}: ${summaryReasonText(r, (k, v) => t(k as any, v as any), (n) => money(n) ?? '')}`)
+          : [line.promotion_name]),
       ].filter(Boolean).join(' · ') || null,
       amount: money(billingEventLineAmount(line)),
       regularAmount: money(billingEventLineRegularAmount(line)),
@@ -2718,7 +2725,7 @@ export default function MembershipPage() {
     if (!event.payment_method_name && !notes) return null;
     return (
       <>
-        {event.payment_method_name && <span>{event.payment_method_name}</span>}
+        {event.payment_method_name && <span>{t('payments.payment_method', { name: event.payment_method_name })}</span>}
         {notes && <span>{notes}</span>}
       </>
     );

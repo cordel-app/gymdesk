@@ -37,6 +37,12 @@ export interface DirectAdjustment {
   action: DirectAdjustmentAction;
   /** The percentage, or the VAT-inclusive amount per unit; `null` for `waive`. */
   value: number | null;
+  /**
+   * #4563 — the VAT-inclusive amount per unit staff typed, kept when `adjustmentInStoredBasis()` put
+   * `value` in a line's net basis, so a reason can print the figure staff entered. Absent otherwise
+   * (then `value` is that figure). Never priced from.
+   */
+  gross_value?: number | null;
 }
 
 const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -216,7 +222,9 @@ export function adjustmentInStoredBasis(
   adj: DirectAdjustment | null, taxBehavior: string | null | undefined, ratePercent: number | null | undefined,
 ): DirectAdjustment | null {
   if (!adj || adj.value == null || adj.action === 'percentage_discount') return adj;
-  return { action: adj.action, value: grossToStoredAmount(adj.value, taxBehavior, ratePercent) };
+  const stored = grossToStoredAmount(adj.value, taxBehavior, ratePercent);
+  if (stored === adj.value) return adj;
+  return { action: adj.action, value: stored, gross_value: adj.gross_value ?? adj.value };
 }
 
 /**
@@ -242,10 +250,25 @@ export function directAdjustmentBenefit(
 ): SimulationBenefit | null {
   if (!adj) return null;
   if (adj.action !== 'waive' && !(Number(amountOff) > 0)) return null;
+  return directAdjustmentReason(adj);
+}
+
+/**
+ * The one shape of a Direct Adjustment's reason (a `personal` benefit with its code). #4563: a fixed
+ * amount also carries the VAT-inclusive figure staff typed (`gross_value`), which is what both apps
+ * print; `value` stays the engine's figure in the line's stored basis.
+ */
+export function directAdjustmentReason(adj: DirectAdjustment): SimulationBenefit {
   return {
     source: 'personal', name: null, action: adj.action, value: adj.value, period_status: null,
     code: directAdjustmentReasonCode(adj.action),
+    ...(adjustmentIsFixedAmount(adj.action) && adj.value != null ? { gross_value: adj.gross_value ?? adj.value } : {}),
   };
+}
+
+/** #4563 — whether the action is an amount (Fixed Discount, Fixed Price) rather than a percentage or a Waive. */
+export function adjustmentIsFixedAmount(action: string | null | undefined): boolean {
+  return action === 'fixed_discount' || action === 'fixed_price';
 }
 
 /** #4339 — a one-time purchase's Direct Adjustment as its Billing Event line's reason (none when it priced nothing). */

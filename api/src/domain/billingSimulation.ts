@@ -65,7 +65,7 @@
 // price by a cent.
 
 import {
-  applyDirectAdjustment, adjustmentReplacesReasons, directAdjustmentReasonCode, type DirectAdjustment,
+  applyDirectAdjustment, adjustmentReplacesReasons, directAdjustmentReason, type DirectAdjustment,
 } from './lineDirectAdjustment';
 import { feeUnitBenefits, type FeeMemberDiscount } from './feeMemberDiscounts';
 import { advanceBillingDate } from './billingDate';
@@ -483,6 +483,11 @@ export interface SimulationBenefit {
    */
   code?: 'direct_discount' | 'direct_waive' | 'direct_fixed_discount' | 'direct_fixed_price'
     | 'personal_fee_benefit' | 'initial_payment_waive' | 'already_owned' | null;
+  /**
+   * #4563 — a manual Fixed Discount / Fixed Price's VAT-inclusive amount per unit as staff typed it
+   * (`directAdjustmentReason()`), when `value` holds the line's net basis. Display only; never priced.
+   */
+  gross_value?: number | null;
   /**
    * Which period the charge fell in — only set for Membership Fee lines. A
    * Promotion's own timeline (`free_promotion`, …) for a promotion-sourced
@@ -2300,10 +2305,7 @@ function withLineDirectAdjustment<T extends { amount: number; benefits: Simulati
   if (!adj) return resolved;
   const applied = applyDirectAdjustment(resolved.amount, adj, quantity);
   if (!applied.applied) return resolved;
-  const reason: SimulationBenefit = {
-    source: 'personal', name: null, action: adj.action, value: adj.value, period_status: null,
-    code: directAdjustmentReasonCode(adj.action),
-  };
+  const reason = directAdjustmentReason(adj);
   if (adjustmentReplacesReasons(adj)) {
     return {
       ...resolved, amount: applied.amount, benefits: [reason],
@@ -2326,10 +2328,7 @@ function withServiceDirectAdjustment<T extends { amount: number; benefits: Simul
   if (!adj || adj.action === 'percentage_discount') return resolved;
   const applied = applyDirectAdjustment(resolved.amount, adj, quantity);
   if (!applied.applied) return resolved;
-  const reason: SimulationBenefit = {
-    source: 'personal', name: null, action: adj.action, value: adj.value, period_status: null,
-    code: directAdjustmentReasonCode(adj.action),
-  };
+  const reason = directAdjustmentReason(adj);
   return {
     ...resolved,
     amount: applied.amount,
