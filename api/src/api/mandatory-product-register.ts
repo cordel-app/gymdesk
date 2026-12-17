@@ -16,7 +16,8 @@ import { purchaseValidityState } from '../domain/productValidity';
 import {
   buildRegister, planLineCoverage, type CoverageKind, type CoverageSource, type RegisterRow,
 } from '../domain/mandatoryProductRegister';
-import { productNameSql } from '../domain/productDisplayName';
+import { productDisplayName, productNameSql } from '../domain/productDisplayName';
+import { toMemberPreferredLocale } from '../domain/memberPreferredLocale';
 
 export interface RegisterProductInfo {
   id: number; name: string; billing_frequency: string | null; validity_days: number | null;
@@ -86,17 +87,19 @@ function foldEvents(lines: readonly EventLineRow[], today: string) {
  * The register of the family `memberId` belongs to (its live members). The same rows whichever
  * member of the family is asked about. Answers `null` for a member that is not the gym's.
  */
-export async function loadMandatoryProductRegister(gymId: string, memberId: number): Promise<MandatoryRegisterRow[] | null> {
+export async function loadMandatoryProductRegister(
+  gymId: string, memberId: number, viewerLocale: string | null = null,
+): Promise<MandatoryRegisterRow[] | null> {
   const { rows: self } = await db.query<{ id: number }>(
     'SELECT id FROM members WHERE id = ? AND gym_id = ? AND deleted_at IS NULL', [memberId, gymId]);
   if (self.length === 0) return null;
   const wallet = await familyWalletOf(db, gymId, memberId);
   const { rows: memberRows } = await db.query<any>(
-    `SELECT id, name, image_thumbnail_url FROM members
+    `SELECT id, name, image_thumbnail_url, preferred_locale FROM members
       WHERE gym_id = ? AND deleted_at IS NULL AND id IN ${inList(wallet.memberIds)}`,
     [gymId, ...wallet.memberIds],
   );
-  return loadRegisterFor(gymId, memberRows, true);
+  return loadRegisterFor(gymId, memberRows, true, viewerLocale);
 }
 
 /**
@@ -105,14 +108,26 @@ export async function loadMandatoryProductRegister(gymId: string, memberId: numb
  * "Members without mandatory product" card reads it, so the card and the Products tab cannot
  * disagree. One query per source kind for the whole gym; the sources are not narrowed by member.
  */
-export async function loadGymMandatoryProductRegister(gymId: string): Promise<MandatoryRegisterRow[]> {
+export async function loadGymMandatoryProductRegister(
+  gymId: string, viewerLocale: string | null = null,
+): Promise<MandatoryRegisterRow[]> {
   const { rows: memberRows } = await db.query<any>(
-    'SELECT id, name, image_thumbnail_url FROM members WHERE gym_id = ? AND deleted_at IS NULL', [gymId]);
-  return loadRegisterFor(gymId, memberRows, false);
+    'SELECT id, name, image_thumbnail_url, preferred_locale FROM members WHERE gym_id = ? AND deleted_at IS NULL', [gymId]);
+  return loadRegisterFor(gymId, memberRows, false, viewerLocale);
 }
 
-/** The register for `memberRows`; `narrow` filters the source queries to those members. */
-async function loadRegisterFor(gymId: string, memberRows: any[], narrow: boolean): Promise<MandatoryRegisterRow[]> {
+/**
+ * The register for `memberRows`; `narrow` filters the source queries to those members.
+ *
+ * #4578: each row names its Product in **that row's Member's** language — the member's
+ * `preferred_locale`, else the viewer's (`viewerLocale`, the staff member's request language),
+ * else the Product's fallback name (`productDisplayName()`: English, then the first translation
+ * holding a value). So one family's register, and Home's card, can show one Product under a
+ * different name per member. Only the name is localized; ids, statuses and order are not.
+ */
+async function loadRegisterFor(
+  gymId: string, memberRows: any[], narrow: boolean, viewerLocale: string | null,
+): Promise<MandatoryRegisterRow[]> {
   const { rows: productRows } = await db.query<any>(
     `SELECT id, ${productNameSql('products')} AS name, billing_frequency, validity_days, image_url, image_thumbnail_url
        FROM products
@@ -146,7 +161,40 @@ async function loadRegisterFor(gymId: string, memberRows: any[], narrow: boolean
   await loadRecurringLineSources(gymId, productIds, memberIds, today, add);
   await loadPlanLineSources(gymId, new Map(products.map((p) => [p.id, p])), memberIds, today, add);
 
-  return buildRegister(products, members, (p, m) => sources.get(`${p}:${m}`) ?? []);
+  const rows = buildRegister(products, members, (p, m) => sources.get(`${p}:${m}`) ?? []);
+  return localizeRegisterProductNames(rows, memberRows, productIds, viewerLocale);
+}
+
+/** #4578: every row's Product named in its Member's language (see `loadRegisterFor()`). */
+async function localizeRegisterProductNames(
+  rows: MandatoryRegisterRow[], memberRows: any[], productIds: number[], viewerLocale: string | null,
+): Promise<MandatoryRegisterRow[]> {
+  const { rows: tr } = await db.query<{ product_id: number; locale: string; name: string | null }>(
+    `SELECT product_id, locale, name FROM product_translations WHERE product_id IN ${inList(productIds)}`,
+    productIds,
+  );
+  const translations = new Map<number, Record<string, string | null>>();
+  for (const t of tr) {
+    const m = translations.get(Number(t.product_id)) ?? {};
+    m[t.locale] = t.name;
+    translations.set(Number(t.product_id), m);
+  }
+  const localeOf = new Map<number, string | null>(memberRows.map((r) => [
+    Number(r.id), toMemberPreferredLocale(r.preferred_locale) ?? viewerLocale,
+  ]));
+  // One object per (Product, language), so rows of one language share their Product.
+  const named = new Map<string, RegisterProductInfo>();
+  return rows.map((r) => {
+    const locale = localeOf.get(r.member.id) ?? null;
+    const key = `${r.product.id}:${locale ?? ''}`;
+    let product = named.get(key);
+    if (!product) {
+      const name = productDisplayName(r.product.name, translations.get(r.product.id) ?? {}, locale) ?? r.product.name;
+      product = { ...r.product, name };
+      named.set(key, product);
+    }
+    return { ...r, product };
+  });
 }
 
 /**
