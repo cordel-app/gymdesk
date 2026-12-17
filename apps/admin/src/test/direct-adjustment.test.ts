@@ -7,7 +7,9 @@ import {
   isValidAdjustmentDraft, withAdjustmentAction,
 } from '@/lib/directAdjustment';
 import { feeRowAdjustment, membershipFeeRowSlots } from '@/lib/membershipFeeRows';
-import { discountEntries } from '@/app/[locale]/members/productsWorkflowView';
+import { discountEntries, reasonDetailText } from '@/app/[locale]/members/productsWorkflowView';
+import { DEFAULT_GYM_FORMAT, formatGymAmount } from '@/lib/gymFormat';
+import { IntlMessageFormat } from 'intl-messageformat';
 import en from '../../locales/base/en.json';
 import es from '../../locales/base/es.json';
 import ca from '../../locales/base/ca.json';
@@ -109,18 +111,49 @@ describe('the Membership Fee', () => {
 
 describe('Billing Event line reasons', () => {
   const line = (reasons: any[]) => ({ discount: 0, promotion_name: null, treatment_action: null, treatment_value: null, reasons } as any);
-  it('names each Direct Adjustment under Manual adjustment', () => {
-    const r = (code: string, action: string, value: number | null) => ({ type: 'manual_adjustment', source: 'personal', code, action, value, name: null });
-    expect(discountEntries(line([r('direct_waive', 'waive', null)]))[0]).toMatchObject({ key: 'checkout_reason_direct_waive', typeKey: 'checkout_reason_type_manual_adjustment' });
-    expect(discountEntries(line([r('direct_fixed_price', 'fixed_price', 30)]))[0].key).toBe('checkout_reason_direct_fixed_price');
-    expect(discountEntries(line([r('direct_fixed_discount', 'fixed_discount', 5)]))[0].key).toBe('checkout_reason_direct_fixed_discount');
-    expect(discountEntries(line([r('direct_discount', 'percentage_discount', 10)]))[0]).toMatchObject({ key: 'checkout_discount_direct_percent', values: { percent: 10 } });
-    // The fee's widened Personal Fee Benefit keeps its code and reads by its action.
-    expect(discountEntries(line([r('personal_fee_benefit', 'fixed_price', 20)]))[0].key).toBe('checkout_reason_detail_fixed_price');
-    for (const loc of [en, es, ca] as any[]) {
-      for (const k of ['checkout_reason_direct_waive', 'checkout_reason_direct_fixed_price', 'checkout_reason_direct_fixed_discount',
-        'checkout_reason_detail_fixed_price', 'checkout_reason_detail_fixed_discount']) expect(loc.members[k]).toBeTruthy();
-    }
+  const r = (code: string, action: string, value: number | null, gross_value?: number) =>
+    ({ type: 'manual_adjustment', source: 'personal', code, action, value, name: null, ...(gross_value != null ? { gross_value } : {}) });
+  const words = (reasons: any[], messages: any, locale: string) => discountEntries(line(reasons)).map((e) =>
+    `${messages.members[e.typeKey!]}${e.separator}${reasonDetailText(e,
+      (k, v) => String(new IntlMessageFormat(messages.members[k], locale).format(v)),
+      (n) => formatGymAmount(n, { ...DEFAULT_GYM_FORMAT, number_format: locale === 'en' ? 'dot_decimal' : 'comma_decimal' }))}`);
+
+  // #4563 — every supported type names itself and its figure under Manual adjustment.
+  it('states each manual adjustment type with its value', () => {
+    const reasons = [
+      r('direct_waive', 'waive', null),
+      r('direct_discount', 'percentage_discount', 10),
+      r('direct_fixed_discount', 'fixed_discount', 8.26, 10),
+      r('direct_fixed_price', 'fixed_price', 20.66, 25),
+    ];
+    expect(words(reasons, en, 'en')).toEqual([
+      'Manual adjustment: Waive',
+      'Manual adjustment: 10% discount',
+      'Manual adjustment: 10.00 € fixed discount',
+      'Manual adjustment: Fixed price 25.00 €',
+    ]);
+    expect(words(reasons, es, 'es')).toEqual([
+      'Ajuste manual: Exención',
+      'Ajuste manual: 10% de descuento',
+      'Ajuste manual: Descuento fijo de 10,00 €',
+      'Ajuste manual: Precio fijo 25,00 €',
+    ]);
+    expect(words(reasons, ca, 'ca')).toEqual([
+      'Ajust manual: Exempció',
+      'Ajust manual: 10% de descompte',
+      'Ajust manual: Descompte fix de 10,00 €',
+      'Ajust manual: Preu fix 25,00 €',
+    ]);
+  });
+
+  it('prints the typed VAT-inclusive figure, not the net basis the engine priced with', () => {
+    expect(discountEntries(line([r('direct_fixed_discount', 'fixed_discount', 8.26, 10)]))[0].amounts).toEqual({ amount: 10 });
+  });
+
+  it('the Personal Fee Benefit reads the same way; a reason stored without its figure reads its type alone', () => {
+    expect(words([r('personal_fee_benefit', 'fixed_price', 20, 20)], en, 'en')).toEqual(['Manual adjustment: Fixed price 20.00 €']);
+    expect(words([r('direct_fixed_discount', 'fixed_discount', 5)], en, 'en')).toEqual(['Manual adjustment: Fixed discount']);
+    expect(words([r('direct_fixed_price', 'fixed_price', 30)], en, 'en')).toEqual(['Manual adjustment: Fixed price']);
   });
 });
 
