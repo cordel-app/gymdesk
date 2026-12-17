@@ -33,6 +33,7 @@ import { PAYMENT_PROBLEM_STATUSES } from '../domain/memberAccessRights';
 import { DEFAULT_GYM_LOCALIZATION } from '../domain/gymLocalization';
 import { loadServiceCapacityViews } from './service-capacity';
 import { loadGymMandatoryProductRegister } from './mandatory-product-register';
+import { getRequestLocale } from '../infra/locale';
 import { outOfDateMembers } from '../domain/mandatoryProductRegister';
 import { incompleteServiceRows, type IncompleteServiceRow } from '../domain/incompleteClasses';
 import { bookingHorizonEndDate, gymLocalDate, unfundedPrebookingCount } from '../domain/prebooking';
@@ -195,10 +196,11 @@ async function loadProblemBillingEvents(gymId: string) {
  * marked Mandatory (`products.mandatory`, #832) is Missing or Expired for them, with those
  * Products, and a member whose every Mandatory Product is Active is never listed. There is no
  * second calculation here. The count is the members not up to date; at most
- * `UNPAID_MANDATORY_PRODUCT_LIMIT` are listed (`outOfDateMembers()`' order).
+ * `UNPAID_MANDATORY_PRODUCT_LIMIT` are listed (`outOfDateMembers()`' order). Each listed
+ * Product is named in that member's own language (#4578), else the viewer's.
  */
-async function loadMandatoryProductCard(gymId: string) {
-  const all = outOfDateMembers(await loadGymMandatoryProductRegister(gymId));
+async function loadMandatoryProductCard(gymId: string, viewerLocale: string) {
+  const all = outOfDateMembers(await loadGymMandatoryProductRegister(gymId, viewerLocale));
   return { count: all.length, items: all.slice(0, UNPAID_MANDATORY_PRODUCT_LIMIT) };
 }
 
@@ -599,7 +601,7 @@ homeDashboardRouter.get('/home', async (req, res, next) => {
       cards.outstanding_payments = { count: p.outstandingCount, amount: p.outstandingAmount, paid_count: p.paidOnDay, currency: 'EUR' };
       tasks.push({ key: 'payments_with_issues', count: p.outstandingCount });
       out.problem_billing_events = await loadProblemBillingEvents(gymId);
-      out.unpaid_mandatory_products = await loadMandatoryProductCard(gymId);
+      out.unpaid_mandatory_products = await loadMandatoryProductCard(gymId, getRequestLocale(req));
     }
 
     const themeImage = await loadThemeHomeImage(gymId);
