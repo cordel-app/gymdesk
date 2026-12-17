@@ -54,6 +54,12 @@ const sectionStyle: React.CSSProperties = { ...cardSectionLabelStyle, display: '
  * Fiscal Information, rendered by Add gym and by `⋮ → Edit` alike and saved by
  * the host's single Save. It names no endpoint; the host submits
  * `toGymPayload()`. `generalExtra` is the Edit-only status controls.
+ *
+ * #4580: `part` renders one tab's share of the form — `general` (General
+ * Information and the Contact Person) or `fiscal` (Fiscal Information) — so
+ * `⋮ → Edit` can lay the one form over the card's General and Tax Information
+ * tabs while its single Save still commits all of it. Absent = the whole form
+ * (Add gym).
  */
 export function GymForm({
   values,
@@ -64,6 +70,7 @@ export function GymForm({
   generalExtra,
   idPrefix,
   termsUrlRequired = true,
+  part,
 }: {
   values: GymFormValues;
   onChange: (next: GymFormValues) => void;
@@ -74,6 +81,7 @@ export function GymForm({
   idPrefix: string;
   /** #4192: whether the Terms & Conditions URL is marked required (see `gymFormErrors()`). */
   termsUrlRequired?: boolean;
+  part?: 'general' | 'fiscal';
 }) {
   const t = useTranslations('system_gyms');
   const tTax = useTranslations('tax_compliance');
@@ -174,8 +182,12 @@ export function GymForm({
     );
   }
 
+  const showGeneral = part !== 'fiscal';
+  const showFiscal = part !== 'general';
+
   return (
     <div>
+      {showGeneral && (<>
       <span style={sectionStyle}>{t('section_general')}</span>
       <div style={gridStyle}>
         <div>
@@ -235,7 +247,9 @@ export function GymForm({
         {GYM_CONTACT_LAYOUT.filter((l) => l.addressRow).map(({ key, required }) =>
           cell(key, `${idPrefix}-${key}`, contactLabel(key), required, contactControl(key, `${idPrefix}-${key}`)))}
       </div>
+      </>)}
 
+      {showFiscal && (<>
       <span style={sectionStyle}>{t('section_fiscal')}</span>
       <div style={{ marginBottom: 10 }}>
         <button type="button" style={secondaryBtnSmall} onClick={() => onChange(copyContactToFiscal(values, options))}>
@@ -250,6 +264,7 @@ export function GymForm({
         {TAX_PROFILE_LAYOUT.filter((l) => l.addressRow).map(({ key, required }) =>
           cell(key, `${idPrefix}-${key}`, fiscalLabel(key), required, fiscalControl(key, `${idPrefix}-${key}`)))}
       </div>
+      </>)}
     </div>
   );
 }

@@ -23,7 +23,7 @@ import { expireCarts } from './cart-expiry';
 import rateLimit from 'express-rate-limit';
 import { db } from '../infra/db';
 import { getTenantContext, requireRole } from '../infra/tenantContext';
-import { requireFeatureEnabled } from '../infra/featureFlags';
+import { requireFeatureEnabled, requireGymModuleEnabled } from '../infra/featureFlags';
 import { getRequestLocale } from '../infra/locale';
 import {
   IN_CART_PURCHASE_STATUS, isDraftAddable, purchaseBlockResponse, parsePurchaseQuantity,
@@ -47,7 +47,8 @@ import { refuseIfStaffPreparesCart, staffPreparesOpenCart } from './staff-cart';
 import { savedMethodChoiceOfCaller } from './saved-method-payment';
 
 export const meCartRouter = Router();
-meCartRouter.use(requireRole('member'), requireFeatureEnabled('member_web.my_membership'), requireFeatureEnabled('financials.products'));
+// #4580: and the gym's Products module.
+meCartRouter.use(requireRole('member'), requireFeatureEnabled('member_web.my_membership'), requireFeatureEnabled('financials.products'), requireGymModuleEnabled('products'));
 
 /** The checkout's budget: a provider round trip and a hosted page each (the purchase route's). */
 const cartCheckoutRateLimit = rateLimit({

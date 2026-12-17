@@ -3,7 +3,7 @@ import { clerkUserCacheTtlMs, createCachedLookup } from './clerkUserCache';
 const clerkClient = createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY! });
 // The caller's Clerk user is read on every gym-scoped request; see clerkUserCache.ts
 // for why it sits behind a short cache instead of going to Clerk each time.
-const getClerkUser = createCachedLookup(
+export const getClerkUser = createCachedLookup(
   (id: string) => clerkClient.users.getUser(id),
   { ttlMs: clerkUserCacheTtlMs() },
 );

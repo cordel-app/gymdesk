@@ -11,6 +11,7 @@
  * Mounted with auth + tenantContext only (any staff role may open Home); the
  * response simply omits what the caller may not read.
  */
+import { isFeatureEnabled } from '../infra/featureFlags';
 import { loadMerchandiseAwaitingDelivery } from './merchandise-deliveries';
 import { loadPlanMerchandiseAwaitingDelivery } from './plan-merchandise-grants';
 import { effectiveEventCapacitySql } from '../domain/eventCapacity';
@@ -434,6 +435,13 @@ homeDashboardRouter.get('/home', async (req, res, next) => {
     const week = weekWindow(today, zone, firstDay);
     const now = nowSql();
     const access = homeAccess(role, isSuperadmin);
+    // #4580: Today's Classes and the class figures read the calendar, so they
+    // follow its feature key — and with it the gym's Calendar module — exactly
+    // as `/calendar-events` does (a native superadmin bypasses, as there).
+    const impersonating = !!getTenantContext(req).impersonatedUserId;
+    if (access.classes && !(isSuperadmin && !impersonating)) {
+      access.classes = await isFeatureEnabled('calendar.calendar', gymId);
+    }
 
     const out: Record<string, unknown> = { date, today, time_zone: zone, access };
     const tasks: HomeTask[] = [];

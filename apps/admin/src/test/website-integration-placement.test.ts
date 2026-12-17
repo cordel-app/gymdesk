@@ -77,13 +77,12 @@ describe('#1052: the gym card is where it lives now', () => {
     expect(gymsPageSrc).toContain("<SectionHeader title={tWebsite('title')} />");
   });
 
-  it('sits inside the read-only expanded body, after Storage and before Notes', () => {
-    const storage = gymsPageSrc.indexOf("title={t('section_storage')}");
-    const website = gymsPageSrc.indexOf('<GymWebsiteIntegrationSection');
-    const notes = gymsPageSrc.indexOf("title={t('section_notes')}");
-    expect(storage).toBeGreaterThan(-1);
-    expect(website).toBeGreaterThan(storage);
-    expect(notes).toBeGreaterThan(website);
+  it('#4580: is the card\u2019s own Web Integration tab', () => {
+    const tab = gymsPageSrc.indexOf("tabOf(gym.id) === 'web'");
+    const website = gymsPageSrc.indexOf('<GymWebsiteIntegrationSection', tab);
+    expect(tab).toBeGreaterThan(-1);
+    expect(website).toBeGreaterThan(tab);
+    expect(gymsPageSrc.indexOf("tabOf(gym.id) === 'modules'", tab)).toBeGreaterThan(website);
   });
 
   it('does not restate the gym list read — the section loads its own status', () => {

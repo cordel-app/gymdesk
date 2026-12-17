@@ -9,9 +9,9 @@
  *   sidebar without a separate superadmin call.
  */
 import { Router, Request, Response, NextFunction } from 'express';
-import { requireSuperadmin } from '../infra/tenantContext';
+import { getClerkUser, requireSuperadmin } from '../infra/tenantContext';
 import { db } from '../infra/db';
-import { invalidateFeatureFlagsCache } from '../infra/featureFlags';
+import { getFeatureFlags, getGymFeatureFlags, invalidateFeatureFlagsCache } from '../infra/featureFlags';
 import {
   FEATURE_PERMISSION_OVERRIDES, PERMISSION_MATRIX, PROFILE_ROLE_MAP,
   AppModule, AppRole, PermissionLevel,
@@ -144,16 +144,39 @@ platformFeatureFlagsRouter.put(
 
 // ─── Public read: any authenticated user ─────────────────────────────────────
 
+/**
+ * #4580: whether the caller may see `gymId`'s Application Modules — a
+ * `gym_memberships` row in it (staff or member) or a superadmin. Anyone else
+ * is answered the platform map, as before the gym was named.
+ */
+async function mayReadGym(userId: string | undefined, gymId: string): Promise<boolean> {
+  if (!userId) return false;
+  const { rows } = await db.query(
+    'SELECT 1 FROM gym_memberships WHERE user_id = ? AND gym_id = ? LIMIT 1',
+    [userId, gymId],
+  );
+  if (rows.length) return true;
+  const { rows: memberRows } = await db.query(
+    'SELECT 1 FROM members WHERE clerk_user_id = ? AND gym_id = ? AND deleted_at IS NULL LIMIT 1',
+    [userId, gymId],
+  );
+  if (memberRows.length) return true;
+  const user = await getClerkUser(userId);
+  return ((user.publicMetadata ?? {}) as Record<string, unknown>).platform_role === 'superadmin';
+}
+
 featureFlagsPublicRouter.get(
   '/',
-  async (_req: Request, res: Response, next: NextFunction) => {
+  async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { rows } = await db.query<{ feature_key: string; enabled: number }>(
-        'SELECT feature_key, enabled FROM feature_flags',
-      );
-      const flags: Record<string, boolean> = {};
-      for (const r of rows) flags[r.feature_key] = r.enabled === 1;
-      res.json(flags);
+      // #4580: with `x-gym-id`, the map as that gym sees it — a key one of the
+      // gym's disabled Application Modules covers reads `false`, so both apps
+      // hide the module's sections through the flag checks they already make.
+      const gymId = req.headers['x-gym-id'];
+      if (typeof gymId === 'string' && gymId && await mayReadGym((req as any).auth?.userId, gymId)) {
+        return res.json(await getGymFeatureFlags(gymId));
+      }
+      res.json(await getFeatureFlags());
     } catch (err) { next(err); }
   },
 );

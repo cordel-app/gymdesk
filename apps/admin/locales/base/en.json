@@ -1861,7 +1861,21 @@
     "error_field_required": "Required",
     "error_form_incomplete": "Complete the required fields marked with *.",
     "label_terms_conditions_url": "Terms & Conditions URL",
-    "error_terms_conditions_url_invalid": "Enter a full http:// or https:// address"
+    "error_terms_conditions_url_invalid": "Enter a full http:// or https:// address",
+    "tab_general": "General",
+    "tab_tax": "Tax Information",
+    "tab_web": "Web Integration",
+    "tab_modules": "Modules",
+    "section_modules": "Application modules",
+    "modules_hint": "A module switched off is hidden in the Admin App and the Members App for this gym. Its data is kept, and switching it back on shows it again.",
+    "module_training": "Training",
+    "module_nutrition": "Nutrition",
+    "module_calendar": "Calendar",
+    "module_bookings": "Bookings",
+    "module_products": "Products",
+    "module_goals": "Goals",
+    "module_enabled": "On",
+    "module_disabled": "Off"
   },
   "themes": {
     "details_slug": "Slug",

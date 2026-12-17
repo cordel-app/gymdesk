@@ -567,7 +567,10 @@ export default function HomePage() {
           gap and (grid `stretch`) height, with no second grid and no layout of
           its own. */}
       <section style={styles.tileGrid}>
-        <NavTile slot="calendar" icon="📅" label={t('nav.calendar')} onClick={() => router.push(`/${locale}/calendar`)} />
+        {/* #4580: the calendar follows `calendar.calendar`, so a gym's Calendar module hides it. */}
+        {featureEnabled('calendar.calendar') && (
+          <NavTile slot="calendar" icon="📅" label={t('nav.calendar')} onClick={() => router.push(`/${locale}/calendar`)} />
+        )}
         {featureEnabled('member_web.my_products') && (
           <NavTile slot="training" icon="🏋️" label={t('nav.training')} onClick={() => router.push(`/${locale}/training`)} />
         )}
