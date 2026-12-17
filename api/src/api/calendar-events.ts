@@ -43,6 +43,8 @@ import { loadCommunicationSender } from './communication-sender';
 import { bookMemberOnSession } from './bookings';
 import { loadServiceCapacityViews } from './service-capacity';
 import { spendSessionForBooking } from './service-consumption';
+import { cancelEventBookings } from './event-cancellation';
+import { releaseEventReservations } from './service-reservation';
 import { resolveRequestActor } from '../domain/auditActor';
 import { parseProfessionalServiceId, validateProfessionalServiceId } from '../domain/professionalServices';
 import { isAssignableTrainer } from '../domain/trainerAssignment';
@@ -1105,27 +1107,35 @@ classSessionsRouter.post('/:id/cancel', requireModuleWrite('CALENDAR'), async (r
   const pastEvent = Number(session.has_ended) === 1;
   if (!pastEvent && !reason) return res.status(400).json({ error: 'cancellation_reason is required' });
   const storedReason = reason || null;
-  const { rowCount } = await db.query(
-    `UPDATE calendar_events SET status = 'cancelled', cancellation_reason = ?,
-            modified_at = UTC_TIMESTAMP(), modified_by = ?
-     WHERE id = ? AND gym_id = ? AND activity_type_id IS NOT NULL`,
-    [storedReason, actor, req.params.id, gymId],
-  );
-  if (rowCount === 0) return res.status(404).json({ error: 'Session not found or already cancelled' });
-
-  // #2605: a cancelled event holds no Professional Service units.
-  await db.transaction(async (tx) => {
-    const sr = await import('./service-reservation');
-    await sr.releaseEventReservations(tx, gymId, Number(req.params.id));
+  const eventId = Number(req.params.id);
+  // #4601: the status, the bookings and the balances move together — one
+  // transaction, so a failure leaves the event and everyone on it as they were.
+  // The `status <> 'cancelled'` guard makes a retry or a concurrent cancel a
+  // 404 that touches nothing, so no session is ever returned twice.
+  const cancelled = await db.transaction(async (tx) => {
+    const { rowCount } = await tx.query(
+      `UPDATE calendar_events SET status = 'cancelled', cancellation_reason = ?,
+              modified_at = UTC_TIMESTAMP(), modified_by = ?
+       WHERE id = ? AND gym_id = ? AND activity_type_id IS NOT NULL
+         AND status <> 'cancelled' AND deleted_at IS NULL`,
+      [storedReason, actor, eventId, gymId],
+    );
+    if (rowCount === 0) return null;
+    // #1666: an ended event is only re-statused — its bookings and attendance
+    // are the record of a class that ran, so nothing on them is undone; only a
+    // unit still `reserved` is released (#2605).
+    if (pastEvent) {
+      const releasedReservations = await releaseEventReservations(tx, gymId, eventId);
+      return { placeMemberIds: [], cancelledMemberIds: [], returnedSessions: 0, releasedReservations };
+    }
+    // #4601: every booked, Pre-booked and waitlisted row is cancelled, the
+    // sessions they spent are returned and the reservations released (#2605).
+    return cancelEventBookings(tx, gymId, eventId, actor);
   });
+  if (!cancelled) return res.status(404).json({ error: 'Session not found or already cancelled' });
 
   if (!pastEvent) {
-    const { rows: bookedRows } = await db.query(
-      "SELECT member_id FROM calendar_event_bookings WHERE calendar_event_id = ? AND gym_id = ? AND status IN ('booked','pre_booked')",
-      [req.params.id, gymId],
-    );
-    const memberIds = bookedRows.map((r: any) => r.member_id);
-    sendBulkNotification(gymId, memberIds, 'event_cancelled', 'session', Number(req.params.id), {
+    sendBulkNotification(gymId, cancelled.placeMemberIds, 'event_cancelled', 'session', eventId, {
       title: session.title,
       starts_at: session.starts_at,
       reason,
@@ -1140,7 +1150,12 @@ classSessionsRouter.post('/:id/cancel', requireModuleWrite('CALENDAR'), async (r
     entityType: 'class_session',
     entityId: req.params.id,
     previous: { status: session.status },
-    next: { status: 'cancelled', cancellation_reason: storedReason },
+    next: {
+      status: 'cancelled',
+      cancellation_reason: storedReason,
+      cancelled_member_ids: cancelled.cancelledMemberIds,
+      returned_sessions: cancelled.returnedSessions,
+    },
   });
   res.status(204).send();
 });
@@ -1152,14 +1167,15 @@ classSessionsRouter.post('/:id/cancel', requireModuleWrite('CALENDAR'), async (r
  * back: `Completed` is reserved for an event that actually took place (§3), so
  * this writes `scheduled` and nothing else invents a fifth state.
  *
- * **Nothing is "restored", and that is the point.** Cancelling a session
- * writes `calendar_events.status` and never touches
- * `calendar_event_bookings` — so the enrolled members, the waitlist and its
- * ordering are still exactly as they were (§4, §5), and reactivation cannot
- * create a duplicate booking, a duplicate waitlist entry or a second event
- * (§11) because it inserts nothing at all. The booking read below exists to
- * *report* what came back, for the member alert and the audit row, never to
- * rebuild it.
+ * **Nothing is restored, and that is the point** (#4601, which replaced
+ * #979's "nothing was removed"). Cancelling a session cancels its booked,
+ * Pre-booked and waitlisted rows and gives their Professional Service balances
+ * back, so the reactivated session comes back empty: members book again, and
+ * reactivation inserts nothing at all — no booking, no waitlist entry, no
+ * second event (§11). The booking read below exists to *report* whatever is
+ * still live on the row — an ended event's cancellation keeps its bookings
+ * and attendance (#1666), and so did every cancellation before #4601 — for
+ * the member alert and the audit row, never to rebuild anything.
  *
  * Two things it does guard. The row is flipped under `status = 'cancelled'` in
  * the WHERE, so two concurrent reactivations settle to one (the loser gets the
@@ -1241,7 +1257,8 @@ classSessionsRouter.post('/:id/reactivate', requireModuleWrite('CALENDAR'), asyn
     // same set `event_cancelled` was sent to above. A waitlisted member was
     // never told the class was cancelled and has no booking to have restored,
     // so telling them one was would be wrong; their place in the queue is
-    // still theirs either way (§5).
+    // still theirs either way (§5). Since #4601 cancelling an event that has
+    // not ended takes every booking with it, so this set is empty for one.
     sendBulkNotification(gymId, bookedMemberIds, 'event_reactivated', 'session', Number(req.params.id), {
       title: session.title,
       starts_at: session.starts_at,
