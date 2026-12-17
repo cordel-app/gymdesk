@@ -95,36 +95,27 @@ describe('Plans: the expanded card is read-only (#816 §1, §12)', () => {
     }
   });
 
-  it('gates every section-level Edit button behind Edit mode', () => {
+  it('gates every section header action behind Edit mode', () => {
     const actions = [...expandedSrc.matchAll(/action=\{[^\n]*/g)].map((m) => m[0]);
-    // Pricing, Billing & Duration, the three Benefit sections (one JSX) and Centers.
-    expect(actions.length).toBeGreaterThanOrEqual(4);
+    // #4606: PRICING's apply-to-assigned is the one left; no section has an Edit.
+    expect(actions.length).toBeGreaterThanOrEqual(1);
     for (const action of actions) {
       expect(action, `un-gated section action: ${action}`).toContain('isEditing');
     }
   });
 
-  it('gates every section-level editor, and the apply-price action, behind Edit mode', () => {
-    for (const guard of [
-      'isEditing && pricingForPlanId === plan.id ?',
-      'isEditing && durationEditForPlanId === plan.id ?',
-      'isEditing && isEditingBenefit(plan.id, section) ?',
-      'isEditing && centersForPlanId === plan.id ?',
-    ]) {
-      expect(expandedSrc, `missing guard: ${guard}`).toContain(guard);
-    }
-    // #963 moved the apply-price action into the PRICING header, beside `Edit
-    // pricing`, so its own `isEditing` guard is now the header slot's — it is
-    // still offered only inside Edit mode, and only while PRICING is not open.
-    expect(expandedSrc).toMatch(
-      /isEditing && pricingForPlanId !== plan\.id \? \([\s\S]*?plan\.current_price != null && \([\s\S]*?apply_price_to_assigned/,
-    );
+  it('opens every section editor together, and only in Edit mode (#4606)', () => {
+    // GENERAL, Pricing, Billing & Duration and the three Benefit sections (one JSX).
+    expect(expandedSrc.match(/\{isEditing \? \(/g) ?? []).toHaveLength(5);
+    // Centers, which an On-line plan never edits (#3744).
+    expect(expandedSrc).toContain('{isEditing && !isOnlinePlan(plan) ? (');
+    expect(expandedSrc).not.toContain('ForPlanId');
+    expect(expandedSrc).not.toContain('isEditingBenefit');
+    expect(expandedSrc).toMatch(/action=\{isEditing && plan\.current_price != null \? \([\s\S]*?apply_price_to_assigned/);
   });
 
-  it('leaves Edit mode with every section editor closed rather than half-typed', () => {
-    expect(pageSrc).toContain('function closeSectionForms()');
-    expect(pageSrc).toMatch(/function cancelEdit\(\)[\s\S]{0,200}closeSectionForms\(\)/);
-    expect(pageSrc).toMatch(/setEditingId\(null\);\s*closeSectionForms\(\);/);
+  it('leaves Edit mode with every draft dropped rather than half-typed', () => {
+    expect(pageSrc).toMatch(/function cancelEdit\(\) \{\s*setEditingId\(null\);[\s\S]{0,120}setEditInitial\(null\);/);
   });
 });
 
@@ -138,8 +129,9 @@ describe('Plans: ⋮ → Edit is the single entry point (#816 §13)', () => {
   });
 
   it('seeds the form from the shared declaration and submits its payload', () => {
-    expect(pageSrc).toContain('setEditForm(toPlanGeneralFormValues(plan))');
-    expect(pageSrc).toContain('body: JSON.stringify(toPlanGeneralUpdatePayload(editForm))');
+    expect(pageSrc).toContain('general: toPlanGeneralFormValues(plan),');
+    expect(pageSrc).toContain('setEditForm(drafts.general)');
+    expect(pageSrc).toContain('toPlanGeneralUpdatePayload(editForm)');
     expect(pageSrc).toContain('isPlanGeneralFormValid(editForm)');
   });
 
@@ -240,7 +232,7 @@ describe('Plans: PRICING in the expanded card (#816 §4)', () => {
   });
 
   it('keeps Pricing editable through the existing PUT', () => {
-    expect(pageSrc).toContain('`/membership-plans/${planId}/pricing`');
+    expect(pageSrc).toContain('`/membership-plans/${plan.id}/pricing`');
   });
 });
 

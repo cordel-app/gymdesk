@@ -2545,7 +2545,6 @@
     "details_benefits": "Benefits",
     "details_promotions": "Promotions",
     "section_pricing": "Pricing",
-    "edit_pricing": "Edit",
     "save": "Save",
     "label_price_incl_tax": "Price (VAT included) *",
     "pricing_save_hint": "Saving replaces the current price: the previous one moves to the price history and is never changed again.",
@@ -5917,9 +5916,6 @@
     "save_changes": "Save Changes",
     "section_members": "Members",
     "beneficiaries_draft_hint": "Who the plan covers can change until it is confirmed. Choose exactly as many family members as Members per Membership.",
-    "action_beneficiaries_save": "Save beneficiaries",
-    "action_beneficiaries_cancel": "Discard changes",
-    "beneficiaries_unsaved": "Save or discard the beneficiary changes first.",
     "label_owner": "Owner",
     "section_pricing": "Pricing & Billing",
     "label_billing_frequency": "Billing Frequency",
@@ -5973,8 +5969,6 @@
     "label_free_months": "Free Period (months)",
     "label_paid_months": "Paid Duration (months)",
     "label_bonus_months": "Bonus Duration (months)",
-    "label_billing_interval": "Billing Interval",
-    "label_billing_unit": "Billing Unit",
     "label_membership_fee": "Membership Fee",
     "months_value": "{n} months",
     "billing_periods_value": "{n} billing period(s)",
@@ -6053,7 +6047,6 @@
     "promo_item_action_fixed_price": "Fixed Price",
     "label_pay_beforehand_months": "Pre-paid Duration (months)",
     "section_membership_fee_benefit": "Membership Fee Benefit",
-    "duration_invalid": "Durations must be whole numbers of 0 or more.",
     "label_personal_fee_benefit": "Personal Membership Fee Benefit",
     "label_personal_fee_benefit_percentage": "Discount (%)",
     "personal_fee_benefit_no_benefit": "No benefit",
@@ -6071,7 +6064,6 @@
     "label_bonus_periods": "Bonus Duration (billing periods)",
     "label_pay_beforehand_periods": "Pre-paid Duration (billing periods)",
     "periods_value_plain": "{n} period(s)",
-    "duration_periods_hint": "The four durations are counts of this Assigned Plan’s own Billing Frequency periods, not of calendar months.",
     "section_fee_simulation": "Membership Fee Simulation",
     "col_cycle": "Cycle",
     "col_period": "Period",
@@ -7594,5 +7586,10 @@
     "4": "Thu",
     "5": "Fri",
     "6": "Sat"
+  },
+  "edit_session": {
+    "save_failed_title": "Some changes may not have been saved",
+    "save_failed_message": "Saving stopped partway: some sections of this plan were saved and others were not, so changes may have been lost. Refresh to see the plan as it is stored now.",
+    "refresh": "Refresh"
   }
 }

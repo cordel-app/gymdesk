@@ -18,11 +18,10 @@ import {
   formControlStyle,
   formErrorStyle,
   formFieldLabelStyle,
-  inlineActionsRowStyle,
   mutedTextColor,
-  secondaryBtnSmall,
 } from '@/components/formChrome';
-import { primaryBtnSmall } from '@/components/ui';
+import { useEditSessionStep } from '@/components/EditSession';
+import { BENEFICIARIES_SAVE_ORDER } from './editSessionOrder';
 
 interface BeneficiaryState {
   editable: boolean;
@@ -35,24 +34,26 @@ interface BeneficiaryState {
  * #2879 stage 2 — a Draft assignment's Members per Membership and its beneficiaries,
  * edited together inside the Assigned Plan card's Edit mode. The toggles and the limit are
  * the stage-1 rules (`lib/planBeneficiaries.ts`); the server judges the pair again on
- * `PUT /user-memberships/:id/beneficiaries`. Save stays disabled until the selection matches
- * the count, and `onBlockingChange` tells the card to hold its own Save & Pay meanwhile.
+ * `PUT /user-memberships/:id/beneficiaries`.
+ *
+ * #4606: the selection is a draft of the card's one edit session — it has no Save or Cancel
+ * of its own. The card's Save refuses a selection that does not match the count and sends it
+ * last (the server re-allocates the plan's lines from it); the card's Cancel discards it.
  */
 export function DraftBeneficiariesEditor({
-  assignedPlanId, canWrite, readOnlyTitle, onSaved, onBlockingChange,
+  assignedPlanId, canWrite, readOnlyTitle, saving = false,
 }: {
   assignedPlanId: number;
   canWrite: boolean;
   readOnlyTitle?: string;
-  onSaved: () => void;
-  onBlockingChange: (blocking: boolean) => void;
+  /** The card's Save is running. */
+  saving?: boolean;
 }) {
   const t = useTranslations();
   const { apiFetch } = useApiClient();
   const [saved, setSaved] = useState<BeneficiaryState | null>(null);
   const [family, setFamily] = useState<FamilyMemberOption[]>([]);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -84,17 +85,6 @@ export function DraftBeneficiariesEditor({
   );
   const issue = family.length > 0 ? beneficiarySelectionIssue(family, selectedIds, saved?.member_limit ?? '1') : null;
 
-  useEffect(() => {
-    onBlockingChange(changed);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [changed]);
-  useEffect(() => () => onBlockingChange(false), []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  if (!saved) return error ? <p style={formErrorStyle}>{error}</p> : null;
-  if (!saved.editable) return null;
-
-  const ownerId = familyOwnerId(family);
-
   function issueText(): string | null {
     if (!issue) return null;
     if (issue.key === 'not_enough_family_members') return t('plans.assign_not_enough_family', { count: issue.count });
@@ -102,28 +92,21 @@ export function DraftBeneficiariesEditor({
     return t('plans.assign_error_exact_count', { count: issue.count });
   }
 
-  async function save() {
-    setBusy(true);
-    setError(null);
-    try {
-      const state = await apiFetch<BeneficiaryState>(`/user-memberships/${assignedPlanId}/beneficiaries`, {
+  useEditSessionStep('beneficiaries', BENEFICIARIES_SAVE_ORDER, saved?.editable === true, {
+    dirty: changed,
+    validate: issueText,
+    save: async () => {
+      await apiFetch(`/user-memberships/${assignedPlanId}/beneficiaries`, {
         method: 'PUT',
         body: JSON.stringify({ beneficiary_member_ids: selectedIds }),
       });
-      setSaved(state);
-      setSelectedIds(state.beneficiary_member_ids);
-      onSaved();
-    } catch (err) {
-      setError(apiErrorMessage(err) ?? t('assigned_plans_page.error_generic'));
-    } finally {
-      setBusy(false);
-    }
-  }
+    },
+  });
 
-  function reset() {
-    setSelectedIds(saved!.beneficiary_member_ids);
-    setError(null);
-  }
+  if (!saved) return error ? <p style={formErrorStyle}>{error}</p> : null;
+  if (!saved.editable) return null;
+
+  const ownerId = familyOwnerId(family);
 
   return (
     <div style={{ marginTop: 12 }}>
@@ -149,7 +132,8 @@ export function DraftBeneficiariesEditor({
                 type="checkbox"
                 role="switch"
                 checked={checked}
-                disabled={busy || blocked || !canWrite}
+                disabled={saving || blocked || !canWrite}
+                title={canWrite ? undefined : readOnlyTitle}
                 onChange={() => setSelectedIds((prev) => toggleBeneficiary(prev, m.member_id, saved.member_limit))}
               />
               <span style={{ fontWeight: 600 }}>{m.name}</span>
@@ -161,22 +145,6 @@ export function DraftBeneficiariesEditor({
       </div>
       {issue && <p style={formErrorStyle}>{issueText()}</p>}
       {error && <p style={formErrorStyle}>{error}</p>}
-      {changed && (
-        <div style={inlineActionsRowStyle}>
-          <button type="button" style={secondaryBtnSmall} disabled={busy} onClick={reset}>
-            {t('assigned_plans_page.action_beneficiaries_cancel')}
-          </button>
-          <button
-            type="button"
-            style={primaryBtnSmall()}
-            disabled={busy || !canWrite || issue != null}
-            title={canWrite ? undefined : readOnlyTitle}
-            onClick={save}
-          >
-            {t('assigned_plans_page.action_beneficiaries_save')}
-          </button>
-        </div>
-      )}
     </div>
   );
 }

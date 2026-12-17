@@ -19,7 +19,6 @@ const PRICING_KEYS = [
   'price_preview',
   'tax_behavior_hint_inclusive',
   'section_pricing',
-  'edit_pricing',
   'save',
   'label_price_incl_tax',
   'pricing_save_hint',

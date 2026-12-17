@@ -69,11 +69,9 @@ describe('SectionEditButton: theme-derived colours (#901 §3, §4, §5)', () => 
 });
 
 describe('Membership Plans and Promotions share it (#901 §1, §2, §7)', () => {
-  it('is what both pages render', () => {
-    for (const src of [plansSrc, promotionsSrc]) {
-      expect(src).toContain("import { SectionEditButton } from '@/components/SectionEditButton'");
-      expect(src).toContain('<SectionEditButton');
-    }
+  it('is what the Promotion card renders', () => {
+    expect(promotionsSrc).toContain("import { SectionEditButton } from '@/components/SectionEditButton'");
+    expect(promotionsSrc).toContain('<SectionEditButton');
   });
 
   it('leaves no page-local Edit button styling behind', () => {
@@ -84,13 +82,10 @@ describe('Membership Plans and Promotions share it (#901 §1, §2, §7)', () => 
     expect(plansSrc).not.toContain('const linkBtn');
   });
 
-  it('covers every Membership Plan subsection that had an Edit action', () => {
-    // PRICING, BILLING & DURATION, the three Product benefit sections
-    // (one JSX site inside `BENEFIT_SECTIONS.map`) and CENTERS.
-    expect(plansSrc.match(/<SectionEditButton/g) ?? []).toHaveLength(4);
-    for (const label of ["label={t('plans.edit_pricing')}", "label={t('plans.edit')}"]) {
-      expect(plansSrc).toContain(label);
-    }
+  // #4606: the Membership Plan card has one Edit for every section, so none of
+  // its sections carries a button of its own any more.
+  it('is rendered by no Membership Plan section (#4606)', () => {
+    expect(plansSrc).not.toContain('SectionEditButton');
   });
 
   it('keeps the Promotion card rendering it from the one section header', () => {
@@ -109,19 +104,6 @@ describe('Read-only vs Edit mode is unchanged (#901 §6)', () => {
     );
     expect(promotionsSrc).toContain('isEditingCard(promo.id) && !editing ?');
     expect(promotionsSrc).toMatch(/const slot = onEdit[\s\S]*?: actions \?\? null;/);
-  });
-
-  it('every Plan subsection Edit button stays behind the card Edit mode', () => {
-    // #816: each `action` slot is gated on `isEditing`, so the read-only
-    // expanded card carries no Edit affordance at all.
-    for (const gate of [
-      'isEditing && pricingForPlanId !== plan.id ?',
-      'isEditing && durationEditForPlanId !== plan.id ?',
-      'isEditing && !isEditingBenefit(plan.id, section) ?',
-      'isEditing && centersForPlanId !== plan.id ?',
-    ]) {
-      expect(plansSrc).toContain(gate);
-    }
   });
 
   it('still disables rather than hides the button for a read-only role', () => {

@@ -45,6 +45,8 @@ import {
 } from './types';
 import type { AssignedPlanDetail } from './types';
 import { DraftBeneficiariesEditor } from './DraftBeneficiariesEditor';
+import { EditSessionProvider, EditSessionRegistry, SaveFailedDialog } from '@/components/EditSession';
+import { errorMessage, partiallySaved, runEditSession } from '@/lib/editSession';
 import { ReviewChangesModal } from '@/app/[locale]/members/ReviewChangesModal';
 
 // #786: an assignment is `active` from creation, so there is no pre-activation
@@ -167,8 +169,13 @@ export function AssignedPlanExpandedRow({
   // #2097: Save & Pay opens the payment modal (review, method, Pay) instead of
   // committing inline; nothing is committed or charged until Pay inside it.
   const [payModalOpen, setPayModalOpen] = useState(false);
-  // #2879 stage 2: unsaved beneficiary changes hold the Draft's Save & Pay until they are saved.
-  const [beneficiariesPending, setBeneficiariesPending] = useState(false);
+  // #4606: the card's one edit session — every editable section registers its draft here, and
+  // the card's Save sends them all (`runEditSession()`). Cancel, and Done Editing, discard them.
+  const sessionRef = useRef<EditSessionRegistry | null>(null);
+  if (sessionRef.current == null) sessionRef.current = new EditSessionRegistry();
+  const [sessionSaving, setSessionSaving] = useState(false);
+  // #4606: Save failed after another section was already written — the dialog's detail line.
+  const [saveFailed, setSaveFailed] = useState<string | null>(null);
 
   // #613: impersonation-aware; actions that apply to the plan's status are shown, disabled when not permitted.
   const { canWrite: canWritePayments, isAdmin, readOnlyTitle } = useModuleAccess('PAYMENTS');
@@ -188,7 +195,7 @@ export function AssignedPlanExpandedRow({
       case 'edit': setIsEditing((v) => !v); break;
       case 'details': setShowDetails(true); break;
       // Not passed by reference: an argument would land in `confirmReplacement` (#956).
-      case 'save_and_pay': startSaveAndPay(); break;
+      case 'save_and_pay': void startSaveAndPay(); break;
       case 'record_cash_payment': setPaymentStep('confirm_cash'); break;
       case 'send_payment_link': sendPaymentLink(); break;
     }
@@ -274,8 +281,60 @@ export function AssignedPlanExpandedRow({
     }
   }
 
-  /** #2097: open the payment modal for a Draft that has its version; else the plain commit. */
-  function startSaveAndPay() {
+  /**
+   * #4606 — the card's one Save: every section's draft, through the endpoint each always used.
+   * Answers whether everything was written. A refusal before the first request (an invalid field)
+   * or a failure of the first request leaves the card in Edit mode with its drafts; a failure
+   * after a section was already written opens the dialog that reloads the plan.
+   */
+  async function saveSession(): Promise<boolean> {
+    setSessionSaving(true);
+    try {
+      const result = await runEditSession(sessionRef.current!.collect());
+      if (result.ok) return true;
+      if (result.reason === 'invalid') {
+        toast(result.message);
+        return false;
+      }
+      const message = errorMessage(result.error, t('error_generic'));
+      if (partiallySaved(result)) setSaveFailed(message);
+      else toast(message);
+      return false;
+    } finally {
+      setSessionSaving(false);
+    }
+  }
+
+  /** #4606: Save leaves Edit mode once every draft is written. */
+  async function saveEdits() {
+    if (!(await saveSession())) return;
+    setIsEditing(false);
+    await loadDetail();
+    onChanged();
+  }
+
+  /** #4606: Cancel discards every draft; leaving Edit mode is what drops them. */
+  function cancelEdits() {
+    setIsEditing(false);
+  }
+
+  async function refreshAfterFailedSave() {
+    setSaveFailed(null);
+    setIsEditing(false);
+    await loadDetail();
+    onChanged();
+  }
+
+  /**
+   * #2097: open the payment modal for a Draft that has its version; else the plain commit.
+   * #4606: in Edit mode the drafts are saved first, and a refused Save stops here.
+   */
+  async function startSaveAndPay() {
+    if (isEditing) {
+      if (!(await saveSession())) return;
+      setIsEditing(false);
+      await loadDetail();
+    }
     if (detail?.product_set_id != null) setPayModalOpen(true);
     else saveAndPay();
   }
@@ -310,13 +369,6 @@ export function AssignedPlanExpandedRow({
     } finally {
       setActionBusy(false);
     }
-  }
-
-  /** #1240: Save keeps the Draft a Draft — every section already persists on its own save. */
-  async function saveDraft() {
-    setIsEditing(false);
-    await loadDetail();
-    onChanged();
   }
 
   async function confirmClose() {
@@ -378,6 +430,7 @@ export function AssignedPlanExpandedRow({
   const statusToggle = assignedPlanStatusToggle(detail.status);
 
   return (
+    <EditSessionProvider registry={sessionRef.current}>
     <div style={panel}>
       {/* #4073: the plan's `⋮` is the collapsed row's (its Actions column), so
           the body draws none; #1725: an embedded body draws no header either. */}
@@ -437,8 +490,7 @@ export function AssignedPlanExpandedRow({
             assignedPlanId={detail.id}
             canWrite={canWritePayments}
             readOnlyTitle={readOnlyTitle}
-            onSaved={() => { loadDetail(); onChanged(); }}
-            onBlockingChange={setBeneficiariesPending}
+            saving={sessionSaving}
           />
         )}
       </CardSection>
@@ -514,6 +566,7 @@ export function AssignedPlanExpandedRow({
         engineFeePromotions={detail.membership_fee_promotions ?? null}
         feePrepaidBreakdown={detail.example_timeline?.prepaidLump?.breakdown ?? null}
         cardEditing={editing}
+        saving={sessionSaving}
         canWrite={canWritePayments}
         readOnlyTitle={readOnlyTitle}
         promotionsSelectable={detail.promotions_selectable === true}
@@ -688,19 +741,32 @@ export function AssignedPlanExpandedRow({
         viewAsMemberId={viewAsMemberId}
       />
 
-      {/* #1240: a Draft in Edit mode closes with Save | Save & Pay in
-          place of Done Editing. */}
-      {editing && detail.status === 'in_cart' && (
+      {/* #4606: the card's one Save and one Cancel, for every section above at
+          once. #1240: a Draft closes with Save & Pay beside them, except on the
+          Member card, whose Products tab has the one global Save & Pay (#1538). */}
+      {editing && (
         <div style={inlineActionsRowStyle}>
-          {!embedded && <button type="button" style={secondaryBtnSmall} disabled={actionBusy || beneficiariesPending}
-            title={beneficiariesPending ? t('beneficiaries_unsaved') : undefined} onClick={() => saveDraft()}>
-            {t('action_draft_save')}
-          </button>}
-          {!embedded && <button type="button" style={primaryBtnSmall()} disabled={actionBusy || !canWritePayments || beneficiariesPending}
-            title={beneficiariesPending ? t('beneficiaries_unsaved') : readOnlyTitle}
-            onClick={() => startSaveAndPay()}>{t('action_save_and_pay')}</button>}
+          <button type="button" style={secondaryBtnSmall} disabled={sessionSaving} onClick={cancelEdits}>
+            {t('cancel')}
+          </button>
+          <button type="button" style={detail.status === 'in_cart' && !embedded ? secondaryBtnSmall : primaryBtnSmall()}
+            disabled={sessionSaving || actionBusy || !canWritePayments} title={readOnlyTitle}
+            onClick={() => { void saveEdits(); }}>
+            {sessionSaving ? t('saving') : t('action_draft_save')}
+          </button>
+          {detail.status === 'in_cart' && !embedded && (
+            <button type="button" style={primaryBtnSmall()} disabled={sessionSaving || actionBusy || !canWritePayments}
+              title={readOnlyTitle}
+              onClick={() => { void startSaveAndPay(); }}>{t('action_save_and_pay')}</button>
+          )}
         </div>
       )}
+
+      <SaveFailedDialog
+        open={saveFailed !== null}
+        detail={saveFailed ?? ''}
+        onRefresh={() => { void refreshAfterFailedSave(); }}
+      />
 
       {detail.product_set_id != null && (
         <ReviewChangesModal
@@ -773,6 +839,7 @@ export function AssignedPlanExpandedRow({
         busy={actionBusy}
       />
     </div>
+    </EditSessionProvider>
   );
 }
 

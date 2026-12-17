@@ -108,12 +108,36 @@ export function withoutOptionalProduct(drafts: ProductBenefitRow[], productId: n
 }
 
 /**
- * Whether the toggle can be changed: the card is in Edit mode on a Draft the caller may write, no
- * section's inline editor is open (its draft would be overwritten) and nothing is being saved.
- * Otherwise the toggle is drawn as a value (read-only mode, §4 of the ticket).
+ * #4606 — a held Optional line the draft turned off, as the offer the grid keeps drawing for it
+ * (off, €0.00) so it can be turned back on before Save. Built from the stored line itself, since
+ * the server lists as offers only the Optional Products the assignment does not hold.
+ */
+export function offerFromLine(line: AssignedPlanSnapshotBenefit, draft: ProductBenefitRow): OptionalPlanOffer {
+  return {
+    product_id: line.product_id,
+    quantity: line.quantity,
+    product_name: line.item_name,
+    product_type: line.item_type,
+    product_billing_frequency: line.item_billing_frequency,
+    product_image_url: line.image_url ?? null,
+    product_image_thumbnail_url: line.image_thumbnail_url ?? null,
+    action: line.action as ProductBenefitRow['action'],
+    value: line.value ?? null,
+    ...(line.frequency != null && { frequency: line.frequency as ProductBenefitRow['frequency'] }),
+    direct_adjustment_action: (draft.direct_adjustment_action as string | null | undefined) ?? null,
+    direct_adjustment_value: draft.direct_adjustment_value != null ? Number(draft.direct_adjustment_value) : null,
+    original_price_incl_tax: line.original_price_incl_tax ?? null,
+    original_line_price_incl_tax: line.original_line_price_incl_tax ?? null,
+  };
+}
+
+/**
+ * Whether the toggle can be changed: the card is in Edit mode on a Draft the caller may write and
+ * nothing is being saved. #4606: the toggle edits the card's draft, so Cancel discards it and Save
+ * sends it with every other section. Otherwise the toggle is drawn as a value.
  */
 export function optionalToggleEnabled(opts: {
-  cardEditing: boolean; canWrite: boolean; planStatus: string; sectionOpen: boolean; saving: boolean;
+  cardEditing: boolean; canWrite: boolean; planStatus: string; saving: boolean;
 }): boolean {
-  return opts.cardEditing && opts.canWrite && opts.planStatus === 'in_cart' && !opts.sectionOpen && !opts.saving;
+  return opts.cardEditing && opts.canWrite && opts.planStatus === 'in_cart' && !opts.saving;
 }

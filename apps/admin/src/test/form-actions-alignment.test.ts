@@ -136,9 +136,11 @@ describe('No entity form declares its own right-aligned pair (#1028)', () => {
   });
 
   it('drops the Assigned Plan section editor\'s right-align override', () => {
-    const configuration = read('components', 'assignedPlan', 'AssignedPlanConfiguration.tsx');
-    expect(configuration).toContain('<div style={inlineActionsRowStyle}>');
-    expect(configuration).not.toContain("justifyContent: 'flex-end'");
+    // #4606: the card's one Save/Cancel pair is the expanded row's, on the shared row.
+    const row = read('components', 'assignedPlan', 'AssignedPlanExpandedRow.tsx');
+    expect(row).toContain('<div style={inlineActionsRowStyle}>');
+    expect(row).not.toContain("justifyContent: 'flex-end'");
+    expect(read('components', 'assignedPlan', 'AssignedPlanConfiguration.tsx')).not.toContain("justifyContent: 'flex-end'");
   });
 });
 

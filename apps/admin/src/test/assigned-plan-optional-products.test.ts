@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import {
-  offerViewRow, optionalToggleEnabled, withOptionalProduct, withoutOptionalProduct,
+  offerFromLine, offerViewRow, optionalToggleEnabled, withOptionalProduct, withoutOptionalProduct,
   type OptionalPlanOffer,
 } from '../components/assignedPlan/optionalProducts';
 import type { ProductBenefitRow } from '../lib/benefitEditing';
+import type { AssignedPlanSnapshotBenefit } from '../components/assignedPlan/types';
 
 // #4158 — Optional Products of an Assigned Plan are toggles, never removed from the card.
 
@@ -40,13 +41,29 @@ describe('Optional Product toggles (#4158)', () => {
     expect(withoutOptionalProduct(drafts, 1)).toHaveLength(4);
   });
 
-  it('is a control only in Edit mode on a Draft with nothing else open', () => {
-    const base = { cardEditing: true, canWrite: true, planStatus: 'in_cart', sectionOpen: false, saving: false };
+  // #4606: turning a held Optional line off is a draft until Save, so its row stays on the card,
+  // off, and turning it back on restores the same line the assignment holds.
+  it('keeps a held line turned off as an offer that turns it back on unchanged', () => {
+    const line = {
+      id: 31, product_id: 9, quantity: 3, item_name: 'Towel', item_type: 'service', item_billing_frequency: 'month',
+      action: 'no_benefit', value: null, frequency: null, mandatory: false,
+      original_price_incl_tax: 4, original_line_price_incl_tax: 12, image_url: null, image_thumbnail_url: null,
+    } as unknown as AssignedPlanSnapshotBenefit;
+    const draft = { product_id: 9, quantity: 3, mandatory: false, direct_adjustment_action: 'percentage_discount', direct_adjustment_value: '15' } as ProductBenefitRow;
+    const back = offerFromLine(line, draft);
+    expect(offerViewRow(back)).toMatchObject({ product_id: 9, final_price_incl_tax: 0, original_price_incl_tax: 4 });
+    expect(withOptionalProduct([], back)[0]).toMatchObject({
+      product_id: 9, quantity: 3, mandatory: false, direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 15,
+    });
+  });
+
+  // #4606: the toggle edits the card's draft, so it is a control throughout Edit mode on a Draft.
+  it('is a control only in Edit mode on a Draft, while nothing is being saved', () => {
+    const base = { cardEditing: true, canWrite: true, planStatus: 'in_cart', saving: false };
     expect(optionalToggleEnabled(base)).toBe(true);
     expect(optionalToggleEnabled({ ...base, cardEditing: false })).toBe(false);
     expect(optionalToggleEnabled({ ...base, canWrite: false })).toBe(false);
     expect(optionalToggleEnabled({ ...base, planStatus: 'active' })).toBe(false);
-    expect(optionalToggleEnabled({ ...base, sectionOpen: true })).toBe(false);
     expect(optionalToggleEnabled({ ...base, saving: true })).toBe(false);
   });
 

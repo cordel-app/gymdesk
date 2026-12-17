@@ -4,8 +4,10 @@
 //
 // §9: the Assigned Membership Plan exposes the same structure as the Membership
 // Plan it came from — BILLING & DURATION plus ONE-OFF / SESSION / PERIOD
-// BENEFITS. §10: each section carries its own Edit / Save / Cancel, only the
-// section being edited is unlocked, and there is no modal.
+// BENEFITS. #4606: the card has one Edit, one Save and one Cancel — Edit opens
+// every editable section here at once, each with its own draft, and the card's
+// Save sends them together (`useEditSessionStep()`). Billing & Duration is the
+// agreement as it was assigned and stays read-only, in Edit mode too.
 //
 // What is shown is the assignment's *snapshot* (§11–§14), never the live
 // catalogue: the prices are the ones frozen when the plan was assigned, which
@@ -23,11 +25,13 @@
 // `ASSIGNED_PLAN_CONFIGURATION_SECTIONS` (assignedPlanProfile.ts), rendered with
 // the same `CardSection` heading and hairline as every other section of the
 // card, so an Assigned Plan reads at one level exactly as a Membership Plan does
-// (§1). The section `Edit` buttons are `SectionEditButton` (#901) and exist only
-// while the card is in Edit mode (#897): `cardEditing` is the card's flag, and
-// leaving the mode closes whichever section editor was open.
+// (§1). `cardEditing` is the card's Edit mode flag (#897); leaving the mode
+// discards every draft.
 
 import React, { useEffect, useState } from 'react';
+import { useEditSessionStep } from '@/components/EditSession';
+import { draftChanged } from '@/lib/editSession';
+import { BENEFIT_SECTION_SAVE_ORDER, FEE_BENEFIT_SAVE_ORDER } from './editSessionOrder';
 import { useTranslations } from 'next-intl';
 import { BILLING_FREQUENCY_NAMESPACE, cadenceFrequencyLabel, planBillingFrequencyOf } from '@/lib/billingFrequency';
 import { prepaidBreakdownLabel, type PrepaidBreakdownGroup } from '@/lib/prepaidBreakdown';
@@ -42,21 +46,17 @@ import {
   useAppliedPromotionToggle,
 } from './AssignedPlanPromotions';
 import { thumbnailSrc } from './promotionPlacement';
-import { SectionEditButton } from '@/components/SectionEditButton';
 import { memberAllocations, splitLineAmount } from '@/lib/planUnitAssignees';
 import { planAccessLabel, type PlanAccessEntry } from '@/lib/planAccess';
 import {
   feeRowAdjustment, feeRowFinalPrice, membershipFeeRowSlots, type FeeBeneficiary,
 } from '@/lib/membershipFeeRows';
 import { membershipFeeScopeLabelKey } from '@/lib/membershipFeeScope';
-import { primaryBtnSmall } from '@/components/ui';
 import {
   formControlStyle,
   formFieldLabelStyle,
   formHelpTextStyle,
-  inlineActionsRowStyle,
   mutedTextColor,
-  secondaryBtnSmall,
 } from '@/components/formChrome';
 import {
   BenefitFrequencyColumn,
@@ -71,7 +71,7 @@ import {
   rowAdjustment,
   withEntryAdjustment,
 } from './inlineLineEdit';
-import { saveBenefitSection } from '@/lib/benefitEditing';
+import { invalidBenefitValueRow, toBenefitItems } from '@/lib/benefitEditing';
 import {
   DIRECT_ADJUSTMENT_CHOICES, NO_ADJUSTMENT, adjustmentOptionKey, adjustmentTakesValue, adjustmentValueIsAmount,
   feeAdjustmentDraft, feeBenefitRequest, withAdjustmentAction,
@@ -79,10 +79,9 @@ import {
 } from '@/lib/directAdjustment';
 import { useGym } from '@/context/GymContext';
 import { gymRoles } from '@/config/permissions';
-import { billingDurationPayload, durationFormError } from '@/lib/durationEditing';
-import { configurationEndpoints, withoutCadence } from './configurationEndpoints';
+import { configurationEndpoints } from './configurationEndpoints';
 import {
-  offerAsLine, offerViewRow, optionalToggleEnabled, withOptionalProduct, withoutOptionalProduct,
+  offerAsLine, offerFromLine, offerViewRow, optionalToggleEnabled, withOptionalProduct,
   type OptionalPlanOffer,
 } from './optionalProducts';
 import { YesNoToggle, YesNoToggleValue } from '@/components/YesNoToggle';
@@ -104,7 +103,6 @@ const EDITABLE_STATUSES = ['in_cart', 'active', 'paused'];
 // the same four fields, in the same order, as the Plan's own section. #892:
 // each is a count of this assignment's own Billing Frequency periods.
 const DURATION_FIELDS = ['free_periods', 'paid_periods', 'pay_beforehand_periods', 'bonus_periods'] as const;
-const BILLING_UNITS = ['day', 'week', 'month', 'year'] as const;
 
 type BenefitSection = 'oneoff' | 'session' | 'periodical';
 
@@ -139,13 +137,14 @@ const BENEFIT_SECTIONS: {
   { section: 'periodical', endpoint: 'periodical-benefits', titleKey: 'benefits_period', emptyKey: 'no_period_benefits', snapshotKey: 'periodical_benefits', showFrequency: true, viewFrequencyColumn: 'item' },
 ];
 
-interface DurationForm {
-  free_periods: string;
-  paid_periods: string;
-  pay_beforehand_periods: string;
-  bonus_periods: string;
-  recurring_billing_interval: string;
-  recurring_billing_unit: string;
+/**
+ * #4606 — a Product section's draft: its rows as the grid draws them, each paired with the row
+ * its replace-all `PUT` sends (`inlineLineEdit.ts`), and the held Optional lines the draft turned
+ * off, which keep a row (off) so they can be turned back on before Save.
+ */
+interface SectionDraft {
+  entries: LineEntry<AssignedPlanSnapshotBenefit>[];
+  extraOffers: OptionalPlanOffer[];
 }
 
 interface Props {
@@ -185,9 +184,11 @@ interface Props {
   feePrepaidBreakdown?: PrepaidBreakdownGroup[] | null;
   /**
    * Whether the card is in Edit mode (#797/#897). Outside it every section is
-   * read-only and carries no `Edit` button at all — absent, not disabled.
+   * read-only. #4606: in it every editable section is open at once.
    */
   cardEditing: boolean;
+  /** #4606: the card's one Save is running, so no draft changes under it. */
+  saving?: boolean;
   canWrite: boolean;
   readOnlyTitle?: string;
   /**
@@ -205,8 +206,6 @@ interface Props {
 function fmtMoney(v: number | string | null) {
   return v != null ? `€${Number(v).toFixed(2)}` : '—';
 }
-
-const numField = (v: number | null) => (v != null ? String(v) : '');
 
 /** #4435 — `POST …/fee-benefit/preview`'s answer, the fee rows' figures as `GET /user-memberships/:id` reports them. */
 interface FeeBenefitPreview {
@@ -334,7 +333,7 @@ function toAllocationRows(
 }
 
 export function AssignedPlanConfiguration({
-  assignedPlanId, planStatus, snapshot, promotions = [], feeInclTax = null, feeTaxPercent = null, currentFee = null, planAccess = [], feeScope = null, beneficiaries = [], currentFeeByMember = null, engineFeePromotions = null, feePrepaidBreakdown = null, cardEditing, canWrite, readOnlyTitle,
+  assignedPlanId, planStatus, snapshot, promotions = [], feeInclTax = null, feeTaxPercent = null, currentFee = null, planAccess = [], feeScope = null, beneficiaries = [], currentFeeByMember = null, engineFeePromotions = null, feePrepaidBreakdown = null, cardEditing, saving = false, canWrite, readOnlyTitle,
   promotionsSelectable = false, membershipPlanId = null, ownerMemberId = null, onChanged, cartPlan = null,
 }: Props) {
   const endpoints = configurationEndpoints(cartPlan
@@ -481,15 +480,11 @@ export function AssignedPlanConfiguration({
   const [productDetail, setProductDetail] = useState<AssignedPlanSnapshotBenefit | null>(null);
   const [promotionDetail, setPromotionDetail] = useState<AppliedPromotion | null>(null);
 
-  const [editing, setEditing] = useState<'billing' | 'fee_benefit' | BenefitSection | null>(null);
-  const [durationForm, setDurationForm] = useState<DurationForm | null>(null);
   // #2835: the fee's Direct Adjustment as chosen in its own cells. #2945: one per fee row, so a
   // per-member plan's rows are edited independently.
   const [feeAdjustments, setFeeAdjustments] = useState<AdjustmentDraft[]>([]);
-  // #2835: the open section's rows, each the drawn row beside the row its
-  // replace-all `PUT` sends (`inlineLineEdit.ts`).
-  const [lineEntries, setLineEntries] = useState<LineEntry<AssignedPlanSnapshotBenefit>[]>([]);
-  const [saving, setSaving] = useState(false);
+  // #4606: every Product section's draft, present while the card is in Edit mode.
+  const [sectionDrafts, setSectionDrafts] = useState<Partial<Record<BenefitSection, SectionDraft>>>({});
 
   const editable = cardEditing && canWrite && EDITABLE_STATUSES.includes(planStatus);
   // #4338 stage 2 — only a Gym Manager changes a Direct Adjustment; every other profile reads it,
@@ -497,52 +492,8 @@ export function AssignedPlanConfiguration({
   const { activeGym, isSuperadmin } = useGym();
   const isGymManager = isSuperadmin || (activeGym != null && gymRoles(activeGym).includes('admin'));
   const editTitle = canWrite ? undefined : readOnlyTitle;
-
-  // Leaving the card's Edit mode closes every section editor with it (#897), and
-  // discards whatever was being typed — the same thing the card's own Cancel
-  // does on the Membership Plan and Promotion cards.
-  useEffect(() => {
-    // #2375: entering Edit mode opens nothing by itself (it used to open
-    // Billing & Duration on a Draft, #1814), so every section shows an enabled
-    // `Edit` and staff choose which one to open.
-    if (!cardEditing) cancelEdit();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cardEditing]);
-
-  // #4435 — recalculate the fee rows' Final Price as the adjustment is typed: the same body Save
-  // would send (`feeBenefitRequest()`), priced by the server's resolver, debounced, the latest
-  // answer winning. Nothing is written; Cancel clears it and the stored price shows again.
-  const feePreviewKey = editing === 'fee_benefit' ? JSON.stringify(feeAdjustments) : null;
-  useEffect(() => {
-    if (feePreviewKey == null || endpoints.feeBenefitPreview == null) return;
-    const payload = feeBenefitRequest(feeSlots, initialFeeAdjustments, feeAdjustments, sharedFeeAdjustment);
-    if (payload === 'invalid' || payload === 'unchanged') { setFeePreview(null); return; }
-    let stale = false;
-    const timer = setTimeout(() => {
-      apiFetch<FeeBenefitPreview>(endpoints.feeBenefitPreview!, { method: 'POST', body: JSON.stringify(payload) })
-        .then((res) => { if (!stale) setFeePreview(res); })
-        .catch(() => { if (!stale) setFeePreview(null); });
-    }, FEE_PREVIEW_DEBOUNCE_MS);
-    return () => { stale = true; clearTimeout(timer); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [feePreviewKey, endpoints.feeBenefitPreview]);
-
-  function openDurationEdit() {
-    setDurationForm({
-      free_periods: numField(snapshot.free_periods),
-      paid_periods: numField(snapshot.paid_periods),
-      pay_beforehand_periods: numField(snapshot.pay_beforehand_periods),
-      bonus_periods: numField(snapshot.bonus_periods),
-      recurring_billing_interval: numField(snapshot.recurring_billing_interval),
-      recurring_billing_unit: snapshot.recurring_billing_unit ?? '',
-    });
-    setEditing('billing');
-  }
-
-  function openFeeBenefitEdit() {
-    setFeeAdjustments(initialFeeAdjustments);
-    setEditing('fee_benefit');
-  }
+  // #4338 stage 2: the Direct Adjustments are a Gym Manager's to change.
+  const adjustmentsEditable = editable && isGymManager;
 
   /**
    * The rows a section's replace-all `PUT` sends for its stored lines: one per member of an
@@ -558,135 +509,139 @@ export function AssignedPlanConfiguration({
     });
   }
 
-  /**
-   * #4158 — turning an Optional Product on or off is one write of its section: the stored lines
-   * with the Plan's line added, or with every line of that Product removed. The prices that follow
-   * are the server's, re-read through `onChanged()`.
-   */
-  async function toggleOptionalProduct(
-    section: BenefitSection, endpoint: string, rows: AssignedPlanSnapshotBenefit[],
-    productId: number, include: boolean, offer: OptionalPlanOffer | null,
-  ) {
-    const current = sectionDraftRows(rows);
-    const next = include
-      ? (offer ? withOptionalProduct(current, offer) : current)
-      : withoutOptionalProduct(current, productId);
-    setSaving(true);
-    try {
-      await saveBenefitSection({
-        save: async (items) => {
-          await apiFetch(endpoints.benefits(section, endpoint), { method: 'PUT', body: JSON.stringify({ items }) });
-        },
-      }, next);
-      onChanged();
-    } catch (err: any) {
-      toast(err.message ?? t('error_generic'));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  function openBenefitEdit(section: BenefitSection, rows: AssignedPlanSnapshotBenefit[]) {
-    // #2835: the section keeps its grid; each drawn row is paired with the row
-    // its `PUT` sends. #2657 stage 3: an Individual Product is edited one
-    // member's line at a time — a line the server still holds unsplit opens as
-    // its members' rows (the units each holds), exactly the rows the grid
-    // already draws, and saving them is what stores one line per member.
+  // #2835: a section keeps its grid in Edit mode; each drawn row is paired with the row its `PUT`
+  // sends. #2657 stage 3: an Individual Product is edited one member's line at a time — a line the
+  // server still holds unsplit opens as its members' rows, exactly the rows the grid already draws,
+  // and saving them is what stores one line per member.
+  function seedSection(rows: AssignedPlanSnapshotBenefit[]): SectionDraft {
     const views = rows.flatMap((b) => toAllocationRows(b, promotionNamesByProduct, promotionBenefitsByProduct, t('fee_member_family')));
-    setLineEntries(pairLineEntries(views, sectionDraftRows(rows)));
-    setEditing(section);
+    return { entries: pairLineEntries(views, sectionDraftRows(rows)), extraOffers: [] };
   }
 
-  function cancelEdit() {
-    setEditing(null);
-    setDurationForm(null);
-    setFeeAdjustments([]);
-    setFeePreview(null);
-    setLineEntries([]);
+  function sectionRows(section: BenefitSection): AssignedPlanSnapshotBenefit[] {
+    const def = BENEFIT_SECTIONS.find((d) => d.section === section)!;
+    return snapshot[def.snapshotKey] ?? [];
   }
 
-  async function saveDuration() {
-    if (!durationForm) return;
-    // #2093 stage 3: validate every field before the first request (#2092), so
-    // nothing is half saved. A failure keeps the editor open with the input.
-    const problem = durationFormError(durationForm);
-    if (problem) {
-      toast(t(problem));
-      return;
-    }
-    setSaving(true);
-    try {
-      const payload = billingDurationPayload(durationForm);
-      await apiFetch(endpoints.billingDuration, {
-        method: 'PUT',
-        body: JSON.stringify(endpoints.cadenceEditable ? payload : withoutCadence(payload)),
-      });
-      cancelEdit();
-      onChanged();
-    } catch (err: any) {
-      toast(err.message ?? t('error_generic'));
-    } finally {
-      setSaving(false);
-    }
+  function sectionDirty(section: BenefitSection, draft: SectionDraft | undefined): boolean {
+    return draft != null && draftChanged(sectionDraftRows(sectionRows(section)), draft.entries.map((e) => e.draft));
   }
 
-  async function saveFeeBenefit() {
-    // #2835 / #4338 stage 2: the fee's Direct Adjustment is its Personal Membership Fee Benefit
-    // (#772). Replace-all: none is `no_benefit`, which the server stores with no value.
-    // #2945: a per-member plan's rows each carry their own adjustment; only the rows staff changed
-    // are sent, so an untouched one keeps what it stores.
-    const payload = feeBenefitRequest(feeSlots, initialFeeAdjustments, feeAdjustments, sharedFeeAdjustment);
-    if (payload === 'invalid') {
-      toast(t('direct_adjustment_invalid'));
+  // #4606: entering Edit mode seeds every section's draft at once; leaving it (the card's Cancel
+  // or Done Editing) discards them. A re-read of the card while editing (a Promotion applied in
+  // place) re-seeds only the sections the draft has not changed, so nothing chosen is lost.
+  useEffect(() => {
+    if (!editable) {
+      setSectionDrafts({});
+      setFeeAdjustments([]);
+      setFeePreview(null);
       return;
     }
-    if (payload === 'unchanged') {
-      cancelEdit();
-      return;
-    }
-    setSaving(true);
-    try {
-      await apiFetch(endpoints.feeBenefit, {
-        method: 'PUT',
-        body: JSON.stringify(payload),
-      });
-      cancelEdit();
-      onChanged();
-    } catch (err: any) {
-      toast(err.message ?? t('error_generic'));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function saveBenefits(endpoint: string, section: BenefitSection) {
-    if (!entriesAdjustmentsValid(lineEntries)) {
-      toast(t('direct_adjustment_invalid'));
-      return;
-    }
-    setSaving(true);
-    try {
-      // #2093 stage 2: the Plans card's engine — every line is validated before
-      // anything is sent, and a failure keeps the editor open with the input.
-      const result = await saveBenefitSection({
-        save: async (items) => {
-          await apiFetch(endpoints.benefits(section, endpoint), {
-            method: 'PUT',
-            body: JSON.stringify({ items }),
-          });
-        },
-      }, lineEntries.map((e) => e.draft));
-      if (!result.ok) {
-        toast(t('benefit_value_required', { item: result.row.product_name }));
-        return;
+    setSectionDrafts((prev) => {
+      const next: Partial<Record<BenefitSection, SectionDraft>> = {};
+      for (const { section, snapshotKey } of BENEFIT_SECTIONS) {
+        const current = prev[section];
+        next[section] = current && sectionDirty(section, current) ? current : seedSection(snapshot[snapshotKey] ?? []);
       }
-      cancelEdit();
-      onChanged();
-    } catch (err: any) {
-      toast(err.message ?? t('error_generic'));
-    } finally {
-      setSaving(false);
-    }
+      return next;
+    });
+    setFeeAdjustments((prev) => (prev.length === initialFeeAdjustments.length && draftChanged(initialFeeAdjustments, prev)
+      ? prev : initialFeeAdjustments));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editable, snapshot]);
+
+  // #4435 — recalculate the fee rows' Final Price as the adjustment is typed: the same body Save
+  // would send (`feeBenefitRequest()`), priced by the server's resolver, debounced, the latest
+  // answer winning. Nothing is written; Cancel clears it and the stored price shows again.
+  const feePreviewKey = adjustmentsEditable && feeAdjustments.length > 0 ? JSON.stringify(feeAdjustments) : null;
+  useEffect(() => {
+    if (feePreviewKey == null || endpoints.feeBenefitPreview == null) return;
+    const payload = feeBenefitRequest(feeSlots, initialFeeAdjustments, feeAdjustments, sharedFeeAdjustment);
+    if (payload === 'invalid' || payload === 'unchanged') { setFeePreview(null); return; }
+    let stale = false;
+    const timer = setTimeout(() => {
+      apiFetch<FeeBenefitPreview>(endpoints.feeBenefitPreview!, { method: 'POST', body: JSON.stringify(payload) })
+        .then((res) => { if (!stale) setFeePreview(res); })
+        .catch(() => { if (!stale) setFeePreview(null); });
+    }, FEE_PREVIEW_DEBOUNCE_MS);
+    return () => { stale = true; clearTimeout(timer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [feePreviewKey, endpoints.feeBenefitPreview]);
+
+  // #4606: the card's one Save sends these, in `editSessionOrder.ts`'s order. The fee's Direct
+  // Adjustment is its Personal Membership Fee Benefit (#772, #2835, #4338 stage 2): replace-all,
+  // only the rows staff changed (#2945).
+  const feeRequest = () => feeBenefitRequest(feeSlots, initialFeeAdjustments, feeAdjustments, sharedFeeAdjustment);
+  useEditSessionStep('fee_benefit', FEE_BENEFIT_SAVE_ORDER, adjustmentsEditable, {
+    dirty: feeAdjustments.length > 0 && feeRequest() !== 'unchanged',
+    validate: () => (feeRequest() === 'invalid' ? t('direct_adjustment_invalid') : null),
+    save: async () => {
+      const payload = feeRequest();
+      if (payload === 'invalid' || payload === 'unchanged') return;
+      await apiFetch(endpoints.feeBenefit, { method: 'PUT', body: JSON.stringify(payload) });
+    },
+  });
+
+  function sectionStep(section: BenefitSection) {
+    const def = BENEFIT_SECTIONS.find((d) => d.section === section)!;
+    const draft = sectionDrafts[section];
+    const rows = draft ? draft.entries.map((e) => e.draft) : [];
+    return {
+      dirty: sectionDirty(section, draft),
+      validate: () => {
+        if (!draft) return null;
+        if (!entriesAdjustmentsValid(draft.entries)) return t('direct_adjustment_invalid');
+        // #2093: every line is validated before anything is sent.
+        const row = invalidBenefitValueRow(rows);
+        return row ? t('benefit_value_required', { item: row.product_name }) : null;
+      },
+      save: async () => {
+        await apiFetch(endpoints.benefits(section, def.endpoint), { method: 'PUT', body: JSON.stringify({ items: toBenefitItems(rows) }) });
+      },
+    };
+  }
+  useEditSessionStep('oneoff', BENEFIT_SECTION_SAVE_ORDER.oneoff, editable, sectionStep('oneoff'));
+  useEditSessionStep('session', BENEFIT_SECTION_SAVE_ORDER.session, editable, sectionStep('session'));
+  useEditSessionStep('periodical', BENEFIT_SECTION_SAVE_ORDER.periodical, editable, sectionStep('periodical'));
+
+  function updateSection(section: BenefitSection, fn: (draft: SectionDraft) => SectionDraft) {
+    setSectionDrafts((prev) => {
+      const draft = prev[section];
+      return draft ? { ...prev, [section]: fn(draft) } : prev;
+    });
+  }
+
+  /**
+   * #4158 / #4606 — turning an Optional Product on adds the Plan's line to the section's draft;
+   * turning it off removes every line of it. Nothing is written until the card's Save, and the
+   * prices that follow are the server's, re-read after it: until then a line just turned on shows
+   * no Final Price.
+   */
+  function includeOptional(section: BenefitSection, offer: OptionalPlanOffer) {
+    updateSection(section, (draft) => {
+      const [row] = withOptionalProduct([], offer);
+      const view = { ...offerViewRow(offer), final_price_incl_tax: null, final_line_price_incl_tax: null } as ProductBenefitRow;
+      return {
+        entries: [...draft.entries, { line: offerAsLine(offer), view, draft: row }],
+        extraOffers: draft.extraOffers.filter((o) => o.product_id !== offer.product_id),
+      };
+    });
+  }
+
+  function excludeOptional(section: BenefitSection, productId: number) {
+    updateSection(section, (draft) => {
+      const removed = draft.entries.filter((e) => e.draft.product_id === productId && canRemoveLine(e.draft));
+      if (removed.length === 0) return draft;
+      const listed = (snapshot.optional_offers?.[section] ?? []).some((o) => o.product_id === productId)
+        || draft.extraOffers.some((o) => o.product_id === productId);
+      // A line the stored assignment holds has no offer from the server; one just turned on (its
+      // line carries the offer's negative id) came from an offer that is still listed.
+      const held = removed.find((e) => e.line.id > 0);
+      return {
+        entries: draft.entries.filter((e) => !removed.includes(e)),
+        extraOffers: listed || !held ? draft.extraOffers : [...draft.extraOffers, offerFromLine(held.line, held.draft)],
+      };
+    });
   }
 
   /**
@@ -702,21 +657,6 @@ export function AssignedPlanConfiguration({
     const monthly = snapshot.recurring_billing_unit == null
       || (Number(snapshot.recurring_billing_interval) === 1 && snapshot.recurring_billing_unit === 'month');
     return monthly ? t('months_value', { n: value }) : t('periods_value_plain', { n: value });
-  }
-
-  // #897: outside Edit mode this answers `null`, so the button is absent rather
-  // than disabled. Inside it, the one shared subsection action (#901) — never a
-  // text link or a colour of this page's own.
-  function editButton(onClick: () => void) {
-    if (!editable) return null;
-    return (
-      <SectionEditButton
-        label={t('action_edit')}
-        onClick={onClick}
-        disabled={editing !== null}
-        title={editTitle}
-      />
-    );
   }
 
   // #4338 stage 2 — the two inline controls a line offers a Gym Manager: its Direct Adjustment
@@ -769,86 +709,22 @@ export function AssignedPlanConfiguration({
     row: ProductBenefitRow, idx: number,
     control: (adj: AdjustmentDraft, onChange: (a: AdjustmentDraft) => void, product: string) => React.ReactNode,
   ): React.ReactNode | undefined {
-    if (editing !== 'fee_benefit' || !isGymManager) return undefined;
+    if (!adjustmentsEditable) return undefined;
     if (row.product_type !== 'membership_fee') return '—';
     if (idx >= feeAdjustments.length) return undefined;
     return control(feeAdjustments[idx], (a) => setFeeAdjustments((cur) => cur.map((x, i) => (i === idx ? a : x))),
       row.member_name ? `${row.product_name} — ${row.member_name}` : row.product_name);
   }
 
-  // #2677 — the open section's Save/Cancel closes that section: it is rendered
-  // inside the section's own editor, after its fields and hint, so it sits
-  // before the next section begins (reversing #2391's single pair at the foot
-  // of the block). One section is editable at a time, so there is one pair.
-  function sectionActions(onSave: () => unknown) {
-    return (
-      <div style={{ marginTop: 14 }}>
-        <SaveCancel saving={saving} onSave={() => { void onSave(); }} onCancel={cancelEdit} t={t} />
-      </div>
-    );
-  }
-
   return (
     <>
       {/* §7/§9 — Billing & Duration, the Promotion's Free Period / Paid
           Duration / Bonus Duration, plus the cadence and the regular
-          Membership Fee this assignment was agreed at. */}
+          Membership Fee this assignment was agreed at. #4606: read-only,
+          in Edit mode too — it is the agreement as it was assigned. */}
       <CardSection
         label={t('section_billing_duration')}
-        action={editing === 'billing' ? null : editButton(openDurationEdit)}
       >
-      {editing === 'billing' && durationForm ? (
-        <div style={{ margin: '6px 0 14px' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8, marginBottom: 8 }}>
-            {DURATION_FIELDS.map((field) => (
-              <div key={field}>
-                <label style={labelSt}>{t(`label_${field}` as any)}</label>
-                <input
-                  type="number" min="0" placeholder="0"
-                  value={durationForm[field]}
-                  onChange={(e) => setDurationForm({ ...durationForm, [field]: e.target.value })}
-                  style={inputSt}
-                />
-              </div>
-            ))}
-            {/* #2966 stage 10: an added cart plan bills on the owner's schedule for its cadence, so
-                its Billing frequency is not offered (configurationEndpoints()). */}
-            {endpoints.cadenceEditable && (<>
-            <div>
-              <label style={labelSt}>{t('label_billing_interval')}</label>
-              <input
-                type="number" min="1"
-                value={durationForm.recurring_billing_interval}
-                onChange={(e) => setDurationForm({ ...durationForm, recurring_billing_interval: e.target.value })}
-                style={inputSt}
-              />
-            </div>
-            <div>
-              <label style={labelSt}>{t('label_billing_unit')}</label>
-              <select
-                value={durationForm.recurring_billing_unit}
-                onChange={(e) => setDurationForm({ ...durationForm, recurring_billing_unit: e.target.value })}
-                style={inputSt}
-              >
-                <option value="">{t('not_configured')}</option>
-                {BILLING_UNITS.map((u) => <option key={u} value={u}>{t(`unit_${u}` as any)}</option>)}
-              </select>
-            </div>
-            </>)}
-            <div>
-              <label style={labelSt}>{t('label_membership_fee')}</label>
-              <div style={{ ...inputSt, background: 'transparent', border: '1px solid transparent' }}>
-                {fmtMoney(snapshot.membership_fee_price)}
-              </div>
-            </div>
-          </div>
-          {/* #892 — the four numbers above are billing periods, and the
-              cadence beside them is what one period is. */}
-          <p style={hintSt}>{t('duration_periods_hint')}</p>
-          <p style={hintSt}>{t('snapshot_edit_hint')}</p>
-          {sectionActions(saveDuration)}
-        </div>
-      ) : (
         <div style={{ marginBottom: 10 }}>
           {/* #1243 — the Membership Plan card's own compact summary, so the
               frozen agreement reads horizontally instead of one row per value. */}
@@ -894,7 +770,6 @@ export function AssignedPlanConfiguration({
             }}
           />
         </div>
-      )}
       </CardSection>
 
       {/* #772 — the Personal Membership Fee Benefit. Its own section, right
@@ -903,7 +778,6 @@ export function AssignedPlanConfiguration({
           this member, not captured from the catalogue). */}
       <CardSection
         label={t('section_membership_fee_benefit')}
-        action={editing === 'fee_benefit' ? null : editButton(openFeeBenefitEdit)}
       >
       {/* #2835: the same grid in both modes; Edit turns the fee's Direct
           Discount (%) cell into an input and nothing else. */}
@@ -930,44 +804,38 @@ export function AssignedPlanConfiguration({
           // fee grid keeps that column too, empty, or its columns sit at other positions (#916).
           renderIncluded={() => null}
         />
-      {editing === 'fee_benefit' && (
-        <>
-          <p style={hintSt}>{t('personal_fee_benefit_hint')}</p>
-          {sectionActions(saveFeeBenefit)}
-        </>
-      )}
+      {adjustmentsEditable && <p style={hintSt}>{t('personal_fee_benefit_hint')}</p>}
       </CardSection>
 
       {/* §3–§5/§9 — the three Product-keyed sections, in the order the
           Plans page lists them so both surfaces read the same way. */}
       {BENEFIT_SECTIONS.map(({
-        section, endpoint, titleKey, emptyKey, snapshotKey, showFrequency, viewFrequencyColumn,
+        section, titleKey, emptyKey, snapshotKey, showFrequency, viewFrequencyColumn,
       }) => {
         const rows = snapshot[snapshotKey] ?? [];
-        const sectionEditing = editing === section;
+        const draft = editable ? sectionDrafts[section] : undefined;
         // #2657 stage 2 — one row per member for an Individual Product, one for a Shared one.
-        // #2835: while the section is edited, the draft's rows (a removed line gone,
-        // a typed discount on its cell); otherwise the snapshot's.
-        const heldRows = sectionEditing
-          ? lineEntries.map((e) => ({ line: e.line, row: e.view, offer: null as OptionalPlanOffer | null }))
+        // #2835 / #4606: in Edit mode, the draft's rows (an Optional line turned off gone, a
+        // typed adjustment on its cell); otherwise the snapshot's.
+        const heldRows = draft
+          ? draft.entries.map((e) => ({ line: e.line, row: e.view, offer: null as OptionalPlanOffer | null }))
           : rows.flatMap((r) => toAllocationRows(r, promotionNamesByProduct, promotionBenefitsByProduct, t('fee_member_family'))
             .map((v) => ({ ...v, offer: null as OptionalPlanOffer | null })));
         // #4158: the Plan's Optional Products this Draft does not hold stay on the card, off, at
         // €0.00, so staff can always turn one back on.
-        const offers = (snapshot.optional_offers?.[section] ?? [])
+        const offers = [...(snapshot.optional_offers?.[section] ?? []), ...(draft?.extraOffers ?? [])]
           .filter((o) => !heldRows.some((h) => h.row.product_id === o.product_id));
         const viewRows = [
           ...heldRows,
           ...offers.map((o) => ({ line: offerAsLine(o), row: offerViewRow(o), offer: o as OptionalPlanOffer | null })),
         ];
         const toggleEnabled = optionalToggleEnabled({
-          cardEditing: editable, canWrite, planStatus, sectionOpen: editing !== null, saving,
+          cardEditing: editable, canWrite, planStatus, saving,
         });
         return (
           <CardSection
             key={section}
             label={t(titleKey as any)}
-            action={editing === section ? null : editButton(() => openBenefitEdit(section, rows))}
           >
             {/* #2835: one grid in both modes. Edit keeps every row, column and
                 price where it was; only the Direct Discount (%) cell becomes an
@@ -984,11 +852,11 @@ export function AssignedPlanConfiguration({
                 showMember
                 showLineMandatory
                 showDirectDiscount
-                renderDirectAdjustment={(row, idx) => (sectionEditing && isGymManager && idx < lineEntries.length
-                  ? adjustmentSelect(rowAdjustment(row), (a) => setLineEntries((prev) => withEntryAdjustment(prev, idx, a)), row.product_name)
+                renderDirectAdjustment={(row, idx) => (draft && adjustmentsEditable && idx < draft.entries.length
+                  ? adjustmentSelect(rowAdjustment(row), (a) => updateSection(section, (d) => ({ ...d, entries: withEntryAdjustment(d.entries, idx, a) })), row.product_name)
                   : undefined)}
-                renderAdjustmentValue={(row, idx) => (sectionEditing && isGymManager && idx < lineEntries.length
-                  ? adjustmentValueInput(rowAdjustment(row), (a) => setLineEntries((prev) => withEntryAdjustment(prev, idx, a)), row.product_name)
+                renderAdjustmentValue={(row, idx) => (draft && adjustmentsEditable && idx < draft.entries.length
+                  ? adjustmentValueInput(rowAdjustment(row), (a) => updateSection(section, (d) => ({ ...d, entries: withEntryAdjustment(d.entries, idx, a) })), row.product_name)
                   : undefined)}
                 renderRowAction={() => null}
                 renderIncluded={(row, idx) => {
@@ -1002,7 +870,10 @@ export function AssignedPlanConfiguration({
                     ? (
                       <YesNoToggle
                         checked={included}
-                        onChange={(next) => { void toggleOptionalProduct(section, endpoint, rows, row.product_id, next, offer); }}
+                        onChange={(next) => {
+                          if (next && offer) includeOptional(section, offer);
+                          else if (!next) excludeOptional(section, row.product_id);
+                        }}
                         yesLabel={t('optional_product_on')}
                         noLabel={t('optional_product_off')}
                         ariaLabel={label}
@@ -1028,11 +899,10 @@ export function AssignedPlanConfiguration({
                   );
                 }}
               />
-            {sectionEditing && (
+            {draft && (
               <>
-                <p style={hintSt}>{t('assigned_line_edit_hint')}</p>
+                {adjustmentsEditable && <p style={hintSt}>{t('assigned_line_edit_hint')}</p>}
                 <p style={hintSt}>{t('snapshot_edit_hint')}</p>
-                {sectionActions(() => saveBenefits(endpoint, section))}
               </>
             )}
           </CardSection>
@@ -1071,32 +941,6 @@ export function AssignedPlanConfiguration({
       <ProductDetailModal product={productDetail} onClose={() => setProductDetail(null)} />
       <PromotionDetailModal promotion={promotionDetail} onClose={() => setPromotionDetail(null)} />
     </>
-  );
-}
-
-/**
- * A section editor's Cancel/Save pair. #929/#954: the geometry and the neutral
- * colours are `secondaryBtnSmall`, and the primary action takes the Theme's own
- * Primary Button colours through `primaryBtnSmall()` — never a `#111` of this
- * page's own, which no Theme could reach.
- *
- * #1028: and the row is the shared one as it stands, with no `justifyContent` of
- * its own — a form's action group is left-aligned everywhere, so the override
- * that pushed this pair to the right of the card is gone.
- */
-function SaveCancel({ saving, onSave, onCancel, t }: {
-  saving: boolean;
-  onSave: () => void;
-  onCancel: () => void;
-  t: ReturnType<typeof useTranslations>;
-}) {
-  return (
-    <div style={inlineActionsRowStyle}>
-      <button onClick={onCancel} disabled={saving} style={secondaryBtnSmall}>{t('cancel')}</button>
-      <button onClick={onSave} disabled={saving} style={primaryBtnSmall()}>
-        {saving ? t('saving') : t('save_changes')}
-      </button>
-    </div>
   );
 }
 

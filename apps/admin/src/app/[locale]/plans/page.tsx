@@ -22,7 +22,6 @@ import { SortableHeaderLabel, headerAriaSort, sortableHeaderBandStyle } from '@/
 import { appendListSortParams, nextSort, type ListSort } from '@/lib/listSort';
 import { ContextMenu, ContextMenuItem } from '@/components/ContextMenu';
 import { btnSmall, cardSurfaceStyle, primaryBtnSmall, primaryBtnStyle, readOnlyStyle } from '@/components/ui';
-import { SectionEditButton } from '@/components/SectionEditButton';
 import { CardSectionHeader, cardSectionTitleStyle } from '@/components/CardSectionHeader';
 import {
   LIST_GRID_ROW_CLASS, LIST_MIN_WIDTH_CLASS, type ListGridColumn,
@@ -55,8 +54,10 @@ import {
   ProductBenefitRow,
   BenefitFrequencyColumn,
   ProductOption,
-  saveBenefitSection,
 } from '@/components/ProductBenefits';
+import { invalidBenefitValueRow, toBenefitItems } from '@/lib/benefitEditing';
+import { draftChanged, errorMessage, partiallySaved, runEditSession, type EditSessionStep } from '@/lib/editSession';
+import { SaveFailedDialog } from '@/components/EditSession';
 import {
   DEFAULT_PLAN_SORT,
   PLAN_SORT_KEYS,
@@ -272,6 +273,57 @@ function savedBenefits(plan: Plan, section: BenefitSection): ProductBenefitRow[]
   return plan.periodical_benefits ?? [];
 }
 
+type PricingForm = { price: string; tax_rate_id: string; membership_fee_scope: string };
+const EMPTY_PRICING_FORM: PricingForm = { price: '', tax_rate_id: '', membership_fee_scope: 'per_family' };
+type CenterAccessMode = 'specific_centers' | 'all_centers' | 'member_default_center' | 'online';
+const EMPTY_BENEFIT_DRAFTS: Record<BenefitSection, ProductBenefitRow[]> = { oneoff: [], session: [], periodical: [] };
+
+/**
+ * #4606 — every draft the plan's one edit session holds, as `⋮ → Edit` seeded it. Save compares
+ * each against this to decide which sections to send.
+ */
+interface PlanEditDrafts {
+  general: PlanGeneralFormValues;
+  pricing: PricingForm;
+  duration: DurationForm;
+  benefits: Record<BenefitSection, ProductBenefitRow[]>;
+  centers: { mode: CenterAccessMode; ids: number[] };
+}
+
+function durationFormOf(plan: Plan): DurationForm {
+  const bp = plan.billing_policy;
+  return {
+    free_periods: plan.free_periods != null ? String(plan.free_periods) : '',
+    paid_periods: plan.paid_periods != null ? String(plan.paid_periods) : '',
+    pay_beforehand_periods: plan.pay_beforehand_periods != null ? String(plan.pay_beforehand_periods) : '',
+    bonus_periods: plan.bonus_periods != null ? String(plan.bonus_periods) : '',
+    // #820: the stored pair maps onto one of the two options, or onto none —
+    // a Plan configured before the rule. It is not coerced silently: the
+    // dropdown falls back to the default and the notice below it names the
+    // cadence the Plan is on today.
+    billing_frequency: (bp && planBillingFrequencyOf(bp.recurring_billing_interval, bp.recurring_billing_unit))
+      || DEFAULT_PLAN_BILLING_FREQUENCY,
+    legacy_cadence: bp && !planBillingFrequencyOf(bp.recurring_billing_interval, bp.recurring_billing_unit)
+      ? legacyBillingFrequencyText(bp.recurring_billing_interval, bp.recurring_billing_unit)
+      : null,
+    auto_renew: bp ? !!bp.auto_renew : DEFAULT_BILLING_POLICY.auto_renew,
+  };
+}
+
+/** The four durations as `PUT /membership-plans/:id` takes them: an emptied field is null. */
+function durationBody(form: DurationForm): Record<DurationField, number | null> {
+  const body = {} as Record<DurationField, number | null>;
+  for (const field of DURATION_FIELDS) {
+    const raw = form[field].trim();
+    body[field] = raw === '' ? null : parseInt(raw, 10);
+  }
+  return body;
+}
+
+function sameDurations(a: DurationForm, b: DurationForm): boolean {
+  return DURATION_FIELDS.every((f) => a[f].trim() === b[f].trim());
+}
+
 type InlineNew = MultilingualTexts & {
   name: string;
   description: string;
@@ -455,37 +507,38 @@ export default function PlansPage() {
   // #2408: the plan image viewer (full image + description, pricing, billing, products).
   const [imageOf, setImageOf] = useState<Plan | null>(null);
 
-  // Pricing sub-form (inline, per plan) — price is always VAT-inclusive (#547)
-  const [pricingForm, setPricingForm] = useState({ price: '', tax_rate_id: '', membership_fee_scope: 'per_family' });
+  // #4606: `⋮ → Edit` opens every editable section of the plan at once, each
+  // with its own draft below, and the card's one Save sends them together
+  // (`runEditSession()`). Only one plan is edited at a time (`editingId`), so
+  // the drafts need no plan id of their own.
+  //
+  // Pricing — price is always VAT-inclusive (#547)
+  const [pricingForm, setPricingForm] = useState<PricingForm>(EMPTY_PRICING_FORM);
   // #3641 — one error line under the Pricing fields, replaced on every Save, never a stack of toasts.
   const [pricingError, setPricingError] = useState<string | null>(null);
-  const [pricingForPlanId, setPricingForPlanId] = useState<number | null>(null);
-  const [pricingSaving, setPricingSaving] = useState(false);
   const [applyPricingFor, setApplyPricingFor] = useState<Plan | null>(null);
   const [applyingPricing, setApplyingPricing] = useState(false);
 
-  // Centers sub-form (inline, per plan)
-  const [centersForPlanId, setCentersForPlanId] = useState<number | null>(null);
-  const [centerAccessMode, setCenterAccessMode] = useState<'specific_centers' | 'all_centers' | 'member_default_center' | 'online'>('specific_centers');
+  // Centers
+  const [centerAccessMode, setCenterAccessMode] = useState<CenterAccessMode>('specific_centers');
   const [allCenters, setAllCenters] = useState<Center[]>([]);
   const [selectedCenterIds, setSelectedCenterIds] = useState<number[]>([]);
 
   // Charge benefits
   const [products, setProducts] = useState<Product[]>([]);
 
-  // Billing & Duration (#635 §7, stage 13) — the Plan's only billing section,
-  // edited independently: the four durations plus the cadence and Auto-renew
-  // that used to live in a second "Billing Policy" section of their own.
-  const [durationEditForPlanId, setDurationEditForPlanId] = useState<number | null>(null);
+  // Billing & Duration (#635 §7, stage 13) — the Plan's only billing section:
+  // the four durations plus the cadence and Auto-renew that used to live in a
+  // second "Billing Policy" section of their own.
   const [durationForm, setDurationForm] = useState<DurationForm>(EMPTY_DURATION_FORM);
-  const [durationSaving, setDurationSaving] = useState(false);
 
-  // Session / One-off / Period Benefits (#635 §3–§5). Exactly one section of
-  // one plan is editable at a time, which is what keeps a single draft
-  // unambiguous — same rule Promotions adopted in #627.
-  const [benefitEditFor, setBenefitEditFor] = useState<{ planId: number; section: BenefitSection } | null>(null);
-  const [benefitDraft, setBenefitDraft] = useState<ProductBenefitRow[]>([]);
-  const [benefitSaving, setBenefitSaving] = useState(false);
+  // Session / One-off / Period Benefits (#635 §3–§5), one draft per section.
+  const [benefitDrafts, setBenefitDrafts] = useState<Record<BenefitSection, ProductBenefitRow[]>>(EMPTY_BENEFIT_DRAFTS);
+
+  // #4606: every draft as Edit seeded it, so Save sends only the sections that changed.
+  const [editInitial, setEditInitial] = useState<PlanEditDrafts | null>(null);
+  // #4606: Save failed after another section was written — the dialog's detail line.
+  const [saveFailed, setSaveFailed] = useState<string | null>(null);
 
   // Tax rates (#413)
   const [taxRates, setTaxRates] = useState<TaxRate[]>([]);
@@ -625,13 +678,40 @@ export default function PlansPage() {
   // rather than collapsing the row the staff member was reading.
   // #4070: from Cards view, Edit switches the page to List first, so the plan
   // opens once, in its own row, rather than below the card grid.
+  // #4606: Edit seeds every section's draft at once — there is no section
+  // `Edit` any more — and remembers what it seeded, so Save sends only what
+  // changed and Cancel simply drops the drafts.
   function openInlineEdit(plan: Plan) {
     const fromCards = viewMode !== 'list';
     if (fromCards) setViewMode('list');
-    closeSectionForms();
     setEditingId(plan.id);
     setExpanded((prev) => new Set(prev).add(plan.id));
-    setEditForm(toPlanGeneralFormValues(plan));
+    const drafts: PlanEditDrafts = {
+      general: toPlanGeneralFormValues(plan),
+      pricing: {
+        price: initialPlanPriceInput(plan.current_price),
+        tax_rate_id: plan.tax_rate_id != null ? String(plan.tax_rate_id) : '',
+        membership_fee_scope: toMembershipFeeScope(plan.membership_fee_scope),
+      },
+      duration: durationFormOf(plan),
+      benefits: {
+        oneoff: savedBenefits(plan, 'oneoff').map((b) => ({ ...b })),
+        session: savedBenefits(plan, 'session').map((b) => ({ ...b })),
+        periodical: savedBenefits(plan, 'periodical').map((b) => ({ ...b })),
+      },
+      centers: {
+        mode: plan.center_access_mode ?? 'specific_centers',
+        ids: (plan.centers ?? []).map((c) => c.id),
+      },
+    };
+    setEditInitial(drafts);
+    setEditForm(drafts.general);
+    setPricingForm(drafts.pricing);
+    setPricingError(null);
+    setDurationForm(drafts.duration);
+    setBenefitDrafts(drafts.benefits);
+    setCenterAccessMode(drafts.centers.mode);
+    setSelectedCenterIds(drafts.centers.ids);
     // #4362: an edit writes the staff member's own language, whether or not it
     // has text yet, and never the fallback the read-only card shows.
     const editLocale = profileEditLocale(locale);
@@ -644,43 +724,158 @@ export default function PlansPage() {
     }
   }
 
-  // The section-level editors are only reachable from Edit mode, so leaving it
-  // closes any one of them that is still open with a half-typed draft.
-  function closeSectionForms() {
-    setPricingForPlanId(null);
-    setPricingForm({ price: '', tax_rate_id: '', membership_fee_scope: 'per_family' });
-    setPricingError(null);
-    setCentersForPlanId(null);
-    setDurationEditForPlanId(null);
-    setBenefitEditFor(null);
-    setBenefitDraft([]);
-  }
-
+  // #4606: Cancel discards every section's draft together.
   function cancelEdit() {
     setEditingId(null);
     setEditError(null);
-    closeSectionForms();
+    setPricingError(null);
+    setEditInitial(null);
   }
 
+  /**
+   * #4606 — the card's one Save: every section whose draft changed, in a fixed
+   * order, each through the endpoint it always used. Every draft is validated
+   * before the first request (`runEditSession()`); a failure before anything
+   * was written keeps Edit open with the drafts, and one after a section was
+   * already written opens the dialog that reloads the plan.
+   */
   async function handleInlineSave(plan: Plan) {
-    if (!isPlanGeneralFormValid(editForm)) { setEditError(t('plans.error_required')); return; }
-    setEditSaving(true); setEditError(null);
+    const initial = editInitial;
+    if (!initial) return;
+    const generalDirty = draftChanged(initial.general, editForm);
+    const durationsDirty = !sameDurations(initial.duration, durationForm);
+    const policyDirty = initial.duration.billing_frequency !== durationForm.billing_frequency
+      || initial.duration.auto_renew !== durationForm.auto_renew;
+    const pricingDirty = draftChanged(initial.pricing, pricingForm);
+    const centersDirty = !isOnlinePlan(plan)
+      && draftChanged(initial.centers, { mode: centerAccessMode, ids: selectedCenterIds });
+    let parsedPrice: number | null = null;
+    const steps: EditSessionStep[] = [
+      {
+        // The durations are columns of the plan itself, so they travel in the
+        // same `PUT` as GENERAL and are written or refused with it.
+        key: 'general',
+        dirty: generalDirty || durationsDirty,
+        validate: () => (isPlanGeneralFormValid(editForm) ? null : t('plans.error_required')),
+        save: async () => {
+          await apiFetch(`/membership-plans/${plan.id}`, {
+            method: 'PUT',
+            body: JSON.stringify({
+              ...(generalDirty ? toPlanGeneralUpdatePayload(editForm) : {}),
+              ...(durationsDirty ? durationBody(durationForm) : {}),
+            }),
+          });
+        },
+      },
+      {
+        // The cadence and Auto-renew are the same section to the user but a
+        // different resource to the API (`billing_policies`). #820: still the
+        // `(interval, unit)` pair the API and every assignment snapshot use.
+        key: 'billing_policy',
+        dirty: policyDirty,
+        save: async () => {
+          await apiFetch(`/membership-plans/${plan.id}/billing-policy`, {
+            method: 'PUT',
+            body: JSON.stringify(planBillingPolicyBody(durationForm.billing_frequency, durationForm.auto_renew)),
+          });
+        },
+      },
+      {
+        // #547: saving supersedes the current price, which moves to the
+        // history — so it is sent only when the price, VAT or scope changed.
+        key: 'pricing',
+        dirty: pricingDirty,
+        validate: () => {
+          const parsed = parsePlanPriceInput(pricingForm.price);
+          if (!parsed.ok) return t(`plans.${parsed.errorKey}`);
+          parsedPrice = parsed.price;
+          return null;
+        },
+        save: async () => {
+          await apiFetch(`/membership-plans/${plan.id}/pricing`, {
+            method: 'PUT',
+            body: JSON.stringify({
+              price: parsedPrice,
+              tax_rate_id: taxRateValue(pricingForm.tax_rate_id) !== '' ? parseInt(taxRateValue(pricingForm.tax_rate_id), 10) : null,
+              membership_fee_scope: toMembershipFeeScope(pricingForm.membership_fee_scope),
+            }),
+          });
+        },
+      },
+      {
+        key: 'centers',
+        dirty: centersDirty,
+        // #3884: Specific centers with none checked is not saved.
+        validate: () => (centersEditBlocked(plan, centerAccessMode, selectedCenterIds) ? t('plans.error_specific_centers_required') : null),
+        save: async () => {
+          await apiFetch(`/membership-plans/${plan.id}/centers`, {
+            method: 'PUT',
+            body: JSON.stringify({
+              center_access_mode: centerAccessMode,
+              ...(centerAccessMode === 'specific_centers' ? { center_ids: selectedCenterIds } : {}),
+            }),
+          });
+        },
+      },
+      ...BENEFIT_SECTIONS.map(({ section, endpoint }): EditSessionStep => {
+        const draft = benefitDrafts[section];
+        return {
+          key: section,
+          // #893: a required Product the plan has no stored row for yet
+          // (`implicit`) is persisted by the section's next save, so it makes
+          // the section dirty.
+          dirty: draftChanged(initial.benefits[section], draft) || draft.some((row) => row.implicit),
+          // #896 §6: an action that asks for a value must carry one. The API
+          // refuses the same shape; catching it here names the item.
+          validate: () => {
+            const row = invalidBenefitValueRow(draft);
+            return row ? t('plans.benefit_value_required', { item: row.product_name }) : null;
+          },
+          save: async () => {
+            await apiFetch(`/membership-plans/${plan.id}/${endpoint}`, {
+              method: 'PUT',
+              body: JSON.stringify({ items: toBenefitItems(draft) }),
+            });
+          },
+        };
+      }),
+    ];
+
+    setEditSaving(true); setEditError(null); setPricingError(null);
     try {
-      await apiFetch(`/membership-plans/${plan.id}`, {
-        method: 'PUT',
-        body: JSON.stringify(toPlanGeneralUpdatePayload(editForm)),
-      });
-      setEditingId(null);
-      closeSectionForms();
-      load();
-    } catch (err: any) {
+      const result = await runEditSession(steps);
+      if (result.ok) {
+        if (result.saved.includes('pricing')) toast(t('plans.pricing_saved'), 'success');
+        cancelEdit();
+        load();
+        return;
+      }
+      if (result.reason === 'invalid') {
+        // #3641: a price problem is the Pricing section's own error line.
+        if (result.key === 'pricing') setPricingError(result.message);
+        else setEditError(result.message);
+        return;
+      }
       // #4033: an activation refused for its Products is a red toast naming them.
-      const blocked = inactiveProductsMessage(err, 'membership_plan', tDeps);
+      const blocked = inactiveProductsMessage(result.error, 'membership_plan', tDeps);
+      const message = blocked ?? errorMessage(result.error, t('plans.error_generic'));
+      if (partiallySaved(result)) {
+        setSaveFailed(message);
+        return;
+      }
       if (blocked) toast(blocked, 'error');
-      setEditError(blocked ?? err.message ?? t('plans.error_generic'));
+      if (result.key === 'pricing') setPricingError(message);
+      else setEditError(message);
     } finally {
       setEditSaving(false);
     }
+  }
+
+  // #4606: the dialog's one answer — leave Edit and read the plan as stored.
+  async function refreshAfterFailedSave() {
+    setSaveFailed(null);
+    cancelEdit();
+    await load();
   }
 
   // ─── Status toggle (#4016) ──────────────────────────────────────────────────
@@ -793,54 +988,7 @@ export default function PlansPage() {
     }
   }
 
-  // ─── Pricing sub-form (#547) ────────────────────────────────────────────────
-  // One editable price per plan, always VAT-inclusive. Saving supersedes the
-  // current price, which moves to the price history below — nothing here ever
-  // rewrites a price that was already in force.
-
-  function openPricing(plan: Plan) {
-    setPricingForPlanId(plan.id);
-    setPricingForm({
-      price: initialPlanPriceInput(plan.current_price),
-      tax_rate_id: plan.tax_rate_id != null ? String(plan.tax_rate_id) : '',
-      membership_fee_scope: toMembershipFeeScope(plan.membership_fee_scope),
-    });
-    setPricingError(null);
-  }
-
-  function closePricingForm() {
-    setPricingForPlanId(null);
-    setPricingForm({ price: '', tax_rate_id: '', membership_fee_scope: 'per_family' });
-    setPricingError(null);
-  }
-
-  async function handleSavePricing(planId: number) {
-    const parsed = parsePlanPriceInput(pricingForm.price);
-    if (!parsed.ok) {
-      setPricingError(t(`plans.${parsed.errorKey}`));
-      return;
-    }
-    const price = parsed.price;
-    setPricingError(null);
-    setPricingSaving(true);
-    try {
-      await apiFetch(`/membership-plans/${planId}/pricing`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          price,
-          tax_rate_id: taxRateValue(pricingForm.tax_rate_id) !== '' ? parseInt(taxRateValue(pricingForm.tax_rate_id), 10) : null,
-          membership_fee_scope: toMembershipFeeScope(pricingForm.membership_fee_scope),
-        }),
-      });
-      closePricingForm();
-      toast(t('plans.pricing_saved'), 'success');
-      load();
-    } catch (err: any) {
-      setPricingError(err.message ?? t('plans.error_generic'));
-    } finally {
-      setPricingSaving(false);
-    }
-  }
+  // ─── Apply price to Assigned Plans (#547) ───────────────────────────────────
 
   async function handleApplyPricing() {
     if (!applyPricingFor) return;
@@ -876,140 +1024,6 @@ export default function PlansPage() {
     }
   }
 
-  // ─── Centers sub-form ───────────────────────────────────────────────────────
-
-  async function openCenters(plan: Plan) {
-    if (allCenters.length === 0) {
-      const data = await apiFetch<Center[]>('/centers').catch(() => []);
-      setAllCenters(data);
-    }
-    setCentersForPlanId(plan.id);
-    setSelectedCenterIds((plan.centers ?? []).map((c) => c.id));
-    setCenterAccessMode(plan.center_access_mode ?? 'specific_centers');
-  }
-
-  async function handleSaveCenters() {
-    if (centersForPlanId == null) return;
-    const editedPlan = plans.find((p) => p.id === centersForPlanId);
-    // #3884: Specific centers with none checked is not saved.
-    if (editedPlan && centersEditBlocked(editedPlan, centerAccessMode, selectedCenterIds)) return;
-    try {
-      await apiFetch(`/membership-plans/${centersForPlanId}/centers`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          center_access_mode: centerAccessMode,
-          ...(centerAccessMode === 'specific_centers' ? { center_ids: selectedCenterIds } : {}),
-        }),
-      });
-      setCentersForPlanId(null);
-      load();
-    } catch (err: any) {
-      toast(err.message ?? t('plans.error_generic'));
-    }
-  }
-
-  // ─── Billing & Duration (#635 §7) ───────────────────────────────────────────
-
-  function openDurationEdit(plan: Plan) {
-    const bp = plan.billing_policy;
-    setDurationForm({
-      free_periods: plan.free_periods != null ? String(plan.free_periods) : '',
-      paid_periods: plan.paid_periods != null ? String(plan.paid_periods) : '',
-      pay_beforehand_periods: plan.pay_beforehand_periods != null ? String(plan.pay_beforehand_periods) : '',
-      bonus_periods: plan.bonus_periods != null ? String(plan.bonus_periods) : '',
-      // #820: the stored pair maps onto one of the two options, or onto none —
-      // a Plan configured before the rule. It is not coerced silently: the
-      // dropdown falls back to the default and the notice below it names the
-      // cadence the Plan is on today.
-      billing_frequency: (bp && planBillingFrequencyOf(bp.recurring_billing_interval, bp.recurring_billing_unit))
-        || DEFAULT_PLAN_BILLING_FREQUENCY,
-      legacy_cadence: bp && !planBillingFrequencyOf(bp.recurring_billing_interval, bp.recurring_billing_unit)
-        ? legacyBillingFrequencyText(bp.recurring_billing_interval, bp.recurring_billing_unit)
-        : null,
-      auto_renew: bp ? !!bp.auto_renew : DEFAULT_BILLING_POLICY.auto_renew,
-    });
-    setDurationEditForPlanId(plan.id);
-  }
-
-  function cancelDurationEdit() {
-    setDurationEditForPlanId(null);
-  }
-
-  async function saveDurationEdit(planId: number) {
-    setDurationSaving(true);
-    try {
-      // An emptied field is sent as null, restoring "not configured" rather
-      // than writing a 0 the admin never typed.
-      const body: Record<string, number | null> = {};
-      for (const field of DURATION_FIELDS) {
-        const raw = durationForm[field].trim();
-        body[field] = raw === '' ? null : parseInt(raw, 10);
-      }
-      await apiFetch(`/membership-plans/${planId}`, { method: 'PUT', body: JSON.stringify(body) });
-      // The cadence and Auto-renew are the same section to the user but a
-      // different resource to the API (`billing_policies`), so the section's
-      // Save writes both. The durations go first: they are what the section is
-      // about, and a rejected one must not leave a changed cadence behind.
-      await apiFetch(`/membership-plans/${planId}/billing-policy`, {
-        method: 'PUT',
-        // #820: still the `(interval, unit)` pair the API and every assignment
-        // snapshot use — the single dropdown only decides which of the two
-        // pairs it is.
-        body: JSON.stringify(planBillingPolicyBody(durationForm.billing_frequency, durationForm.auto_renew)),
-      });
-      setDurationEditForPlanId(null);
-      load();
-    } catch (err: any) {
-      toast(err.message ?? t('plans.error_generic'));
-    } finally {
-      setDurationSaving(false);
-    }
-  }
-
-  // ─── Session / One-off / Period Benefits (#635 §3–§5) ───────────────────────
-
-  function openBenefitEdit(plan: Plan, section: BenefitSection) {
-    setBenefitDraft(savedBenefits(plan, section).map((b) => ({ ...b })));
-    setBenefitEditFor({ planId: plan.id, section });
-  }
-
-  function cancelBenefitEdit() {
-    setBenefitEditFor(null);
-    setBenefitDraft([]);
-  }
-
-  function isEditingBenefit(planId: number, section: BenefitSection) {
-    return benefitEditFor?.planId === planId && benefitEditFor.section === section;
-  }
-
-  async function saveBenefitEdit(planId: number, endpoint: string) {
-    // #896 §6: an action that asks for a value must carry one. The API refuses
-    // the same shape (`benefitConfigError()`); catching it here is what lets
-    // the message name the item instead of the field.
-    setBenefitSaving(true);
-    try {
-      const result = await saveBenefitSection({
-        save: async (items) => {
-          await apiFetch(`/membership-plans/${planId}/${endpoint}`, {
-            method: 'PUT',
-            body: JSON.stringify({ items }),
-          });
-        },
-      }, benefitDraft);
-      if (!result.ok) {
-        toast(t('plans.benefit_value_required', { item: result.row.product_name }));
-        return;
-      }
-      setBenefitEditFor(null);
-      setBenefitDraft([]);
-      load();
-    } catch (err: any) {
-      toast(err.message ?? t('plans.error_generic'));
-    } finally {
-      setBenefitSaving(false);
-    }
-  }
-
   // Active, tenant-scoped items grouped by the server-computed category. New
   // selections only ever come from these; an item already attached to the plan
   // but since deactivated is merged back per-row by benefitRowOptions().
@@ -1033,28 +1047,6 @@ export default function PlansPage() {
       (key) => t(`status.${key}`),
       (value) => t(`plans.member_limit_${value}`),
       locale,
-    );
-  }
-
-  // #1131 — a section-level editor's Save/Cancel pair, rendered at the bottom of
-  // that editor, after all of its fields and help text, left-aligned like the
-  // card's other inline editors (#1028). The section's `Edit` button stays in
-  // its header beside the title (#963); only the form actions live down here.
-  // Buttons, handlers, saving state and labels are unchanged (PRICING says
-  // `Save`, every other section `Save changes`).
-  function sectionSaveActions({ onCancel, onSave, saving, saveLabel }: {
-    onCancel: () => void;
-    onSave: () => void;
-    saving?: boolean;
-    saveLabel: string;
-  }) {
-    return (
-      <div style={{ ...inlineActionsRowStyle, marginTop: 12 }}>
-        <button onClick={onCancel} style={btnSmall('#888')}>{t('plans.cancel')}</button>
-        <button onClick={onSave} disabled={saving} style={primaryBtnSmall()}>
-          {saving ? t('plans.saving') : saveLabel}
-        </button>
-      </div>
     );
   }
 
@@ -1198,33 +1190,23 @@ export default function PlansPage() {
             from a different place. */}
         <SectionHeader
           title={t('plans.section_pricing')}
-          action={isEditing && pricingForPlanId !== plan.id ? (
-            <>
-              <SectionEditButton
-                label={t('plans.edit_pricing')}
-                onClick={() => openPricing(plan)}
-                disabled={!canWrite}
-                title={readOnlyTitle}
-              />
-              {/* #963: a PRICING action, so it belongs beside
-                  PRICING's own title rather than at the far right
-                  under the values. Pushing the price onto the plan's
-                  Assigned Plans changes what existing members pay —
-                  a write, so it stays inside Edit mode (#816). */}
-              {plan.current_price != null && (
-                <button
-                  onClick={() => setApplyPricingFor(plan)}
-                  disabled={!canWrite}
-                  title={readOnlyTitle}
-                  style={readOnlyStyle(primaryBtnSmall(), !canWrite)}
-                >
-                  {t('plans.apply_price_to_assigned')}
-                </button>
-              )}
-            </>
+          action={isEditing && plan.current_price != null ? (
+            /* #963: a PRICING action, so it belongs beside PRICING's own
+               title. Pushing the stored price onto the plan's Assigned Plans
+               changes what existing members pay — a write, so it stays inside
+               Edit mode (#816). #4606: it pushes the price already saved, so
+               it waits while the Pricing draft differs from it. */
+            <button
+              onClick={() => setApplyPricingFor(plan)}
+              disabled={!canWrite || (editInitial != null && draftChanged(editInitial.pricing, pricingForm))}
+              title={readOnlyTitle}
+              style={readOnlyStyle(primaryBtnSmall(), !canWrite)}
+            >
+              {t('plans.apply_price_to_assigned')}
+            </button>
           ) : null}
         />
-        {isEditing && pricingForPlanId === plan.id ? (
+        {isEditing ? (
           <div style={{ margin: '6px 0 10px', padding: 10, background: 'rgba(0,0,0,0.02)', borderRadius: 6 }}>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 8 }}>
               <div>
@@ -1293,13 +1275,6 @@ export default function PlansPage() {
             })()}
             <p style={{ ...fieldDescStyle, margin: '0 0 8px' }}>{t('plans.pricing_save_hint')}</p>
             {pricingError && <p role="alert" style={{ ...formErrorStyle, margin: '0 0 8px' }}>{pricingError}</p>}
-            {/* #1131: the actions close the editor, after all its content. */}
-            {sectionSaveActions({
-              onCancel: closePricingForm,
-              onSave: () => handleSavePricing(plan.id),
-              saving: pricingSaving,
-              saveLabel: t('plans.save'),
-            })}
           </div>
         ) : (
           <>
@@ -1365,19 +1340,11 @@ export default function PlansPage() {
             Duration, on the Plan itself, plus the Billing frequency
             and Auto-renew that used to be a "Billing Policy" section
             of their own. It is the Plan's only billing section now,
-            with its own Save/Cancel (§10) behind `⋮ → Edit`. */}
-        <SectionHeader
-          title={t('plans.section_billing_duration')}
-          action={isEditing && durationEditForPlanId !== plan.id ? (
-            <SectionEditButton
-              label={t('plans.edit')}
-              onClick={() => openDurationEdit(plan)}
-              disabled={!canWrite}
-              title={readOnlyTitle}
-            />
-          ) : null}
-        />
-        {isEditing && durationEditForPlanId === plan.id ? (
+            and the one place its durations and cadence are set, so it
+            opens with every other section under `⋮ → Edit` (#4606).
+            The Assigned Plan's own Billing & Duration is read-only. */}
+        <SectionHeader title={t('plans.section_billing_duration')} />
+        {isEditing ? (
           <div style={{ margin: '6px 0 10px' }}>
             {/* #892: each box now carries its unit beside it, so the
                 four columns wrap rather than squeezing the suffix. */}
@@ -1448,12 +1415,6 @@ export default function PlansPage() {
               </div>
               <div style={{ ...fieldDescStyle, marginLeft: 26 }}>{t('plans.desc_auto_renew')}</div>
             </div>
-            {sectionSaveActions({
-              onCancel: cancelDurationEdit,
-              onSave: () => saveDurationEdit(plan.id),
-              saving: durationSaving,
-              saveLabel: t('plans.save'),
-            })}
           </div>
         ) : (
           <>
@@ -1461,7 +1422,7 @@ export default function PlansPage() {
                 Promotion card shows, from the same component — the
                 two-column DetailRow list is gone, and with it the
                 two long explanatory sentences (§5/§6), which belong
-                to the editor this section's Edit button opens. What
+                to the section's editor under `⋮ → Edit`. What
                 each value *means* is unchanged: an unconfigured
                 duration still reads "Not configured" (§4), and a
                 Plan with no billing policy still says so below. */}
@@ -1507,24 +1468,15 @@ export default function PlansPage() {
         )}
 
         {/* #635 §3–§5: One-off / Session / Period Benefits, the same
-            three Product-keyed sections a Promotion has, each with
-            its own independent Save/Cancel (§10) and no modal (§15).
+            three Product-keyed sections a Promotion has, edited in
+            place under `⋮ → Edit` and saved by the card's one Save
+            (#4606), with no modal (§15).
             #816 §6–§8: the Plan keeps these names — never the
             Promotion's, which #815 renamed. */}
-        {BENEFIT_SECTIONS.map(({ section, endpoint, titleKey, emptyKey, addKey, showFrequency, frequencyColumn }) => (
+        {BENEFIT_SECTIONS.map(({ section, titleKey, emptyKey, addKey, showFrequency, frequencyColumn }) => (
           <div key={section}>
-            <SectionHeader
-              title={t(`plans.${titleKey}`)}
-              action={isEditing && !isEditingBenefit(plan.id, section) ? (
-                <SectionEditButton
-                  label={t('plans.edit')}
-                  onClick={() => openBenefitEdit(plan, section)}
-                  disabled={!canWrite}
-                  title={readOnlyTitle}
-                />
-              ) : null}
-            />
-            {isEditing && isEditingBenefit(plan.id, section) ? (
+            <SectionHeader title={t(`plans.${titleKey}`)} />
+            {isEditing ? (
               <div style={{ margin: '6px 0 10px' }}>
                 <p style={{ ...hintSt, marginTop: 0 }}>
                   {t(plan.center_access_mode === 'online'
@@ -1534,8 +1486,8 @@ export default function PlansPage() {
                 <ProductBenefitEditor
                   t={(key, values) => t(`plans.${key}` as any, values as any)}
                   addKey={addKey}
-                  draft={benefitDraft}
-                  setDraft={setBenefitDraft}
+                  draft={benefitDrafts[section]}
+                  setDraft={(fn) => setBenefitDrafts((prev) => ({ ...prev, [section]: fn(prev[section]) }))}
                   categoryItems={categoryItems(section, plan)}
                   showFrequency={showFrequency}
                   frequencyColumn={frequencyColumn}
@@ -1548,12 +1500,6 @@ export default function PlansPage() {
                      configured per assignment, on the Assigned
                      Plan card; a stored value is kept by the PUT. */
                 />
-                {sectionSaveActions({
-                  onCancel: cancelBenefitEdit,
-                  onSave: () => saveBenefitEdit(plan.id, endpoint),
-                  saving: benefitSaving,
-                  saveLabel: t('plans.save'),
-                })}
               </div>
             ) : (
               <ProductBenefitView
@@ -1581,18 +1527,8 @@ export default function PlansPage() {
         ))}
 
         {/* CENTERS (§9) */}
-        <SectionHeader
-          title={t('plans.section_centers')}
-          action={!isOnlinePlan(plan) && isEditing && centersForPlanId !== plan.id ? (
-            <SectionEditButton
-              label={t('plans.edit')}
-              onClick={() => openCenters(plan)}
-              disabled={!canWrite}
-              title={readOnlyTitle}
-            />
-          ) : null}
-        />
-        {isEditing && centersForPlanId === plan.id ? (
+        <SectionHeader title={t('plans.section_centers')} />
+        {isEditing && !isOnlinePlan(plan) ? (
           <div style={{ margin: '6px 0 10px' }}>
             {/* #3744: a physical plan moves between physical configurations, never to Online. */}
             <PlanCenterAccessFields
@@ -1607,11 +1543,6 @@ export default function PlansPage() {
             {centersEditBlocked(plan, centerAccessMode, selectedCenterIds) && (
               <p role="alert" style={{ ...formErrorStyle, margin: '6px 0 0' }}>{t('plans.error_specific_centers_required')}</p>
             )}
-            {sectionSaveActions({
-              onCancel: () => setCentersForPlanId(null),
-              onSave: handleSaveCenters,
-              saveLabel: t('plans.save'),
-            })}
           </div>
         ) : plan.center_access_mode === 'online' ? (
           <>
@@ -1808,7 +1739,7 @@ export default function PlansPage() {
           <div style={{ marginTop: 16 }}>
             {editError && <p style={{ color: 'var(--gd-status-error, #c0392b)', fontSize: 13, margin: '0 0 8px' }}>{editError}</p>}
             <div style={formActionsRowStyle}>
-              <button onClick={cancelEdit} style={btnSmall('#888')}>{t('plans.cancel')}</button>
+              <button onClick={cancelEdit} disabled={editSaving} style={btnSmall('#888')}>{t('plans.cancel')}</button>
               <button onClick={() => handleInlineSave(plan)} disabled={editSaving} style={primaryBtnSmall()}>
                 {editSaving ? t('plans.saving') : t('plans.save_changes')}
               </button>
@@ -2179,6 +2110,13 @@ export default function PlansPage() {
         busy={applyingPricing}
         onConfirm={handleApplyPricing}
         onCancel={() => setApplyPricingFor(null)}
+      />
+
+      {/* #4606: Save stopped after another section was already written. */}
+      <SaveFailedDialog
+        open={saveFailed !== null}
+        detail={saveFailed ?? ''}
+        onRefresh={() => { void refreshAfterFailedSave(); }}
       />
 
       {/* #3983: every language of a Plan's Name or Description, from the create and

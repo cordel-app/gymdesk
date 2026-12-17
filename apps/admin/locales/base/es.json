@@ -2532,7 +2532,6 @@
     "details_benefits": "Beneficios",
     "details_promotions": "Promociones",
     "section_pricing": "Precio",
-    "edit_pricing": "Editar",
     "save": "Guardar",
     "label_price_incl_tax": "Precio (IVA incluido) *",
     "pricing_save_hint": "Al guardar se sustituye el precio actual: el anterior pasa al historial de precios y ya no se modifica.",
@@ -5904,9 +5903,6 @@
     "save_changes": "Guardar Cambios",
     "section_members": "Miembros",
     "beneficiaries_draft_hint": "Puedes cambiar a quién cubre el plan hasta que se confirme. Elige exactamente tantos miembros de la familia como indica Miembros por Membresía.",
-    "action_beneficiaries_save": "Guardar beneficiarios",
-    "action_beneficiaries_cancel": "Descartar cambios",
-    "beneficiaries_unsaved": "Guarda o descarta primero los cambios de beneficiarios.",
     "label_owner": "Titular",
     "section_pricing": "Precio y Facturación",
     "label_billing_frequency": "Frecuencia de Facturación",
@@ -5960,8 +5956,6 @@
     "label_free_months": "Periodo Gratuito (meses)",
     "label_paid_months": "Duración de Pago (meses)",
     "label_bonus_months": "Duración de Bonificación (meses)",
-    "label_billing_interval": "Intervalo de Facturación",
-    "label_billing_unit": "Unidad de Facturación",
     "label_membership_fee": "Cuota de Membresía",
     "months_value": "{n} meses",
     "billing_periods_value": "{n} periodo(s) de facturación",
@@ -6040,7 +6034,6 @@
     "promo_item_action_fixed_price": "Precio fijo",
     "label_pay_beforehand_months": "Duración Prepagada (meses)",
     "section_membership_fee_benefit": "Beneficio de la Cuota de Membresía",
-    "duration_invalid": "Las duraciones deben ser números enteros de 0 o más.",
     "label_personal_fee_benefit": "Beneficio Personal de la Cuota de Membresía",
     "label_personal_fee_benefit_percentage": "Descuento (%)",
     "personal_fee_benefit_no_benefit": "Sin beneficio",
@@ -6058,7 +6051,6 @@
     "label_bonus_periods": "Duración de Bonificación (períodos de facturación)",
     "label_pay_beforehand_periods": "Duración Prepagada (períodos de facturación)",
     "periods_value_plain": "{n} período(s)",
-    "duration_periods_hint": "Las cuatro duraciones son recuentos de los períodos de la frecuencia de facturación de este Plan Asignado, no de meses naturales.",
     "section_fee_simulation": "Simulación de la Cuota de Membresía",
     "col_cycle": "Ciclo",
     "col_period": "Período",
@@ -7581,5 +7573,10 @@
     "4": "Jue",
     "5": "Vie",
     "6": "Sáb"
+  },
+  "edit_session": {
+    "save_failed_title": "Es posible que algunos cambios no se hayan guardado",
+    "save_failed_message": "El guardado se detuvo a medias: algunas secciones de este plan se guardaron y otras no, así que puede que se hayan perdido cambios. Actualiza para ver el plan tal como está guardado ahora.",
+    "refresh": "Actualizar"
   }
 }
