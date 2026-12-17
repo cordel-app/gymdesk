@@ -97,9 +97,11 @@ async function memberWithSlot(gymName: string, memberName: string, activityName:
   return { gymId, memberId: Number(memberId), serviceId: Number(serviceId), skipDate };
 }
 
-async function bookings(memberId: number): Promise<number> {
+/** The member's place-holding bookings (`booked` and `pre_booked`). */
+async function bookings(memberId: number, status: 'booked' | 'pre_booked' | 'any' = 'any'): Promise<number> {
   const { rows } = await db.query<{ n: number }>(
-    "SELECT COUNT(*) AS n FROM calendar_event_bookings WHERE member_id = ? AND status = 'booked'", [memberId]);
+    `SELECT COUNT(*) AS n FROM calendar_event_bookings WHERE member_id = ? AND status IN (${status === 'any' ? "'booked','pre_booked'" : `'${status}'`})`,
+    [memberId]);
   return Number(rows[0].n);
 }
 
@@ -164,7 +166,9 @@ describe('Recurring Bookings diagnostics (#3808 stage 5)', () => {
     });
     expect(processed[0].entity_id).not.toBeNull();
     expect(processed[0].entity_name).toMatch(/^RB Diag Boxing A \d{4}-\d{2}-\d{2} 10:00-11:00$/);
-    expect(processed[0].internal_message).toMatch(/^Would book/);
+    // #4568: every bookable date of the slot lies past the 7-day booking horizon (the first one,
+    // three days out, has no session), so the Sandbox reports the Pre-booking the run stores.
+    expect(processed.every((r: any) => /^Would pre-book: the date is past the 7-day booking horizon/.test(r.internal_message))).toBe(true);
 
     const skipped = rows.filter((r: any) => r.process_status === 'skipped');
     expect(skipped).toHaveLength(1);
@@ -182,12 +186,14 @@ describe('Recurring Bookings diagnostics (#3808 stage 5)', () => {
     const rep = await report(res.body.latest_run.id);
     const processed = rep.body.rows.filter((r: any) => r.process_status === 'processed');
     expect(processed.length).toBeGreaterThan(1);
-    expect(processed[0].internal_message).toMatch(/^Booked \(booking \d+\)$/);
+    // #4568: past the horizon the one-off package is not drawn on: every date is Pre-booked.
+    expect(processed.every((r: any) => /^Pre-booked: no unit reserved .* \(booking \d+\)$/.test(r.internal_message))).toBe(true);
     expect(processed.every((r: any) => r.amount === 1)).toBe(true);
     const skipped = rep.body.rows.filter((r: any) => r.process_status === 'skipped');
     expect(skipped[0].internal_message).toBe('Skipped: no session is scheduled on this date; alerted the member');
 
-    expect(await bookings(a.memberId)).toBe(processed.length);
+    expect(await bookings(a.memberId, 'pre_booked')).toBe(processed.length);
+    expect(await bookings(a.memberId, 'booked')).toBe(0);
     expect(await alertsAndNotices(a.memberId)).toEqual({ alerts: 1, notices: 1 });
     expect(await bookings(b.memberId)).toBe(0);
     expect(await alertsAndNotices(b.memberId)).toEqual({ alerts: 0, notices: 0 });
@@ -198,7 +204,8 @@ describe('Recurring Bookings diagnostics (#3808 stage 5)', () => {
     expect(rep2.body.rows.filter((r: any) => r.internal_message === 'Skipped: the member already holds this date'))
       .toHaveLength(processed.length);
     expect(again.body.latest_run.metrics).toMatchObject({ created: 0, updated: 0 });
-    expect(await bookings(a.memberId)).toBe(processed.length);
+    expect(await bookings(a.memberId, 'pre_booked')).toBe(processed.length);
+    expect(await bookings(a.memberId, 'booked')).toBe(0);
     expect(await alertsAndNotices(a.memberId)).toEqual({ alerts: 1, notices: 1 });
 
     // A diagnostic run is recorded in job_run_log, never as a nightly run.

@@ -894,11 +894,14 @@ describe('Book — POST /book', () => {
     slot = dayOf(grid.body, weekday).slots[0];
   });
 
-  /** How many live bookings the Member holds in this gym right now. */
+  /**
+   * How many live bookings the Member holds in this gym right now — `booked` and, for a date past
+   * the 7-day booking horizon (#4568), `pre_booked`.
+   */
   async function bookingCount(member = memberId): Promise<number> {
     const { rows } = await db.query<{ n: number }>(
       `SELECT COUNT(*) AS n FROM calendar_event_bookings
-        WHERE gym_id = ? AND member_id = ? AND status = 'booked'`,
+        WHERE gym_id = ? AND member_id = ? AND status IN ('booked','pre_booked')`,
       [gymId, member],
     );
     return Number(rows[0].n);
