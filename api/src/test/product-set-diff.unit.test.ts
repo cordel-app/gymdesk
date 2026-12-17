@@ -58,12 +58,12 @@ describe('summaryItems (#2446)', () => {
     const before = asg([svc(1, 1), svc(2, 1)]);
     const after = asg([svc(1, 1), svc(3, 2)]);
     const out = summaryItems(before, after).map((i) => `${i.type}:${i.name}:${i.state}`);
-    expect(out).toEqual(['plan:Plan:active', 'product:P1:active', 'product:P3:draft', 'product:P2:cancelling']);
+    expect(out).toEqual(['plan:Plan:active', 'product:P1:active', 'product:P3:in_cart', 'product:P2:cancelling']);
   });
 
   it('shows a replaced plan as cancelling beside the new draft one, and a first plan as draft', () => {
-    expect(summaryItems(asg([]), asg([], { planName: 'New' })).map((i) => `${i.name}:${i.state}`)).toEqual(['Plan:cancelling', 'New:draft']);
-    expect(summaryItems(null, asg([])).map((i) => i.state)).toEqual(['draft']);
+    expect(summaryItems(asg([]), asg([], { planName: 'New' })).map((i) => `${i.name}:${i.state}`)).toEqual(['Plan:cancelling', 'New:in_cart']);
+    expect(summaryItems(null, asg([])).map((i) => i.state)).toEqual(['in_cart']);
   });
 });
 
@@ -75,7 +75,7 @@ describe('several Membership Plans in one version (#2446 stage 4)', () => {
     const before = [plan('Gold', [svc(1, 1)])];
     const after = [plan('Gold', [svc(1, 1)]), plan('Yoga')];
     const out = summaryItems(before, after).map((i) => `${i.type}:${i.name}:${i.state}:${i.source}`);
-    expect(out).toEqual(['plan:Gold:active:0', 'plan:Yoga:draft:1', 'product:P1:active:0']);
+    expect(out).toEqual(['plan:Gold:active:0', 'plan:Yoga:in_cart:1', 'product:P1:active:0']);
   });
 
   it('shows a removed plan as cancelling, priced from its own position in the Active version', () => {
@@ -86,7 +86,7 @@ describe('several Membership Plans in one version (#2446 stage 4)', () => {
 
   it('keeps the same plan held twice apart', () => {
     const out = summaryItems([plan('Gold')], [plan('Gold'), plan('Gold')]).map((i) => i.state);
-    expect(out).toEqual(['active', 'draft']);
+    expect(out).toEqual(['active', 'in_cart']);
   });
 
   it("reports each plan's Billing & Duration and none for a Product", () => {
@@ -111,7 +111,7 @@ describe('several Membership Plans in one version (#2446 stage 4)', () => {
     const changes = diffConfigurations(before, after);
     expect(changes.map((c) => c.kind).sort()).toEqual(['added', 'plan_changed']);
     expect(summaryItems(before, after).filter((i) => i.type === 'product').map((i) => `${i.state}:${i.source}`))
-      .toEqual(['active:0', 'draft:1']);
+      .toEqual(['active:0', 'in_cart:1']);
   });
 
   it('reads a single assignment exactly as an array of one', () => {
@@ -146,10 +146,10 @@ describe('Summary financial view (#2446 stage 3)', () => {
   it('totals per frequency and reports the initial discounts and the amount payable unchanged', () => {
     const out = financialSummary([
       { state: 'active', billing_frequency: '1_month', final_price: 40 },
-      { state: 'draft', billing_frequency: 'month', final_price: 10 },
+      { state: 'in_cart', billing_frequency: 'month', final_price: 10 },
       { state: 'active', billing_frequency: 'month', final_price: 5 },
       { state: 'cancelling', billing_frequency: 'month', final_price: 7 },
-      { state: 'draft', billing_frequency: 'year', final_price: null },
+      { state: 'in_cart', billing_frequency: 'year', final_price: null },
     ], [
       { quantity: 2, amount: 16, regular_unit_price: 20 },
       { quantity: 1, amount: 30, regular_unit_price: null },
@@ -193,7 +193,7 @@ describe('plan instance identity (#3303)', () => {
 
   it('lists both instances in the Summary, each in its own state', () => {
     const out = summaryItems([plan('10')], [plan('10'), plan('20')]).map((i) => `${i.name}:${i.state}:${i.source}`);
-    expect(out).toEqual(['Standard (Duo):active:0', 'Standard (Duo):draft:1']);
+    expect(out).toEqual(['Standard (Duo):active:0', 'Standard (Duo):in_cart:1']);
   });
 
   it('keeps the name identity for an assignment with no instance key', () => {

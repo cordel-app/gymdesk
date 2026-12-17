@@ -762,7 +762,7 @@ async function reviewHandler(req: any, res: any, next: any) {
       return {
         ...i,
         promotions: i.promotions.length > 0 ? i.promotions : l?.promotion_name ? [l.promotion_name] : [],
-        initial_amount: i.state === 'draft' && l ? l.amount : null,
+        initial_amount: i.state === 'in_cart' && l ? l.amount : null,
         final_price: itemFinalPrice(i, (i.state === 'cancelling' ? beforePrices : afterPrices)[source] ?? null),
       };
     });

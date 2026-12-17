@@ -172,9 +172,9 @@ export function diffConfigurations(before: VersionSide, after: VersionSide): Con
 }
 
 // #2446 stage 2 — the Summary lists every item of the pending Product Set, not
-// only the differences: what stays (active), what the Draft adds (draft) and
+// only the differences: what stays (active), what the Draft adds (in_cart, #4575) and
 // what it takes away (cancelling). Frozen figures only; nothing here prices.
-export type SummaryItemState = 'active' | 'draft' | 'cancelling';
+export type SummaryItemState = 'active' | 'in_cart' | 'cancelling';
 
 /** #2446 stage 4 — a plan's Billing & Duration, counted in its own billing periods (#892). */
 export interface SummaryPlanDuration {
@@ -242,11 +242,11 @@ export function summaryItems(before: VersionSide, after: VersionSide): SourcedSu
   const aKeys = new Set(aPlans.map((p) => p.key));
   const bKeys = new Set(bPlans.map((p) => p.key));
   for (const p of bPlans) if (!aKeys.has(p.key)) out.push(planItem(p.plan, 'cancelling', p.source));
-  for (const p of aPlans) out.push(planItem(p.plan, bKeys.has(p.key) ? 'active' : 'draft', p.source));
+  for (const p of aPlans) out.push(planItem(p.plan, bKeys.has(p.key) ? 'active' : 'in_cart', p.source));
 
   const was = new Map(sourcedLinesOf(before).map((l) => [l.line.key, l]));
   const now = new Map(sourcedLinesOf(after).map((l) => [l.line.key, l]));
-  for (const [key, l] of now) out.push(lineItem(l.line, was.has(key) ? 'active' : 'draft', l.source));
+  for (const [key, l] of now) out.push(lineItem(l.line, was.has(key) ? 'active' : 'in_cart', l.source));
   for (const [key, l] of was) if (!now.has(key)) out.push(lineItem(l.line, 'cancelling', l.source));
   return out;
 }
@@ -345,7 +345,7 @@ export function financialSummary(
     const key = i.billing_frequency ?? '';
     const g = groups.get(key) ?? { billing_frequency: i.billing_frequency, existing: 0, new: 0, cancelling: 0, resulting: 0 };
     if (i.state === 'active') g.existing += i.final_price;
-    else if (i.state === 'draft') g.new += i.final_price;
+    else if (i.state === 'in_cart') g.new += i.final_price;
     else g.cancelling += i.final_price;
     groups.set(key, g);
   }

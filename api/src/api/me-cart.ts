@@ -119,7 +119,7 @@ meCartRouter.get('/summary', localizeCatalogueNames(), async (req: Request, res:
       product_set_id: 0,
       status: 'in_cart',
       summary_items: cart.map((p) => ({
-        state: 'draft', type: 'product', name: p.product_name, quantity: p.quantity, billing_frequency: null,
+        state: 'in_cart', type: 'product', name: p.product_name, quantity: p.quantity, billing_frequency: null,
         regular_price: p.list_price ?? p.unit_amount, promotions: [], initial_amount: p.amount, final_price: null,
       })),
       immediate_lines: lines,
