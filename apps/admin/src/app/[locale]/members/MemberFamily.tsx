@@ -14,8 +14,9 @@ import { YesNoToggle } from '@/components/YesNoToggle';
 import { memberImagePreviewSrc } from '@/components/MemberImageField';
 import { SAFE_IMAGE_SRC } from '@/lib/exerciseImageUpload';
 import { overlayStyle, modalStyle } from '@/components/ui';
+import { ProfessionalServiceImageModal } from '@/components/professionalServices/ProfessionalServiceImageModal';
 import {
-  blockingFromRefusal, joinStep, movingFromJoinRefusal, removalPlanHref, removalProductHref, removalStep,
+  blockingFromRefusal, joinStep, movingFromJoinRefusal, removalPlanHref, removalStep,
   type JoinPreview, type RemovalItems, type RemovalPreview, type RemovalStep,
 } from '@/lib/familyMemberRemoval';
 
@@ -33,42 +34,86 @@ type Pending =
   | { kind: 'join'; member: JoiningMember; step: RemovalStep }
   | null;
 
-/** The plans and Products a removal dialog lists, each a link to its place with its thumbnail. */
+/** A recurring Product's detail as the removal dialog's modal draws it (#4559). */
+interface ProductDetailTarget { name: string; imageUrl: string | null; description: string | null }
+
+/**
+ * The plans and Products a removal dialog lists, each with its thumbnail. A plan's name links to
+ * its place; a recurring Product's name is plain text and its image opens the Product's detail
+ * modal (#4559), read from the Products catalogue it was sold from.
+ */
 function RemovalItemList({ items, locale, plansLabel, productsLabel }: {
   items: RemovalItems; locale: string; plansLabel: string; productsLabel: string;
 }) {
-  const row = (key: string, href: string, name: string, thumb: string | null) => (
-    <li key={key}>
-      <a href={href} style={{ display: 'flex', alignItems: 'center', gap: 8, textDecoration: 'none', color: 'inherit' }}>
-        {thumb && SAFE_IMAGE_SRC.test(thumb) ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={thumb} alt="" width={32} height={32} style={{ width: 32, height: 32, objectFit: 'cover', borderRadius: 6, flexShrink: 0 }} />
-        ) : (
-          <span aria-hidden="true" style={{ width: 32, height: 32, borderRadius: 6, flexShrink: 0, background: 'var(--gd-app-bg, #e5e7eb)' }} />
-        )}
-        <span style={{ textDecoration: 'underline' }}>{name}</span>
-      </a>
-    </li>
-  );
+  const t = useTranslations('assigned_plans_page');
+  const { apiFetch } = useApiClient();
+  const [detail, setDetail] = useState<ProductDetailTarget | null>(null);
+  const closeDetail = useCallback(() => setDetail(null), []);
+  const thumbStyle: React.CSSProperties = { width: 32, height: 32, objectFit: 'cover', borderRadius: 6, flexShrink: 0, display: 'block' };
+  const thumbnail = (thumb: string | null) => (thumb && SAFE_IMAGE_SRC.test(thumb) ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={thumb} alt="" width={32} height={32} style={thumbStyle} />
+  ) : (
+    <span aria-hidden="true" style={{ ...thumbStyle, background: 'var(--gd-app-bg, #e5e7eb)' }} />
+  ));
+  const openProduct = (l: RemovalItems['products'][number]) => {
+    // The modal opens at once with what the dialog already holds; the catalogue's full image and
+    // description replace it when they arrive. A Product the catalogue no longer has keeps the thumbnail.
+    setDetail({ name: l.name, imageUrl: l.image_thumbnail_url, description: null });
+    if (l.product_id == null) return;
+    apiFetch<{ display_name?: string | null; name?: string | null; image_url?: string | null;
+      display_description?: string | null; description?: string | null }>(`/products/${l.product_id}`)
+      .then((p) => setDetail((d) => (d && d.name === l.name ? {
+        name: l.name,
+        imageUrl: p.image_url ?? l.image_thumbnail_url,
+        description: p.display_description ?? p.description ?? null,
+      } : d)))
+      .catch(() => { /* keep the thumbnail-only detail */ });
+  };
   const listStyle: React.CSSProperties = { listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 6 };
+  // #4559: more room under each heading and the entries set in slightly from it.
+  const groupListStyle: React.CSSProperties = { ...listStyle, paddingLeft: 12 };
+  const headingStyle: React.CSSProperties = { fontWeight: 600, marginBottom: 10 };
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 8, maxHeight: '50vh', overflowY: 'auto' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 8, maxHeight: '50vh', overflowY: 'auto' }}>
       {items.plans.length > 0 && (
         <div>
-          <div style={{ fontWeight: 600, marginBottom: 4 }}>{plansLabel}</div>
-          <ul style={listStyle}>
-            {items.plans.map((p) => row(`p${p.anchor_plan_snapshot_id}`, removalPlanHref(p, locale), p.name, p.image_thumbnail_url))}
+          <div style={headingStyle}>{plansLabel}</div>
+          <ul style={groupListStyle}>
+            {items.plans.map((p) => (
+              <li key={`p${p.anchor_plan_snapshot_id}`}>
+                <a href={removalPlanHref(p, locale)} style={{ display: 'flex', alignItems: 'center', gap: 8, textDecoration: 'none', color: 'inherit' }}>
+                  {thumbnail(p.image_thumbnail_url)}
+                  <span style={{ textDecoration: 'underline' }}>{p.name}</span>
+                </a>
+              </li>
+            ))}
           </ul>
         </div>
       )}
       {items.products.length > 0 && (
         <div>
-          <div style={{ fontWeight: 600, marginBottom: 4 }}>{productsLabel}</div>
-          <ul style={listStyle}>
-            {items.products.map((l) => row(`l${l.line_id}`, removalProductHref(l, locale), l.name, l.image_thumbnail_url))}
+          <div style={headingStyle}>{productsLabel}</div>
+          <ul style={groupListStyle}>
+            {items.products.map((l) => (
+              <li key={`l${l.line_id}`} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <button type="button" aria-label={l.name} onClick={() => openProduct(l)}
+                  style={{ padding: 0, border: 'none', background: 'none', cursor: 'pointer', flexShrink: 0, borderRadius: 6 }}>
+                  {thumbnail(l.image_thumbnail_url)}
+                </button>
+                <span>{l.name}</span>
+              </li>
+            ))}
           </ul>
         </div>
       )}
+      <ProfessionalServiceImageModal
+        target={detail}
+        onClose={closeDetail}
+        closeLabel={t('close')}
+        noImageLabel={t('detail_no_image')}
+        noDescriptionLabel={t('detail_no_description')}
+      />
     </div>
   );
 }
