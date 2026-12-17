@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-// #3537 stage 2 — a one-time Product the member bought is listed in My Products with its
-// name, details and status (*Pending payment* included) and NO action: Pay and Cancel on a
-// purchase awaiting payment belong to the Purchases tab only. In the API suite for #1009's
-// reason: CI runs `npm test` in `api/` only.
+// #3537 stage 2 — Pay and Cancel on a purchase awaiting payment belong to the Purchases tab
+// only. #4574 — My Products lists recurring Products only, so a one-time purchase is no longer
+// a card there at all (it is listed, with its status and actions, on the Purchases tab). In the
+// API suite for #1009's reason: CI runs `npm test` in `api/` only.
 
 const MEMBER = join(__dirname, '..', '..', '..', 'apps', 'member');
 
@@ -18,19 +18,19 @@ function source(...parts: string[]): string {
 const page = source('src', 'app', '[locale]', 'membership', 'page.tsx');
 const history = source('src', 'components', 'PurchaseHistoryList.tsx');
 
-function ownPurchaseCards(): string {
-  const start = page.indexOf('function ownPurchaseCardItems(');
+function myProducts(): string {
+  const start = page.indexOf('function renderMyProducts(');
   expect(start).toBeGreaterThan(-1);
   const end = page.indexOf('\n  }\n', start);
   return page.slice(start, end);
 }
 
-describe('#3537 stage 2 — My Products purchase card', () => {
-  it('shows the status pill and no button', () => {
-    const cards = ownPurchaseCards();
-    expect(cards).toContain('<StatusPill');
-    expect(cards).not.toContain('<button');
-    expect(cards).not.toContain('setCancellingPurchase');
+describe('#3537 stage 2, #4574 — My Products and the Purchases tab', () => {
+  it('lists no one-time purchase card in My Products, and offers no purchase action there', () => {
+    const section = myProducts();
+    expect(page).not.toContain('ownPurchaseCardItems');
+    expect(section).toContain('myProductsLines(');
+    expect(section).not.toContain('setCancellingPurchase');
   });
 
   it('keeps Pay and Cancel on the Purchases tab', () => {

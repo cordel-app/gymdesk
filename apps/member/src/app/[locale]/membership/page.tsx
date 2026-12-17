@@ -169,18 +169,16 @@ import {
   showsRegularProductPrice,
   type OwnPurchase,
   ownPurchaseStateKey,
-  ownPurchaseStatusWord,
-  oneTimeOwnPurchases,
   type ProductAssignee,
   assigneeOptions,
   assigneePayload,
-  ownPurchaseAssigneeName,
   showsAssigneeChoice,
   type MemberSetRow,
   type MemberSetView,
   currentSetId,
   setPlans,
-  setProductLines,
+  myProductsLines,
+  RECURRING_BILLING_FREQUENCIES,
   setLineStatusKey,
   type MemberSetPlan,
   pendingPaymentPlanSnapshotId,
@@ -255,11 +253,10 @@ interface PlanLineRow {
   imageThumbnailUrl: string | null;
 }
 const ITEM_GROUPS: ItemGroup[] = ['onetime', 'recurring'];
-const RECURRING_ITEM_FREQUENCIES = ['week', 'four_weeks', 'month', 'year'];
 /** #2496 stage 4 — `draftBusy` while a plan is being added to or taken off the Draft. */
 const PLAN_BUSY = -2;
 function itemGroupOf(b: Benefit): ItemGroup {
-  return RECURRING_ITEM_FREQUENCIES.includes(b.billing_frequency ?? '') ? 'recurring' : 'onetime';
+  return RECURRING_BILLING_FREQUENCIES.includes(b.billing_frequency ?? '') ? 'recurring' : 'onetime';
 }
 
 interface Membership {
@@ -439,7 +436,6 @@ export default function MembershipPage() {
   // the Promotion applied per plan is page state (its snapshot is written by
   // the assignment itself, §5/§6), and the plan awaiting its first payment is
   // what the server reports beside the current one (#1108 stage 2).
-  const [ownPurchases, setOwnPurchases] = useState<OwnPurchase[]>([]);
   // #3539 — the Products the member no longer holds, for Past Plans and Products.
   const [pastProducts, setPastProducts] = useState<MemberPastProduct[]>([]);
   // #3537 — the purchase awaiting payment the member is cancelling from the Purchases tab
@@ -563,7 +559,6 @@ export default function MembershipPage() {
         setPlanCatalogue(plansRes?.plans ?? null);
         setPlanFamily(plansRes?.family_members ?? []);
         setServiceBalances(serviceRes?.items ?? null);
-        setOwnPurchases(ownRes?.items ?? []);
         setPastProducts(ownRes?.past_items ?? []);
         setAssignees(assigneeRes?.members ?? []);
         setSelfMemberId(assigneeRes?.member_id ?? null);
@@ -1154,7 +1149,8 @@ export default function MembershipPage() {
 
   function renderMyProducts() {
     if (!setViewLoaded) return null;
-    const items: MemberProductCardItem[] = setProductLines(setView).map((line) => {
+    // #4574 — recurring Products only: a one-time purchase (a class pack) is not an active Product.
+    const items: MemberProductCardItem[] = myProductsLines(setView).map((line) => {
       const quantity = line.quantity ?? 1;
       const currency = line.currency ?? 'EUR';
       const regular = line.regular_amount ?? null;
@@ -1173,9 +1169,10 @@ export default function MembershipPage() {
         imageFullUrl: line.image_url ?? null,
         price: next ? money(next.total) : final != null ? formatPaymentAmount(final, currency, gymFmt) : null,
         regularPrice: !next && regular != null && final != null && regular !== final ? formatPaymentAmount(regular, currency, gymFmt) : null,
-        frequency: next ? t('membership.next_payment_on', { date: formatPaymentDate(next.date, gymFmt) }) : line.billing_frequency && RECURRING_ITEM_FREQUENCIES.includes(line.billing_frequency)
-          ? t(`membership.frequency.${line.billing_frequency}` as any) : null,
+        // #4574 — the recurrence always sits beside the price; the next payment date is a detail.
+        frequency: line.billing_frequency ? t(`membership.frequency.${line.billing_frequency}` as any) : null,
         meta: [
+          next ? t('membership.next_payment_on', { date: formatPaymentDate(next.date, gymFmt) }) : null,
           quantity > 1 ? `× ${quantity}` : null,
           assignee ? t('membership.product_assignee_line', { name: assignee }) : null,
           line.status === 'cancels_on_end_date' && line.ends_at
@@ -1193,9 +1190,6 @@ export default function MembershipPage() {
         ) : undefined,
       };
     });
-    // #3537 — the member's one-time purchases (pending payment included) are My Products too;
-    // the separate *My purchases* section is gone (the Purchases tab lists purchases).
-    items.push(...ownPurchaseCardItems());
     return (
       <MemberProductsSection
         title={t('membership.set_products_heading')}
@@ -1203,22 +1197,6 @@ export default function MembershipPage() {
         items={items}
       />
     );
-  }
-
-  function ownPurchaseCardItems(): MemberProductCardItem[] {
-    return oneTimeOwnPurchases(ownPurchases).map((p) => ({
-      key: `own-${p.id}`,
-      name: p.product_name,
-      price: formatPaymentAmount(p.amount, p.currency, gymFmt),
-      meta: [
-        // #2609: who it is for, only where the member has a family to tell apart.
-        ownPurchaseAssigneeName(p, assignees) ? t('membership.product_assignee_line', { name: ownPurchaseAssigneeName(p, assignees)! }) : null,
-        p.end_date ? t('membership.product_end_date', { date: formatGymDateOnly(p.end_date, gymFmt) }) : null,
-      ].filter(Boolean).join(' · ') || null,
-      // #3537 stage 2 — the card states the purchase and its status and offers no action:
-      // Pay and Cancel on a purchase awaiting payment are the Purchases tab's.
-      action: <StatusPill status={ownPurchaseStatusWord(p.own_state)} label={t(ownPurchaseStateKey(p.own_state) as any)} />,
-    }));
   }
 
   /* ── #1121 Additional Products and Services ─────────────────────────────── */

@@ -7,11 +7,9 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import {
-  type OwnPurchase,
   type ProductAssignee,
   assigneeOptions,
   assigneePayload,
-  ownPurchaseAssigneeName,
   purchaseErrorKey,
   showsAssigneeChoice,
 } from '../../../apps/member/src/lib/memberProducts';
@@ -46,19 +44,6 @@ describe('assigneePayload', () => {
     expect(assigneePayload({ sharing_type: 'shared' }, FAMILY, 2)).toEqual({});
     expect(assigneePayload({ sharing_type: 'individual' }, ALONE, 7)).toEqual({});
     expect(assigneePayload({ sharing_type: 'individual' }, FAMILY, null)).toEqual({});
-  });
-});
-
-describe('ownPurchaseAssigneeName', () => {
-  const purchase = (name: string | null): OwnPurchase => ({
-    id: 1, product_name: 'Locker', amount: 30, currency: 'EUR', billing_frequency: 'once',
-    own_state: 'active', end_date: null, assigned_member_id: 2, assigned_member_name: name,
-  });
-  it('names the recipient to a member with a family, and nobody otherwise', () => {
-    expect(ownPurchaseAssigneeName(purchase('Kid'), FAMILY)).toBe('Kid');
-    expect(ownPurchaseAssigneeName(purchase('Kid'), ALONE)).toBeNull();
-    expect(ownPurchaseAssigneeName(purchase(null), FAMILY)).toBeNull();
-    expect(ownPurchaseAssigneeName(purchase('  '), FAMILY)).toBeNull();
   });
 });
 

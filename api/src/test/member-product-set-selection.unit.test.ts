@@ -3,7 +3,7 @@
 // covered by, a newer Draft before a version awaiting payment before the
 // Active one, and never a superseded version as a fallback.
 import { describe, expect, it } from 'vitest';
-import { currentSetId, setPlans, setLineStatusKey, setProductLines } from '../../../apps/member/src/lib/memberProducts';
+import { currentSetId, myProductsLines, setPlans, setLineStatusKey, setProductLines } from '../../../apps/member/src/lib/memberProducts';
 
 describe('currentSetId', () => {
   it('prefers the Draft over an older Active version (issue example)', () => {
@@ -47,5 +47,22 @@ describe('setLineStatusKey', () => {
     expect(setLineStatusKey({ status: 'superseded' })).toBeNull();
     // #4575: a Product in the cart reads `in_cart`, never `draft`.
     expect(setLineStatusKey({ status: 'draft' })).toBeNull();
+  });
+});
+
+// #4574 — My Products lists recurring Products only, each with its recurrence; a one-time
+// Product (a pack of 10 classes) is never shown there as an active Product.
+describe('myProductsLines', () => {
+  const line = (id: number, billing_frequency: string | null) => ({ id, product_id: id, change: 'inherited' as const, status: 'active', billing_frequency });
+  it('keeps every recurring line', () => {
+    const view = { id: 1, status: 'active', lines: ['week', 'four_weeks', 'month', 'year'].map((f, i) => line(i + 1, f)) };
+    expect(myProductsLines(view).map((l) => l.billing_frequency)).toEqual(['week', 'four_weeks', 'month', 'year']);
+  });
+  it('drops a one-time line, whatever it has left', () => {
+    const view = { id: 1, status: 'active', lines: [line(1, 'four_weeks'), line(2, 'once'), line(3, 'per_session'), line(4, null)] };
+    expect(myProductsLines(view).map((l) => l.id)).toEqual([1]);
+  });
+  it('lists nothing without a version', () => {
+    expect(myProductsLines(null)).toEqual([]);
   });
 });
