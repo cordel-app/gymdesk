@@ -23,6 +23,8 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ProfessionalServiceImageModal } from '@/components/professionalServices/ProfessionalServiceImageModal';
 import { billingFrequencyLabel } from '@/lib/billingFrequency';
+import { formatGymAmount } from '@/lib/gymFormat';
+import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { PromotionPicker } from '@/components/PromotionPicker';
 import { MemberAvatar } from '@/components/MemberAvatar';
 import {
@@ -35,7 +37,6 @@ import {
   type EligibleAssignee, type RequiredProduct, type PurchasableProductOption, type PurchaseQuote,
 } from './purchasedProductsView';
 
-const money = (n: number, currency = 'EUR') => (currency === 'EUR' ? `${n.toFixed(2)}€` : `${n.toFixed(2)} ${currency}`);
 
 // #1656 — one compact row on wide screens; the flex-wrap makes it a clean stack on narrow ones.
 // #2810: top-aligned, since the Product field grows with the Promotions nested under it.
@@ -97,6 +98,10 @@ export function useAddProductForm({
   const t = useTranslations('members');
   const tFreq = useTranslations('billing_frequency');
   const { apiFetch } = useApiClient();
+  // #4561: every amount the form shows (the selector's prices included) goes through the gym
+  // formatter; the labels and Product names around it are the staff member's language.
+  const gymFmt = useGymFormatSettings();
+  const money = (n: number) => formatGymAmount(n, gymFmt);
   const base = `/members/${memberId}/product-purchases`;
 
   const [catalogue, setCatalogue] = useState<PurchasableProductOption[] | null>(null);
@@ -293,7 +298,7 @@ export function useAddProductForm({
     && quantityValid;
   return {
     edit, quantity, setQuantity, quantityValid, quantityMax,
-    t, tFreq, isAdmin, embedded, recurringOnly, onClose,
+    t, tFreq, isAdmin, embedded, recurringOnly, onClose, money,
     catalogue, productId, product, promotionIds, adjustment, setAdjustment, quote, error, busy, outcome,
     requiredProducts, requiredPending, selectionKey, setConfirmedKey, confirmRequired, cancelRequired, togglePromotion,
     frequencyPrompt, setFrequencyPrompt, pickProduct, create, canCreate,
@@ -316,7 +321,7 @@ export function productPromotionsCell(f: AddProductForm): React.ReactNode {
       <div style={formFieldLabelStyle}>{t('add_product_promotions')}</div>
       <PromotionPicker
         promotions={product.promotions.map((promo) => {
-          const d = promotionBenefitDescription(promo, (n) => money(n, product.currency));
+          const d = promotionBenefitDescription(promo, f.money);
           return {
             id: promo.promotion_id,
             name: promo.promotion_name,
@@ -377,7 +382,7 @@ export function addProductDraftCells(
         <option value="">{t('add_product_select_placeholder')}</option>
         {(f.catalogue ?? []).map((p) => (
           <option key={p.id} value={p.id}>
-            {localizedOptionName(p)} · {p.price_incl_tax != null ? money(p.price_incl_tax, p.currency) : '—'} · {p.recurring ? t('add_product_recurring') : t('add_product_one_time')}
+            {localizedOptionName(p)} · {p.price_incl_tax != null ? f.money(p.price_incl_tax) : '—'} · {p.recurring ? t('add_product_recurring') : t('add_product_one_time')}
           </option>
         ))}
       </select>
@@ -411,7 +416,7 @@ export function addProductDraftCells(
       </select>
     ) : '—',
     date: today,
-    price: product?.price_incl_tax != null ? money(product.price_incl_tax, product.currency) : '—',
+    price: product?.price_incl_tax != null ? f.money(product.price_incl_tax) : '—',
     tax: quote && quote.tax_rate_percent != null ? `${quote.tax_rate_percent}%` : '—',
     promotion: quote && quote.promotions.length > 0 ? quote.promotions.map((p) => p.promotion_name).join(', ') : '—',
     // #4339 stage 2 — the Direct Adjustment and its Adjustment Value: controls for a Gym Manager
@@ -450,8 +455,8 @@ export function addProductDraftCells(
         </span>
       )}
       </span>
-    ) : (adjustmentValueText(f.adjustment, (n) => money(n, product?.currency)) ?? '—'),
-    final: <span style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>{quote ? money(quote.final_price, quote.currency) : '—'}</span>,
+    ) : (adjustmentValueText(f.adjustment, f.money) ?? '—'),
+    final: <span style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>{quote ? f.money(quote.final_price) : '—'}</span>,
   };
 }
 
@@ -540,7 +545,7 @@ export function AddProductDetails({ form: f }: { form: AddProductForm }) {
       {f.catalogue != null && f.catalogue.length === 0 && <p style={cardHintStyle}>{t('add_product_none_available')}</p>}
       {quote && (
         <p style={cardHintStyle}>
-          {quote.recurring ? t('add_product_simulation_recurring_hint') : t('add_product_simulation_one_time', { amount: money(quote.final_price, quote.currency) })}
+          {quote.recurring ? t('add_product_simulation_recurring_hint') : t('add_product_simulation_one_time', { amount: f.money(quote.final_price) })}
         </p>
       )}
       {outcome?.kind === 'one_time_draft' && <p style={{ fontSize: 14 }}>{t('add_product_purchase_draft_saved')}</p>}
@@ -605,7 +610,7 @@ export function AddProductPurchase(props: Parameters<typeof useAddProductForm>[0
           <div style={formFieldLabelStyle}>{t('quote_vat')}</div>
           <div style={valueCellStyle}>
             {quote && quote.tax_rate_percent != null && quote.tax_amount != null
-              ? `${quote.tax_rate_percent}% · ${money(quote.tax_amount, quote.currency)}`
+              ? `${quote.tax_rate_percent}% · ${form.money(quote.tax_amount)}`
               : '—'}
           </div>
         </div>
