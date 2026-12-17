@@ -90,7 +90,8 @@ describe('applyDirectAdjustment', () => {
   });
 
   it('re-expresses an amount in a net-stored line basis, leaving a percentage alone', () => {
-    expect(adjustmentInStoredBasis({ action: 'fixed_price', value: 121 }, 'exclusive', 21)).toEqual({ action: 'fixed_price', value: 100 });
+    // #4563: the typed VAT-inclusive figure is kept beside the net one, for the reason to print.
+    expect(adjustmentInStoredBasis({ action: 'fixed_price', value: 121 }, 'exclusive', 21)).toEqual({ action: 'fixed_price', value: 100, gross_value: 121 });
     expect(adjustmentInStoredBasis({ action: 'fixed_price', value: 121 }, 'inclusive', 21)).toEqual({ action: 'fixed_price', value: 121 });
     expect(adjustmentInStoredBasis({ action: 'percentage_discount', value: 10 }, 'exclusive', 21)).toEqual({ action: 'percentage_discount', value: 10 });
   });

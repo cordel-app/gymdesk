@@ -10,11 +10,13 @@ import { reasonDetailText, type DiscountEntry } from './productsWorkflowView';
  * key of the `members` namespace, so the Initial Payment Summary and Billing Event Details read one
  * set of keys.
  */
-export function LineReasonText({ entry, translate }: {
+export function LineReasonText({ entry, translate, formatAmount }: {
   entry: DiscountEntry;
   translate: (key: string, values?: Record<string, string | number>) => string;
+  /** #4563 — the gym's amount format (`formatGymAmount()`), for a manual adjustment's figure. */
+  formatAmount?: (amount: number) => string;
 }) {
-  const detail = reasonDetailText(entry, translate);
+  const detail = reasonDetailText(entry, translate, formatAmount);
   if (!entry.typeKey) return <>{detail}</>;
   return (
     <>

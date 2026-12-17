@@ -115,7 +115,7 @@ describe('reviewLineReasons (#3434)', () => {
         parts: { benefit: { key: 'membership.summary_reason_promotion_benefit_percent', values: { percent: 50 } }, duration: { key: 'membership.summary_reason_duration_month', values: { count: 3 } } },
         percent: null,
       },
-      { typeKey: 'membership.summary_reason_type_manual_adjustment', key: 'membership.summary_reason_direct_percent', values: { percent: 10 }, percent: null },
+      { typeKey: 'membership.summary_reason_type_manual_adjustment', key: 'membership.summary_reason_manual_percent', values: { percent: 10 }, percent: null },
       { typeKey: 'membership.summary_reason_type_initial_payment', key: 'membership.summary_reason_waive', percent: null },
     ]);
   });
@@ -143,7 +143,9 @@ describe('reviewLineReasons (#3434)', () => {
       'summary_reason_type_benefit', 'summary_reason_type_discount', 'summary_reason_type_manual_adjustment',
       'summary_reason_type_initial_payment', 'summary_reason_duration_week', 'summary_reason_duration_four_weeks',
       'summary_reason_duration_month', 'summary_reason_duration_year', 'summary_reason_waive', 'summary_reason_percent',
-      'summary_reason_direct_percent', 'summary_reason_discount', 'summary_reason_duration_once', 'summary_reason_promotion',
+      'summary_reason_manual_waive', 'summary_reason_manual_percent', 'summary_reason_manual_fixed_discount',
+      'summary_reason_manual_fixed_price', 'summary_reason_manual_fixed_discount_plain', 'summary_reason_manual_fixed_price_plain',
+      'summary_reason_discount', 'summary_reason_duration_once', 'summary_reason_promotion',
       'summary_reason_promotion_benefit_free', 'summary_reason_promotion_benefit_percent', 'summary_reason_promotion_benefit_fixed_discount',
       'summary_reason_promotion_benefit_fixed_price', 'summary_reason_promotion_benefit_discount', 'summary_reason_type_proration',
       'summary_reason_proration',

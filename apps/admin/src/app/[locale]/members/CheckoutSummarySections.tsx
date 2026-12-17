@@ -20,7 +20,7 @@ import { useTranslations } from 'next-intl';
 import { alertTextColor, cardHintStyle, cardSubLabelStyle } from '@/components/formChrome';
 import { primaryActionColors } from '@/components/ui';
 import { listHeaderCellStyle, listCellStyle, LIST_DIVIDER_COLOR } from '@/components/listChrome';
-import { formatGymDateOnly } from '@/lib/gymFormat';
+import { formatGymAmount, formatGymDateOnly } from '@/lib/gymFormat';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { billingFrequencyLabel, cadenceFrequencyLabel, prepaidPaymentLabel } from '@/lib/billingFrequency';
 import { prepaidBreakdownLabel } from '@/lib/prepaidBreakdown';
@@ -187,7 +187,7 @@ export function InitialPaymentSection({ payment, compact = false, waive = null }
                   {/* #3284 — every treatment: a bold label (Benefit / Promotion / Manual adjustment / Initial payment) and its detail. */}
                   {entries.map((e, k) => (
                     <span key={k} data-line-reason={e.typeKey ?? ''} style={{ ...cardHintStyle, margin: 0, display: 'block' }}>
-                      <LineReasonText entry={e} translate={(k, v) => t(k as any, v as any)} />
+                      <LineReasonText entry={e} translate={(k, v) => t(k as any, v as any)} formatAmount={(n) => formatGymAmount(n, fmt)} />
                     </span>
                   ))}
                   {l.proration && (

@@ -1098,6 +1098,13 @@ lines a plan freezes from. Decisions taken (each recorded on the PR):
 - **Who.** Only a Gym Manager (role `admin`, a superadmin) may change an adjustment; a section or fee
   save that names the stored value, or none, is accepted from anyone who may write the plan, so Front
   Desk can still save quantities.
+- **What a reason prints (#4563, migration 579).** A manual adjustment reads `Manual adjustment: Waive`,
+  `… 10% discount`, `… 10,00 € fixed discount`, `… Fixed price 25,00 €` in the Admin's Billing Event
+  details and cart summary and in the Members App's Summary and past payments. The figure is the
+  VAT-inclusive amount per unit staff typed: the reason's `value` stays the engine's figure (the net
+  basis for a Product stored VAT-exclusive) and `billing_event_line_reasons.gross_value` stores the typed
+  one, carried from `adjustmentInStoredBasis()` through `directAdjustmentReason()`. Display only; nothing
+  is priced from it. A reason persisted before migration 579 has no figure and reads its type alone.
 
 ### B4b. When obligations fall: the billing calendar (#2125 M5c)
 

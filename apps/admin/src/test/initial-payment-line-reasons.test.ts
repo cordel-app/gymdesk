@@ -22,7 +22,7 @@ describe('discountEntries (#3284)', () => {
         typeKey: 'checkout_reason_type_discount', separator: ' ',
       },
       { key: 'checkout_discount_percent', values: { percent: 20 }, typeKey: 'checkout_reason_type_benefit', separator: ' ' },
-      { key: 'checkout_discount_direct_percent', values: { percent: 15 }, typeKey: 'checkout_reason_type_manual_adjustment', separator: ' ' },
+      { key: 'checkout_reason_manual_percent', values: { percent: 15 }, typeKey: 'checkout_reason_type_manual_adjustment', separator: ': ' },
     ]);
   });
 

@@ -11,7 +11,7 @@ import { discountEntries, type LineReasonLike } from '../../members/productsWork
 import { LineReasonText } from '../../members/LineReasonText';
 import { useApiClient } from '@/lib/apiClient';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
-import { formatGymDate, formatGymDateTime, formatGymDateOnly, type GymFormatSettings } from '@/lib/gymFormat';
+import { formatGymAmount, formatGymDate, formatGymDateTime, formatGymDateOnly, type GymFormatSettings } from '@/lib/gymFormat';
 import { ReceiptsInvoicesSection } from './InvoicesSection';
 import { receiptPending } from './receiptsInvoicesView';
 import { useBillingEventDocumentsChanged } from './documentsChanged';
@@ -390,7 +390,7 @@ export function ExpandedRow({
                           // #3284 — the treatments Save & Pay persisted on the line, typed as the Initial Payment showed them.
                           .map((e, k) => (
                             <span key={k} data-line-reason={e.typeKey ?? ''} style={{ color: BILLING_EVENTS_MUTED_TEXT, display: 'block', fontSize: 12 }}>
-                              <LineReasonText entry={e} translate={(k, v) => t(`members.${k}`, v as any)} />
+                              <LineReasonText entry={e} translate={(k, v) => t(`members.${k}`, v as any)} formatAmount={(n) => formatGymAmount(n, gymFmt)} />
                             </span>
                           ))}
                     </td>
