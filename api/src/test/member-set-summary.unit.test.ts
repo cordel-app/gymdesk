@@ -17,13 +17,13 @@ const item = (state: MemberSetReviewItem['state'], name = 'Locker'): MemberSetRe
 });
 
 const review = (over: Partial<MemberSetReview> = {}): MemberSetReview => ({
-  product_set_id: 7, status: 'in_cart', summary_items: [item('active', 'Old'), item('draft')],
+  product_set_id: 7, status: 'in_cart', summary_items: [item('active', 'Old'), item('in_cart')],
   immediate_lines: [], amount_due: 10, payment_required: true, tax_total: 1.74, currency: 'EUR', error: null, ...over,
 });
 
 describe('reviewSections', () => {
   it('lists what the Draft adds as contracted and what it removes as cancelled, never what stays', () => {
-    const r = review({ summary_items: [item('active', 'Kept'), item('draft', 'New'), item('cancelling', 'Gone')] });
+    const r = review({ summary_items: [item('active', 'Kept'), item('in_cart', 'New'), item('cancelling', 'Gone')] });
     const { contracted, cancelled } = reviewSections(r);
     expect(contracted.map((i) => i.name)).toEqual(['New']);
     expect(cancelled.map((i) => i.name)).toEqual(['Gone']);

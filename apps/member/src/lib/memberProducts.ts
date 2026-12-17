@@ -575,7 +575,7 @@ export function currentSetId(rows: readonly MemberSetRow[]): number | null {
  * `null` (no chip) for a response that predates it or a value the map lacks.
  * The Product Set's own status is never shown in the Members App.
  */
-const LINE_STATUS_KEYS = ['draft', 'pending_payment', 'cancels_on_end_date', 'pending', 'active'];
+const LINE_STATUS_KEYS = ['in_cart', 'pending_payment', 'cancels_on_end_date', 'pending', 'active'];
 export function setLineStatusKey(line: Pick<MemberSetLine, 'status'>): string | null {
   return line.status && LINE_STATUS_KEYS.includes(line.status) ? `membership.status.${line.status}` : null;
 }
@@ -713,7 +713,7 @@ export function draftErrorKey(message: string | null | undefined): string {
 
 /** One item of `GET /me/product-sets/:id/review`'s `summary_items` (the Admin's own review). */
 export interface MemberSetReviewItem {
-  state: 'active' | 'draft' | 'cancelling';
+  state: 'active' | 'in_cart' | 'cancelling';
   type: 'plan' | 'product';
   name: string;
   quantity: number | null;
@@ -807,7 +807,7 @@ export function reviewPendingDeletions(review: Pick<MemberSetReview, 'contracted
 export function reviewSections(review: MemberSetReview | null): { contracted: MemberSetReviewItem[]; cancelled: MemberSetReviewItem[] } {
   const items = review?.summary_items ?? [];
   return {
-    contracted: items.filter((i) => i.state === 'draft'),
+    contracted: items.filter((i) => i.state === 'in_cart'),
     cancelled: items.filter((i) => i.state === 'cancelling'),
   };
 }

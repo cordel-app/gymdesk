@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { reviewContractedGroups, type MemberSetReview } from '../../../apps/member/src/lib/memberProducts';
 
 const item = (over: Partial<MemberSetReview['summary_items'][number]>) => ({
-  state: 'draft' as const, type: 'product' as const, name: '', quantity: null, billing_frequency: null,
+  state: 'in_cart' as const, type: 'product' as const, name: '', quantity: null, billing_frequency: null,
   regular_price: null, promotions: [], initial_amount: null, final_price: null, ...over,
 });
 
