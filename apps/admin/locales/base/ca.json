@@ -883,7 +883,7 @@
     "family_confirm_remove": "Vols treure {name} de la família?",
     "family_remove_blocked_title": "No es pot treure aquest membre",
     "family_remove_blocked": "{name} està inclòs en un pla compartit o en un Producte recurrent compartit d'aquesta família, així que no es pot treure. Canvia o finalitza primer el que comparteix:",
-    "family_remove_moving": "Aquests plans individuals i Productes recurrents es mouran amb {name} a una família i un Product Set propis:",
+    "family_remove_moving": "Aquests plans individuals i Productes recurrents es mouran amb {name}, que els gestionarà pel seu compte en sortir de la família:",
     "family_join_title": "Unir-se a la família i transferir costos",
     "family_join_transfer": "A partir d'ara, {owner}, titular de la família, pagarà els plans i Productes recurrents de {name} que es llisten a sota i n'assumirà la gestió econòmica. {name} conserva un Product Set propi buit.",
     "family_join_blocked_title": "Aquest membre encara no es pot unir",

@@ -17,13 +17,11 @@ name: Booking Reminder Run
 # whose reminder exists is no longer a candidate (§5) — so a missed pass costs
 # punctuality and nothing else, and a duplicate pass costs nothing at all.
 #
-# #2477 stage 2: the same pass discards ProductSet Drafts idle past their two
-# hours (`expireDrafts()`, reported as `drafts_expired`, idempotent per Draft),
-# so an abandoned Draft is gone within a quarter of an hour. A failure there is
-# a `failures[]` entry and turns the run red like a reminder failure does.
-#
-# #4528: VERI*FACTU submission to the AEAT left this pass for its own nightly
-# workflow, verifactu-submission.yml.
+# #4527: it does that and nothing else. Cart and Product Set Draft expiry is
+# Billing Cleanup's (billing-run.yml, plus the per-owner expiry every cart read
+# runs first); Professional Service reservation conversion has its own 15-minute
+# workflow (service-reservation-conversion.yml, #4529) and VERI*FACTU submission
+# its own nightly one (verifactu-submission.yml, #4528).
 on:
   schedule:
     # Every 15 minutes. GitHub's cron is best-effort and runs late under load,
@@ -112,25 +110,24 @@ jobs:
           fi
 
           # #778: `curl -sf` alone only sees the status, so the counters are read
-          # here. `candidates=0` is the ordinary answer for most passes — most
+          # here (#4527: one per reminder candidate, processed = created + failed).
+          # `processed=0` is the ordinary answer for most passes — most
           # quarter-hours have no class about to start — and is not a failure.
           if ! counters="$(printf '%s' "$body" \
-            | jq -er '[.candidates, .created, .gyms] | map(numbers) | select(length == 3) | @tsv')"; then
+            | jq -er '[.processed, .created, .failed] | map(numbers) | select(length == 3) | @tsv')"; then
             printf 'POST /booking-reminders/run -> %s\n' "$body"
-            echo "::error title=Booking reminder run answered an unreadable body::POST /booking-reminders/run returned 2xx but carried no candidates/created/gyms counters. The body is in the step log."
+            echo "::error title=Booking reminder run answered an unreadable body::POST /booking-reminders/run returned 2xx but carried no processed/created/failed counters. The body is in the step log."
             exit 1
           fi
 
-          IFS=$'\t' read -r candidates created gyms <<<"$counters"
-          echo "candidates=$candidates created=$created gyms=$gyms"
+          IFS=$'\t' read -r processed created failed <<<"$counters"
+          echo "processed=$processed created=$created failed=$failed"
 
-          # A gym whose insert failed is reported with its own entry and zero of
-          # its reminders written, so it would otherwise be invisible in
-          # `created`.
-          failed="$(printf '%s' "$body" | jq -er '[.failures[]?] | length')"
+          # A gym whose insert failed is a `failures[]` entry and its reminders
+          # count as `failed`: those members were not reminded.
           if [ "$failed" -gt 0 ]; then
             printf '%s' "$body" | jq -r '.failures[]? | "  gym \(.gym_id): \(.error)"'
-            echo "::error title=Booking reminder run could not write $failed gym(s) reminders::Those members were not reminded of a training starting in the next two hours. See the step log for the reason."
+            echo "::error title=Booking reminder run could not write $failed reminder(s)::Those members were not reminded of a training starting in the next two hours; the next pass retries them. See the step log for the reason."
             exit 1
           fi
 

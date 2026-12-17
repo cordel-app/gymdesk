@@ -84,8 +84,8 @@ export async function selectExpiredCarts(gymId: string | null = null): Promise<E
 }
 
 /**
- * Expires every cart past its time — the deployment's (`POST /billing/cleanup`, the 15-minute
- * reminders pass) or one owner's, which every cart read, write and checkout of that owner runs first
+ * Expires every cart past its time — the deployment's (`POST /billing/cleanup`'s selection) or one
+ * owner's, which every cart read, write and checkout of that owner runs first
  * so an expired cart is never listed, edited or paid even before a sweep. One transaction per cart,
  * so a failure leaves the others (and a retry) intact; idempotent and safe under concurrent runs.
  */

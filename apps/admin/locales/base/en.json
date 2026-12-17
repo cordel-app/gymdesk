@@ -882,7 +882,7 @@
     "family_confirm_remove": "Remove {name} from the family?",
     "family_remove_blocked_title": "This member cannot be removed",
     "family_remove_blocked": "{name} is included in a shared plan or a shared recurring Product of this family, so they cannot be removed. Change or end what they share first:",
-    "family_remove_moving": "These individual plans and recurring Products will move with {name} to a family and Product Set of their own:",
+    "family_remove_moving": "These individual plans and recurring Products will move with {name}, who will manage them on their own after leaving the family:",
     "family_join_title": "Join the family and transfer costs",
     "family_join_transfer": "From now on, {owner}, the family owner, will pay for {name}'s recurring plans and Products listed below and take over their financial management. {name} keeps an empty Product Set of their own.",
     "family_join_blocked_title": "This member cannot join yet",
