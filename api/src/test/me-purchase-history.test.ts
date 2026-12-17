@@ -13,6 +13,7 @@ const OWNER_CLERK = `mph-owner-${uniq()}`;
 const CHILD_CLERK = `mph-child-${uniq()}`;
 const OTHER_CLERK = `mph-other-${uniq()}`;
 const CART_CLERK = `mph-cart-${uniq()}`;
+const SUMMARY_CLERK = `mph-summary-${uniq()}`;
 
 let owner: number;
 let child: number;
@@ -76,6 +77,7 @@ beforeAll(async () => {
   await createTestMembership(gymId, 'member', CHILD_CLERK);
   await createTestMembership(gymId, 'member', OTHER_CLERK);
   await createTestMembership(gymId, 'member', CART_CLERK);
+  await createTestMembership(gymId, 'member', SUMMARY_CLERK);
   owner = await member('Owner', OWNER_CLERK);
   child = await member('Child', CHILD_CLERK);
   other = await member('Other', OTHER_CLERK);
@@ -212,5 +214,69 @@ describe('GET /me/purchase-history — the header amount (#3495)', () => {
     expect(paid.status).toBe('completed');
     expect(paid.total_amount).toBeNull();
     expect(paid.initial_payment_amount).toBeNull();
+  });
+});
+
+describe('GET /me/purchase-history — beneficiaries and payment method (#4564)', () => {
+  let buyer: number;
+  let kid: number;
+  let paidInApp: number;
+  let unpaid: number;
+
+  async function line(purchaseId: number, name: string, assigned: number | null): Promise<void> {
+    const { insertId: productId } = await db.query(
+      `INSERT INTO products (gym_id, name, type, billing_frequency, status, enrollment_status, currency, amount, tax_behavior)
+       VALUES (?, ?, 'fee', 'once', 'active', 'public', 'EUR', 10, 'inclusive')`, [gymId, `${name} ${uniq()}`]);
+    await db.query(
+      `INSERT INTO product_oneoff_snapshots
+         (gym_id, member_id, assigned_member_id, product_id, source_id, status, product_name, product_type,
+          billing_frequency, quantity, unit_price, purchase_id)
+       VALUES (?, ?, ?, ?, ?, 'active', ?, 'fee', 'once', 1, 10, ?)`,
+      [gymId, buyer, assigned, productId, Math.floor(Math.random() * 1e9), name, purchaseId]);
+  }
+
+  async function paidWith(eventId: number, methodName: string): Promise<void> {
+    await db.query(
+      `INSERT INTO payment_requests
+         (gym_id, member_id, billing_event_id, amount, source, status, method, payment_method_name, provider_status,
+          completed_at, transaction_type)
+       VALUES (?, ?, ?, 10, 'customer', 'completed', 'provider', ?, 'SUCCEEDED', UTC_TIMESTAMP(), 'payment')`,
+      [gymId, buyer, eventId, methodName]);
+  }
+
+  beforeAll(async () => {
+    buyer = await member('Summary buyer', SUMMARY_CLERK);
+    kid = await member('Summary kid', `mph-kid-${uniq()}`);
+    // Three lines, two of them the buyer's own: each Member listed once, in item (name) order.
+    paidInApp = await purchase(buyer, 'completed', '2026-11-05 10:00:00');
+    await line(paidInApp, 'Towel', null);
+    await line(paidInApp, 'Kid shirt', kid);
+    await line(paidInApp, 'Water', null);
+    // The checkout's event was paid in the Members App; a later event of the purchase in cash.
+    const checkout = await event(buyer, paidInApp, 30);
+    await paidWith(checkout, 'Members App');
+    const later = await event(buyer, paidInApp, 10);
+    await paidWith(later, 'Cash');
+    // Nothing attempted yet: no payment method, never the member's default one.
+    unpaid = await purchase(buyer, 'pending_payment', '2026-11-06 10:00:00');
+    await line(unpaid, 'Bar', null);
+  });
+
+  it("states every Member the purchase is for, each once, and the method of the purchase's own payment", async () => {
+    const res = await asMember(SUMMARY_CLERK, '/me/purchase-history');
+    expect(res.status).toBe(200);
+    const paid = res.body.items.find((p: any) => p.id === paidInApp);
+    expect(paid.beneficiaries).toEqual([
+      { id: kid, name: 'Summary kid' },
+      { id: buyer, name: 'Summary buyer' },
+    ]);
+    expect(paid.payment_method_name).toBe('Members App');
+  });
+
+  it('states no payment method for a purchase nothing was attempted on', async () => {
+    const res = await asMember(SUMMARY_CLERK, '/me/purchase-history');
+    const pending = res.body.items.find((p: any) => p.id === unpaid);
+    expect(pending.beneficiaries).toEqual([{ id: buyer, name: 'Summary buyer' }]);
+    expect(pending.payment_method_name).toBeNull();
   });
 });

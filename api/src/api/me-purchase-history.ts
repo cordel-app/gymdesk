@@ -28,6 +28,7 @@ import { getRequestLocale } from '../infra/locale';
 import { recordAudit } from '../infra/audit';
 import { resolveRequestActor } from '../domain/auditActor';
 import { sourceForRole } from './billing-events';
+import { purchaseBeneficiaries, purchasePaymentMethodName } from '../domain/memberPurchaseSummary';
 
 export const PURCHASE_HISTORY_DEFAULT_LIMIT = 10;
 export const PURCHASE_HISTORY_MAX_LIMIT = 50;
@@ -55,6 +56,10 @@ export interface MemberPurchaseView {
   can_pay: boolean;
   can_cancel: boolean;
   owner: { id: number; name: string | null };
+  /** #4564: every Member the purchase is for, each once (`purchaseBeneficiaries()`). */
+  beneficiaries: Array<{ id: number; name: string | null }>;
+  /** #4564: the method the purchase is paid with (`purchasePaymentMethodName()`); null before any attempt. */
+  payment_method_name: string | null;
   plans: Array<{
     name: string | null;
     status: string;
@@ -95,6 +100,8 @@ export function toMemberPurchaseView(p: MemberPurchase): MemberPurchaseView {
     can_pay: false,
     can_cancel: false,
     owner: { id: p.owner.id, name: p.owner.name },
+    beneficiaries: purchaseBeneficiaries(p.plans, p.products),
+    payment_method_name: purchasePaymentMethodName(p.billing_events),
     plans: p.plans.map((plan) => ({
       name: plan.name,
       status: plan.status,
