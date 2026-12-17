@@ -396,23 +396,39 @@ export interface SystemJobOverview {
  *   - no cron                 → `schedule_manual_only`
  *   - every `M H * * *`       → one `schedule_daily_at` with all its times, sorted
  *   - `*\/N * * * *`           → `schedule_every_minutes`
+ *   - `M H * * D`, one day    → `schedule_weekly_at` (#4569), one phrase per day of the week,
+ *                               with all its times; `D` is 0–7 (0 and 7 are Sunday)
  *   - anything else           → `schedule_cron` with the expression itself
  */
 export type SchedulePhrase =
   | { key: 'schedule_manual_only' }
   | { key: 'schedule_daily_at'; times: string[] }
   | { key: 'schedule_every_minutes'; minutes: number }
+  | { key: 'schedule_weekly_at'; day: number; times: string[] }
   | { key: 'schedule_cron'; expression: string };
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
+/** Distinct `HH:MM` times in the order of the day. */
+const sortedTimes = (list: { at: number; time: string }[]) =>
+  [...new Map([...list].sort((a, b) => a.at - b.at).map((d) => [d.time, d.time])).values()];
 
 export function schedulePhrases(crons: readonly string[] | undefined): SchedulePhrase[] {
   const list = (crons ?? []).map((c) => c.trim()).filter(Boolean);
   if (list.length === 0) return [{ key: 'schedule_manual_only' }];
   const daily: { at: number; time: string }[] = [];
+  // #4569: weekly crons, by day of the week (0 = Sunday … 6 = Saturday).
+  const weekly = new Map<number, { at: number; time: string }[]>();
   const rest: SchedulePhrase[] = [];
   for (const cron of list) {
     const f = cron.split(/\s+/);
+    if (f.length === 5 && f[2] === '*' && f[3] === '*' && /^[0-7]$/.test(f[4])) {
+      const [m, h] = f;
+      if (/^\d+$/.test(m) && /^\d+$/.test(h) && +m < 60 && +h < 24) {
+        const day = +f[4] % 7;
+        weekly.set(day, [...(weekly.get(day) ?? []), { at: +h * 60 + +m, time: `${pad2(+h)}:${pad2(+m)}` }]);
+        continue;
+      }
+    }
     if (f.length === 5 && f.slice(2).every((x) => x === '*')) {
       const [m, h] = f;
       if (/^\d+$/.test(m) && /^\d+$/.test(h) && +m < 60 && +h < 24) {
@@ -429,8 +445,11 @@ export function schedulePhrases(crons: readonly string[] | undefined): ScheduleP
   }
   const phrases: SchedulePhrase[] = [];
   if (daily.length) {
-    const times = [...new Map(daily.sort((a, b) => a.at - b.at).map((d) => [d.time, d.time])).values()];
+    const times = sortedTimes(daily);
     phrases.push({ key: 'schedule_daily_at', times });
+  }
+  for (const day of [...weekly.keys()].sort((a, b) => a - b)) {
+    phrases.push({ key: 'schedule_weekly_at', day, times: sortedTimes(weekly.get(day)!) });
   }
   return [...phrases, ...rest];
 }
@@ -448,6 +467,8 @@ export function scheduleLabel(crons: readonly string[] | undefined, t: (k: strin
       case 'schedule_manual_only': return t(p.key);
       case 'schedule_daily_at': return t(p.key, { times: joinScheduleTimes(p.times, t('schedule_and')) });
       case 'schedule_every_minutes': return t(p.key, { minutes: p.minutes });
+      // #4569: the day is always one of the seven `schedule_day_<0-6>` keys, so `t()` has its label.
+      case 'schedule_weekly_at': return t(p.key, { day: t(`schedule_day_${p.day}`), times: joinScheduleTimes(p.times, t('schedule_and')) });
       case 'schedule_cron': return t(p.key, { expression: p.expression });
     }
   }).join('; ');

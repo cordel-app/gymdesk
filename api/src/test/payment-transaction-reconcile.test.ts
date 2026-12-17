@@ -270,14 +270,10 @@ describe('POST /payment-transactions/reconcile — payments and refunds', () => 
 });
 
 describe('Reconcile Payment Transactions — schedule', () => {
-  it('runs every 30 minutes and can be started from Cordel → Jobs', () => {
+  it('runs every 15 minutes and can be started from Cordel → Jobs', () => {
     const job = SYSTEM_JOBS.find((j) => j.job === 'payment_transaction_reconcile');
     expect(job).toMatchObject({ path: '/payment-transactions/reconcile', manual: true });
-    // Every cron fires on two minutes of the hour, 30 minutes apart.
-    expect(job!.schedule).toHaveLength(1);
-    const [minutes, ...rest] = job!.schedule[0].split(' ');
-    expect(rest).toEqual(['*', '*', '*', '*']);
-    const [a, b] = minutes.split(',').map(Number);
-    expect(b - a).toBe(30);
+    // #4569: minutes 00, 15, 30 and 45 of every hour.
+    expect(job!.schedule).toEqual(['*/15 * * * *']);
   });
 });
