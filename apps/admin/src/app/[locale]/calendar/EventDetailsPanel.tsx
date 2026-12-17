@@ -21,6 +21,12 @@ import {
   type MultilingualField, type MultilingualLocale, type MultilingualTexts,
 } from '@/lib/multilingualText';
 import { inputControlColors } from '@/components/formChrome';
+import { WAITLIST_MODES, type WaitlistMode } from '@/lib/waitlistModes';
+import { IntensitySlider } from '../activity-types/IntensitySlider';
+import { intensityText } from '../activity-types/activityProfile';
+import {
+  clearActivityDefaults, isStandalone, standaloneFormError, withCenter, withCenterTrainers, withEventType, withSpace,
+} from './standaloneEventForm';
 
 /** #4062: a form's Name (`title`) and Description as the multilingual texts they are. */
 function formTexts(form: CalendarEventForm): MultilingualTexts {
@@ -36,7 +42,7 @@ interface ActivityType {
   /** #3742 */
   location_type?: string | null;
 }
-interface Space { id: number; name: string }
+interface Space { id: number; name: string; center_id?: number | null }
 interface Center { id: number; name: string }
 interface Trainer { gym_membership_id: number; name: string }
 interface ProfessionalService { id: number; name: string; status: 'active' | 'inactive' }
@@ -105,6 +111,7 @@ export function EventDetailsPanel({
   onSave, onImageChanged, onDelete, onClose, canWrite,
 }: Props) {
   const t = useTranslations('calendar');
+  const tAt = useTranslations('activity_types');
   const gymFormat = useGymFormatSettings();
   const [form, setForm] = useState<CalendarEventForm>(initialForm);
   const [saving, setSaving] = useState(false);
@@ -148,15 +155,21 @@ export function EventDetailsPanel({
   }
 
   // #2559: Center comes first and the Spaces offered follow it; a Space the
-  // chosen Center does not hold is cleared when the Center changes.
+  // chosen Center does not hold is cleared when the Center changes, and (#4544)
+  // a Space chosen with no Center gives the event its Center.
   const visibleSpaces = spaces.filter((sp: any) =>
     !form.center_id || sp.center_id == null || String(sp.center_id) === form.center_id || String(sp.id) === form.space_id);
+  // #4544: set once staff change the Center here, so a trainer the new Center
+  // does not hold is cleared — a stored event opened for editing keeps its own.
+  const [centerTouched, setCenterTouched] = useState(false);
+  useEffect(() => { if (open) setCenterTouched(false); }, [open, initialForm]);
   function onCenterChange(centerId: string) {
-    setForm((f) => {
-      const sp: any = spaces.find((x) => String(x.id) === f.space_id);
-      const keep = !centerId || !sp || sp.center_id == null || String(sp.center_id) === centerId;
-      return { ...f, center_id: centerId, space_id: keep ? f.space_id : '' };
-    });
+    setCenterTouched(true);
+    setForm((f) => withCenter(f, centerId, spaces));
+  }
+  function onSpaceChange(spaceId: string) {
+    if (!form.center_id) setCenterTouched(true);
+    setForm((f) => withSpace(f, spaceId, spaces));
   }
 
   // #3742 stage 2: the Trainers offered are those linked to the chosen Center
@@ -171,7 +184,11 @@ export function EventDetailsPanel({
     if (!open || !centerId) return;
     let live = true;
     apiFetch<typeof trainers>(`/trainers?center_id=${encodeURIComponent(centerId)}`)
-      .then((list) => { if (live) setCenterTrainers(list); })
+      .then((list) => {
+        if (!live) return;
+        setCenterTrainers(list);
+        if (centerTouched) setForm((f) => withCenterTrainers(f, list));
+      })
       .catch(() => { if (live) setCenterTrainers(null); });
     return () => { live = false; };
   }, [open, form.center_id]);
@@ -189,8 +206,9 @@ export function EventDetailsPanel({
 
   function onActivityTypeChange(e: React.ChangeEvent<HTMLSelectElement>) {
     const id = e.target.value;
+    // #4544: back to a standalone event — nothing the Activity filled in stays.
+    if (!id) { setForm(clearActivityDefaults); return; }
     field('activity_type_id', id);
-    if (!id) return;
     const at = activityTypes.find((a) => String(a.id) === id);
     if (!at) return;
     if (at.color) field('color', at.color);
@@ -213,6 +231,8 @@ export function EventDetailsPanel({
     if (!form.all_day && form.starts_at && form.ends_at && new Date(form.ends_at) <= new Date(form.starts_at)) {
       setError(t('error_end_before_start')); return;
     }
+    const standaloneError = standaloneFormError(form);
+    if (standaloneError) { setError(t(standaloneError as any)); return; }
     setSaving(true); setError(null);
     try { await onSave(form, stagedImage); }
     catch (err: any) { setError(err.message ?? t('error_generic')); }
@@ -227,6 +247,9 @@ export function EventDetailsPanel({
 
   if (!open) return null;
 
+  // #4544: a standalone event starts with no type; an entry naming an Activity
+  // keeps the Public default it always had (what `handleSave` sends for it).
+  const shownEventType = form.event_type || (form.activity_type_id ? 'public' : '');
   const isNew = !editing;
   const meta = editing?.meta ?? null;
   const busy = saving || deleteState === 'deleting';
@@ -255,6 +278,12 @@ export function EventDetailsPanel({
             label={(key) => t(key as any)}
           />
           <CalendarEventInfoCard view={view} />
+          {isStandalone(initialForm) && (
+            <div style={{ fontSize: 13, display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <div><span style={{ color: '#6b7280' }}>{tAt('label_intensity')}: </span>{intensityText(initialForm.intensity_level ? Number(initialForm.intensity_level) : null, tAt('intensity_na'))}</div>
+              <div><span style={{ color: '#6b7280' }}>{t('event_waitlist')}: </span>{t(`waitlist_mode_${initialForm.waitlist_mode}` as any)}</div>
+            </div>
+          )}
           {shownDescription.trim() && (
             <div>
               <div style={{ fontSize: 11, fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>
@@ -392,7 +421,7 @@ export function EventDetailsPanel({
         </select>
 
         <div style={{ marginTop: 12 }}><FormLabel>{t('event_space')}</FormLabel></div>
-        <select value={form.space_id} onChange={(e) => field('space_id', e.target.value)} style={selectStyle} disabled={!canWrite || busy || form.location_type === 'online'}>
+        <select value={form.space_id} onChange={(e) => onSpaceChange(e.target.value)} style={selectStyle} disabled={!canWrite || busy || form.location_type === 'online'}>
           <option value="">—</option>
           {visibleSpaces.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
@@ -408,13 +437,13 @@ export function EventDetailsPanel({
         <div role="radiogroup" aria-label={t('event_type')} style={{ display: 'flex', flexWrap: 'wrap', gap: 14, marginBottom: 8 }}>
           {EVENT_TYPES.map((ty) => (
             <label key={ty} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 14, cursor: 'pointer' }}>
-              <input type="radio" name="event_type" checked={form.event_type === ty}
-                onChange={() => field('event_type', ty)} disabled={!canWrite || busy} />
+              <input type="radio" name="event_type" checked={shownEventType === ty}
+                onChange={() => setForm((f) => withEventType(f, ty))} disabled={!canWrite || busy} />
               {t(`event_type_${ty}`)}
             </label>
           ))}
         </div>
-        {form.event_type !== 'professional_services' ? (
+        {shownEventType === '' ? null : shownEventType !== 'professional_services' ? (
           <>
             <FormLabel>{t('event_max_capacity')}</FormLabel>
             <FormInput type="number" min={1} value={form.capacity}
@@ -441,6 +470,28 @@ export function EventDetailsPanel({
                   );
                 })}
             </div>
+          </>
+        )}
+
+        {/* #4544: a standalone event sets its own intensity and Waitlist, the
+            occurrence fields an Activity would otherwise give it; with an
+            Activity chosen the Activity's apply, as before. */}
+        {isStandalone(form) && (
+          <>
+            <div style={{ marginTop: 12 }}><FormLabel>{tAt('label_intensity')}</FormLabel></div>
+            <IntensitySlider
+              id="custom-event-intensity"
+              value={form.intensity_level}
+              onChange={(v) => field('intensity_level', v)}
+              naLabel={tAt('intensity_na')}
+              ariaLabel={tAt('label_intensity')}
+            />
+            <div style={{ marginTop: 12 }}><FormLabel>{t('event_waitlist')}</FormLabel></div>
+            <select value={form.waitlist_mode} onChange={(e) => field('waitlist_mode', e.target.value as WaitlistMode)}
+              style={selectStyle} disabled={!canWrite || busy}>
+              {WAITLIST_MODES.map((m) => <option key={m} value={m}>{t(`waitlist_mode_${m}` as any)}</option>)}
+            </select>
+            <div style={{ fontSize: 12, color: '#6b7280', marginTop: 4 }}>{t(`waitlist_mode_hint_${form.waitlist_mode}` as any)}</div>
           </>
         )}
 

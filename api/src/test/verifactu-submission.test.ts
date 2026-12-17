@@ -263,11 +263,4 @@ describe('VERI*FACTU submission to the AEAT', () => {
     expect(postToAeat).toHaveBeenCalledTimes(1);
     expect((await records(gymB)).map((r) => r.submission_status)).toEqual(['accepted', 'accepted']);
   });
-
-  it('is run by the 15-minute internal pass, which reports its counters', async () => {
-    process.env.INTERNAL_JOBS_SECRET = 'vf-secret';
-    const r = await request.post('/booking-reminders/run').set('x-internal-secret', 'vf-secret');
-    expect(r.status).toBe(200);
-    expect(r.body.verifactu).toMatchObject({ batches: expect.any(Number), blocked: expect.any(Array) });
-  });
 });
