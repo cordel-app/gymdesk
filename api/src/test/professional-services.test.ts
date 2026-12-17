@@ -621,18 +621,17 @@ describe('POST /professional-services/:id/duplicate', () => {
     groupClassId = await systemServiceId('group_class');
   });
 
-  it('duplicates a system service into a new custom, active, gym-owned copy', async () => {
+  // #4607: a Base service is duplicated in Cordel and reaches a gym through
+  // Import; the gym's Duplicate never creates a gym copy of it.
+  it('refuses to duplicate a Base service into the gym, creating nothing', async () => {
+    const before = await db.query<{ n: number }>('SELECT COUNT(*) AS n FROM professional_services WHERE gym_id = ?', [gymId]);
     const res = await request
       .post(`/professional-services/${groupClassId}/duplicate`)
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId);
-    expect(res.status).toBe(201);
-    expect(res.body.name).toBe('Group Class - Copy');
-    expect(res.body.gym_id).toBe(gymId);
-    expect(res.body.is_system).toBe(0);
-    expect(res.body.system_key).toBeNull();
-    expect(res.body.status).toBe('active');
-    expect(res.body.id).not.toBe(groupClassId);
+    expect(res.status).toBe(404);
+    const after = await db.query<{ n: number }>('SELECT COUNT(*) AS n FROM professional_services WHERE gym_id = ?', [gymId]);
+    expect(Number(after.rows[0].n)).toBe(Number(before.rows[0].n));
   });
 
   it('duplicates a custom service, copying its description', async () => {
@@ -641,7 +640,7 @@ describe('POST /professional-services/:id/duplicate', () => {
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId);
     expect(res.status).toBe(201);
-    expect(res.body.name).toBe('Original Custom Service - Copy');
+    expect(res.body.name).toBe('Copy of Original Custom Service');
     expect(res.body.description).toBe('Copy me');
     expect(res.body.gym_id).toBe(gymId);
     expect(res.body.is_system).toBe(0);

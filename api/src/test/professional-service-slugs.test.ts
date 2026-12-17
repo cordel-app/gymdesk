@@ -95,7 +95,7 @@ describe('gym Professional Services', () => {
     const src = await request.post('/professional-services').set(auth(gymA)).send({ name: 'Yoga' });
     const dup = await request.post(`/professional-services/${src.body.id}/duplicate`).set(auth(gymA)).send({});
     expect(dup.status).toBe(201);
-    expect(dup.body.slug).toBe('yoga-copy');
+    expect(dup.body.slug).toBe('copy-of-yoga');
   });
 
   it('an imported copy carries its Base service slug into every gym, and a sync keeps it', async () => {

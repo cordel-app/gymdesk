@@ -71,7 +71,7 @@ describe('gym Professional Service translations (#2110)', () => {
     });
     const copy = await request.post(`/professional-services/${created.body.id}/duplicate`).set(h());
     expect(copy.status).toBe(201);
-    expect(copy.body.translations.es.name).toBe('Yoga-es - Copy');
+    expect(copy.body.translations.es.name).toBe('Copy of Yoga-es');
   });
   // #4393: each field falls back on its own — profile language, English, then the
   // first other language alphabetically — and a Spanish edit leaves English alone.

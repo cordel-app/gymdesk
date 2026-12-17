@@ -67,11 +67,15 @@ export async function deleteTranslations(tx: Tx, id: number, locales: string[]) 
   );
 }
 
-/** Copies every translation row from one service to another (Import, Duplicate). */
-export async function copyTranslations(tx: Tx, fromId: number, toId: number, nameSuffix = '') {
+/**
+ * Copies every translation row from one service to another (Import, Duplicate).
+ * Duplicate (#4607) passes `namePrefix` = `Copy of `; a name the prefix would
+ * push past the column's 150 characters is cut at 150, never refused.
+ */
+export async function copyTranslations(tx: Tx, fromId: number, toId: number, namePrefix = '') {
   await tx.query(
     `INSERT INTO professional_service_translations (professional_service_id, locale, name, description)
-     SELECT ?, locale, CONCAT(name, ?), description FROM professional_service_translations WHERE professional_service_id = ?`,
-    [toId, nameSuffix, fromId],
+     SELECT ?, locale, LEFT(CONCAT(?, name), 150), description FROM professional_service_translations WHERE professional_service_id = ?`,
+    [toId, namePrefix, fromId],
   );
 }

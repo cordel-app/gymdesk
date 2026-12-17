@@ -13,12 +13,17 @@ import {
   clearProfessionalServiceImage,
   storeProfessionalServiceImage,
 } from './professional-service-image-storage';
-import { attachTranslations, deleteTranslations, writeTranslations } from './professional-service-translations';
+import { attachTranslations, copyTranslations, deleteTranslations, writeTranslations } from './professional-service-translations';
+import {
+  PROFESSIONAL_SERVICE_ORDER_SQL, nextProfessionalServicePosition, professionalServicePositionBelow,
+} from './professional-service-display-order';
 import { recordAudit } from '../infra/audit';
 import { resolvePlatformActor } from '../domain/auditActor';
 import { getRequestLocale as resolveLocale } from '../infra/locale';
 import {
   BasePsTranslations,
+  DUPLICATE_NAME_PREFIX,
+  duplicateProfessionalServiceName,
   parseBaseDescription,
   parseBaseName,
   parsePsTranslations,
@@ -32,7 +37,9 @@ import {
  * `gym_id IS NULL` rows of `professional_services`, so every route is
  * `requireSuperadmin`. `max_capacity` is stored and reported and nothing more:
  * no booking, availability or capacity rule reads it. Delete is soft and is
- * refused while anything still references the service.
+ * refused while anything still references the service. Since #4607 the list
+ * is ordered by `position` (migration 582): a new service goes last and a
+ * duplicate immediately below its source.
  */
 export const platformProfessionalServicesRouter = Router();
 
@@ -82,7 +89,7 @@ platformProfessionalServicesRouter.get('/', requireSuperadmin, async (req, res, 
     const { rows } = await db.query<Row>(
       `SELECT ps.id, ps.name, ps.description, ps.is_system, ps.system_key, ps.max_capacity, ps.min_participants, ps.booking_type, ps.sharing_type, ps.slug, ps.image_url, ps.image_thumbnail_url,
               ps.created_at, ps.created_by, ps.modified_at, ps.modified_by
-         FROM professional_services ps WHERE ${where} ORDER BY ps.name ASC`,
+         FROM professional_services ps WHERE ${where} ORDER BY ${PROFESSIONAL_SERVICE_ORDER_SQL('ps')}`,
       params,
     );
     res.json(await shape(rows, resolveLocale(req)));
@@ -154,9 +161,10 @@ export async function createBaseProfessionalService(
       const slug = opts.slug ?? await allocateProfessionalServiceSlug(null, { name: name.value }, tx);
       const { insertId } = await tx.query(
         `INSERT INTO professional_services
-           (gym_id, name, slug, description, is_system, system_key, max_capacity, min_participants, booking_type, sharing_type, created_by)
-         VALUES (NULL, ?, ?, ?, 1, NULL, ?, ?, ?, ?, ?)`,
-        [name.value, slug, description.value, capacity.value, minParticipants.value, bookingType.value, sharingType.value, actor],
+           (gym_id, name, slug, description, is_system, system_key, max_capacity, min_participants, booking_type, sharing_type, created_by, position)
+         VALUES (NULL, ?, ?, ?, 1, NULL, ?, ?, ?, ?, ?, ?)`,
+        [name.value, slug, description.value, capacity.value, minParticipants.value, bookingType.value, sharingType.value, actor,
+          await nextProfessionalServicePosition(tx, null)],
       );
       await writeTranslations(tx, insertId, translations.value);
       // A Base service no gym could see would be pointless: give every existing
@@ -295,6 +303,55 @@ platformProfessionalServicesRouter.put('/:id', requireSuperadmin, async (req, re
     if (!result.ok) return res.status(result.status).json(result.body);
     res.json(await loadOne(existing.id, locale));
   } catch (err) { next(err); }
+});
+
+// ─── POST /:id/duplicate (#4607) ──────────────────────────────────────────────
+// A new, independent Base service named `Copy of <name>`, placed immediately
+// below its source, with the source's definition, translations and image
+// references (no object is copied: a key another row still points at is never
+// swept). Like a create, every gym gets the `active` availability row; no gym
+// service is created or touched.
+
+platformProfessionalServicesRouter.post('/:id/duplicate', requireSuperadmin, async (req, res, next) => {
+  try {
+    const { rows: source } = await db.query<Row>(
+      `SELECT ps.id, ps.name, ps.description, ps.max_capacity, ps.min_participants, ps.booking_type, ps.sharing_type,
+              ps.image_url, ps.image_thumbnail_url
+         FROM professional_services ps WHERE ps.id = ? AND ${BASE_WHERE}`,
+      [req.params.id],
+    );
+    const src = source[0];
+    if (!src) return res.status(404).json({ error: 'Not found' });
+    const name = duplicateProfessionalServiceName(src.name);
+    if ('error' in name) return res.status(400).json(name);
+
+    const actor = resolvePlatformActor(req.superadminName ?? null);
+    const id = await db.transaction(async (tx) => {
+      const slug = await allocateProfessionalServiceSlug(null, { name: name.value }, tx);
+      const { insertId } = await tx.query(
+        `INSERT INTO professional_services
+           (gym_id, name, slug, description, is_system, system_key, max_capacity, min_participants, booking_type, sharing_type,
+            image_url, image_thumbnail_url, created_by, position)
+         VALUES (NULL, ?, ?, ?, 1, NULL, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [name.value, slug, src.description, src.max_capacity, src.min_participants, src.booking_type, src.sharing_type,
+          src.image_url ?? null, src.image_thumbnail_url ?? null, actor,
+          await professionalServicePositionBelow(tx, null, src.id)],
+      );
+      await copyTranslations(tx, src.id, insertId, DUPLICATE_NAME_PREFIX);
+      await tx.query(
+        `INSERT IGNORE INTO gym_professional_services (gym_id, professional_service_id, status, created_at, created_by)
+         SELECT id, ?, 'active', UTC_TIMESTAMP(), ? FROM gyms`,
+        [insertId, actor],
+      );
+      return insertId;
+    });
+    const row = await loadOne(id, resolveLocale(req));
+    recordAudit(req, { action: 'duplicate', entityType: 'professional_service', entityId: String(id), entityName: name.value, next: row });
+    res.status(201).json(row);
+  } catch (err: any) {
+    if (err?.code === 'ER_DUP_ENTRY') return res.status(409).json(DUPLICATE_NAME);
+    next(err);
+  }
 });
 
 // ─── Image (#2010) ────────────────────────────────────────────────────────────
