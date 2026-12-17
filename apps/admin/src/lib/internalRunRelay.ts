@@ -59,6 +59,8 @@ export const INTERNAL_RUN_API_PATHS = [
   '/calendar-event-cleanup/run',
   // #4528: the nightly VERI*FACTU submission to the AEAT.
   '/verifactu-submission/run',
+  // #4529: the 15-minute Professional Service reservation conversion.
+  '/service-reservation-conversion/run',
 ] as const;
 
 /**

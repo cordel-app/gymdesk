@@ -1,7 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { db } from '../infra/db';
 import { recordNotifications } from '../infra/notifications';
-import { convertStartedReservations } from './service-reservation';
 import { expireCarts } from './cart-expiry';
 import { JobReport, finishJobRun, startJobRun } from '../infra/job-run-log';
 import { jobRunOptionsFromHeaders, type JobRunOptions } from '../domain/jobDiagnostics';
@@ -109,15 +108,9 @@ bookingRemindersRouter.post('/run', async (req: Request, res: Response) => {
       }
     }
 
-    // #2604: the same pass turns the reservations of events that have started
-    // into consumptions. Idempotent per booking, so it needs no run-log slot
-    // for the reason the reminders do not; a failure here must not cost reminders.
-    let conversion: Awaited<ReturnType<typeof convertStartedReservations>> | null = null;
-    try {
-      conversion = await convertStartedReservations();
-    } catch (err) {
-      failures.push({ gym_id: '*', error: `event-start conversion: ${(err as Error).message}` });
-    }
+    // #4529: the event-start conversion of Professional Service reservations
+    // (#2604) is no longer part of this pass: it is the 15-minute
+    // `service_reservation_conversion` job (`service-reservation-conversion-job.ts`).
 
     // #2477 stage 2 / #3274: a cart past its two hours is expired by this pass
     // too, so an abandoned cart is gone within a quarter of an hour rather than
@@ -138,7 +131,6 @@ bookingRemindersRouter.post('/run', async (req: Request, res: Response) => {
 
     const body = {
       ...(draftsExpired != null ? { drafts_expired: draftsExpired } : {}),
-      ...(conversion ? { reservations_consumed: conversion.consumed, reservations_released: conversion.released } : {}),
       candidates: candidates.length,
       created,
       gyms: byGym.size,
@@ -151,7 +143,6 @@ bookingRemindersRouter.post('/run', async (req: Request, res: Response) => {
     // they report changing is what they considered.
     const metrics = sumJobMetrics([
       buildJobMetrics(created, candidates.length - created),
-      buildJobMetrics((conversion?.consumed ?? 0) + (conversion?.released ?? 0)),
       buildJobMetrics(draftsExpired ?? 0),
     ]);
     req.log.info(body, 'booking reminder run');
@@ -179,9 +170,9 @@ function startsAtText(value: string | Date): string {
  * so the alert row and its push copy are the real ones. Sandbox has no write path: no
  * `member_notifications` row is inserted and therefore no push is sent.
  *
- * Neither mode runs the scheduled pass's other sweeps (reservation conversion, cart expiry):
- * they are not booking reminders, they take no gym scope, and the next scheduled pass (every
- * 15 minutes) runs them as before. VERI*FACTU submission has its own job since #4528.
+ * Neither mode runs the scheduled pass's other sweep (cart expiry): it is not a booking
+ * reminder, it takes no gym scope, and the next scheduled pass (every 15 minutes) runs it as
+ * before. Reservation conversion has its own job since #4529, and VERI*FACTU submission since #4528.
  */
 async function diagnosticRun(req: Request, res: Response, options: JobRunOptions): Promise<void> {
   const sandbox = options.mode === 'sandbox';
