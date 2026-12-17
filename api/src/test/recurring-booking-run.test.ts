@@ -311,6 +311,12 @@ async function selectSlot(gymId: string, memberId: number, slot: any): Promise<v
 
 interface BookingRow { id: number; calendar_event_id: number; status: string }
 
+/**
+ * #4568: a date past the 7-day booking horizon is stored `pre_booked`, never `booked`, so a run's
+ * bookings are the place-holding rows of either status.
+ */
+const holdsPlace = (status: string) => status === 'booked' || status === 'pre_booked';
+
 async function bookingRows(gymId: string, memberId: number): Promise<BookingRow[]> {
   const { rows } = await db.query<BookingRow>(
     `SELECT id, calendar_event_id, status FROM calendar_event_bookings
@@ -604,7 +610,7 @@ describe('The rolling window — happy path and idempotence', () => {
     expect(after.length - before.length).toBe(res.body.created);
     expect(res.body.created).toBe(report.created);
     expect(res.body.created).toBeGreaterThan(0);
-    expect(after.every((r) => r.status === 'booked')).toBe(true);
+    expect(after.every((r) => holdsPlace(r.status))).toBe(true);
     // One booking per occurrence, never two.
     expect(new Set(after.map((r) => r.calendar_event_id)).size).toBe(after.length);
   });
@@ -703,7 +709,7 @@ describe('#3761 — an occurrence cancelled for the Member is not booked again',
     // and no unit reserved again for the skipped dates.
     const after = await bookingRows(gymId, memberId);
     expect(after).toHaveLength(firstRun.length);
-    expect(after.filter((r) => r.status === 'booked')).toHaveLength(firstRun.length - 2);
+    expect(after.filter((r) => holdsPlace(r.status))).toHaveLength(firstRun.length - 2);
     expect(await reservedCount()).toBe(reservedBefore);
     // The Member chose this: no "could not book" alert for it.
     expect(await skipAlerts(gymId, memberId)).toEqual([]);
@@ -729,7 +735,7 @@ describe('#3761 — an occurrence cancelled for the Member is not booked again',
     expect(res.status).toBe(200);
     expect(onlyMember(res.body).created).toBe(1);
     const rows = await bookingRows(gymId, memberId);
-    expect(rows.some((r) => r.calendar_event_id === released.calendar_event_id && r.status === 'booked')).toBe(true);
+    expect(rows.some((r) => r.calendar_event_id === released.calendar_event_id && holdsPlace(r.status))).toBe(true);
   });
 });
 
@@ -896,7 +902,7 @@ describe('A soft-deleted gym is not processed', () => {
     expect(res.body.created).toBe(0);
 
     const after = await bookingRows(gymId, memberId);
-    expect(after.filter((b) => b.status === 'booked')).toEqual([]);
+    expect(after.filter((b) => holdsPlace(b.status))).toEqual([]);
   });
 
   it('is skipped by an unscoped run too', async () => {
@@ -904,7 +910,7 @@ describe('A soft-deleted gym is not processed', () => {
     const res = await runJob();
     expect(res.status).toBe(200);
     expect(res.body.members.map((m: any) => m.gym_id)).not.toContain(gymId);
-    expect((await bookingRows(gymId, memberId)).filter((b) => b.status === 'booked')).toEqual([]);
+    expect((await bookingRows(gymId, memberId)).filter((b) => holdsPlace(b.status))).toEqual([]);
   });
 
   afterAll(async () => {
@@ -964,7 +970,7 @@ describe('§5 — a Member who lost the Professional Service', () => {
     const after = await bookingRows(gymId, memberId);
     expect(after).toEqual(bookedBefore);
     expect(after.map((r) => r.id)).toEqual(bookedBefore.map((r) => r.id));
-    expect(after.every((r) => r.status === 'booked')).toBe(true);
+    expect(after.every((r) => holdsPlace(r.status))).toBe(true);
   });
 
   it('raises no alert for a slot it can no longer resolve', async () => {
