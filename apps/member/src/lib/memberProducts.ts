@@ -386,20 +386,6 @@ export interface OwnPurchase {
   purchase_id?: number | null;
 }
 
-/**
- * #3537 — the one-time purchases My Products lists beside its Product Set lines. A recurring line
- * (`source: 'recurring'`, negative id) is already one of those lines, so it is left out rather than
- * shown twice. There is no separate *My purchases* section any more.
- */
-export function oneTimeOwnPurchases(list: readonly OwnPurchase[]): OwnPurchase[] {
-  return list.filter((p) => p.source !== 'recurring' && p.id > 0);
-}
-
-/** The status word `statusTone()` knows for a purchase state (#983: no tone of our own). */
-export function ownPurchaseStatusWord(state: OwnPurchase['own_state']): string {
-  return state === 'pending_payment' ? 'pending' : state;
-}
-
 /** The locale key naming a purchase state. */
 export function ownPurchaseStateKey(state: OwnPurchase['own_state']): string {
   switch (state) {
@@ -452,16 +438,6 @@ export function assigneePayload(
   return { assigned_member_id: selectedId };
 }
 
-/**
- * The "For <name>" line of a purchase: shown only to a member in a family, where
- * it says something (to a member with no family every purchase is their own), and
- * only when the server named someone. `null` means no line.
- */
-export function ownPurchaseAssigneeName(p: OwnPurchase, assignees: readonly ProductAssignee[]): string | null {
-  if (assignees.length <= 1) return null;
-  const name = p.assigned_member_name?.trim();
-  return name ? name : null;
-}
 
 /* ── #2496 stage 3 — Add Product to the member's Draft Product Set ─────────── */
 
@@ -631,6 +607,23 @@ export function homePendingPayment(
 /** The Products *My Products* lists: the selected version's own lines (#2663 §3). */
 export function setProductLines(view: MemberSetView | null): MemberSetLine[] {
   return view?.lines ?? [];
+}
+
+/** The billing frequencies that make a Product recurring; `once`, `per_session` or none is one-time. */
+export const RECURRING_BILLING_FREQUENCIES: readonly string[] = ['week', 'four_weeks', 'month', 'year'];
+
+export function isRecurringBillingFrequency(frequency: string | null | undefined): boolean {
+  return RECURRING_BILLING_FREQUENCIES.includes(frequency ?? '');
+}
+
+/**
+ * #4574 — the cards of *My Products*: the version's recurring Products only, each of which
+ * therefore has a recurrence to show beside its price. A one-time Product (a pack of 10 classes,
+ * a bundle) is never one of them, paid or awaiting payment, whatever it has left: it is a purchase,
+ * listed on the Purchases tab (and, while awaiting payment, in the cart), not an active Product.
+ */
+export function myProductsLines(view: MemberSetView | null): MemberSetLine[] {
+  return setProductLines(view).filter((l) => isRecurringBillingFrequency(l.billing_frequency));
 }
 
 /**
