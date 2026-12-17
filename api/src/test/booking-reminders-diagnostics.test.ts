@@ -85,7 +85,8 @@ describe('Booking Reminders diagnostics (#3808 stage 6)', () => {
     expect(res.status).toBe(200);
     const latest = res.body.latest_run;
     expect(latest).toMatchObject({ mode: 'sandbox', gym_scope: { id: gymA }, report_available: true });
-    expect(latest.metrics).toEqual({ processed: 1, created: 0, updated: 1, skipped: 0, failed: 0, deleted: 0 });
+    // #4527: the unit is a reminder candidate, counted as Debug and the scheduled pass count it.
+    expect(latest.metrics).toEqual({ processed: 1, created: 1, updated: 0, skipped: 0, failed: 0, deleted: 0 });
 
     expect(await reminderCount(a.memberId)).toBe(0);
     expect(await reminderCount(b.memberId)).toBe(0);
@@ -104,6 +105,7 @@ describe('Booking Reminders diagnostics (#3808 stage 6)', () => {
   it('Debug raises the reminder within the scope only, and a second run finds nothing owed', async () => {
     const res = await run({ mode: 'debug', gym_id: gymA });
     expect(res.status).toBe(200);
+    expect(res.body.latest_run.metrics).toEqual({ processed: 1, created: 1, updated: 0, skipped: 0, failed: 0, deleted: 0 });
     expect(await reminderCount(a.memberId)).toBe(1);
     expect(await reminderCount(b.memberId)).toBe(0);
 

@@ -280,7 +280,7 @@ describe('the reminder the run raises (#1113 §2)', () => {
     expect(rows[0].entity_id).toBe(kept);
   });
 
-  it('counts every gym it wrote for, and only alerts each gym’s own members', async () => {
+  it('alerts each gym’s own members, and does not report gyms as a counter (#4527)', async () => {
     const mine = await createMember();
     const theirs = await createMember({ gym: otherGymId });
     const myEvent = await createEvent({ startsMinutes: 55 });
@@ -290,7 +290,7 @@ describe('the reminder the run raises (#1113 §2)', () => {
 
     const res = await run();
     expect(res.status).toBe(200);
-    expect(res.body.gyms).toBeGreaterThanOrEqual(2);
+    expect(res.body).not.toHaveProperty('gyms');
 
     const { rows: mineRows } = await db.query<{ gym_id: string }>(
       'SELECT gym_id FROM member_notifications WHERE member_id = ? AND type = ?',
@@ -318,10 +318,62 @@ describe('the reminder the run raises (#1113 §2)', () => {
     await book(memberId, eventId);
 
     const res = await run();
-    expect(res.body.candidates).toBeGreaterThanOrEqual(1);
+    expect(res.body.processed).toBeGreaterThanOrEqual(1);
     expect(res.body.created).toBeGreaterThanOrEqual(1);
+    expect(res.body.failed).toBe(0);
     expect(res.body.capped).toBe(false);
     expect(res.body.failures).toBeUndefined();
+    // #4527: one unit per reminder candidate, processed = created + failed.
+    expect(res.body.metrics).toEqual({
+      processed: res.body.processed, created: res.body.created, updated: 0, skipped: 0, failed: 0, deleted: 0,
+    });
+    expect(res.body.processed).toBe(res.body.created);
+
+    const { rows } = await db.query<{ details: any }>(
+      `SELECT details FROM job_run_log WHERE job = 'booking_reminders' AND run_mode IS NULL ORDER BY id DESC LIMIT 1`);
+    const details = typeof rows[0].details === 'string' ? JSON.parse(rows[0].details) : rows[0].details;
+    expect(details.metrics).toEqual(res.body.metrics);
+    for (const gone of ['gyms', 'candidates', 'drafts_expired', 'verifactu', 'reservations_consumed', 'reservations_released']) {
+      expect(details).not.toHaveProperty(gone);
+    }
+  });
+
+  it('a pass stops at the batch cap and the next pass picks up the rest', async () => {
+    // BOOKING_REMINDER_MAX_PER_RUN is 500 across every gym; one more booking than that on a
+    // single occurrence makes the first pass capped, and a booking stays a candidate until its
+    // row exists, so the following pass raises what is left. Asserted on this file's members.
+    const eventId = await createEvent({ startsMinutes: 1, title: 'Cap Class' });
+    const tag = `cap-${Date.now()}`;
+    const n = 501;
+    const values = Array.from({ length: n }, (_, i) => `(?, 'Cap Member', '${tag}-${i}@test.com')`).join(', ');
+    await db.query(`INSERT INTO members (gym_id, name, email) VALUES ${values}`, Array(n).fill(gymId));
+    const { rows: ms } = await db.query<{ id: number }>(
+      'SELECT id FROM members WHERE gym_id = ? AND email LIKE ? ORDER BY id', [gymId, `${tag}-%`]);
+    expect(ms).toHaveLength(n);
+    const bookings = ms.map(() => `(?, ?, ?, ?, 'booked', 'pending', UTC_TIMESTAMP())`).join(', ');
+    await db.query(
+      `INSERT INTO calendar_event_bookings
+         (gym_id, center_id, member_id, calendar_event_id, status, attendance_status, booked_at)
+       VALUES ${bookings}`,
+      ms.flatMap((m) => [gymId, centerId, m.id, eventId]));
+
+    const countMine = async () => {
+      const { rows } = await db.query<{ n: number }>(
+        `SELECT COUNT(*) AS n FROM member_notifications WHERE gym_id = ? AND type = ? AND entity_id = ?`,
+        [gymId, REMINDER, eventId]);
+      return Number(rows[0].n);
+    };
+
+    const first = await run();
+    expect(first.status).toBe(200);
+    expect(first.body.capped).toBe(true);
+    expect(first.body.processed).toBe(500);
+    expect(first.body.created + first.body.failed).toBe(first.body.processed);
+    expect(await countMine()).toBeLessThan(n);
+
+    await run();
+    await run();
+    expect(await countMine()).toBe(n);
   });
 });
 
@@ -330,52 +382,30 @@ describe('the reminder the run raises (#1113 §2)', () => {
 // was fire-and-forget, so a `.then()` that silently never ran would make an HTTP
 // assertion pass for the wrong reason.
 
-// #2477 stage 2 — the same 15-minute pass discards ProductSet Drafts idle past
-// their two hours, through the manual discard, so an abandoned Draft no longer
-// waits for the twice-daily billing cleanup. #3274: the clock is the cart's.
-describe('Draft expiry on the 15-minute pass (#2477 stage 2)', () => {
-  async function draft(minutesIdle: number, status = 'in_cart'): Promise<number> {
+// #4527 — the run sends reminders and nothing else: an expired cart is Billing Cleanup's
+// (`POST /billing/cleanup`) and every cart read's, no longer this 15-minute pass's.
+describe('the reminder run does nothing but reminders (#4527)', () => {
+  it('leaves an expired cart and its Product Set Draft for Billing Cleanup', async () => {
     const ownerId = await createMember();
-    // #3274: an In-Cart Draft is in a cart (`purchases`), whose one clock is `expires_at`.
-    const cart = status === 'in_cart'
-      ? (await db.query(
-        `INSERT INTO purchases (gym_id, owner_member_id, status, expires_at, created_by)
-         VALUES (?, ?, 'in_cart', UTC_TIMESTAMP() + INTERVAL ? MINUTE, 'test')`,
-        [gymId, ownerId, 120 - minutesIdle])).insertId
-      : null;
-    const { insertId } = await db.query(
+    const { insertId: cart } = await db.query(
+      `INSERT INTO purchases (gym_id, owner_member_id, status, expires_at, created_by)
+       VALUES (?, ?, 'in_cart', UTC_TIMESTAMP() - INTERVAL 30 MINUTE, 'test')`,
+      [gymId, ownerId]);
+    const { insertId: setId } = await db.query(
       `INSERT INTO product_sets (gym_id, owner_member_id, status, starts_at, purchase_id)
-       VALUES (?, ?, ?, UTC_DATE(), ?)`,
-      [gymId, ownerId, status, cart],
-    );
-    return insertId;
-  }
-  async function exists(id: number): Promise<string | null> {
-    const { rows } = await db.query<{ status: string }>('SELECT status FROM product_sets WHERE id = ?', [id]);
-    return rows[0]?.status ?? null;
-  }
-
-  it('discards an expired Draft and leaves a live Draft and a Pending Payment set alone', async () => {
-    const expired = await draft(121);
-    const live = await draft(30);
-    const pending = await draft(180, 'pending_payment');
+       VALUES (?, ?, 'in_cart', UTC_DATE(), ?)`,
+      [gymId, ownerId, cart]);
 
     const res = await run();
     expect(res.status).toBe(200);
-    expect(res.body.drafts_expired).toBeGreaterThanOrEqual(1);
-    expect(res.body.failures).toBeUndefined();
+    expect(res.body).not.toHaveProperty('drafts_expired');
+    const { rows } = await db.query<{ status: string }>('SELECT status FROM product_sets WHERE id = ?', [setId]);
+    expect(rows[0]?.status).toBe('in_cart');
 
-    expect(await exists(expired)).toBeNull();
-    expect(await exists(live)).toBe('in_cart');
-    expect(await exists(pending)).toBe('pending_payment');
-  });
-
-  it('a repeated pass finds nothing left to discard for that Draft', async () => {
-    const expired = await draft(150);
-    await run();
-    expect(await exists(expired)).toBeNull();
-    const again = await run();
-    expect(again.status).toBe(200);
-    expect(again.body.failures).toBeUndefined();
+    // Billing Cleanup is the scheduled path that expires it.
+    const cleanup = await request.post('/billing/cleanup').set('X-Internal-Secret', SECRET);
+    expect(cleanup.status).toBe(200);
+    const { rows: after } = await db.query('SELECT status FROM product_sets WHERE id = ?', [setId]);
+    expect(after).toHaveLength(0);
   });
 });
