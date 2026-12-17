@@ -1564,6 +1564,10 @@ const EVENT_SELECT = `
     sp.name   AS space_name,
     c.name    AS center_name,
     gm.name   AS trainer_name,
+    -- #4576: what the shared participants section of the event panel reads, by
+    -- the one capacity rule (#3735) and the same Waitlist fallback a session has.
+    ${effectiveEventCapacitySql()} AS effective_capacity,
+    COALESCE(ce.waitlist_mode, at.waitlist_mode) AS effective_waitlist_mode,
     -- #977: a manual calendar entry is as bookable as a session (#503 stage 1
     -- dropped the kind discriminator), so it has the same two booking
     -- aggregates -- what the Full badge and section 9's waitlist line read.
