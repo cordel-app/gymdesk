@@ -78,7 +78,14 @@ export type NotificationType =
    * (`DELETE /bookings/:id` on a place-holding booking). A waiting-list entry
    * taken off keeps `waitlist_removed`. Also a Staff alert.
    */
-  | 'staff_booking_cancelled';
+  | 'staff_booking_cancelled'
+  /**
+   * #4602: staff put this member on a session's waiting list (`POST /bookings`
+   * with `waitlist: true`). A Staff alert naming who did it; it replaced the
+   * Auto `waitlist_joined` on that path, which no writer raises any more (the
+   * value stays for the rows already written).
+   */
+  | 'staff_booking_waitlisted';
 
 export interface NotificationPayload {
   title: string;

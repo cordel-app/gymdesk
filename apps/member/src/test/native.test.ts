@@ -343,7 +343,8 @@ describe('the native wiring lives in one place', () => {
     const shell = read('components', 'NativeShell.tsx');
     expect(shell).toContain('if (!isNative() || !member || !gymId) return;');
     expect(shell).toContain('registerPushToken(latest.current.apiFetch, token.value, appId)');
-    expect(shell).toContain('notificationTapPath(latest.current.locale)');
+    // #4602: a tap opens a Staff booking alert's event, else the Alerts page.
+    expect(shell).toContain('pushTapPath(latest.current.locale, action?.notification?.data)');
     expect(shell).toContain('appUrlOpenPath(url, latest.current.locale)');
     // The effects key on *who is signed in* and read everything else through a
     // ref: `useApiClient()` builds a fresh `apiFetch` every render, and listing

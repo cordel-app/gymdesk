@@ -5,7 +5,8 @@ import { useLocale } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { useApp } from '@/context/AppContext';
 import { useApiClient } from '@/lib/apiClient';
-import { appIdFromInfo, appUrlOpenPath, isNative, nativePlatform, notificationTapPath } from '@/lib/native';
+import { appIdFromInfo, appUrlOpenPath, isNative, nativePlatform } from '@/lib/native';
+import { pushTapPath } from '@/lib/alertEventLink';
 import { loadAppInfo, loadAppPlugin, loadPushNotifications } from '@/lib/nativePlugins';
 import { registerPushToken } from '@/lib/nativePush';
 
@@ -29,9 +30,9 @@ import { registerPushToken } from '@/lib/nativePush';
  * issues no token without it, so there is nothing to wait for.
  *
  * **Opens the page a tapped notification is about.** `/notifications`, in the
- * app's current locale (`notificationTapPath()`), and never a per-type route — the
- * `data` block carries the type and entity for a later ticket, and the Alerts page
- * is the one screen that answers every type today. A push that arrives while the
+ * app's current locale (`notificationTapPath()`), except a Staff booking alert,
+ * which opens its event in the Calendar from the `data` block's type and entity
+ * (`pushTapPath()`, #4602). A push that arrives while the
  * app is in the foreground refreshes the unread badge instead, because the row it
  * copies is already in the member's list and the badge is what says so.
  *
@@ -82,8 +83,9 @@ export function NativeShell() {
           void registerPushToken(latest.current.apiFetch, token.value, appId);
         }));
 
-        handles.push(await push.addListener('pushNotificationActionPerformed', () => {
-          if (!cancelled) latest.current.router.push(notificationTapPath(latest.current.locale));
+        // #4602: a Staff booking alert opens its event; every other alert the list.
+        handles.push(await push.addListener('pushNotificationActionPerformed', (action) => {
+          if (!cancelled) latest.current.router.push(pushTapPath(latest.current.locale, action?.notification?.data));
         }));
 
         handles.push(await push.addListener('pushNotificationReceived', () => {

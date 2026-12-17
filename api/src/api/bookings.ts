@@ -533,23 +533,13 @@ bookingsRouter.post('/', requireModuleWrite('MEMBERS'), async (req, res, next) =
       return r;
     });
     const { rows } = await db.query(`${SELECT} WHERE ceb.id = ?`, [result.id]);
-    // #980 stage 2 (the thread's `Q2`: every update to the waiting list reaches
-    // the Members App). This is the staff-side half, which raised nothing at all
-    // until then. Only the waitlist case: an enrolment booked by staff is a
-    // different alert and a different ticket.
+    // #980 stage 2 (the thread's `Q2`): every update to the waiting list
+    // reaches the Members App, and #1113 §1/§4 made this staff side the only one
+    // that alerts — a member's own `POST /me/bookings` raises nothing.
     //
-    // #1113 §1/§4: it is also now the *only* side that alerts. `POST
-    // /me/bookings` used to raise `waitlist_joined` for a member who joined the
-    // queue themselves and no longer does — the member performed the action and
-    // the response is their confirmation — so this alert means "somebody else
-    // put you on a waiting list", which is news, and the two halves no longer
-    // say the same thing twice.
-    if (result.status === 'waitlisted' && rows[0]) {
-      sendNotification(gymId, Number(member_id), 'waitlist_joined', 'session',
-        Number(class_session_id), { title: rows[0].class_type_name, starts_at: rows[0].session_starts_at });
-    }
-    // #4536: a place staff booked for the member is a Staff alert. A waiting-list
-    // entry has its own `waitlist_joined` above and gets nothing more.
+    // #4536 / #4602: whatever staff did — a place (`staff_booking_added`) or a
+    // waiting-list entry (`staff_booking_waitlisted`, the Auto `waitlist_joined`
+    // until #4602) — it is one Staff alert naming who acted.
     const addedType = staffBookingAlertType({ kind: 'added', status: result.status });
     if (addedType && rows[0]) {
       await sendStaffBookingAlerts(getTenantContext(req), addedType, [Number(member_id)],

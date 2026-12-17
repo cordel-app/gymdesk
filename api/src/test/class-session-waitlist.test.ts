@@ -389,7 +389,7 @@ describe('The audit log carries the change (#980 §11)', () => {
 });
 
 describe('Staff add and remove on the waiting list are alerted (#980 Q2)', () => {
-  it('alerts a member staff put on the waiting list', async () => {
+  it('alerts a member staff put on the waiting list (a Staff alert since #4602)', async () => {
     const id = await createSession({ waitlistMode: 'open', startsHours: 70 });
     const res = await request.post('/bookings').set(headers())
       .send({ member_id: memberIds[0], class_session_id: id, waitlist: true });
@@ -397,7 +397,7 @@ describe('Staff add and remove on the waiting list are alerted (#980 Q2)', () =>
     expect(res.body.status).toBe('waitlisted');
 
     const joined = await eventually(
-      () => notificationsOfType('waitlist_joined', id),
+      () => notificationsOfType('staff_booking_waitlisted', id),
       (r) => r.length >= 1,
     );
     expect(joined.map((r: any) => r.member_id)).toEqual([memberIds[0]]);

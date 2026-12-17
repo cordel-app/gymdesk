@@ -9,7 +9,7 @@ import { db } from '../infra/db';
 import { sendNotification } from '../infra/notifications';
 import type { TenantContext } from '../infra/tenantContext';
 import { loadCommunicationSender } from './communication-sender';
-import { staffBookingAlertRecipients, type StaffBookingAlertType } from '../domain/staffBookingAlerts';
+import { STAFF_BOOKING_ALERT_ICON, staffBookingAlertRecipients, type StaffBookingAlertType } from '../domain/staffBookingAlerts';
 
 export async function sendStaffBookingAlerts(
   ctx: TenantContext,
@@ -35,6 +35,8 @@ export async function sendStaffBookingAlerts(
       title: event.title ?? '',
       ...(event.starts_at ? { starts_at: event.starts_at instanceof Date ? event.starts_at.toISOString() : String(event.starts_at) } : {}),
       ...sender,
+      // #4602: the calendar icon, as a staff communication carries the one picked.
+      icon: STAFF_BOOKING_ALERT_ICON,
     };
     for (const memberId of recipients) {
       sendNotification(ctx.gymId, memberId, type, 'session', event.id, payload);

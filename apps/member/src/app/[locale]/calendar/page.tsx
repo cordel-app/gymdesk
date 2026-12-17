@@ -25,6 +25,7 @@ import { FamilyParticipantsPicker } from '@/components/FamilyParticipantsPicker'
 import { requiredServiceIds, requiredServiceNames, selectableServices, productsPathForServices, type ServiceOption } from '@/lib/serviceRequired';
 import { weeklyToBusinessHours, closedWeekdays, closedDayClassNames, holidayBackgroundEvents, type WeeklyShiftDTO, type HolidayDTO } from '@/lib/operatingHoursDisplay';
 import { CalendarThemeStyles } from '@/components/CalendarThemeStyles';
+import { parseCalendarDeepLink, CALENDAR_EVENT_PARAM, CALENDAR_DATE_PARAM } from '@/lib/alertEventLink';
 import {
   memberTheme,
   primaryButtonStyle,
@@ -133,6 +134,11 @@ export default function MemberCalendarPage() {
 
   const calendarRef = useRef<InstanceType<typeof FullCalendar>>(null);
   const calendarHostRef = useRef<HTMLDivElement>(null);
+  // #4602: a Staff booking alert links here with the event and its day
+  // (`alertEventPath()`). The Calendar opens on that day, and the event's sheet
+  // opens once the day's fetch returns it; the link is used once.
+  const [deepLink] = useState(() => (typeof window === 'undefined' ? null : parseCalendarDeepLink(window.location.search)));
+  const pendingEventIdRef = useRef<number | null>(deepLink?.eventId ?? null);
   const dblClickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastClickDateRef = useRef<string | null>(null);
 
@@ -233,6 +239,19 @@ export default function MemberCalendarPage() {
       if (filterTrainerId) params.set('trainer_membership_id', filterTrainerId);
       apiFetch<ScheduleSession[]>(`/me/schedule?${params}`)
         .then((sessions) => {
+          // #4602: the deep-linked event, once, when this range holds it.
+          const pendingId = pendingEventIdRef.current;
+          const linked = pendingId === null ? undefined : sessions.find((s) => Number(s.id) === pendingId);
+          if (linked) {
+            pendingEventIdRef.current = null;
+            openSession(linked);
+            try {
+              const url = new URL(window.location.href);
+              url.searchParams.delete(CALENDAR_EVENT_PARAM);
+              url.searchParams.delete(CALENDAR_DATE_PARAM);
+              window.history.replaceState(window.history.state, '', url.toString());
+            } catch {}
+          }
           // #4358: the calendar surface as this page resolves it (a Center's
           // own Theme included), for the composite each coloured event shows.
           const surface = calendarHostRef.current
@@ -344,13 +363,17 @@ export default function MemberCalendarPage() {
   }, [groupService, familyRead]);
   const groupInvalid = !!groupLimit && (!familyRead || !participantsValid(participantIds, groupLimit.min, groupLimit.max, bookerAttends));
 
-  function handleEventClick(info: any) {
+  function openSession(session: ScheduleSession) {
     setActionMsg(null);
     setUnlockServiceIds([]);
     setServiceOptions([]);
     setChosenServiceId(null);
     setSelectionAttempted(false);
-    setSelected(info.event.extendedProps as ScheduleSession);
+    setSelected(session);
+  }
+
+  function handleEventClick(info: any) {
+    openSession(info.event.extendedProps as ScheduleSession);
   }
 
   async function book() {
@@ -560,6 +583,8 @@ export default function MemberCalendarPage() {
           ref={calendarRef}
           plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
           initialView="timeGridDay"
+          // #4602: an alert's link opens the Calendar on its event's day.
+          initialDate={deepLink?.date ?? undefined}
           // #1622 — the page's own language (the first URL segment, which the
           // stored profile language drives, #1039) names months, weekdays and the
           // toolbar buttons; the gym's Time & Localization settings (#1246) decide
