@@ -51,6 +51,7 @@ import { isAssignableTrainer } from '../domain/trainerAssignment';
 import { withEventExecutionStatus, type EventExecutionInput } from '../domain/eventExecutionStatus';
 import { diffAuditedFields, SESSION_AUDITED_FIELDS } from '../domain/calendarEventChanges';
 import { effectiveEventImageUrl } from '../domain/calendarEventImages';
+import { eventAccessMode } from '../domain/eventAccessMode';
 import { activityImageThumbnailUrl } from '../domain/activityImages';
 import {
   ACTIVITY_STORAGE_NOT_INITIALIZED, activityImageBodyParser, activityImageUploadRateLimit, gymStorageFolderPrefix,
@@ -151,6 +152,15 @@ function withEligibleServices<T extends Record<string, any>>(row: T): T {
   const { own_eligible_services_json: _o, activity_eligible_services_json: _a, ...rest } = row;
   return {
     ...rest,
+    // #4608: Public / Private / Requires Professional Services, by the one rule.
+    access_mode: eventAccessMode({
+      eventType: row.event_type ?? null,
+      activityTypeId: row.activity_type_id ?? null,
+      publicEvent: row.activity_public_event == null ? null : !!Number(row.activity_public_event),
+      activityServiceCount: inherited.length,
+      eligibleServicesOverride: override,
+      effectiveServiceCount: effective.length,
+    }),
     eligible_services_override: override,
     eligible_professional_services: effective,
     eligible_professional_service_names: effective.map((s) => s.name),
@@ -171,7 +181,9 @@ function shapeRow<T extends EventExecutionInput>(row: T) {
   return withEffectiveImage(withEligibleServices(withEventExecutionStatus([row])[0]) as any);
 }
 
-const shapeRows = <T extends EventExecutionInput>(rows: T[]) => withEventExecutionStatus(rows).map(withEligibleServices);
+// #4608: a list row carries its effective image too, for the Calendar's thumbnail.
+const shapeRows = <T extends EventExecutionInput>(rows: T[]) =>
+  withEventExecutionStatus(rows).map((r) => withEffectiveImage(withEligibleServices(r) as any));
 
 // ─── classSessionsRouter ─────────────────────────────────────────────────────
 
@@ -191,6 +203,7 @@ const SESSION_SELECT = `
          at.name AS class_type_name,
          at.color AS activity_type_color,
          at.image_url AS activity_image_url,
+         at.public_event AS activity_public_event,
          at.max_capacity AS class_type_capacity,
          at.duration_minutes AS class_type_duration,
          at.is_shareable,
@@ -222,6 +235,9 @@ const SESSION_SELECT = `
          END AS concurrent_groups_count,
          etm.name AS effective_trainer_name,
          ps.name AS professional_service_name,
+         -- #4608: the event's minimum is its delivering service's Minimum Participants (#2293).
+         ps.min_participants AS min_participants,
+         cen.name AS center_name,
          ${ELIGIBLE_SERVICES_JSON_SQL},
          (SELECT COUNT(*) FROM calendar_event_bookings ceb WHERE ceb.calendar_event_id = ce.id AND ceb.status IN ('booked','pre_booked')) AS booked_count,
          -- #977 section 9: the waitlist of *this* session, never the
@@ -237,6 +253,7 @@ const SESSION_SELECT = `
   LEFT JOIN gym_memberships gm  ON gm.id  = ce.trainer_membership_id
   LEFT JOIN gym_memberships etm ON etm.id = ce.effective_trainer_membership_id
   LEFT JOIN professional_services ps ON ps.id = ce.professional_service_id
+  LEFT JOIN centers cen ON cen.id = ce.center_id
 `;
 
 /**
@@ -1576,7 +1593,11 @@ const EVENT_SELECT = `
     ce.*,
     at.name   AS activity_type_name,
     at.color  AS activity_type_color,
+    at.image_url AS activity_image_url,
+    at.public_event AS activity_public_event,
     ps.name   AS professional_service_name,
+    -- #4608: the event's minimum is its delivering service's Minimum Participants (#2293).
+    ps.min_participants AS min_participants,
     ${ELIGIBLE_SERVICES_JSON_SQL},
     sp.name   AS space_name,
     c.name    AS center_name,
