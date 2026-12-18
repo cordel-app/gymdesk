@@ -157,10 +157,10 @@ describe('GET /me/purchase-history (#3443)', () => {
     expect((await asMember(OWNER_CLERK, '/me/purchase-history?offset=-1')).status).toBe(400);
   });
 
-  it("is the Family Owner's, as Payments is", async () => {
+  it("a family member who is not the owner reads only the purchases they own (#4645 stage 3)", async () => {
     const res = await asMember(CHILD_CLERK, '/me/purchase-history');
-    expect(res.status).toBe(403);
-    expect(res.body.error).toBe('family_owner_only');
+    expect(res.status).toBe(200);
+    expect(res.body.items).toEqual([]);
   });
 
   it('shows another member only their own purchases', async () => {

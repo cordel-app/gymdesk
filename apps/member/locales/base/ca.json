@@ -820,9 +820,9 @@
     "required_remove_body": "Si treus {product} també es traurà la promoció {promotions}, perquè aquesta promoció requereix que {product} estigui inclòs al pla {plan}. Vols continuar?",
     "required_remove_confirm": "Treure",
     "required_remove_cancel": "Mantenir",
-    "viewer_payments_of": "Estàs veient els pagaments familiars de {name}.",
+    "viewer_payments_of": "A més dels teus propis pagaments, veus els pagaments de {name} fets des que ets lector, el {date}.",
     "viewer_products_of": "També estàs veient els plans i productes familiars de {name}.",
-    "viewer_purchases_of": "Estàs veient les compres familiars de {name}."
+    "viewer_purchases_of": "A més de les teves pròpies compres, veus les compres de {name} fetes des que ets lector, el {date}."
   },
   "payments": {
     "title": "Pagaments",
@@ -874,7 +874,8 @@
     "prepaid_payment_year": "Prepagament de {count, plural, one {# any} other {# anys}}",
     "prepaid_payment_four_weeks": "Prepagament de {count} × 4 setmanes",
     "prepaid_payment_periods": "Prepagament de {count, plural, one {# període} other {# períodes}}",
-    "payment_method": "Mètode de pagament: {name}"
+    "payment_method": "Mètode de pagament: {name}",
+    "paid_by": "Pagat per {name}"
   },
   "purchases": {
     "date": "Comprat el {date}",
@@ -888,6 +889,7 @@
     "for": "per a {name}",
     "beneficiaries_heading": "Beneficiaris",
     "payment_method": "Mètode de pagament: {method}",
+    "bought_by": "Comprat per {name}",
     "quantity": "× {quantity}",
     "view_payments": "Veure a Pagaments",
     "empty": "Encara no tens compres.",

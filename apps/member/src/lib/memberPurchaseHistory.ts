@@ -148,6 +148,18 @@ export function beneficiaryName(
   return beneficiary.name;
 }
 
+/**
+ * #4645 stage 3 — the name of the Member a record belongs to (a payment's payer, a purchase's
+ * owner) when it is not the signed-in Member: a Viewer reads the Family Owner's records beside
+ * their own, and this says whose. Null for the member's own, or when either id is unknown.
+ */
+export function otherRecordHolderName(
+  holder: PurchaseHistoryMember | null | undefined, selfMemberId: number | null | undefined,
+): string | null {
+  if (!holder || selfMemberId == null || holder.id === selfMemberId || !holder.name) return null;
+  return holder.name;
+}
+
 /** #3537 — Pay on a purchase awaiting payment: a fresh page on its existing payment. */
 export function purchasePayPath(purchaseId: number): string {
   return `${PURCHASE_HISTORY_PATH}/${purchaseId}/pay`;

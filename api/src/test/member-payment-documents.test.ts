@@ -197,7 +197,7 @@ describe('member document downloads (#2936)', () => {
     expect(res.status).toBe(401);
   });
 
-  it('refuses a family member who is not the Family Owner', async () => {
+  it('a family member who is not the Family Owner keeps the documents of what they paid (#4645 stage 3)', async () => {
     const { rows } = await db.query<any>('SELECT family_id FROM family_members WHERE member_id = ?', [alice]);
     const bobId = (await db.query<any>('SELECT id FROM members WHERE clerk_user_id = ? AND gym_id = ?', [BOB, gymId])).rows[0].id;
     const { rows: bobFam } = await db.query<any>('SELECT family_id FROM family_members WHERE member_id = ?', [bobId]);
@@ -209,10 +209,10 @@ describe('member document downloads (#2936)', () => {
       await db.query('INSERT INTO family_members (gym_id, family_id, member_id, is_owner) VALUES (?, ?, ?, 1)', [gymId, familyId, bobId]);
     }
     await db.query('INSERT INTO family_members (gym_id, family_id, member_id, is_owner) VALUES (?, ?, ?, 0)', [gymId, familyId, alice]);
-    for (const path of [`/me/invoices/${full}/pdf`, `/me/refund-receipts/${latest}/pdf`, `/me/receipts/${documented}`]) {
-      const res = await as(ALICE)(path);
-      expect(res.status).toBe(403);
-      expect(json(res).error).toBe('family_owner_only');
-    }
+    // Alice's events have no recorded payer: she, their beneficiary, paid them (`recordedPayer()`).
+    expect((await as(ALICE)(`/me/invoices/${full}/pdf`)).status).toBe(200);
+    expect((await as(ALICE)(`/me/refund-receipts/${latest}/pdf`)).status).toBe(200);
+    // Bob, now her Family Owner, did not pay them and is no Viewer of hers: a 404, as for anyone else.
+    expect((await as(BOB)(`/me/invoices/${full}/pdf`)).status).toBe(404);
   });
 });

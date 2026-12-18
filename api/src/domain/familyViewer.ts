@@ -83,22 +83,3 @@ export function financialReadScope(
   if (!isFamilyViewer(family) || ownerMemberId === memberId) return { memberId, viewerOf: null };
   return { memberId, viewerOf: { ownerMemberId, since: family.viewer_since } };
 }
-
-/**
- * Whether the scope reads a Billing Event: the caller is its recorded payer (`recordedPayer()`:
- * `payer_member_id`, else the beneficiary), or the caller is a Viewer, the owner is its recorded
- * payer and it was paid (`paidAt`, the completion of its payment) strictly after the grant
- * started. An unpaid event of the owner has no payment date, so a Viewer does not read it.
- */
-export function mayReadBillingEvent(scope: FinancialReadScope, event: { payerMemberId: number; paidAt: Date | null }): boolean {
-  if (event.payerMemberId === scope.memberId) return true;
-  const v = scope.viewerOf;
-  return v != null && event.payerMemberId === v.ownerMemberId && event.paidAt != null && event.paidAt.getTime() > v.since.getTime();
-}
-
-/** Whether the scope reads a Purchase: its own, or the owner's created on or after the grant started. */
-export function mayReadPurchase(scope: FinancialReadScope, purchase: { ownerMemberId: number; createdAt: Date }): boolean {
-  if (purchase.ownerMemberId === scope.memberId) return true;
-  const v = scope.viewerOf;
-  return v != null && purchase.ownerMemberId === v.ownerMemberId && purchase.createdAt.getTime() >= v.since.getTime();
-}

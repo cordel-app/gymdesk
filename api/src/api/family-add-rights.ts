@@ -110,9 +110,10 @@ export function billingEventPaidAtSql(alias: string): string {
 export interface ScopeSql { sql: string; params: Array<string | number | Date> }
 
 /**
- * #4645 stage 3 — the SQL spelling of `mayReadBillingEvent()` for the row `alias`: the caller is
- * its recorded payer (`recordedPayerSql()`), or, for a Viewer, the owner is and it was paid
- * strictly after the grant started (`billingEventPaidAtSql()`).
+ * #4645 stage 3 — the Billing Events of row `alias` a scope reads: the caller is its recorded payer
+ * (`recordedPayerSql()`: `payer_member_id`, else the beneficiary — never "is a beneficiary"), or,
+ * for a Viewer, the owner is and it was paid strictly after the grant started
+ * (`billingEventPaidAtSql()`). An unpaid event of the owner has no payment date: not the Viewer's.
  */
 export function billingEventReadSql(scope: FinancialReadScope, alias = 'be'): ScopeSql {
   const payer = recordedPayerSql(alias);
@@ -123,7 +124,11 @@ export function billingEventReadSql(scope: FinancialReadScope, alias = 'be'): Sc
   };
 }
 
-/** #4645 stage 3 — the SQL spelling of `mayReadPurchase()` for the `purchases` row `alias`. */
+/**
+ * #4645 stage 3 — the Purchases of row `alias` a scope reads: the caller owns it
+ * (`owner_member_id`), or, for a Viewer, the owner does and it was created on or after the
+ * grant started.
+ */
 export function purchaseReadSql(scope: FinancialReadScope, alias = 'p'): ScopeSql {
   if (!scope.viewerOf) return { sql: `${alias}.owner_member_id = ?`, params: [scope.memberId] };
   return {

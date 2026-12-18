@@ -110,6 +110,7 @@ describe('Staff manage the family Viewer role (#4405)', () => {
     const remove = await as(ADMIN).put(viewerPath(owner, parent), { is_viewer: false });
     expect(remove.status).toBe(200);
     expect(remove.body.family.members.every((m: any) => m.is_viewer === false)).toBe(true);
-    expect((await as(PARENT).get('/me/billing-events')).status).toBe(403);
+    // #4645 stage 3: they read their own payments only (they pay none here).
+    expect((await as(PARENT).get('/me/billing-events')).body.items).toEqual([]);
   });
 });
