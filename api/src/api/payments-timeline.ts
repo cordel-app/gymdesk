@@ -20,6 +20,7 @@ import { activeProductSetIdForMember } from './product-set-bridge';
 import { planScheduledEvents, plannedEventAmount, type PlannedEvent } from './product-set-configuration';
 import { nameSimulatedEvents } from './billing-event-name';
 import { onScheduleSql } from '../domain/billingEventPersistedStatus';
+import { recordedPayerSql } from './payer-resolution';
 
 function todayUtc(): string {
   return new Date().toISOString().slice(0, 10);
@@ -28,7 +29,8 @@ function todayUtc(): string {
 /**
  * #3576 — the persisted Billing Events the timeline reads, as `TimelineEventInput`s, each with
  * the member whose schedules it belongs to (`owner_member_id`: the schedule's owner, else the
- * Product Set's owner, else the event's member). Scoped to one member (the Member card) or to
+ * Product Set's owner, else the event's member). Scoped to one member (the Member card: the
+ * events that member pays, `recordedPayerSql()`, #4645) or to
  * every event of the gym that can matter from `since` on (Finance → Dashboard's monthly chart):
  * due, covering a period or created from that day, or carrying a line that covers one.
  */
@@ -36,7 +38,7 @@ export async function loadTimelineEventInputs(
   gymId: string, scope: { memberId: number } | { since: string },
 ): Promise<(TimelineEventInput & { owner_member_id: number })[]> {
   const where = 'memberId' in scope
-    ? 'be.member_id = ?'
+    ? `${recordedPayerSql('be')} = ?`
     : `(be.billing_date >= ? OR be.period_start >= ? OR be.created_at >= ?
         OR EXISTS (SELECT 1 FROM billing_event_lines bl2 WHERE bl2.billing_event_id = be.id AND bl2.period_start >= ?))`;
   const whereParams = 'memberId' in scope ? [scope.memberId] : [scope.since, scope.since, scope.since, scope.since];
