@@ -124,7 +124,8 @@ export function hasActiveFilter(f: BillingEventFilters): boolean {
 // The page opens on the events that still need work — Failed, Pending and
 // Scheduled — instead of the whole ledger. Only the Billing Events page reads
 // its URL through the two functions below; Purchases (which shares the state
-// object) keeps `filtersFromUrl` / `filtersToUrl` and has no default.
+// object) has no Status default and its own date default (#4648,
+// `purchaseFiltersFromUrl()` / `purchaseFiltersToUrl()` in `purchaseFilters.ts`).
 //
 // The URL contract:
 //   * no `status` and no other filter → the default statuses (a plain open,
