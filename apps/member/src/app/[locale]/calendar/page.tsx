@@ -23,6 +23,7 @@ import { useFamilyMembers } from '@/lib/useFamilyMembers';
 import { groupLimits, groupServiceOf, initialParticipants, isFamilyOnlyBooking, participantsValid } from '@/lib/familyParticipants';
 import { FamilyParticipantsPicker } from '@/components/FamilyParticipantsPicker';
 import { requiredServiceIds, requiredServiceNames, selectableServices, productsPathForServices, type ServiceOption } from '@/lib/serviceRequired';
+import { durationOf, fitSlotHeight, timeGridViewport, type GridDay } from '@/lib/calendarViewport';
 import { weeklyToBusinessHours, closedWeekdays, closedDayClassNames, holidayBackgroundEvents, type WeeklyShiftDTO, type HolidayDTO } from '@/lib/operatingHoursDisplay';
 import { CalendarThemeStyles } from '@/components/CalendarThemeStyles';
 import { parseCalendarDeepLink, CALENDAR_EVENT_PARAM, CALENDAR_DATE_PARAM } from '@/lib/alertEventLink';
@@ -187,9 +188,15 @@ export default function MemberCalendarPage() {
   const [selected, setSelected] = useState<ScheduleSession | null>(null);
   // #1637 — the activity image opens uncropped in place on click.
   const [imageExpanded, setImageExpanded] = useState(false);
+  // #4608: the Day view's thumbnail opens the sheet with the image already large.
+  const expandImageOnOpenRef = useRef(false);
   // #1746 — a swipe up on the sheet's drag handle expands the description.
   const [sheetExpanded, setSheetExpanded] = useState(false);
-  useEffect(() => { setImageExpanded(false); setSheetExpanded(false); }, [selected?.id]);
+  useEffect(() => {
+    setImageExpanded(expandImageOnOpenRef.current);
+    expandImageOnOpenRef.current = false;
+    setSheetExpanded(false);
+  }, [selected?.id]);
   const handleSwipeStartY = useRef<number | null>(null);
   function handleSwipeEnd(clientY: number) {
     const start = handleSwipeStartY.current;
@@ -252,6 +259,47 @@ export default function MemberCalendarPage() {
 
   const businessHours = weeklyToBusinessHours(weeklyHours);
   const closedDays = closedWeekdays(weeklyHours);
+
+  // #4608 stage 2: Day and Week open on the business hours of the displayed
+  // day(s) ± 1 h, widened for any event outside them (`lib/calendarViewport.ts`).
+  // The grid still runs 00:00–24:00, so the member scrolls past the window
+  // freely; a refetch that leaves the window unchanged does not scroll back.
+  const viewportKeyRef = useRef<string | null>(null);
+  const applyViewport = useCallback(() => {
+    const api = calendarRef.current?.getApi();
+    const host = calendarHostRef.current;
+    if (!api || !host) return;
+    const view = api.view;
+    if (view.type !== 'timeGridDay' && view.type !== 'timeGridWeek') {
+      viewportKeyRef.current = null;
+      host.style.removeProperty('--gd-calendar-slot-fit');
+      return;
+    }
+    // This grid runs in the browser's zone: local days, of whatever length DST makes them.
+    const days: GridDay[] = [];
+    for (let d = new Date(view.activeStart); d < view.activeEnd;) {
+      const next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
+      days.push({ weekday: d.getDay(), start: d.getTime(), end: next.getTime() });
+      d = next;
+    }
+    const spans = api.getEvents()
+      .filter((ev) => !ev.allDay && ev.display !== 'background' && ev.start)
+      .map((ev) => ({ start: ev.start!.getTime(), end: (ev.end ?? ev.start!).getTime() }));
+    const win = timeGridViewport(weeklyHours, days, spans);
+    const key = `${view.type}|${view.activeStart.getTime()}|${win ? `${win.startMinutes}-${win.endMinutes}` : 'none'}`;
+    if (key === viewportKeyRef.current) return;
+    viewportKeyRef.current = key;
+    const scroller = host.querySelector('.fc-timegrid-slots')?.closest('.fc-scroller') as HTMLElement | null;
+    if (win && scroller) host.style.setProperty('--gd-calendar-slot-fit', `${fitSlotHeight(scroller.clientHeight, win)}px`);
+    else host.style.removeProperty('--gd-calendar-slot-fit');
+    // After FullCalendar's own render pass, which resets the scroll on navigation.
+    setTimeout(() => {
+      api.updateSize();
+      // No window: FullCalendar's own default scroll time.
+      api.scrollToTime(win ? durationOf(win.startMinutes) : '06:00:00');
+    }, 0);
+  }, [weeklyHours]);
+  useEffect(() => { applyViewport(); }, [applyViewport]);
   const filtersActive = (filterCenterId || ALL_LOCATIONS) !== (locationDefault || ALL_LOCATIONS) || !!filterTrainerId || !!filterAtId;
 
   const fetchEvents = useCallback(
@@ -397,6 +445,11 @@ export default function MemberCalendarPage() {
   }
 
   function handleEventClick(info: any) {
+    // #4608: the Day view's thumbnail opens the same sheet, its image already large.
+    if ((info.jsEvent?.target as Element | null)?.closest?.('[data-event-thumbnail]')) {
+      info.jsEvent.preventDefault();
+      expandImageOnOpenRef.current = true;
+    }
     openSession(info.event.extendedProps as ScheduleSession);
   }
 
@@ -631,6 +684,8 @@ export default function MemberCalendarPage() {
           height="100%"
           events={fetchEvents}
           businessHours={businessHours}
+          datesSet={applyViewport}
+          eventsSet={applyViewport}
           dayHeaderClassNames={(arg: any) => closedDayClassNames(closedDays, arg.date)}
           dayCellClassNames={(arg: any) => closedDayClassNames(closedDays, arg.date)}
           eventClick={handleEventClick}
@@ -650,7 +705,7 @@ export default function MemberCalendarPage() {
             // #4373: each fact wears the My Next Bookings icon beside it, and
             // a missing one draws neither text nor icon.
             const metaItems = memberEventMetaItems(s, { trainerOnly: !timeGridView });
-            return (
+            const body = (
               <div style={{ padding: '1px 3px', fontSize: 11, overflow: 'hidden', cursor: 'pointer' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 3, fontWeight: 600, overflow: 'hidden', whiteSpace: 'nowrap' }}>
                   {s.professional_service && (
@@ -694,6 +749,32 @@ export default function MemberCalendarPage() {
                     </span>
                   </div>
                 )}
+              </div>
+            );
+            // #4608: the Day view's circular thumbnail, left of the event — the
+            // event's own image over its Activity's (`class_type_image_url`, the
+            // API's COALESCE); none at all when neither has one. A click on it
+            // opens the event's sheet with the image large (`handleEventClick`).
+            const thumbnailUrl = arg.view.type === 'timeGridDay' ? s.class_type_image_url?.trim() || null : null;
+            if (!thumbnailUrl) return body;
+            return (
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 4, overflow: 'hidden', height: '100%' }}>
+                <span
+                  data-event-thumbnail=""
+                  role="img"
+                  aria-label={s.class_type_name}
+                  style={{ flexShrink: 0, margin: '2px 0 0 2px', width: 26, height: 26, borderRadius: '50%', overflow: 'hidden', cursor: 'zoom-in', background: memberTheme.surface, boxShadow: `0 0 0 1px ${memberTheme.separator}` }}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={thumbnailUrl}
+                    alt=""
+                    draggable={false}
+                    onError={(ev) => { (ev.currentTarget.parentElement as HTMLElement).style.display = 'none'; }}
+                    style={{ display: 'block', width: '100%', height: '100%', objectFit: 'cover' }}
+                  />
+                </span>
+                <div style={{ minWidth: 0, flex: 1 }}>{body}</div>
               </div>
             );
           }}
