@@ -82,7 +82,7 @@ export async function saveEventParticipants(
     if (locked.length === 0) throw refuse(404, 'not_found', 'Session not found');
     await lockWalletsFirst(tx, gymId, memberIds);
     const { rows: ev } = await tx.query<any>(
-      `SELECT ce.id, ce.status, ce.starts_at, COALESCE(at.name, ce.title) AS title,
+      `SELECT ce.id, ce.status, ce.starts_at, ce.activity_type_id, COALESCE(at.name, ce.title) AS title,
               NULLIF(COALESCE(ce.capacity, at.max_capacity), 0) AS own_capacity,
               COALESCE(ce.image_url, at.image_url) AS image_url, ce.image_thumbnail_url,
               sp.id AS space_id, sp.name AS space_name, NULLIF(sp.capacity, 0) AS space_capacity,
@@ -162,7 +162,12 @@ export async function saveEventParticipants(
       event: {
         id: Number(event.id), name: event.title, image_url: event.image_url ?? null,
         image_thumbnail_url: event.image_thumbnail_url ?? null,
-        capacity: event.own_capacity == null ? null : Number(event.own_capacity),
+        // #4622: an Activity occurrence offering Professional Services is not
+        // limited by its Activity's capacity: a service with a maximum is held to
+        // that maximum and the Space only. One with no maximum keeps the Activity's.
+        capacity: event.own_capacity == null
+          || (event.activity_type_id != null && svc.max_capacity != null && Number(svc.max_capacity) > 0)
+          ? null : Number(event.own_capacity),
       },
       eventOccupied: Number(counts[0].total),
     });

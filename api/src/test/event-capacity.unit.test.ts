@@ -36,3 +36,27 @@ describe('effectiveEventCapacity', () => {
     expect(effectiveEventCapacity({ eventCapacity: null, activityCapacity: null, spaceCapacity: 5, serviceCapacity: null })).toBe(5);
   });
 });
+
+// #4622 — an Activity occurrence offering Professional Services is not limited by
+// the Activity's capacity: the largest service limit, capped by the Space.
+describe('effectiveEventCapacity with offered Professional Services (#4622)', () => {
+  it("ignores the Activity's capacity and its occurrence override", () => {
+    expect(effectiveEventCapacity({ ...base, activityCapacity: 1, offeredServiceMaxes: [2] })).toBe(2);
+    expect(effectiveEventCapacity({ ...base, eventCapacity: 1, offeredServiceMaxes: [2] })).toBe(2);
+  });
+
+  it('is capped by the Space, and an unset Space adds no limit', () => {
+    expect(effectiveEventCapacity({ ...base, activityCapacity: 1, spaceCapacity: 1, offeredServiceMaxes: [2] })).toBe(1);
+    expect(effectiveEventCapacity({ ...base, activityCapacity: 1, spaceCapacity: null, offeredServiceMaxes: [3] })).toBe(3);
+  });
+
+  it('fits the largest offered service; one with no maximum counts as the Activity limit', () => {
+    expect(effectiveEventCapacity({ ...base, activityCapacity: 1, offeredServiceMaxes: [1, 2, 4] })).toBe(4);
+    expect(effectiveEventCapacity({ ...base, activityCapacity: 5, offeredServiceMaxes: [2, null] })).toBe(5);
+    expect(effectiveEventCapacity({ ...base, activityCapacity: 5, offeredServiceMaxes: [null] })).toBe(5);
+  });
+
+  it('keeps the #3735 rule when no service is offered', () => {
+    expect(effectiveEventCapacity({ ...base, activityCapacity: 1, spaceCapacity: 5, offeredServiceMaxes: [] })).toBe(1);
+  });
+});

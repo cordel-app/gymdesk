@@ -9,7 +9,7 @@
  * Activity Type's. An ad-hoc event (#4496) has no Activity Type, so only its
  * own list can apply.
  */
-import { effectiveEventCapacitySql } from '../domain/eventCapacity';
+import { effectiveEventCapacitySql, activityCapacitySql } from '../domain/eventCapacity';
 import type { Tx } from '../infra/db';
 import { attachTranslations } from './professional-service-translations';
 import { serviceCapacityView, effectiveServiceCapacity, isBlockedByOtherService, type ServiceCapacityView } from '../domain/serviceCapacity';
@@ -27,7 +27,8 @@ export async function loadServiceCapacityViews(
 
   const { rows: events } = await q.query(
     `SELECT ce.id, ce.eligible_services_override AS own_list,
-            ${effectiveEventCapacitySql()} AS event_capacity
+            ${effectiveEventCapacitySql()} AS event_capacity,
+            ${activityCapacitySql()} AS activity_capacity
        FROM calendar_events ce
        -- #4496: an ad-hoc event (no Activity Type) offers its own services too.
        LEFT JOIN activity_types at ON at.id = ce.activity_type_id
@@ -72,7 +73,11 @@ export async function loadServiceCapacityViews(
         const k = key(ev.id, s.id);
         return serviceCapacityView(
           { id: s.id, name: s.name },
-          { serviceMax: s.max_capacity == null ? null : Number(s.max_capacity), eventCapacity: Number(ev.event_capacity) },
+          {
+            serviceMax: s.max_capacity == null ? null : Number(s.max_capacity),
+            eventCapacity: Number(ev.event_capacity),
+            fallbackMax: ev.activity_capacity == null ? null : Number(ev.activity_capacity),
+          },
           occupiedOf.get(k) ?? 0,
           isBlockedByOtherService(occupying, Number(s.id)),
         );
@@ -87,7 +92,8 @@ export async function loadServiceCapacityViews(
  * The booking path's question: how many places does this service have on this
  * occurrence and how many are taken. Read inside the transaction that already
  * holds the occurrence row `FOR UPDATE`, which is what serialises concurrent
- * bookings of the same service. A service with no maximum has the event's own capacity.
+ * bookings of the same service. A service with no maximum has the Activity's
+ * limit, capped by the event (#4622).
  */
 export async function loadServiceOccupancy(
   q: Queryable, gymId: string, eventId: number, serviceId: number, eventCapacity: number,
@@ -95,6 +101,13 @@ export async function loadServiceOccupancy(
   const { rows: svc } = await q.query(
     'SELECT max_capacity FROM professional_services WHERE id = ? AND deleted_at IS NULL',
     [serviceId],
+  );
+  // #4622: a service with no maximum keeps the Activity's limit.
+  const { rows: act } = await q.query(
+    `SELECT ${activityCapacitySql()} AS activity_capacity
+       FROM calendar_events ce LEFT JOIN activity_types at ON at.id = ce.activity_type_id
+      WHERE ce.gym_id = ? AND ce.id = ?`,
+    [gymId, eventId],
   );
   const { rows: cnt } = await q.query(
     `SELECT COUNT(*) AS n FROM calendar_event_bookings
@@ -104,6 +117,7 @@ export async function loadServiceOccupancy(
   const capacity = effectiveServiceCapacity({
     serviceMax: svc[0]?.max_capacity == null ? null : Number(svc[0].max_capacity),
     eventCapacity,
+    fallbackMax: act[0]?.activity_capacity == null ? null : Number(act[0].activity_capacity),
   });
   return { capacity, occupied: Number(cnt[0].n) };
 }

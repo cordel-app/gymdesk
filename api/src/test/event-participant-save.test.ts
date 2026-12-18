@@ -71,11 +71,11 @@ async function grant(memberId: number, serviceId: number, sessions: number) {
     `INSERT INTO professional_service_adjustments (gym_id, member_id, professional_service_id, delta, balance_before, balance_after, reason)
      VALUES (?, ?, ?, ?, 0, ?, 'test')`, [gymId, memberId, serviceId, sessions, sessions]);
 }
-async function event(opts: { space?: boolean } = {}): Promise<number> {
+async function event(opts: { space?: boolean; capacity?: number } = {}): Promise<number> {
   const { insertId } = await db.query(
     `INSERT INTO calendar_events (gym_id, center_id, title, activity_type_id, space_id, starts_at, ends_at, capacity, status)
-     VALUES (?, ?, 'PT Session', ?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 48 HOUR), DATE_ADD(UTC_TIMESTAMP(), INTERVAL 49 HOUR), 10, 'scheduled')`,
-    [gymId, centerId, activityTypeId, opts.space ? spaceId : null]);
+     VALUES (?, ?, 'PT Session', ?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 48 HOUR), DATE_ADD(UTC_TIMESTAMP(), INTERVAL 49 HOUR), ?, 'scheduled')`,
+    [gymId, centerId, activityTypeId, opts.space ? spaceId : null, opts.capacity ?? 10]);
   return insertId;
 }
 const save = (body: Record<string, unknown>, gym = gymId) => request.post('/bookings/batch').set(headers(gym)).send(body);
@@ -187,6 +187,22 @@ describe('POST /bookings/batch — Family Only', () => {
 });
 
 describe('POST /bookings/batch — Open', () => {
+  // #4622: the Activity's (here the occurrence's) capacity of 1 is no limit of a
+  // 2-place service; the staff Save asks nothing and books both.
+  it("fills the service's places whatever the Activity's capacity", async () => {
+    const ids: number[] = [];
+    for (const n of ['C1', 'C2']) {
+      const m = await member(n);
+      await grant(m, openService, 1);
+      ids.push(m);
+    }
+    const ev = await event({ capacity: 1 });
+    const res = await save({ class_session_id: ev, professional_service_id: openService, member_ids: ids });
+    expect(res.status).toBe(201);
+    expect(res.body.over_capacity).toBe(false);
+    expect(await booked(ev)).toHaveLength(2);
+  });
+
   it('names both limits when the service and the Space are exceeded', async () => {
     const ids: number[] = [];
     for (const n of ['O1', 'O2', 'O3', 'O4']) {

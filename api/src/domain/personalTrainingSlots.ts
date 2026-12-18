@@ -93,6 +93,8 @@ export interface SlotOccurrenceRow {
   center_name: string | null;
   /** `effectiveEventCapacitySql()` (#3735): the lowest of the Activity, Space and service limits. */
   effective_capacity: number | string | null;
+  /** #4622 `activityCapacitySql()`: the limit of a service with no maximum of its own. */
+  activity_capacity?: number | string | null;
   booked_count: number | string;
   /** 1 when this Member already has a 'booked' or 'waitlisted' row on the occurrence. */
   member_booked: number | boolean;
@@ -295,7 +297,7 @@ export function occurrenceFreePlaces(row: SlotOccurrenceRow): number | null {
   let free = capacity - Number(row.booked_count);
   if (row.service_booked_count != null) {
     const serviceMax = row.service_max_capacity == null ? null : Number(row.service_max_capacity);
-    const serviceCapacity = effectiveServiceCapacity({ serviceMax, eventCapacity: capacity });
+    const serviceCapacity = effectiveServiceCapacity({ serviceMax, eventCapacity: capacity, fallbackMax: row.activity_capacity == null ? null : Number(row.activity_capacity) });
     free = Math.min(free, serviceCapacity - Number(row.service_booked_count));
   }
   return Math.max(0, free);
@@ -326,7 +328,7 @@ function dateStatus(row: SlotOccurrenceRow): SlotDateStatus {
     // event's capacity — the rule `bookMemberOnSession` refuses `service_full` on.
     if (Number.isFinite(capacity) && row.service_booked_count != null) {
       const serviceMax = row.service_max_capacity == null ? null : Number(row.service_max_capacity);
-      const serviceCapacity = effectiveServiceCapacity({ serviceMax, eventCapacity: capacity });
+      const serviceCapacity = effectiveServiceCapacity({ serviceMax, eventCapacity: capacity, fallbackMax: row.activity_capacity == null ? null : Number(row.activity_capacity) });
       if (isServiceFull(Number(row.service_booked_count), serviceCapacity)) return 'full';
     }
   }
