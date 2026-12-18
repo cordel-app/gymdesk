@@ -2,6 +2,8 @@
 
 import { useEffect } from 'react';
 import { SignIn, useAuth } from '@clerk/nextjs';
+import { useApp } from '@/context/AppContext';
+import { brandingLogo, brandingShowsName } from '@/lib/mobileApp';
 import { useNativeAppleSignIn } from '@/lib/useNativeAppleSignIn';
 import { useNativeGoogleSignIn } from '@/lib/useNativeGoogleSignIn';
 import { memberTheme, noticeStyle, safeArea } from '@/lib/memberChrome';
@@ -37,6 +39,13 @@ const NATIVE_APPLE_ELEMENTS = {
   socialButtonsIconButton__apple: { display: 'none' },
 } as const;
 
+/** #4636: Clerk's own header, hidden in a gym's own app, which draws the gym's instead. */
+const GYM_APP_HEADER_ELEMENTS = {
+  logoBox: { display: 'none' },
+  headerTitle: { display: 'none' },
+  headerSubtitle: { display: 'none' },
+};
+
 /**
  * #1073 (mobile app WP2), #1077: inside the native shell a tap on Clerk's own
  * "Continue with Google" runs the **native sheet** instead of Clerk's redirect
@@ -47,6 +56,7 @@ const NATIVE_APPLE_ELEMENTS = {
  */
 export default function SignInPage() {
   const t = useTranslations('native');
+  const tApp = useTranslations('app_lock');
   const locale = useLocale();
   const { isSignedIn } = useAuth();
   const google = useNativeGoogleSignIn();
@@ -56,6 +66,13 @@ export default function SignInPage() {
     ...(google.available ? {} : NO_NATIVE_GOOGLE_ELEMENTS),
     ...(apple.available ? {} : NATIVE_APPLE_ELEMENTS),
   };
+  // #4636: in a gym's own app the screen is the gym's — its logo and name above
+  // the card, in place of Clerk's own logo and "Sign in to …" title.
+  const { appBranding } = useApp();
+  const logo = brandingLogo(appBranding);
+  const elements = appBranding
+    ? { ...(native ? nativeElements : {}), ...GYM_APP_HEADER_ELEMENTS }
+    : (native ? nativeElements : undefined);
 
   // Once signed in, `<SignIn>` draws nothing and Clerk navigates away. If that has not
   // unmounted this page in time, leave with a full page load (lib/signInLanding.ts).
@@ -97,7 +114,21 @@ export default function SignInPage() {
       }}
     >
       <div style={{ display: 'contents' }} onClickCapture={swapForNative}>
-        <SignIn appearance={native ? { elements: nativeElements } : undefined} />
+        {appBranding && (
+          <header style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, textAlign: 'center' }}>
+            {logo && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={logo} alt={appBranding.gymName} style={{ maxWidth: 220, maxHeight: 96, objectFit: 'contain' }} />
+            )}
+            {brandingShowsName(appBranding) && (
+              <h1 style={{ margin: 0, fontSize: 22, color: memberTheme.title1, fontFamily: memberTheme.title1Font }}>
+                {appBranding.gymName}
+              </h1>
+            )}
+            <p style={{ margin: 0, fontSize: 15, color: memberTheme.textMuted }}>{tApp('sign_in_subtitle')}</p>
+          </header>
+        )}
+        <SignIn appearance={elements ? { elements } : undefined} />
       </div>
       {isSignedIn && (
         <p role="status" style={{ margin: 0, fontSize: 15, color: memberTheme.textMuted }}>{t('loading')}</p>

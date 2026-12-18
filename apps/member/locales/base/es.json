@@ -1362,5 +1362,10 @@
     "open": "Abrir en la app",
     "get": "Disponible en Google Play",
     "dismiss": "Cerrar"
+  },
+  "app_lock": {
+    "title": "No eres miembro de este gimnasio",
+    "message": "Esta app es para los miembros de {gymName}. La cuenta con la que has entrado no es miembro de {gymName}. Cierra la sesión y entra con la cuenta que invitó el gimnasio.",
+    "sign_in_subtitle": "Inicia sesión para continuar"
   }
 }

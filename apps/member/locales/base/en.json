@@ -1362,5 +1362,10 @@
     "open": "Open in the app",
     "get": "Get it on Google Play",
     "dismiss": "Dismiss"
+  },
+  "app_lock": {
+    "title": "Not a member of this gym",
+    "message": "This app is for {gymName} members. The account you signed in with is not a member of {gymName}. Sign out and sign in with the account the gym invited.",
+    "sign_in_subtitle": "Sign in to continue"
   }
 }

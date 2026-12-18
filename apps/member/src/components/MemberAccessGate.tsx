@@ -2,6 +2,9 @@
 
 import { useState, type ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
+import { useAuth } from '@clerk/nextjs';
+import { usePathname } from 'next/navigation';
+import { isNotAppMember } from '@/lib/mobileApp';
 import { useApp } from '@/context/AppContext';
 import { accessRevokedMessageKey } from '@/lib/memberAccessRevoked';
 import { DEFAULT_GYM_FORMAT, formatGymDateTime } from '@/lib/gymFormat';
@@ -20,7 +23,9 @@ import { ProfileCompletionGate } from './ProfileCompletionGate';
  * superadmin signed in.
  */
 export function MemberAccessGate({ children }: { children: ReactNode }) {
-  const { accessRevoked, gymMaintenance } = useApp();
+  const { accessRevoked, gymMaintenance, appBranding, loading, gyms } = useApp();
+  const { isSignedIn } = useAuth();
+  const pathname = usePathname() ?? '';
   const t = useTranslations();
   const [confirmLogout, setConfirmLogout] = useState(false);
 
@@ -41,6 +46,31 @@ export function MemberAccessGate({ children }: { children: ReactNode }) {
           )}
           <p style={{ margin: 0, fontSize: 15, color: memberTheme.text }}>
             {until ? t('gym_maintenance.message', { until }) : t('gym_maintenance.message_no_end')}
+          </p>
+          <button
+            type="button"
+            onClick={() => setConfirmLogout(true)}
+            style={{ ...primaryButtonStyle, padding: '12px 24px', fontSize: 15, fontWeight: 600 }}
+          >
+            {t('nav.logout')}
+          </button>
+        </section>
+        {confirmLogout && <LogoutConfirmDialog onClose={() => setConfirmLogout(false)} />}
+      </main>
+    );
+  }
+
+  // #4636: a gym's own app is that gym's members' app. Someone signed in who is
+  // not a member of it (the API lists them no gym) is told so, not shown an empty app.
+  if (isNotAppMember({ branding: appBranding, signedIn: !!isSignedIn, loading, gymCount: gyms.length, pathname })) {
+    return (
+      <main style={{ display: 'flex', justifyContent: 'center', padding: '48px 16px' }}>
+        <section role="alert" style={{ ...sectionCardStyle, maxWidth: 420, width: '100%', padding: 24, textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 16, alignItems: 'center' }}>
+          <h1 style={{ margin: 0, fontSize: 20, color: memberTheme.title1, fontFamily: memberTheme.title1Font }}>
+            {t('app_lock.title')}
+          </h1>
+          <p style={{ margin: 0, fontSize: 15, color: memberTheme.text }}>
+            {t('app_lock.message', { gymName: appBranding!.gymName })}
           </p>
           <button
             type="button"
