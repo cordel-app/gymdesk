@@ -40,7 +40,6 @@ describe('custom event view', () => {
 
   it("reads a stored event's enrolment against its effective capacity, none when unlimited (#4576)", () => {
     expect(customEventView(form({ capacity: '12' }), lookups, { enrolled: 3, capacity: 8 }).capacity).toEqual({ enrolled: 3, total: 8 });
-    expect(customEventView(form({ event_type: 'professional_services' }), lookups, { enrolled: 1, capacity: '4' }).capacity).toEqual({ enrolled: 1, total: 4 });
     expect(customEventView(form({ capacity: '' }), lookups, { enrolled: 2, capacity: null }).capacity).toBeNull();
   });
 
@@ -63,6 +62,12 @@ describe('custom event view', () => {
     expect(rows.every((r) => r.value === null)).toBe(true);
   });
 });
+
+const sessionRow = {
+  class_type_name: 'Spinning', starts_at: '2026-10-24T09:00:00.000Z', ends_at: '2026-10-24T10:00:00.000Z',
+  professional_service_name: null, trainer_name: 'Ana', effective_trainer_name: null, space_name: 'Room B',
+  effective_capacity: 12, status: 'scheduled', execution_status: 'scheduled',
+};
 
 describe('session event view', () => {
   const v = sessionEventView({
@@ -158,5 +163,48 @@ describe('#3742 — an Online event', () => {
     const physical = customEventView(form({ space_id: '4' }), lookups as any);
     expect(eventDetailRows(physical)).toContainEqual({ key: 'space', value: 'Room A' });
     expect(eventDetailRows(physical).map((r) => r.key)).not.toContain('location');
+  });
+});
+
+// #4627 — the Space's maximum beside its name, and the capacity line by event type.
+describe('#4627 — Space maximum capacity and the event capacity line', () => {
+  const withCaps = { ...lookups, spaces: [{ id: 4, name: 'Main Space', capacity: 10 }, { id: 8, name: 'Open Air', capacity: null }] };
+
+  it('names a Space with its configured maximum, and only its name when it has none', () => {
+    expect(eventDetailRows(customEventView(form({ space_id: '4' }), withCaps)))
+      .toContainEqual({ key: 'space', value: 'Main Space', capacity: 10 });
+    expect(eventDetailRows(customEventView(form({ space_id: '8' }), withCaps)))
+      .toContainEqual({ key: 'space', value: 'Open Air' });
+  });
+
+  it('hides the capacity line of an event linked to Professional Services, even with enrolment', () => {
+    const v = customEventView(form({ event_type: 'professional_services', space_id: '4' }), withCaps, { enrolled: 1, capacity: '4' });
+    expect(v.capacity).toBeNull();
+    const s = sessionEventView({ ...sessionRow, access_mode: 'professional_services' }, 2);
+    expect(s.capacity).toBeNull();
+  });
+
+  it('labels a Public event Event Capacity and leaves a Private one as Capacity', () => {
+    expect(customEventView(form({ event_type: 'public', capacity: '5' }), withCaps).capacityLabel).toBe('event_capacity');
+    expect(customEventView(form({ event_type: 'private', capacity: '5' }), withCaps).capacityLabel).toBe('capacity');
+    expect(sessionEventView({ ...sessionRow, access_mode: 'public' }, 2).capacityLabel).toBe('event_capacity');
+    expect(sessionEventView({ ...sessionRow, access_mode: 'private' }, 2).capacityLabel).toBe('capacity');
+  });
+
+  it('shows the lower of the event capacity and the Space maximum, the event capacity when the Space has none', () => {
+    expect(customEventView(form({ capacity: '12', space_id: '4' }), withCaps).capacity).toEqual({ enrolled: 0, total: 10 });
+    expect(customEventView(form({ capacity: '6', space_id: '4' }), withCaps).capacity).toEqual({ enrolled: 0, total: 6 });
+    expect(customEventView(form({ capacity: '12', space_id: '8' }), withCaps).capacity).toEqual({ enrolled: 0, total: 12 });
+    // A stored event reads the API's effective capacity, which already applies the Space.
+    expect(customEventView(form({ capacity: '12', space_id: '4' }), withCaps, { enrolled: 3, capacity: 10 }).capacity)
+      .toEqual({ enrolled: 3, total: 10 });
+  });
+
+  it("reads an Activity occurrence's Space maximum from the API, none when held Online", () => {
+    expect(eventDetailRows(sessionEventView({ ...sessionRow, space_capacity: 10 }, 0)))
+      .toContainEqual({ key: 'space', value: 'Room B', capacity: 10 });
+    expect(eventDetailRows(sessionEventView({ ...sessionRow, space_capacity: null }, 0)))
+      .toContainEqual({ key: 'space', value: 'Room B' });
+    expect(sessionEventView({ ...sessionRow, space_capacity: 10, location_type: 'online' }, 0).spaceCapacity).toBeNull();
   });
 });

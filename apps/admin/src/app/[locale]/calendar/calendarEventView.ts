@@ -27,12 +27,22 @@ export interface CalendarEventView {
   /** Somebody covering the scheduled trainer (sessions only, #193). */
   coveringTrainer: string | null;
   space: string | null;
+  /** #4627: the Space's configured maximum capacity, `null` when it has none (or no Space). */
+  spaceCapacity: number | null;
   /** #3742: held Online — the info card says so instead of naming a Space. */
   online: boolean;
   center: string | null;
   status: string;
-  /** `null` where no limit applies (#4576: a standalone event with none set). */
+  /**
+   * The effective capacity (the API's `effective_capacity`, which is already
+   * the minimum of the event's limit and its Space's). `null` where no limit
+   * applies (#4576: a standalone event with none set) or where the line is
+   * hidden (#4627: an event linked to Professional Services, whose own
+   * capacities are shown instead).
+   */
   capacity: { enrolled: number; total: number } | null;
+  /** #4627: a Public event's capacity line reads `Event Capacity`; every other kind keeps `Capacity`. */
+  capacityLabel: 'capacity' | 'event_capacity';
 }
 
 /** What each kind supports; a section that does not apply is absent, never disabled. */
@@ -92,6 +102,8 @@ export function eventTimeLines(view: CalendarEventView, f: EventTimeFormat): str
 export interface EventDetailRow {
   key: 'activity' | 'professional_service' | 'trainer' | 'covering_trainer' | 'space' | 'location' | 'center';
   value: string | null;
+  /** #4627: on the `space` row, the Space's maximum capacity, shown beside its name when set. */
+  capacity?: number | null;
 }
 
 /**
@@ -109,12 +121,31 @@ export function eventDetailRows(view: CalendarEventView): EventDetailRow[] {
   }
   // #3742: an Online event has no Space to name; its row says where it is held.
   if (view.online) rows.push({ key: 'location', value: 'online' });
-  else rows.push({ key: 'space', value: view.space });
+  else rows.push(view.space && view.spaceCapacity != null
+    ? { key: 'space', value: view.space, capacity: view.spaceCapacity }
+    : { key: 'space', value: view.space });
   if (view.center) rows.push({ key: 'center', value: view.center });
   return rows;
 }
 
 interface Named { id: number; name: string }
+interface SpaceRef extends Named { capacity?: number | string | null }
+
+/** A configured positive limit as a number, or `null` for none (never zero). */
+export function positiveLimit(value: number | string | null | undefined): number | null {
+  if (value == null || value === '') return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/**
+ * #4627: the lower of two limits, an unset one skipped — the display twin of
+ * the API's `effectiveEventCapacity()` for a form the API has not answered yet.
+ */
+export function lowestLimit(...limits: (number | null)[]): number | null {
+  const set = limits.filter((l): l is number => l != null);
+  return set.length ? Math.min(...set) : null;
+}
 interface TrainerRef { gym_membership_id: number; name: string }
 
 /**
@@ -126,12 +157,20 @@ interface TrainerRef { gym_membership_id: number; name: string }
 export function customEventView(
   form: CalendarEventForm,
   lookups: {
-    activityTypes: Named[]; spaces: Named[]; centers: Named[];
+    activityTypes: Named[]; spaces: SpaceRef[]; centers: Named[];
     trainers: TrainerRef[]; professionalServices: Named[];
   },
   participation?: { enrolled: number; capacity: number | string | null },
 ): CalendarEventView {
   const byId = (list: Named[], id: string) => (id ? list.find((x) => String(x.id) === id)?.name ?? null : null);
+  const online = form.location_type === 'online';
+  const space = !online && form.space_id ? lookups.spaces.find((x) => String(x.id) === form.space_id) ?? null : null;
+  const spaceCapacity = positiveLimit(space?.capacity);
+  // #4627: a Professional Services event shows its services' capacities, not an event-level one.
+  const linkedToServices = form.event_type === 'professional_services';
+  const total = participation
+    ? positiveLimit(participation.capacity)
+    : lowestLimit(positiveLimit(form.capacity), spaceCapacity);
   return {
     kind: 'custom',
     title: form.title,
@@ -147,13 +186,12 @@ export function customEventView(
       : null,
     coveringTrainer: null,
     space: byId(lookups.spaces, form.space_id),
-    online: form.location_type === 'online',
+    spaceCapacity,
+    online,
     center: byId(lookups.centers, form.center_id),
     status: form.status,
-    capacity: participation
-      ? (participation.capacity != null && Number(participation.capacity) > 0
-          ? { enrolled: participation.enrolled, total: Number(participation.capacity) } : null)
-      : (form.event_type !== 'professional_services' && form.capacity ? { enrolled: 0, total: Number(form.capacity) } : null),
+    capacity: !linkedToServices && total != null ? { enrolled: participation?.enrolled ?? 0, total } : null,
+    capacityLabel: form.event_type === 'public' ? 'event_capacity' : 'capacity',
   };
 }
 
@@ -162,12 +200,21 @@ export function sessionEventView(s: {
   class_type_name: string; starts_at: string; ends_at: string;
   professional_service_name: string | null; trainer_name: string | null;
   effective_trainer_name: string | null; space_name: string | null;
+  /** #4627: the Space's own maximum capacity, `null` when it has none. */
+  space_capacity?: number | string | null;
+  /** #4608: Public / Private / Requires Professional Services, as the API decides it (`eventAccessMode()`). */
+  access_mode?: string | null;
   location_type?: string | null;
   effective_capacity: number; status: string;
   execution_status: string | null;
   booked_count?: number | string | null;
   services?: ServiceOccupancy[] | null;
 }, enrolled: number): CalendarEventView {
+  const online = s.location_type === 'online';
+  // #4627: an occurrence that requires Professional Services lists each
+  // service's own capacity and occupancy, so the event-level line would repeat
+  // it. The mode is the API's (`access_mode`), never re-derived here.
+  const linkedToServices = s.access_mode === 'professional_services';
   return {
     kind: 'session',
     title: s.class_type_name,
@@ -179,10 +226,12 @@ export function sessionEventView(s: {
     trainer: s.trainer_name,
     coveringTrainer: s.effective_trainer_name,
     space: s.space_name,
-    online: s.location_type === 'online',
+    spaceCapacity: online ? null : positiveLimit(s.space_capacity),
+    online,
     center: null,
     // #4095: the derived `full` over `scheduled`, by the event box's own rule.
     status: calendarEventBadgeStatus({ ...s, booked_count: s.booked_count ?? enrolled }),
-    capacity: { enrolled, total: s.effective_capacity },
+    capacity: linkedToServices ? null : { enrolled, total: s.effective_capacity },
+    capacityLabel: s.access_mode === 'public' ? 'event_capacity' : 'capacity',
   };
 }

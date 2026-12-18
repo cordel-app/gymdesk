@@ -210,6 +210,8 @@ const SESSION_SELECT = `
          ${effectiveEventCapacitySql()} AS effective_capacity,
          COALESCE(ce.waitlist_mode, at.waitlist_mode) AS effective_waitlist_mode,
          sp.name AS space_name,
+         -- #4627: the Space's own maximum, shown beside its name in the Calendar.
+         sp.capacity AS space_capacity,
          gm.name AS trainer_name,
          COALESCE(sp.max_concurrent_groups, 1) AS space_max_concurrent_groups,
          COALESCE(gm.max_concurrent_groups, 1) AS trainer_max_concurrent_groups,

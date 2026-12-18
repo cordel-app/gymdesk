@@ -46,6 +46,10 @@ interface ClassSession {
   effective_trainer_name: string | null;
   space_id: number | null;
   space_name: string | null;
+  /** #4627: the Space's configured maximum capacity, `null` when it has none. */
+  space_capacity?: number | null;
+  /** #4608: Public / Private / Requires Professional Services, as the API decides it. */
+  access_mode?: 'public' | 'private' | 'professional_services' | null;
   /**
    * #3833: the occurrence's own intensity (1–5, null = not set), copied from
    * its Activity when created and edited here without touching the Activity.

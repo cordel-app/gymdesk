@@ -44,7 +44,7 @@ interface ActivityType {
   /** #3742 */
   location_type?: string | null;
 }
-interface Space { id: number; name: string; center_id?: number | null }
+interface Space { id: number; name: string; center_id?: number | null; capacity?: number | null }
 interface Center { id: number; name: string }
 interface Trainer { gym_membership_id: number; name: string }
 interface ProfessionalService { id: number; name: string; status: 'active' | 'inactive'; booking_type?: string | null }
