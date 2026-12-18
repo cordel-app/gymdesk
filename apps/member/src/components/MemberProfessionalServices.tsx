@@ -5,6 +5,8 @@
 // nothing is summed or derived in the browser. A row is the thumbnail (only when
 // the service has an image), the name and the balance as `5 sessions (0 available
 // + 5 booked)` (#2605 stage 3): the three figures arrive from the API as they are.
+// #4624: a balance below zero adds a red `Negative balance: 2 sessions` line under
+// it, from the API's `owed` — never worked out here.
 import { useState, type CSSProperties } from 'react';
 import { memberTheme, noticeStyle, rowDividerStyle, sectionCardStyle } from '@/lib/memberChrome';
 import { MemberDialog } from '@/components/MemberDialog';
@@ -19,6 +21,8 @@ export interface MemberServiceBalanceItem {
   remaining: number;
   booked: number;
   available: number;
+  /** #4624: units owed while the balance is below zero (0 otherwise), from the API. */
+  owed?: number;
 }
 
 interface Props {
@@ -27,6 +31,8 @@ interface Props {
     empty: string;
     error: string;
     balance: (item: { remaining: number; available: number; booked: number }) => string;
+    /** #4624: the red line under the balance while it is below zero. */
+    negativeBalance: (owed: number) => string;
     close: string;
     imageAlt: string;
   };
@@ -69,7 +75,14 @@ export function MemberProfessionalServices({ items, labels }: Props) {
             </button>
           ) : null}
           <strong style={{ color: memberTheme.text, flex: '1 1 auto', minWidth: 0 }}>{item.name}</strong>
-          <span style={{ ...small, fontSize: 13, textAlign: 'right' }}>{labels.balance(item)}</span>
+          <span style={{ ...small, fontSize: 13, textAlign: 'right' }}>
+            {labels.balance(item)}
+            {(item.owed ?? 0) > 0 ? (
+              <span role="status" style={{ display: 'block', color: memberTheme.statusError, fontWeight: 600 }}>
+                {labels.negativeBalance(item.owed ?? 0)}
+              </span>
+            ) : null}
+          </span>
         </div>
       ))}
       {selected && selected.image_url ? (

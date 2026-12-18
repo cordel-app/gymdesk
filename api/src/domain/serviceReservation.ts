@@ -71,6 +71,18 @@ export interface ServiceBalanceView {
   booked: number;
   /** Units a new booking may still take: total - booked, never below zero. */
   available: number;
+  /**
+   * #4624: units owed when the wallet's balance is below zero (a staff booking
+   * that accepted a negative balance, #1986) — `-balance`, else 0. `total`
+   * stays non-negative; this is the debt the UI warns about beside it.
+   */
+  owed: number;
+}
+
+/** #4624: the units a balance below zero owes (`-2` owes 2); 0 for a balance of zero or more. */
+export function owedUnits(balance: number): number {
+  const n = Number(balance);
+  return Number.isFinite(n) && n < 0 ? -n : 0;
 }
 
 /**
@@ -92,10 +104,14 @@ export function serviceBalanceViews(
   const out = new Map<number, ServiceBalanceView>();
   for (const b of balances) {
     const id = Number(b.professional_service_id);
-    out.set(id, { professional_service_id: id, ...reservationBalance(Number(b.sessions), booked.get(id) ?? 0) });
+    out.set(id, {
+      professional_service_id: id,
+      ...reservationBalance(Number(b.sessions), booked.get(id) ?? 0),
+      owed: owedUnits(Number(b.sessions)),
+    });
   }
   for (const [id, n] of booked) {
-    if (!out.has(id)) out.set(id, { professional_service_id: id, ...reservationBalance(0, n) });
+    if (!out.has(id)) out.set(id, { professional_service_id: id, ...reservationBalance(0, n), owed: 0 });
   }
   return out;
 }
