@@ -118,3 +118,54 @@ export function appendApiFilters(p: URLSearchParams, f: BillingEventFilters): vo
 export function hasActiveFilter(f: BillingEventFilters): boolean {
   return filtersToUrl(f).toString() !== '';
 }
+
+// ── #4646: the Billing Events page's default Status filter ───────────────────
+//
+// The page opens on the events that still need work — Failed, Pending and
+// Scheduled — instead of the whole ledger. Only the Billing Events page reads
+// its URL through the two functions below; Purchases (which shares the state
+// object) keeps `filtersFromUrl` / `filtersToUrl` and has no default.
+//
+// The URL contract:
+//   * no `status` and no other filter → the default statuses (a plain open,
+//     the sidebar item);
+//   * no `status` but another filter (`?id=`, `?memberId=`, a dashboard's date
+//     range, …) → every status, so a link to one event, Member or Assigned Plan
+//     never hides a Paid or Waived event behind the default;
+//   * `status=all` → every status (what *Show all statuses* / *Clear filters*
+//     write when nothing else narrows the list);
+//   * `status=a,b` → exactly those.
+
+/** The statuses the Billing Events page opens on (#4646). */
+export const DEFAULT_BILLING_EVENT_STATUSES: readonly string[] = ['failed', 'pending', 'scheduled'];
+
+/** The `status` value that says "every status" explicitly. */
+export const ALL_STATUSES_PARAM = 'all';
+
+/** Whether a Status selection is exactly the default one (in any order). */
+export function isDefaultStatusFilter(status: readonly string[]): boolean {
+  return status.length === DEFAULT_BILLING_EVENT_STATUSES.length
+    && DEFAULT_BILLING_EVENT_STATUSES.every((s) => status.includes(s));
+}
+
+/** The Billing Events page's filters as its URL describes them, default Status included. */
+export function billingEventFiltersFromUrl(params: ParamReader): BillingEventFilters {
+  const raw = params.get('status');
+  const f = filtersFromUrl(params);
+  if (raw === ALL_STATUSES_PARAM) return { ...f, status: [] };
+  if (raw !== null && f.status.length > 0) return f;
+  const narrowedElsewhere = filtersToUrl({ ...f, status: [] }).toString() !== '';
+  return narrowedElsewhere ? { ...f, status: [] } : { ...f, status: [...DEFAULT_BILLING_EVENT_STATUSES] };
+}
+
+/** The Billing Events page URL's query string; reading it back gives the same filters. */
+export function billingEventFiltersToUrl(f: BillingEventFilters): URLSearchParams {
+  const p = filtersToUrl({ ...f, status: [] });
+  const narrowedElsewhere = p.toString() !== '';
+  if (f.status.length === 0) {
+    if (!narrowedElsewhere) p.set('status', ALL_STATUSES_PARAM);
+  } else if (narrowedElsewhere || !isDefaultStatusFilter(f.status)) {
+    p.set('status', f.status.join(','));
+  }
+  return p;
+}
