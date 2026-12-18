@@ -152,15 +152,19 @@ describe('GET /me/billing-events/past (#3437)', () => {
     expect(bobs.body.items).toEqual([{ id: locker, name: 'Locker' }]);
   });
 
-  it('is the Family Owner’s: a family member who does not own it is refused', async () => {
+  it('a family member who is not the owner reads only what they paid, never the owner’s (#4645 stage 3)', async () => {
     const kid = await member('Kid', KID);
     const { insertId: familyId } = await db.query('INSERT INTO families (gym_id, name) VALUES (?, ?)', [gymId, 'Fam']);
     await db.query('DELETE FROM family_members WHERE member_id IN (?, ?)', [alice, kid]);
     await db.query(
       `INSERT INTO family_members (gym_id, family_id, member_id, is_owner) VALUES (?, ?, ?, 1), (?, ?, ?, 0)`,
       [gymId, familyId, alice, gymId, familyId, kid]);
-    expect((await get(KID, '/me/billing-events/past')).status).toBe(403);
-    expect((await get(KID, '/me/billing-events/past/products')).status).toBe(403);
+    const past = await get(KID, '/me/billing-events/past');
+    expect(past.status).toBe(200);
+    expect(past.body.items).toEqual([]);
+    const products = await get(KID, '/me/billing-events/past/products');
+    expect(products.status).toBe(200);
+    expect(products.body.items).toEqual([]);
     expect((await get(ALICE, '/me/billing-events/past')).status).toBe(200);
   });
 

@@ -1,7 +1,8 @@
 // #4309: the Family Owner gives another family member the Viewer role from Members App →
-// Family. A Viewer reads the owner's Payments and Purchases and gains no purchase or
-// payment right; a family member who is not a Viewer stays refused as before (#2776),
-// another family's member is out of reach, and only the owner manages the role.
+// Family. A Viewer reads the owner's Payments and Purchases (since #4645 stage 3: from the
+// start of the grant) and gains no purchase or payment right; a family member who is not a
+// Viewer reads only their own, another family's member is out of reach, and only the owner
+// manages the role.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { verifyToken } from '@clerk/backend';
 import { db } from '../infra/db';
@@ -47,13 +48,22 @@ beforeAll(async () => {
   await createTestMembership(gymId, 'admin', ADMIN);
   await createTestFamily(gymId, owner, [parent, child]);
   await createTestFamily(gymId, stranger);
+});
+
+/** #4645 stage 3: an owner's payment and purchase made after the Viewer's grant started. */
+async function ownerRecordsAfterGrant(): Promise<void> {
   await db.query(
+    'UPDATE family_viewer_grants SET granted_at = UTC_TIMESTAMP() - INTERVAL 1 HOUR WHERE gym_id = ? AND revoked_at IS NULL', [gymId]);
+  const { insertId: eventId } = await db.query(
     `INSERT INTO billing_events (gym_id, member_id, event_type, amount, source)
      VALUES (?, ?, 'product_purchase', 7.00, 'system')`, [gymId, owner]);
+  await db.query(
+    `INSERT INTO payment_requests (gym_id, member_id, amount, currency, billing_event_id, status, provider, source, method, completed_at)
+     VALUES (?, ?, 7.00, 'EUR', ?, 'completed', 'monei', 'admin', 'provider', UTC_TIMESTAMP())`, [gymId, owner, eventId]);
   const { insertId } = await db.query(
     "INSERT INTO purchases (gym_id, owner_member_id, status) VALUES (?, ?, 'pending_payment')", [gymId, owner]);
   ownerPurchase = insertId as number;
-});
+}
 
 afterAll(async () => { await cleanupTestGyms(); await db.end(); });
 
@@ -77,17 +87,21 @@ describe('Family Viewer role (#4309)', () => {
     expect(Number(rows[0].n)).toBe(0);
   });
 
-  it('a family member who is not a Viewer is still refused Payments and Purchases (#2776)', async () => {
-    expect((await as(PARENT).get('/me/membership')).body.can_view_payments).toBe(false);
-    for (const path of ['/me/billing-events', '/me/billing-event-forecast', '/me/purchase-history']) {
-      expect((await as(PARENT).get(path)).status).toBe(403);
+  it('a family member who is not a Viewer reads only their own Payments and Purchases (#4645 stage 3)', async () => {
+    expect((await as(PARENT).get('/me/membership')).body.can_view_payments).toBe(true);
+    for (const path of ['/me/billing-events', '/me/purchase-history']) {
+      const res = await as(PARENT).get(path);
+      expect(res.status).toBe(200);
+      expect(res.body.items).toEqual([]);
     }
+    expect((await as(PARENT).get('/me/billing-event-forecast')).status).toBe(403);
   });
 
   it('the owner grants the Viewer role; the Viewer reads the owner\'s Payments and Purchases', async () => {
     const grant = await as(OWNER).put(`/me/family/members/${parent}/viewer`, { is_viewer: true });
     expect(grant.status).toBe(200);
     expect(grant.body).toEqual({ member_id: parent, is_viewer: true });
+    await ownerRecordsAfterGrant();
     const family = await as(OWNER).get('/me/family');
     expect(family.body.members.find((m: any) => m.member_id === parent).is_viewer).toBe(true);
 
@@ -109,8 +123,8 @@ describe('Family Viewer role (#4309)', () => {
     expect(shown.can_pay).toBe(false);
     expect(shown.can_cancel).toBe(false);
 
-    // The child, who is not a Viewer, is still refused.
-    expect((await as(CHILD).get('/me/billing-events')).status).toBe(403);
+    // The child, who is not a Viewer, reads none of the owner's.
+    expect((await as(CHILD).get('/me/billing-events')).body.items).toEqual([]);
     // The owner's own view is unchanged.
     expect((await as(OWNER).get('/me/membership')).body.payments_owner_name).toBeNull();
   });
@@ -125,9 +139,9 @@ describe('Family Viewer role (#4309)', () => {
     expect(rows[0].status).toBe('pending_payment');
   });
 
-  it('removing the role restores the refusal, and a new owner is never a Viewer', async () => {
+  it('removing the role ends the access, and a new owner is never a Viewer', async () => {
     expect((await as(OWNER).put(`/me/family/members/${parent}/viewer`, { is_viewer: false })).status).toBe(200);
-    expect((await as(PARENT).get('/me/billing-events')).status).toBe(403);
+    expect((await as(PARENT).get('/me/billing-events')).body.items).toEqual([]);
 
     await as(OWNER).put(`/me/family/members/${parent}/viewer`, { is_viewer: true });
     const change = await as(ADMIN).put(`/members/${owner}/family/owner`, { member_id: parent });

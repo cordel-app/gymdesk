@@ -45,7 +45,7 @@ import {
 import { PastPaymentsList } from '@/components/PastPaymentsList';
 import { PurchaseHistoryList } from '@/components/PurchaseHistoryList';
 import {
-  purchaseCancelErrorKey, purchaseCancelPath, purchasePayPath, purchaseTotal, type PurchaseHistoryItem,
+  otherRecordHolderName, purchaseCancelErrorKey, purchaseCancelPath, purchasePayPath, purchaseTotal, type PurchaseHistoryItem,
 } from '@/lib/memberPurchaseHistory';
 import {
   MemberProductsSection,
@@ -452,6 +452,8 @@ export default function MembershipPage() {
   const [paymentsVisible, setPaymentsVisible] = useState(true);
   // #4309: a family Viewer reads the Family Owner's Payments and Purchases; the owner's name, else null.
   const [paymentsOwnerName, setPaymentsOwnerName] = useState<string | null>(null);
+  // #4645 stage 3: when the Viewer's open grant started (UTC ISO); the owner's records shown start there.
+  const [paymentsViewerSince, setPaymentsViewerSince] = useState<string | null>(null);
   const [planCatalogue, setPlanCatalogue] = useState<MemberPlanOffer[] | null>(null);
   // #3091 — who a plan covers, chosen while contracting (the member's own family, themselves first).
   const [planFamily, setPlanFamily] = useState<FamilyMemberOption[]>([]);
@@ -524,8 +526,8 @@ export default function MembershipPage() {
     (async () => {
       try {
         const [mship, ledger, pkgs, promos, prs, projection, catalogue, plansRes, serviceRes, ownRes, assigneeRes] = await Promise.all([
-          apiFetch<{ membership: Membership | null; other_memberships?: MemberPastPlan[]; past_memberships?: MemberPastPlan[]; pending_membership?: MemberPendingPlan | null; can_add_plans_and_products?: boolean; can_view_payments?: boolean; payments_owner_name?: string | null }>('/me/membership'),
-          // #2776: a family member who is not the owner is refused (403); the tab is then hidden.
+          apiFetch<{ membership: Membership | null; other_memberships?: MemberPastPlan[]; past_memberships?: MemberPastPlan[]; pending_membership?: MemberPendingPlan | null; can_add_plans_and_products?: boolean; can_view_payments?: boolean; payments_owner_name?: string | null; payments_viewer_since?: string | null }>('/me/membership'),
+          // #4645 stage 3: every Member reads the payments they made (a Viewer also the owner's since the grant).
           apiFetch<{ items: BillingEvent[] }>('/me/billing-events?limit=50').catch(() => ({ items: [] as BillingEvent[] })),
           apiFetch<UserPackage[]>('/me/class-packages').catch(() => []),
           apiFetch<Promotion[]>('/me/promotions').catch(() => []),
@@ -549,6 +551,7 @@ export default function MembershipPage() {
         const showPayments = canViewPayments(mship.can_view_payments);
         setPaymentsVisible(showPayments);
         setPaymentsOwnerName(viewerOwnerName(mship.payments_owner_name));
+        setPaymentsViewerSince(mship.payments_viewer_since ?? null);
         setEvents(ledger.items);
         setPackages(pkgs);
         setPromotions(promos);
@@ -1414,7 +1417,7 @@ export default function MembershipPage() {
   function renderPurchasesTab() {
     return (
       <>
-      {paymentsOwnerName && <p style={styles.viewerNote}>{t('membership.viewer_purchases_of', { name: paymentsOwnerName })}</p>}
+      {paymentsOwnerName && paymentsViewerSince && <p style={styles.viewerNote}>{t('membership.viewer_purchases_of', { name: paymentsOwnerName, date: formatPaymentDate(paymentsViewerSince, gymFmt) })}</p>}
       {cancelPurchaseError && <p role="alert" style={styles.submitError}>{cancelPurchaseError}</p>}
       <PurchaseHistoryList
         load={apiFetch}
@@ -1426,6 +1429,7 @@ export default function MembershipPage() {
         onCancel={(p) => { setCancelPurchaseError(null); setCancellingPurchase({ id: p.id, name: p.name ?? formatPaymentDate(p.created_at, gymFmt) }); }}
         busyId={historyBusyId ?? (cancelPurchaseBusy ? cancellingPurchase?.id ?? null : null)}
         reloadKey={historyKey}
+        selfMemberId={selfMemberId}
       />
       </>
     );
@@ -1483,7 +1487,7 @@ export default function MembershipPage() {
       && sections.planned.some((e) => paymentScheduledDate(e) === focusedPayment);
     return (
       <>
-      {paymentsOwnerName && <p style={styles.viewerNote}>{t('membership.viewer_payments_of', { name: paymentsOwnerName })}</p>}
+      {paymentsOwnerName && paymentsViewerSince && <p style={styles.viewerNote}>{t('membership.viewer_payments_of', { name: paymentsOwnerName, date: formatPaymentDate(paymentsViewerSince, gymFmt) })}</p>}
       <PaymentsSection>
         <PaymentsSubcard title={t('payments.next_heading')} defaultOpen>
           {nearest ? (
@@ -2701,9 +2705,12 @@ export default function MembershipPage() {
 
   function paymentDetails(event: BillingEvent) {
     const notes = paymentNotes(event);
-    if (!event.payment_method_name && !notes) return null;
+    // #4645 stage 3: a Viewer reads the owner's payments beside their own; say whose.
+    const paidBy = otherRecordHolderName(event.payer, selfMemberId);
+    if (!event.payment_method_name && !notes && !paidBy) return null;
     return (
       <>
+        {paidBy && <span>{t('payments.paid_by', { name: paidBy })}</span>}
         {event.payment_method_name && <span>{t('payments.payment_method', { name: event.payment_method_name })}</span>}
         {notes && <span>{notes}</span>}
       </>

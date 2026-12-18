@@ -145,6 +145,11 @@ export async function loadMemberPurchases(
  */
 export async function loadPurchases(gymId: string, opts: {
   memberId?: number; purchaseId?: number; filter?: PurchaseListFilter; limit: number; offset: number;
+  /**
+   * #4645 stage 3 — the Members App's read: the purchases `purchaseReadSql()` lets the caller read
+   * (their own as owner, and a Viewer's Family Owner's since the grant), instead of `memberId`.
+   */
+  readScope?: { sql: string; params: unknown[] };
   /** #4260: the ORDER BY body `parseListSort(…, PURCHASE_SORT)` produced; newest first when absent. */
   orderBy?: string;
 }): Promise<{ items: MemberPurchase[]; total: number }> {
@@ -153,7 +158,10 @@ export async function loadPurchases(gymId: string, opts: {
   const off = Math.max(0, Math.trunc(opts.offset));
   const where: string[] = [];
   const params: unknown[] = [];
-  if (opts.memberId != null) {
+  if (opts.readScope) {
+    where.push('p.gym_id = ?', opts.readScope.sql);
+    params.push(gymId, ...opts.readScope.params);
+  } else if (opts.memberId != null) {
     where.push(MEMBER_PURCHASE_PREDICATE);
     params.push(...memberPurchaseParams(gymId, opts.memberId));
   } else {

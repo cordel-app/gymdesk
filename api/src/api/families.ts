@@ -8,7 +8,7 @@ import { checkFamilyPayerChange, checkJoiningMemberPayments } from './family-pay
 import { createSoloFamily } from './family-membership';
 import { repointFamilyLedger } from './family-wallet';
 import { isFamilyViewer, parseViewerInput } from '../domain/familyViewer';
-import { setFamilyViewer } from './family-viewer';
+import { closeViewerGrants, setFamilyViewer } from './family-viewer';
 import { loadFamilyMemberJoin, loadFamilyMemberRemoval, removalAnalysisJson } from './family-member-removal';
 import { REMOVAL_BLOCKED_MESSAGE } from '../domain/familyMemberRemoval';
 import { JOIN_BLOCKED_MESSAGE, JOIN_CONFIRMATION_MESSAGE } from '../domain/familyMemberJoin';
@@ -250,6 +250,8 @@ familiesRouter.post('/members', requireModuleWrite('MEMBERS'), handle(async (req
       }
       // Read while the member still belongs to it; their solo family goes once they join.
       await tx.query('DELETE FROM family_members WHERE family_id = ? AND gym_id = ?', [current.id, gymId]);
+      // #4645 stage 3: a member who changes family keeps no Viewer grant period open.
+      await closeViewerGrants(tx, gymId, added.id, actor);
     }
     await tx.query(
       'INSERT INTO family_members (gym_id, family_id, member_id, is_owner, created_by) VALUES (?, ?, ?, 0, ?)',
@@ -292,6 +294,8 @@ familiesRouter.put('/owner', requireModuleWrite('MEMBERS'), handle(async (req, r
       // #4309: the new owner is no longer a Viewer (an owner reads everything already).
       await tx.query('UPDATE family_members SET is_owner = 1, is_viewer = 0 WHERE family_id = ? AND gym_id = ? AND member_id = ?',
         [family.id, gymId, newOwnerId]);
+      // #4645 stage 3: and their Viewer grant period ends.
+      await closeViewerGrants(tx, gymId, newOwnerId, actor);
       await tx.query('UPDATE families SET modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ? AND gym_id = ?',
         [actor, family.id, gymId]);
     }
@@ -420,6 +424,8 @@ familiesRouter.delete('/members/:otherId', requireModuleWrite('MEMBERS'), handle
     // past, unsettled charges block a card-less member; future scheduled ones never do.
     await assertPayerChangeSafe(tx, gymId, new Map([[otherId, otherId]]), { pastDueBefore: today });
     await tx.query('DELETE FROM family_members WHERE family_id = ? AND gym_id = ? AND member_id = ?', [family.id, gymId, otherId]);
+    // #4645 stage 3: leaving the family ends their Viewer grant period.
+    await closeViewerGrants(tx, gymId, otherId, actor);
     await createSoloFamily(tx, gymId, otherId, target.name, actor);
     await tx.query('UPDATE families SET modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ? AND gym_id = ?',
       [actor, family.id, gymId]);
