@@ -18,8 +18,9 @@ import { PaymentsTimelineChart } from './PaymentsTimelineChart';
 type MemberBillingEvent = PaymentsTabEvent & BillingEventsTableRow;
 
 /**
- * #2099 — the Member card's **Payments** tab. Read-only: the member's actual
- * billing events (unresolved ones under *Unresolved Payments*, the rest under
+ * #2099 — the Member card's **Payments** tab. Read-only: the billing events the
+ * member pays (#4645: the recorded payer, `payer_member_id`, else the beneficiary —
+ * a family Owner sees the charges of their children's plans, a child does not) (unresolved ones under *Unresolved Payments*, the rest under
  * *Past Payments*, #3573) and, on expanding one, its own payment transactions
  * (`payment_requests.billing_event_id`). Since #3311 the tab opens with
  * *Payments History and Forecast* (`PaymentsTimelineChart`), which reloads
@@ -44,7 +45,7 @@ export function MemberPayments({ memberId }: { memberId: number | string }) {
   const flip = (k: keyof typeof open) => setOpen((o) => ({ ...o, [k]: !o[k] }));
 
   const load = useCallback(() => {
-    apiFetch<{ items: MemberBillingEvent[] }>(`/payments/billing-events?member_id=${memberId}&limit=200`)
+    apiFetch<{ items: MemberBillingEvent[] }>(`/payments/billing-events?payer_member_id=${memberId}&limit=200`)
       .then((r) => { setEvents(r.items ?? []); setFailed(false); setLoads((n) => n + 1); })
       .catch(() => setFailed(true));
     // eslint-disable-next-line react-hooks/exhaustive-deps

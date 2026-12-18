@@ -288,7 +288,7 @@ export default function HomePage() {
                     <div key={e.billing_event_id} className="gd-home-row" style={{ ...row, flexWrap: 'wrap' }} data-testid={`home-pending-event-${e.billing_event_id}`}>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <Link href={memberHref(e.member_id, locale, 'profile')} style={{ color: 'inherit', fontWeight: 600 }}>{e.member_name ?? `#${e.member_id}`}</Link>
-                        <Link href={pendingEventHref(e.member_id, e.billing_event_id, locale)}
+                        <Link href={pendingEventHref(e.payer_member_id ?? e.member_id, e.billing_event_id, locale)}
                           aria-label={t('pending_event_open', { id: e.billing_event_id })}
                           style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 12, color: 'inherit', textDecoration: 'none' }}>
                           <span style={mutedTextStyle}>#{e.billing_event_id} · {t('pending_event_due', { date: formatGymDateOnly(e.billing_date, fmt) })}</span>
