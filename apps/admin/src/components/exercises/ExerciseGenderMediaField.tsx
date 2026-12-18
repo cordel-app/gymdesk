@@ -27,6 +27,7 @@ import {
 import { btnSmall, primaryBtnSmall } from '../ui';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { imagePreviewFrameStyle, imagePreviewImageStyle } from '../imagePreviewFrame';
+import { ExerciseInfoModal } from './ExerciseInfoModal';
 
 /**
  * One of an exercise's four media controls (#1420 stage 3): the male or female
@@ -49,6 +50,9 @@ import { imagePreviewFrameStyle, imagePreviewImageStyle } from '../imagePreviewF
  * MP4). It resolves nothing of its own — no fallback to the other gender, to the
  * Base Exercise or to a legacy column.
  */
+/** The master size the server stores an exercise image at (#1420). */
+const EXERCISE_GENDER_IMAGE_MASTER_SIZE = 1080;
+
 export interface ExerciseGenderMediaFieldProps {
   kind: ExerciseMediaKind;
   gender: ExerciseGender;
@@ -84,6 +88,7 @@ export function ExerciseGenderMediaField({
   // file input reaches the DOM (CodeQL `js/xss-through-dom`).
   const [stagedPreview, setStagedPreview] = useState<string | null>(null);
   const [staged, setStaged] = useState(false);
+  const [viewerOpen, setViewerOpen] = useState(false);
 
   const key = genderMediaKey(kind, gender);
   const storageBlock = gymStorageBlock(activeGym, requiresGymStorage);
@@ -98,6 +103,10 @@ export function ExerciseGenderMediaField({
   // Tested inline at the sink rather than through a helper, so the guard reads to
   // CodeQL as the sanitiser it is (see `SAFE_IMAGE_SRC`).
   const drawable = preview != null && SAFE_IMAGE_SRC.test(preview);
+  // #4620: a saved image opens the standard Exercise Detail Viewer on this
+  // gender's full-size image, as it does in the read-only card. A staged one has
+  // nothing on the server to show yet, so it stays a plain preview.
+  const zoomable = kind === 'image' && drawable && exerciseId != null && stagedPreview == null && master != null;
 
   const problemMessage = (problem: GenderMediaProblem) => t(`gender_media_error_${problem}` as any, {
     size: kind === 'image' ? exerciseGenderImageMaxMb() : exerciseVideoMaxMb(),
@@ -159,7 +168,17 @@ export function ExerciseGenderMediaField({
   return (
     <div data-gender-media={key}>
       <div style={imagePreviewFrameStyle()}>
-        {drawable ? (
+        {zoomable ? (
+          <button
+            type="button"
+            onClick={() => setViewerOpen(true)}
+            title={t('image_view_full_size', { size: EXERCISE_GENDER_IMAGE_MASTER_SIZE })}
+            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%', padding: 0, border: 'none', background: 'none', lineHeight: 0, cursor: 'zoom-in' }}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={preview!} alt="" loading="lazy" style={imagePreviewImageStyle} />
+          </button>
+        ) : drawable ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={preview!} alt="" loading="lazy" style={imagePreviewImageStyle} />
         ) : (
@@ -213,6 +232,15 @@ export function ExerciseGenderMediaField({
         )}
       </div>
       {error && <p role="alert" style={{ margin: '6px 0 0', fontSize: 12, color: '#c0392b' }}>{error}</p>}
+
+      {viewerOpen && exerciseId != null && (
+        <ExerciseInfoModal
+          exerciseId={exerciseId}
+          fallbackImageUrl={master != null && SAFE_IMAGE_SRC.test(master) ? master : null}
+          gender={gender}
+          onClose={() => setViewerOpen(false)}
+        />
+      )}
 
       <ConfirmDialog
         open={confirmingRemove}
