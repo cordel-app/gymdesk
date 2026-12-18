@@ -17,6 +17,10 @@ import {
 const EXERCISE_GENDER_IMAGE_MASTER_SIZE = 1080;
 import { exerciseMediaGridStyle, exerciseFieldLabelStyle } from './exerciseFieldChrome';
 import type { ExerciseMediaRow } from './exerciseForm';
+import { ExerciseInfoModal } from './ExerciseInfoModal';
+
+/** The exercise a card previews; its `id` is what lets a click open the shared viewer (#4620). */
+type PreviewedExercise = ExerciseMediaRow & { id?: number };
 
 /**
  * The MEDIA section of a **read-only** expanded Exercise card (#965 §8, reshaped
@@ -33,9 +37,10 @@ import type { ExerciseMediaRow } from './exerciseForm';
  * Two properties are the rule rather than the implementation:
  *
  *  - **Nothing heavy is fetched to draw a card.** An image frame draws its 256 ×
- *    256 thumbnail, never the 1080 master (only `View full size` opens it, in a
- *    new tab), and a video frame draws its preview thumbnail; no `<video>` is
- *    mounted until someone asks to play one (#717 §9).
+ *    256 thumbnail, never the 1080 master (only a click opens it: on the image,
+ *    in the shared Exercise Detail Viewer of that gender, #4620; on `View full
+ *    size`, in a new tab), and a video frame draws its preview thumbnail; no
+ *    `<video>` is mounted until someone asks to play one (#717 §9).
  *  - **Only a reference with a drawable scheme reaches the DOM.** The columns are
  *    ones a `PUT` can set to any string; the guard is inline at each sink for
  *    CodeQL's `js/xss-through-dom`.
@@ -45,7 +50,7 @@ import type { ExerciseMediaRow } from './exerciseForm';
  * is local, since only one of its two can have been asked for.
  */
 export function ExerciseMediaPreview({ exercise, playing, onPlay }: {
-  exercise: ExerciseMediaRow;
+  exercise: PreviewedExercise;
   /** True while this exercise's player is the one mounted. */
   playing: boolean;
   onPlay: () => void;
@@ -84,26 +89,38 @@ function cacheKey(exercise: ExerciseMediaRow): string {
   return encodeURIComponent(exercise.modified_at ?? exercise.created_at);
 }
 
-function ImagePreview({ exercise, gender }: { exercise: ExerciseMediaRow; gender: ExerciseGender }) {
+function ImagePreview({ exercise, gender }: { exercise: PreviewedExercise; gender: ExerciseGender }) {
   const t = useTranslations('exercises');
+  const [open, setOpen] = React.useState(false);
   const version = cacheKey(exercise);
   const key = genderMediaKey('image', gender);
   const master = genderMediaMaster(exercise, key);
   const thumbnail = genderMediaThumbnail(exercise, key) ?? master;
   const drawable = thumbnail != null && SAFE_IMAGE_SRC.test(thumbnail);
   const masterOpenable = master != null && SAFE_IMAGE_SRC.test(master);
+  // #4620: the image itself opens the standard Exercise Detail Viewer — the same
+  // modal the list thumbnails open — on this gender's full-size image.
+  const zoomable = drawable && master != null && exercise.id != null;
 
   return (
     <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', flexWrap: 'wrap' }}>
       <div style={imageFrameStyle}>
         {drawable ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={`${thumbnail}?v=${version}`}
-            alt={`${exerciseName(exercise)} — ${t(`gender_${gender}` as any)}`}
-            loading="lazy"
-            style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
-          />
+          <button
+            type="button"
+            disabled={!zoomable}
+            onClick={(e) => { e.stopPropagation(); if (zoomable) setOpen(true); }}
+            title={zoomable ? t('image_view_full_size', { size: EXERCISE_GENDER_IMAGE_MASTER_SIZE }) : undefined}
+            style={imageButtonStyle(zoomable)}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={`${thumbnail}?v=${version}`}
+              alt={`${exerciseName(exercise)} — ${t(`gender_${gender}` as any)}`}
+              loading="lazy"
+              style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
+            />
+          </button>
         ) : (
           <span style={emptyFrameTextStyle}>{t('image_none')}</span>
         )}
@@ -113,8 +130,28 @@ function ImagePreview({ exercise, gender }: { exercise: ExerciseMediaRow; gender
           {t('image_view_full_size', { size: EXERCISE_GENDER_IMAGE_MASTER_SIZE })}
         </a>
       )}
+      {open && exercise.id != null && (
+        // The card sits in an expandable row: a click inside the viewer stays in it.
+        <div onClick={(e) => e.stopPropagation()}>
+        <ExerciseInfoModal
+          exerciseId={exercise.id}
+          fallbackName={exerciseName(exercise)}
+          fallbackImageUrl={masterOpenable ? `${master}?v=${version}` : null}
+          gender={gender}
+          onClose={() => setOpen(false)}
+        />
+        </div>
+      )}
     </div>
   );
+}
+
+/** The image frame's click target: borderless, and a zoom cursor only when it opens something. */
+function imageButtonStyle(zoomable: boolean): React.CSSProperties {
+  return {
+    display: 'block', width: '100%', height: '100%', padding: 0, border: 'none',
+    background: 'none', lineHeight: 0, cursor: zoomable ? 'zoom-in' : 'default',
+  };
 }
 
 function VideoPreview({ exercise, gender, playing, onPlay }: {
