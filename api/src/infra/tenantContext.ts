@@ -21,6 +21,8 @@ import { ROLES_OF_MEMBERSHIP_SQL, membershipRoles } from '../domain/staffProfile
 import { membersAppActsAsMember } from '../domain/membersAppRole';
 import { MEMBER_MODE_HEADER, isMemberModeRequest, memberModeUnavailableBody } from '../domain/membersAppMemberMode';
 import { findMemberModeLink } from './member-mode-link';
+import { requestAppGymId } from './mobile-app-gym';
+import { isMobileAppGymMismatch, mobileAppGymMismatchBody } from '../domain/gymMobileApp';
 
 /** Gym-scoped role stored in gym_memberships.role. */
 export type GymRole = AppRole;
@@ -100,6 +102,17 @@ async function resolveTenantContext(req: Request, res: Response, next: NextFunct
 
   if (!userId || !gymId) {
     return res.status(401).json({ error: 'Unauthorized' });
+  }
+
+  // #4629: a gym's own app reaches that gym and no other, whoever is signed in
+  // (a superadmin included): the app is the gym's, so another gym's data has no
+  // business in it. An app no gym owns (the generic app) is never refused.
+  try {
+    if (isMobileAppGymMismatch(await requestAppGymId(req), gymId)) {
+      return res.status(403).json(mobileAppGymMismatchBody());
+    }
+  } catch (err) {
+    return next(err);
   }
 
   // Superadmins get full admin access to any gym without a membership row

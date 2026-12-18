@@ -226,6 +226,27 @@ export function GymForm({
           />,
           true,
         )}
+        {/* #4629: the gym's own native app, if it has one (docs/mobile-app.md stage 2). */}
+        <div>
+          {label(`${idPrefix}-mobile-app-id`, t('label_mobile_app_id'), false)}
+          <input
+            id={`${idPrefix}-mobile-app-id`}
+            style={formControlStyle}
+            placeholder="com.example.app"
+            value={values.mobile_app_id}
+            onChange={(e) => onChange({ ...values, mobile_app_id: e.target.value })}
+          />
+        </div>
+        <div>
+          {label(`${idPrefix}-mobile-app-scheme`, t('label_mobile_app_scheme'), false)}
+          <input
+            id={`${idPrefix}-mobile-app-scheme`}
+            style={formControlStyle}
+            placeholder="com.example.app"
+            value={values.mobile_app_scheme}
+            onChange={(e) => onChange({ ...values, mobile_app_scheme: e.target.value })}
+          />
+        </div>
         <div style={{ gridColumn: '1 / -1' }}>
           {label(`${idPrefix}-description`, t('label_description'), false)}
           <textarea
