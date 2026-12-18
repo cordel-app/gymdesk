@@ -124,8 +124,14 @@ const thSt: React.CSSProperties = {
   textAlign: 'left', padding: '4px 8px 4px 0', fontSize: 11, fontWeight: 600,
   color: 'var(--gd-text-muted, #888)', textTransform: 'uppercase', letterSpacing: '0.04em',
 };
+/**
+ * #4611: an item row's cells share one vertical centre, so the Product's
+ * thumbnail and name, the Member and the Included toggle line up with the
+ * single-line values beside them. The nested row under an item (a full-width
+ * detail spanning every column) stays top-aligned: it has nothing to centre on.
+ */
 const tdSt: React.CSSProperties = {
-  padding: '4px 8px 4px 0', fontSize: 13, verticalAlign: 'top', wordBreak: 'break-word',
+  padding: '4px 8px 4px 0', fontSize: 13, verticalAlign: 'middle', wordBreak: 'break-word',
 };
 /**
  * #916: `table-layout: fixed` is what makes the shared column declaration
@@ -1207,7 +1213,7 @@ export function ProductBenefitView({
                 </tr>
                 {nested != null && (
                   <tr>
-                    <td colSpan={columns.length} style={{ ...tdSt, paddingTop: 0 }}>{nested}</td>
+                    <td colSpan={columns.length} style={{ ...tdSt, paddingTop: 0, verticalAlign: 'top' }}>{nested}</td>
                   </tr>
                 )}
               </React.Fragment>
