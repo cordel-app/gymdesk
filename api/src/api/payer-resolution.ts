@@ -14,6 +14,16 @@ export function payerMemberSql(memberExpr: string, gymExpr: string): string {
                      WHERE fm.member_id = ${memberExpr} AND fm.gym_id = ${gymExpr}), ${memberExpr})`;
 }
 
+/**
+ * #4645: SQL scalar — the recorded payer of a stored Billing Event (or payment request) row
+ * `alias`: `payer_member_id`, else the beneficiary. The SQL spelling of `recordedPayer()`;
+ * a row written before migration 345 has no payer and reads as "the beneficiary paid".
+ * Read-only: nothing backfills the column.
+ */
+export function recordedPayerSql(alias: string): string {
+  return `COALESCE(${alias}.payer_member_id, ${alias}.member_id)`;
+}
+
 export async function loadFamilyOwnerId(q: Q, gymId: string, memberId: number): Promise<number | null> {
   const { rows } = await q.query<{ owner_id: number }>(
     `SELECT fo.member_id AS owner_id

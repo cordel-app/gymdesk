@@ -3,6 +3,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
+import { formatGymDate } from '@/lib/gymFormat';
+import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { primaryBtnSmall } from '@/components/ui';
 import {
@@ -21,7 +23,9 @@ import {
 } from '@/lib/familyMemberRemoval';
 
 interface FamilyMember { member_id: number; name: string; email: string; is_owner: boolean; is_viewer?: boolean;
-  image_url?: string | null; image_thumbnail_url?: string | null; modified_at?: string | null }
+  image_url?: string | null; image_thumbnail_url?: string | null; modified_at?: string | null;
+  /** #4645: when they joined this family (UTC instant), read-only. */
+  joined_at?: string | null }
 interface Family { id: number; name: string; owner_member_id: number | null; members: FamilyMember[] }
 interface Candidate { id: number; name: string }
 
@@ -125,6 +129,7 @@ function RemovalItemList({ items, locale, plansLabel, productsLabel }: {
  */
 export function MemberFamily({ memberId, canWrite }: { memberId: number | string; canWrite: boolean }) {
   const t = useTranslations();
+  const gymFormat = useGymFormatSettings();
   const locale = useLocale();
   const { apiFetch } = useApiClient();
   const base = `/members/${memberId}/family`;
@@ -311,6 +316,11 @@ export function MemberFamily({ memberId, canWrite }: { memberId: number | string
                 </button>
               </>)}
             </span>
+            {m.joined_at && (
+              <span style={{ ...cardMutedTextStyle, flexBasis: '100%', fontSize: 12 }} data-testid={`family-joined-${m.member_id}`}>
+                {t('members.family_joined', { date: formatGymDate(m.joined_at, gymFormat) })}
+              </span>
+            )}
           </div>
         ))}
       </div>

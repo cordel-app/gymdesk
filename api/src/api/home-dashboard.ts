@@ -11,6 +11,7 @@
  * Mounted with auth + tenantContext only (any staff role may open Home); the
  * response simply omits what the caller may not read.
  */
+import { recordedPayerSql } from './payer-resolution';
 import { isFeatureEnabled } from '../infra/featureFlags';
 import { loadMerchandiseAwaitingDelivery } from './merchandise-deliveries';
 import { loadPlanMerchandiseAwaitingDelivery } from './plan-merchandise-grants';
@@ -173,10 +174,10 @@ async function loadPayments(gymId: string, day: UtcWindow) {
  * is read, so an unrelated Paid event of the member cannot relabel one.
  */
 async function loadProblemBillingEvents(gymId: string) {
-  const { rows: candidates } = await db.query<ProblemBillingEventRow & { member_name: string }>(
+  const { rows: candidates } = await db.query<ProblemBillingEventRow & { member_name: string; payer_member_id: number }>(
     `SELECT be.id AS billing_event_id, be.member_id, be.event_type, be.status,
             be.billing_date, be.created_at, be.attempt_count, be.amount,
-            m.name AS member_name
+            m.name AS member_name, ${recordedPayerSql('be')} AS payer_member_id
        FROM billing_events be
        JOIN members m ON m.id = be.member_id AND m.gym_id = be.gym_id AND m.deleted_at IS NULL
       WHERE be.gym_id = ?
@@ -184,9 +185,11 @@ async function loadProblemBillingEvents(gymId: string) {
     [gymId],
   );
   const names = new Map(candidates.map((r) => [Number(r.member_id), r.member_name]));
+  // #4645: the event is listed on its payer's Payments tab, so its link opens that card.
+  const payers = new Map(candidates.map((r) => [Number(r.billing_event_id), Number(r.payer_member_id)]));
   const all = listProblemBillingEvents(candidates);
   const events = all.slice(0, PROBLEM_BILLING_EVENT_LIMIT)
-    .map((e) => ({ ...e, member_name: names.get(e.member_id) ?? null }));
+    .map((e) => ({ ...e, member_name: names.get(e.member_id) ?? null, payer_member_id: payers.get(e.billing_event_id) ?? e.member_id }));
   return { count: all.length, events };
 }
 
