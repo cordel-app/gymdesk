@@ -5,7 +5,9 @@
  * was granted in, the member, when it started (`granted_at`, UTC) and, once over, when it
  * ended (`revoked_at`, UTC). A Viewer reads the Family Owner's Purchases created on or
  * after the start of their open grant and the Billing Events the owner paid after it
- * (`financialReadScope()` in `domain/familyViewer.ts`); revoking, becoming owner or
+ * (read by `memberFinancialReadScope()` in `api/family-add-rights.ts`, the rule being
+ * `financialReadScope()` in `domain/familyViewer.ts`); a member holds at most one open grant
+ * (generated `open_key` UNIQUE, as `family_members.owner_key` keeps one owner); revoking, becoming owner or
  * leaving the family closes the grant, and a new grant opens a new row, so it never
  * reaches back before itself. Closed rows are kept as the history of the periods.
  *
@@ -30,7 +32,9 @@ exports.up = async (knex) => {
         granted_by  VARCHAR(255) NULL,
         revoked_at  DATETIME     NULL,
         revoked_by  VARCHAR(255) NULL,
+        open_key    INT UNSIGNED GENERATED ALWAYS AS (IF(revoked_at IS NULL, member_id, NULL)) VIRTUAL,
         PRIMARY KEY (id),
+        UNIQUE KEY family_viewer_grants_one_open (open_key),
         KEY family_viewer_grants_member_index (member_id, revoked_at),
         KEY family_viewer_grants_family_index (family_id),
         KEY family_viewer_grants_gym_index (gym_id),
