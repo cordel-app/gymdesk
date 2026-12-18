@@ -4,7 +4,7 @@ import { recordPaymentAttempt } from './payment-attempt';
 import { payerCheckoutUrl } from './checkout-url';
 import { db, type Tx } from '../infra/db';
 import { getPaymentProvider } from '../payments';
-import { payerMemberSql } from './payer-resolution';
+import { eventPayerSql, payerMemberSql } from './payer-resolution';
 import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL, isCurrentAssignmentSnapshotSql, OWNED_ASSIGNMENT_ROWS_SQL, productSetCarriesNoAssignmentSql } from '../domain/planAssignments';
 import {
   CARD_UPDATE_SOURCE,
@@ -229,7 +229,7 @@ export async function loadCardRemovalBlock(
   const { rows: scheduled } = await db.query<{ n: number }>(
     `SELECT COUNT(*) AS n
        FROM billing_events be JOIN product_sets ps ON ps.id = be.product_set_id
-      WHERE be.gym_id = ? AND ${payerMemberSql('ps.owner_member_id', 'be.gym_id')} = ? AND ps.status = 'active'
+      WHERE be.gym_id = ? AND ${eventPayerSql('be')} = ? AND ps.status = 'active'
         AND (${onScheduleSql('be')} OR (be.event_type = 'failed_billing'
              AND NOT EXISTS (SELECT 1 FROM payment_requests pr
                               WHERE pr.billing_event_id = be.id AND pr.status = 'completed')))`,
@@ -243,7 +243,7 @@ export async function loadCardRemovalBlock(
   const { rows: productOnly } = await db.query<{ n: number }>(
     `SELECT COUNT(*) AS n
        FROM billing_events be JOIN product_sets ps ON ps.id = be.product_set_id
-      WHERE be.gym_id = ? AND ${payerMemberSql('ps.owner_member_id', 'be.gym_id')} = ? AND ps.status = 'active'
+      WHERE be.gym_id = ? AND ${eventPayerSql('be')} = ? AND ps.status = 'active'
         AND ${productSetCarriesNoAssignmentSql('ps')}
         AND (${onScheduleSql('be')} OR (be.event_type = 'failed_billing'
              AND NOT EXISTS (SELECT 1 FROM payment_requests pr

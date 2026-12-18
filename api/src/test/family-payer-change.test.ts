@@ -1,4 +1,5 @@
 // #2123 stage 4: a family change that moves the payer is refused when it would strand an obligation.
+// #4645 stage 2: an owner change moves no existing obligation, so it is never refused for one.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
 import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
@@ -57,17 +58,16 @@ describe('family payer change guard', () => {
     expect(res.body.family.owner_member_id).toBe(kid);
   });
 
-  it('refuses an owner change to a member with no card while family obligations are scheduled', async () => {
+  it('#4645: changes the owner to a member with no card while family obligations are scheduled; none of them moves', async () => {
     const owner = await member('O2', true);
     const kid = await member('K2'); // no card
     await makeFamily(owner, kid);
-    await scheduledEvent(kid);
+    const eventId = await scheduledEvent(kid);
     const res = await api.put(`/members/${owner}/family/owner`, { member_id: kid });
-    expect(res.status).toBe(409);
-    expect(res.body.code).toBe('payer_without_card');
-    expect(res.body.member_ids).toContain(kid);
-    const after = await request.get(`/members/${owner}/family`).set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
-    expect(after.body.family.owner_member_id).toBe(owner);
+    expect(res.status).toBe(200);
+    expect(res.body.family.owner_member_id).toBe(kid);
+    const { rows } = await db.query<any>('SELECT payer_member_id FROM billing_events WHERE id = ?', [eventId]);
+    expect(Number(rows[0].payer_member_id)).toBe(owner);
   });
 
   it('allows an owner change to a card-less member when nothing is owed', async () => {

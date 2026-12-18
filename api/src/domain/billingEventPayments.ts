@@ -1,4 +1,4 @@
-import { resolvePayerFor } from '../api/payer-resolution';
+import { resolveEventPayerFor } from '../api/payer-resolution';
 import { recordPaymentAttempt } from '../api/payment-attempt';
 import { SYSTEM_ACTOR } from './auditActor';
 import { eventAssignmentSql, eventCarriedAssignmentsSql } from './billingEventOwnership';
@@ -79,6 +79,8 @@ interface EventContext {
   id: number;
   gym_id: string;
   member_id: number | null;
+  /** #4645 stage 2: the payer recorded on the event (NULL = resolved now). */
+  payer_member_id: number | null;
   user_membership_id: number | null;
   /** #1325: the ProductSet version that owns the obligation, when one does. */
   product_set_id: number | null;
@@ -109,7 +111,7 @@ async function loadEventContext(
   exec: Pick<Tx, 'query'> = db,
 ): Promise<EventContext | null> {
   const { rows } = await exec.query<EventContext>(
-    `SELECT be.id, be.gym_id, be.member_id, ${eventAssignmentSql()} AS user_membership_id, be.event_type,
+    `SELECT be.id, be.gym_id, be.member_id, be.payer_member_id, ${eventAssignmentSql()} AS user_membership_id, be.event_type,
             be.product_set_id, be.billing_date,
             be.amount, be.name, be.charge_type_id, (be.cancelled_at IS NOT NULL) AS cancelled,
             be.status AS persisted_status,
@@ -294,7 +296,7 @@ export async function retryBillingEventPayment(
 
   // #2123: the card is the payer's — the Family Owner's for a family obligation.
   const payer = event.member_id != null
-    ? await resolvePayerFor(db, gymId, event.member_id)
+    ? await resolveEventPayerFor(db, gymId, { member_id: event.member_id, payer_member_id: event.payer_member_id })
     : { payerMemberId: null as number | null };
   const { rows: pmRows } = await db.query<{ payment_token: string | null; sequence_id: string | null; provider: string }>(
     'SELECT payment_token, sequence_id, provider FROM payment_methods WHERE member_id = ? AND gym_id = ? LIMIT 1',
