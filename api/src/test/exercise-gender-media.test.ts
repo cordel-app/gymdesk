@@ -118,7 +118,9 @@ async function createExercise(gym: string | null, name: string, slug: string): P
 
 async function mediaOf(id: number) {
   const { rows } = await db.query<Record<string, string | null>>(
-    'SELECT image_male_url, image_female_url, video_male_url, video_female_url FROM exercise_catalogue WHERE id = ?',
+    `SELECT image_male_url, image_female_url, image_male_thumbnail_url, image_female_thumbnail_url,
+            video_male_url, video_female_url
+       FROM exercise_catalogue WHERE id = ?`,
     [id],
   );
   return rows[0];
@@ -164,21 +166,25 @@ beforeEach(async () => {
   sendMock.mockReset();
   sendMock.mockResolvedValue({});
   await db.query(
-    `UPDATE exercises SET image_male_url = NULL, image_female_url = NULL, video_male_url = NULL, video_female_url = NULL,
+    `UPDATE exercises SET image_male_url = NULL, image_female_url = NULL, image_male_thumbnail_url = NULL, image_female_thumbnail_url = NULL,
+            video_male_url = NULL, video_female_url = NULL,
             name = ?, status = 'active' WHERE id = ?`,
     [EXERCISE_NAME, exerciseId],
   );
   await db.query(
-    `UPDATE exercises SET image_male_url = NULL, image_female_url = NULL, video_male_url = NULL, video_female_url = NULL
+    `UPDATE exercises SET image_male_url = NULL, image_female_url = NULL, image_male_thumbnail_url = NULL, image_female_thumbnail_url = NULL,
+            video_male_url = NULL, video_female_url = NULL
       WHERE id IN (?, ?)`,
     [otherGymExerciseId, otherGymExerciseId],
   );
   await db.query(
-    `UPDATE base_exercises SET image_male_url = NULL, image_female_url = NULL, video_male_url = NULL, video_female_url = NULL WHERE id = ?`,
+    `UPDATE base_exercises SET image_male_url = NULL, image_female_url = NULL, image_male_thumbnail_url = NULL, image_female_thumbnail_url = NULL,
+            video_male_url = NULL, video_female_url = NULL WHERE id = ?`,
     [baseExerciseId],
   );
   await db.query(
-    `UPDATE exercises SET image_male_url = NULL, image_female_url = NULL, video_male_url = NULL, video_female_url = NULL WHERE id = ?`,
+    `UPDATE exercises SET image_male_url = NULL, image_female_url = NULL, image_male_thumbnail_url = NULL, image_female_thumbnail_url = NULL,
+            video_male_url = NULL, video_female_url = NULL WHERE id = ?`,
     [baseExerciseId],
   );
 });
@@ -196,11 +202,18 @@ describe('Gym Exercise gender images', () => {
     expect(putKeys()).toEqual([master, master.replace('.webp', '-thumbnail.webp')]);
     expect(res.body.image_male_url).toBe(url(master));
     expect(res.body.image_male_thumbnail_url).toBe(url(master.replace('.webp', '-thumbnail.webp')));
-    expect(await mediaOf(exerciseId)).toMatchObject({ image_male_url: url(master), image_female_url: null });
+    // #4618: the master and the thumbnail the upload generated are stored together.
+    expect(await mediaOf(exerciseId)).toMatchObject({
+      image_male_url: url(master),
+      image_male_thumbnail_url: url(master.replace('.webp', '-thumbnail.webp')),
+      image_female_url: null,
+      image_female_thumbnail_url: null,
+    });
   });
 
   it('keeps the female image independent of the male one', async () => {
     await gymPost('image/male', IMAGE_BODY);
+    const male = await mediaOf(exerciseId);
     sendMock.mockClear();
     const res = await gymPost('image/female', IMAGE_BODY);
     expect(res.status).toBe(200);
@@ -208,6 +221,48 @@ describe('Gym Exercise gender images', () => {
     const media = await mediaOf(exerciseId);
     expect(media.image_male_url).toMatch(/-male\.webp$/);
     expect(media.image_female_url).toMatch(/-female\.webp$/);
+    expect(media.image_female_thumbnail_url).toMatch(/-female-thumbnail\.webp$/);
+    expect(media.image_male_thumbnail_url).toBe(male.image_male_thumbnail_url);
+
+    // #4618: deleting the female image clears its pair and leaves the male pair alone.
+    sendMock.mockClear();
+    expect((await gymDelete('image/female')).status).toBe(200);
+    expect(await mediaOf(exerciseId)).toMatchObject({
+      image_male_url: male.image_male_url,
+      image_male_thumbnail_url: male.image_male_thumbnail_url,
+      image_female_url: null,
+      image_female_thumbnail_url: null,
+    });
+    expect(deletedKeys().every((k) => k.includes('-female'))).toBe(true);
+  });
+
+  it('#4618: reads return the stored thumbnail, never one derived from the master', async () => {
+    const master = url(`${gymPrefix}/exercises/images/${exerciseId}-${EXERCISE_SLUG}-male.webp`);
+    const stored = url(`${gymPrefix}/exercises/images/${exerciseId}-${EXERCISE_SLUG}-male-thumbnail-v2.webp`);
+    await db.query('UPDATE exercises SET image_male_url = ?, image_male_thumbnail_url = ? WHERE id = ?', [master, stored, exerciseId]);
+    const res = await request.get(`/exercises/${exerciseId}`).set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      image_male_url: master,
+      image_male_thumbnail_url: stored,
+      effective_image_thumbnail_url: stored,
+      effective_image_male_thumbnail_url: stored,
+    });
+  });
+
+  it('#4618: a legacy row with a master and no stored thumbnail reads a null thumbnail beside its master', async () => {
+    const master = url(`${gymPrefix}/exercises/images/${exerciseId}-${EXERCISE_SLUG}-male.webp`);
+    await db.query('UPDATE exercises SET image_male_url = ?, image_male_thumbnail_url = NULL WHERE id = ?', [master, exerciseId]);
+    const res = await request.get(`/exercises/${exerciseId}`).set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      image_male_url: master,
+      image_male_thumbnail_url: null,
+      effective_image_url: master,
+      effective_image_thumbnail_url: null,
+      effective_image_male_url: master,
+      effective_image_male_thumbnail_url: null,
+    });
   });
 
   it('keys the image by the slug, so a rename moves nothing (#3350)', async () => {
@@ -226,13 +281,34 @@ describe('Gym Exercise gender images', () => {
 
   it('moves a pre-#3350 name-keyed image onto the slug key when it is replaced (#3350)', async () => {
     const legacy = `${gymPrefix}/exercises/images/${exerciseId}-Test-Gender-Media-Press-male.webp`;
-    await db.query('UPDATE exercises SET image_male_url = ? WHERE id = ?', [url(legacy), exerciseId]);
+    const legacyThumb = legacy.replace('.webp', '-thumbnail.webp');
+    await db.query(
+      'UPDATE exercises SET image_male_url = ?, image_male_thumbnail_url = ? WHERE id = ?',
+      [url(legacy), url(legacyThumb), exerciseId],
+    );
     sendMock.mockClear();
     const res = await gymPost('image/male', IMAGE_BODY);
     expect(res.status).toBe(200);
     const master = `${gymPrefix}/exercises/images/${exerciseId}-${EXERCISE_SLUG}-male.webp`;
-    expect(await mediaOf(exerciseId)).toMatchObject({ image_male_url: url(master) });
-    expect(deletedKeys().sort()).toEqual([legacy, legacy.replace('.webp', '-thumbnail.webp')].sort());
+    expect(await mediaOf(exerciseId)).toMatchObject({
+      image_male_url: url(master),
+      image_male_thumbnail_url: url(master.replace('.webp', '-thumbnail.webp')),
+    });
+    expect(deletedKeys().sort()).toEqual([legacy, legacyThumb].sort());
+  });
+
+  it('#4618: replacing an image never sweeps the thumbnail it just stored', async () => {
+    // A row whose stored thumbnail is already the slug key while its master is not.
+    const legacy = `${gymPrefix}/exercises/images/${exerciseId}-Test-Gender-Media-Press-male.webp`;
+    const thumb = `${gymPrefix}/exercises/images/${exerciseId}-${EXERCISE_SLUG}-male-thumbnail.webp`;
+    await db.query(
+      'UPDATE exercises SET image_male_url = ?, image_male_thumbnail_url = ? WHERE id = ?',
+      [url(legacy), url(thumb), exerciseId],
+    );
+    sendMock.mockClear();
+    expect((await gymPost('image/male', IMAGE_BODY)).status).toBe(200);
+    expect(deletedKeys()).toEqual([legacy]);
+    expect((await mediaOf(exerciseId)).image_male_thumbnail_url).toBe(url(thumb));
   });
 
   it('centre-crops a non-square picture to a 1080 master and a 256 thumbnail, with no transparent band (#1527)', async () => {
@@ -322,7 +398,7 @@ describe('Gym Exercise gender images', () => {
     sendMock.mockClear();
     expect((await gymDelete('image/male')).status).toBe(200);
     expect(deletedKeys()).toHaveLength(2);
-    expect(await mediaOf(exerciseId)).toMatchObject({ image_male_url: null });
+    expect(await mediaOf(exerciseId)).toMatchObject({ image_male_url: null, image_male_thumbnail_url: null });
   });
 });
 
@@ -506,6 +582,10 @@ describe('Base Exercise gender media (/platform/exercises)', () => {
     const master = `cordel/exercises/images/${baseExerciseId}-${BASE_SLUG}-female.webp`;
     expect(putKeys()).toEqual([master, master.replace('.webp', '-thumbnail.webp')]);
     expect(res.body.image_female_url).toBe(url(master));
+    expect(await mediaOf(baseExerciseId)).toMatchObject({
+      image_female_url: url(master),
+      image_female_thumbnail_url: url(master.replace('.webp', '-thumbnail.webp')),
+    });
   });
 
   it('stores a video and previews under cordel/exercises/videos', async () => {
@@ -528,6 +608,6 @@ describe('Base Exercise gender media (/platform/exercises)', () => {
     sendMock.mockClear();
     expect((await baseDelete('image/male')).status).toBe(200);
     expect(deletedKeys()).toHaveLength(2);
-    expect(await mediaOf(baseExerciseId)).toMatchObject({ image_male_url: null });
+    expect(await mediaOf(baseExerciseId)).toMatchObject({ image_male_url: null, image_male_thumbnail_url: null });
   });
 });

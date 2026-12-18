@@ -15,7 +15,7 @@ import { getReferences } from '../domain/references';
 import { handleDupEntry } from '../infra/db-helpers';
 import { isGymOwnedImageUrl } from '../domain/exerciseImages';
 import {
-  EXERCISE_MEDIA_COLUMNS,
+  EXERCISE_MEDIA_WRITE_COLUMNS,
   ExerciseMediaRefs,
   mediaRefsAfterRefresh,
   planExerciseMediaRefresh,
@@ -360,7 +360,8 @@ exercisesRouter.get('/base', async (req, res, next) => {
   const sql = `
     SELECT e.id, e.name, ${localizedExerciseNameExpr('e', locale, 'display_name', C)},
       e.slug, e.description,
-      e.image_male_url, e.image_female_url, e.video_male_url, e.video_female_url,
+      e.image_male_url, e.image_female_url, e.image_male_thumbnail_url, e.image_female_thumbnail_url,
+      e.video_male_url, e.video_female_url,
       ${primaryMuscleImagesSql('e', C)},
       (SELECT JSON_ARRAYAGG(JSON_OBJECT('key', ${MUSCLE_SLUG_SQL}, 'role', em.role))
        FROM ${C.muscles} em WHERE em.exercise_id = e.id) AS muscles,
@@ -625,16 +626,19 @@ exercisesRouter.post('/:id/duplicate', requireModuleWrite('TRAINING'), async (re
       const { insertId } = await tx.query(
         `INSERT INTO exercises
           (gym_id, name, slug, description,
-           image_male_url, image_female_url, video_male_url, video_female_url,
+           image_male_url, image_female_url, image_male_thumbnail_url, image_female_thumbnail_url,
+           video_male_url, video_female_url,
            min_reps_default, max_reps_default, rest_default_seconds, sets_default,
            status, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
-        // #719: both copies point at the *same* objects (a thumbnail or preview
-        // is derived from its master's URL, so it travels with it) — nothing is duplicated in R2 — which is
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
+        // #719: both copies point at the *same* objects (an image's stored
+        // thumbnail travels with its master, #4618; a video's preview is derived
+        // from its URL) — nothing is duplicated in R2 — which is
         // why removing one exercise's media only deletes an object when no
         // other exercise still references it (`isMediaStillReferenced()`).
         [gymId, copyName, slug, src.description,
-         src.image_male_url, src.image_female_url, src.video_male_url, src.video_female_url,
+         src.image_male_url, src.image_female_url, src.image_male_thumbnail_url ?? null, src.image_female_thumbnail_url ?? null,
+         src.video_male_url, src.video_female_url,
          src.min_reps_default, src.max_reps_default, src.rest_default_seconds, src.sets_default,
          actor],
       );
@@ -683,15 +687,17 @@ exercisesRouter.post('/:id/clone', requireModuleWrite('TRAINING'), async (req, r
       const { insertId } = await tx.query(
         `INSERT INTO exercises
           (gym_id, name, slug, description,
-           image_male_url, image_female_url, video_male_url, video_female_url,
+           image_male_url, image_female_url, image_male_thumbnail_url, image_female_thumbnail_url,
+           video_male_url, video_female_url,
            min_reps_default, max_reps_default, rest_default_seconds, sets_default,
            status, created_by, cloned_from_id, base_exercise_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, NULL, (SELECT id FROM base_exercises WHERE id = ?))`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, NULL, (SELECT id FROM base_exercises WHERE id = ?))`,
         // #719 §2: the copy takes the Base Exercise's media *references*, not
         // its bytes — no System object is duplicated into the gym's folder, and
         // the copy owns the references from here on (§3's snapshot rule).
         [gymId, copyName, slug, src.description,
-         src.image_male_url, src.image_female_url, src.video_male_url, src.video_female_url,
+         src.image_male_url, src.image_female_url, src.image_male_thumbnail_url ?? null, src.image_female_thumbnail_url ?? null,
+         src.video_male_url, src.video_female_url,
          src.min_reps_default, src.max_reps_default, src.rest_default_seconds, src.sets_default,
          actor, id],
       );
@@ -743,7 +749,8 @@ exercisesRouter.post('/:id/resync-with-system', requireModuleWrite('TRAINING'), 
       return res.status(400).json({ code: 'no_base_exercise', error: 'This exercise was not imported from the System catalogue.' });
     }
     const { rows: baseRows } = await db.query<any>(
-      `SELECT id, name, description, short_description, equipment, image_male_url, image_female_url
+      `SELECT id, name, description, short_description, equipment, image_male_url, image_female_url,
+              image_male_thumbnail_url, image_female_thumbnail_url
          FROM base_exercises WHERE id = ? AND status != 'deleted'`,
       [copy.source_id],
     );
@@ -797,8 +804,15 @@ exercisesRouter.post('/:id/resync-with-system', requireModuleWrite('TRAINING'), 
         params.push(base.name, base.description, base.short_description);
       }
       if (equipmentChanged) { sets.push('equipment = ?'); params.push(base.equipment ?? null); }
-      if (maleImage) { sets.push('image_male_url = ?'); params.push(base.image_male_url); }
-      if (femaleImage) { sets.push('image_female_url = ?'); params.push(base.image_female_url); }
+      // #4618: an image's master and its stored thumbnail move together.
+      if (maleImage) {
+        sets.push('image_male_url = ?', 'image_male_thumbnail_url = ?');
+        params.push(base.image_male_url, base.image_male_thumbnail_url ?? null);
+      }
+      if (femaleImage) {
+        sets.push('image_female_url = ?', 'image_female_thumbnail_url = ?');
+        params.push(base.image_female_url, base.image_female_thumbnail_url ?? null);
+      }
       await tx.query(
         `UPDATE exercises SET ${sets.join(', ')}, modified_at = UTC_TIMESTAMP(), modified_by = ?
           WHERE id = ? AND gym_id = ?`,
@@ -900,9 +914,9 @@ exercisesRouter.post('/import', requireModuleWrite('TRAINING'), async (req, res,
             skipped.push({ id, name: src.name, reason: 'already_imported', exercise_id: copy.id });
             continue;
           }
-          // Column names come from EXERCISE_MEDIA_COLUMNS, never from the plan's
+          // Column names come from EXERCISE_MEDIA_WRITE_COLUMNS, never from the plan's
           // own keys, so nothing but this module's literals reaches the SQL.
-          const columns = EXERCISE_MEDIA_COLUMNS.filter((c) => c in plan.changes);
+          const columns = EXERCISE_MEDIA_WRITE_COLUMNS.filter((c) => c in plan.changes);
           await tx.query(
             `UPDATE exercises SET ${columns.map((c) => `${c} = ?`).join(', ')},
                modified_at = UTC_TIMESTAMP(), modified_by = ?
@@ -918,6 +932,8 @@ exercisesRouter.post('/import', requireModuleWrite('TRAINING'), async (req, res,
             previous: {
               image_male_url: copy.image_male_url,
               image_female_url: copy.image_female_url,
+              image_male_thumbnail_url: copy.image_male_thumbnail_url ?? null,
+              image_female_thumbnail_url: copy.image_female_thumbnail_url ?? null,
               video_male_url: copy.video_male_url,
               video_female_url: copy.video_female_url,
             },
@@ -1008,7 +1024,8 @@ export async function findGymExerciseForBase(
   exec: Pick<Tx, 'query'>, gymId: string, baseId: number, name: string,
 ): Promise<(ExerciseMediaRefs & { id: number; name: string }) | null> {
   const { rows } = await exec.query<ExerciseMediaRefs & { id: number; name: string }>(
-    `SELECT id, name, image_male_url, image_female_url, video_male_url, video_female_url
+    `SELECT id, name, image_male_url, image_female_url, image_male_thumbnail_url, image_female_thumbnail_url,
+            video_male_url, video_female_url
        FROM exercises
       WHERE gym_id = ? AND status != 'deleted' AND (COALESCE(base_exercise_id, cloned_from_id) = ? OR name = ?)
       ORDER BY id ASC LIMIT 1`,
@@ -1030,13 +1047,16 @@ export async function insertGymExerciseFromBase(tx: Tx, gymId: string, src: any,
   const { insertId } = await tx.query(
     `INSERT INTO exercises
       (gym_id, name, slug, description,
-     image_male_url, image_female_url, video_male_url, video_female_url,
+       image_male_url, image_female_url, image_male_thumbnail_url, image_female_thumbnail_url,
+       video_male_url, video_female_url,
        min_reps_default, max_reps_default, rest_default_seconds, sets_default,
        status, created_by, cloned_from_id, base_exercise_id, category, equipment)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, NULL, (SELECT id FROM base_exercises WHERE id = ?), ?, ?)`,
-    // #719 §2: references only — the System objects stay where they are.
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, NULL, (SELECT id FROM base_exercises WHERE id = ?), ?, ?)`,
+    // #719 §2: references only — the System objects stay where they are; an
+    // image's stored thumbnail travels with its master (#4618).
     [gymId, src.name, slug, src.description,
-   src.image_male_url, src.image_female_url, src.video_male_url, src.video_female_url,
+     src.image_male_url, src.image_female_url, src.image_male_thumbnail_url ?? null, src.image_female_thumbnail_url ?? null,
+     src.video_male_url, src.video_female_url,
      src.min_reps_default, src.max_reps_default, src.rest_default_seconds, src.sets_default,
      actor, baseId, src.category ?? null, src.equipment ?? null],
   );

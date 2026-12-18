@@ -1,13 +1,16 @@
 // Gender-specific exercise media: where it lives, what counts as a valid upload
 // and which objects an operation may delete (#1420).
 //
-// An exercise has a male and a female image and a male and a female video. Only
-// the **master** URL is stored (`image_male_url`, `image_female_url`,
-// `video_male_url`, `video_female_url`); the companions are derived from it by
-// the naming convention below, so no thumbnail column exists:
+// An exercise has a male and a female image and a male and a female video. Each
+// image stores its master **and** its thumbnail (`image_<gender>_url` beside
+// `image_<gender>_thumbnail_url`, #4618), written together by the upload and
+// cleared together by the delete, and every read returns the stored thumbnail —
+// nothing rewrites a master URL to find one. A video stores only its URL
+// (`video_male_url`, `video_female_url`); its preview companions are still
+// derived from it by the naming convention below:
 //
 //   images/<id>-<slug>-<gender>.webp              1080x1080 master  (stored)
-//   images/<id>-<slug>-<gender>-thumbnail.webp     256x256          (derived)
+//   images/<id>-<slug>-<gender>-thumbnail.webp     256x256          (stored, #4618)
 //   videos/<id>-<slug>-<gender>.mp4               the video         (stored)
 //   videos/<id>-<slug>-<gender>.webp              1080x1080 preview (derived)
 //   videos/<id>-<slug>-<gender>-thumbnail.webp     256x256          (derived)
@@ -48,10 +51,10 @@ export function parseExerciseGender(value: unknown): ExerciseGender | null {
     : null;
 }
 
-/** The `exercises` columns that hold one gender's master references. */
-export const EXERCISE_GENDER_MEDIA_COLUMNS: Record<ExerciseGender, { image: string; video: string }> = {
-  male: { image: 'image_male_url', video: 'video_male_url' },
-  female: { image: 'image_female_url', video: 'video_female_url' },
+/** The `exercises` columns that hold one gender's references: the masters and the image's stored thumbnail (#4618). */
+export const EXERCISE_GENDER_MEDIA_COLUMNS: Record<ExerciseGender, { image: string; imageThumbnail: string; video: string }> = {
+  male: { image: 'image_male_url', imageThumbnail: 'image_male_thumbnail_url', video: 'video_male_url' },
+  female: { image: 'image_female_url', imageThumbnail: 'image_female_thumbnail_url', video: 'video_female_url' },
 };
 
 /** Every gender-specific column, for the paths that copy or compare them all. */
@@ -153,7 +156,12 @@ const swapSuffix = (url: string | null | undefined, from: RegExp, to: string): s
   return from.test(path) ? path.replace(from, to) + tail : null;
 };
 
-/** The thumbnail URL of an image master URL, or null when the URL is not a `.webp`. */
+/**
+ * The thumbnail URL the naming convention gives an image master URL, or null when
+ * the URL is not a `.webp`. Only the media **cleanup** uses it, to find the
+ * thumbnail object of a row written before #4618 stored one; no read derives a
+ * thumbnail from its master (#4618).
+ */
 export function imageThumbnailUrlFor(masterUrl: string | null | undefined): string | null {
   return swapSuffix(masterUrl, /\.webp$/, '-thumbnail.webp');
 }
@@ -169,16 +177,18 @@ export function videoPreviewThumbnailUrlFor(videoUrl: string | null | undefined)
 }
 
 /**
- * Adds the derived companions to a read row (`SELECT e.*`): `image_male_thumbnail_url`,
- * `image_female_thumbnail_url`, and per video the `video_<gender>_preview_url` and
- * `video_<gender>_preview_thumbnail_url`. Each is null when its master is.
+ * Completes a read row (`SELECT e.*`): `image_male_thumbnail_url` and
+ * `image_female_thumbnail_url` are the stored thumbnails (#4618) — null when the
+ * row has none, which the apps answer by showing the master — and per video the
+ * derived `video_<gender>_preview_url` and `video_<gender>_preview_thumbnail_url`,
+ * each null when its video is.
  */
 export function withGenderMediaCompanions<T extends Record<string, any>>(row: T): T & Record<string, string | null> {
   if (!row) return row as any;
   return {
     ...row,
-    image_male_thumbnail_url: imageThumbnailUrlFor(row.image_male_url),
-    image_female_thumbnail_url: imageThumbnailUrlFor(row.image_female_url),
+    image_male_thumbnail_url: row.image_male_thumbnail_url ?? null,
+    image_female_thumbnail_url: row.image_female_thumbnail_url ?? null,
     video_male_preview_url: videoPreviewUrlFor(row.video_male_url),
     video_male_preview_thumbnail_url: videoPreviewThumbnailUrlFor(row.video_male_url),
     video_female_preview_url: videoPreviewUrlFor(row.video_female_url),
@@ -186,11 +196,15 @@ export function withGenderMediaCompanions<T extends Record<string, any>>(row: T)
   };
 }
 
-/** The objects behind a stored image master: itself and its thumbnail. */
-export function imageObjectUrls(masterUrl: string | null | undefined): string[] {
+/**
+ * The objects behind a stored image: its master and its stored thumbnail, or —
+ * for a row written before #4618 stored one — the thumbnail the naming convention
+ * put beside the master.
+ */
+export function imageObjectUrls(masterUrl: string | null | undefined, thumbnailUrl?: string | null): string[] {
   if (!masterUrl) return [];
-  const thumbnail = imageThumbnailUrlFor(masterUrl);
-  return thumbnail ? [masterUrl, thumbnail] : [masterUrl];
+  const thumbnail = thumbnailUrl || imageThumbnailUrlFor(masterUrl);
+  return thumbnail && thumbnail !== masterUrl ? [masterUrl, thumbnail] : [masterUrl];
 }
 
 /** The objects behind a stored video: itself, its preview and the preview's thumbnail. */

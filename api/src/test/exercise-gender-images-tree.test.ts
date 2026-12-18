@@ -27,9 +27,13 @@ beforeAll(async () => {
   await createTestMembership(gymId);
 
   ownImagesExerciseId = (await db.query(
-    `INSERT INTO exercises (gym_id, name, slug, status, image_male_url, image_female_url)
-     VALUES (?, 'Both Images', 'both-images-3407', 'active', ?, ?)`,
-    [gymId, `${R2}/1-squat-male.webp`, `${R2}/1-squat-female.webp`],
+    // #4618: the stored thumbnails deliberately do not follow the masters' names,
+    // so the reads below prove they return the stored reference.
+    `INSERT INTO exercises (gym_id, name, slug, status, image_male_url, image_male_thumbnail_url,
+                            image_female_url, image_female_thumbnail_url)
+     VALUES (?, 'Both Images', 'both-images-3407', 'active', ?, ?, ?, ?)`,
+    [gymId, `${R2}/1-squat-male.webp`, `${R2}/1-squat-male-thumb-v2.webp`,
+     `${R2}/1-squat-female.webp`, `${R2}/1-squat-female-thumb-v2.webp`],
   )).insertId;
   muscleOnlyExerciseId = (await db.query(
     "INSERT INTO exercises (gym_id, name, slug, status) VALUES (?, 'Muscle Only', 'muscle-only-3407', 'active')",
@@ -72,10 +76,11 @@ describe('Training Plan Template tree (#3407)', () => {
     expect(ex).toMatchObject({
       exercise_image_male_url: `${R2}/1-squat-male.webp`,
       exercise_image_female_url: `${R2}/1-squat-female.webp`,
-      exercise_image_male_thumbnail_url: `${R2}/1-squat-male-thumbnail.webp`,
-      exercise_image_female_thumbnail_url: `${R2}/1-squat-female-thumbnail.webp`,
+      exercise_image_male_thumbnail_url: `${R2}/1-squat-male-thumb-v2.webp`,
+      exercise_image_female_thumbnail_url: `${R2}/1-squat-female-thumb-v2.webp`,
       // The default image is unchanged.
       exercise_image_url: `${R2}/1-squat-male.webp`,
+      exercise_image_thumbnail_url: `${R2}/1-squat-male-thumb-v2.webp`,
     });
   });
 
@@ -96,6 +101,6 @@ describe('Workout Template tree (#3407)', () => {
     const res = await api('get', `/workout-templates/${workoutTemplateId}`).expect(200);
     const ex = (res.body.blocks[0].exercises as any[]).find((e) => e.exercise_id === ownImagesExerciseId);
     expect(ex.exercise_image_female_url).toBe(`${R2}/1-squat-female.webp`);
-    expect(ex.exercise_image_female_thumbnail_url).toBe(`${R2}/1-squat-female-thumbnail.webp`);
+    expect(ex.exercise_image_female_thumbnail_url).toBe(`${R2}/1-squat-female-thumb-v2.webp`);
   });
 });

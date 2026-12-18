@@ -80,6 +80,23 @@ describe('exercise gender media keys (#1420)', () => {
     expect(videoObjectUrls(null)).toEqual([]);
   });
 
+  it('#4618: an image\'s objects are its master and its stored thumbnail', () => {
+    expect(imageObjectUrls('https://cdn.test/a/1-X-male.webp', 'https://cdn.test/a/stored-t.webp')).toEqual([
+      'https://cdn.test/a/1-X-male.webp',
+      'https://cdn.test/a/stored-t.webp',
+    ]);
+  });
+
+  it('#4618: reports the stored image thumbnails, never ones derived from the master', () => {
+    const row = withGenderMediaCompanions({
+      image_male_url: 'https://cdn.test/a/1-X-male.webp', image_male_thumbnail_url: 'https://cdn.test/a/stored-t.webp',
+      image_female_url: 'https://cdn.test/a/1-X-female.webp',
+      video_male_url: null, video_female_url: null,
+    });
+    expect(row.image_male_thumbnail_url).toBe('https://cdn.test/a/stored-t.webp');
+    expect(row.image_female_thumbnail_url).toBeNull();
+  });
+
   it('reports null companions for a row with no media', () => {
     const row = withGenderMediaCompanions({
       image_male_url: null, image_female_url: null, video_male_url: null, video_female_url: null,
@@ -90,8 +107,8 @@ describe('exercise gender media keys (#1420)', () => {
 
   it('declares the four columns and the folder markers', () => {
     expect(EXERCISE_GENDER_MEDIA_COLUMNS).toEqual({
-      male: { image: 'image_male_url', video: 'video_male_url' },
-      female: { image: 'image_female_url', video: 'video_female_url' },
+      male: { image: 'image_male_url', imageThumbnail: 'image_male_thumbnail_url', video: 'video_male_url' },
+      female: { image: 'image_female_url', imageThumbnail: 'image_female_thumbnail_url', video: 'video_female_url' },
     });
     expect(gymExerciseGenderFolderKeys('gyms/1-Fit', 'video')).toEqual(['gyms/1-Fit/', 'gyms/1-Fit/exercises/', 'gyms/1-Fit/exercises/videos/']);
     expect(baseExerciseGenderFolderKeys('image')).toEqual(['cordel/', 'cordel/exercises/', 'cordel/exercises/images/']);

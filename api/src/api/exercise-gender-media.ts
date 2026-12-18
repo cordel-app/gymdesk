@@ -17,9 +17,10 @@
 // video upload carries a `frame` the browser captured; it is processed like an
 // image upload and stored as the video's preview under `videos/`. Nothing is
 // uploaded and nothing is written until every file is valid, so an invalid upload
-// cannot disturb the media already there. Only the master reference is stored;
-// the companions are derived from it (`domain/exerciseGenderMedia.ts`). A video's
-// preview objects live beside the video and never touch the image columns.
+// cannot disturb the media already there. An image stores its master and its
+// thumbnail together and a delete clears both (#4618); a video stores its URL and
+// its preview companions are derived from it (`domain/exerciseGenderMedia.ts`). A
+// video's preview objects live beside the video and never touch the image columns.
 //
 // The key comes from the row's id and slug (#3350) and the gender in the URL, never from
 // anything else the request carries, so nothing a client sends can reach another
@@ -123,7 +124,9 @@ interface MediaRow {
   name: string;
   slug: string | null;
   image_male_url: string | null;
+  image_male_thumbnail_url: string | null;
   image_female_url: string | null;
+  image_female_thumbnail_url: string | null;
   video_male_url: string | null;
   video_female_url: string | null;
 }
@@ -166,7 +169,7 @@ export function createExerciseGenderMedia(options: ExerciseGenderMediaOptions): 
       : resolveRequestActor(getTenantContext(req));
 
   async function load(req: Request, res: Response, requireStoragePrefix: boolean, label: 'images' | 'videos', id: number | string = String(req.params.id)): Promise<MediaContext | null> {
-    const columns = 'id, gym_id, name, slug, status, image_male_url, image_female_url, video_male_url, video_female_url';
+    const columns = 'id, gym_id, name, slug, status, image_male_url, image_male_thumbnail_url, image_female_url, image_female_thumbnail_url, video_male_url, video_female_url';
     if (scope === 'platform') {
       const { rows } = await db.query<MediaRow & { status: string }>(
         `SELECT ${columns.replace('gym_id', 'NULL AS gym_id')} FROM base_exercises WHERE id = ?`,
@@ -254,13 +257,21 @@ export function createExerciseGenderMedia(options: ExerciseGenderMediaOptions): 
    * another column, one it does not own (a System object, an external link) and
    * one another exercise still references are all left alone.
    */
-  async function sweep(staleMaster: string | null, kind: 'image' | 'video', keepMasters: (string | null)[], ctx: MediaContext) {
+  async function sweep(
+    staleMaster: string | null,
+    kind: 'image' | 'video',
+    keepMasters: (string | null)[],
+    ctx: MediaContext,
+    staleThumbnail: string | null = null,
+  ) {
     if (!staleMaster) return;
     const keep = new Set(keepMasters.filter((u): u is string => !!u).map(mediaIdentity));
     if (keep.has(mediaIdentity(staleMaster))) return;
     if (!owns(staleMaster, ctx)) return;
     if (await stillReferenced(staleMaster, ctx)) return;
-    for (const url of kind === 'image' ? imageObjectUrls(staleMaster) : videoObjectUrls(staleMaster)) {
+    for (const url of kind === 'image' ? imageObjectUrls(staleMaster, staleThumbnail) : videoObjectUrls(staleMaster)) {
+      // Never an object the row now points at (a thumbnail it just stored, #4618).
+      if (keep.has(mediaIdentity(url))) continue;
       await deleteObject(url, ctx);
     }
   }
@@ -332,19 +343,25 @@ export function createExerciseGenderMedia(options: ExerciseGenderMediaOptions): 
 
   const column = (gender: ExerciseGender, kind: 'image' | 'video') => EXERCISE_GENDER_MEDIA_COLUMNS[gender][kind];
 
-  async function writeColumn(ctx: MediaContext, col: string, value: string | null, req: Request) {
+  /**
+   * Writes one or more media columns of the row in one statement — an image's
+   * master and thumbnail always together (#4618). Column names come from
+   * `EXERCISE_GENDER_MEDIA_COLUMNS`, never from the request.
+   */
+  async function writeColumns(ctx: MediaContext, values: Record<string, string | null>, req: Request) {
+    const cols = Object.keys(values);
+    const sets = cols.map((c) => `${c} = ?`).join(', ');
+    const params = cols.map((c) => values[c]);
     if (scope === 'platform') {
       await db.query(
-        `UPDATE base_exercises SET ${col} = ?, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?`,
-        [value, actorOf(req), ctx.exercise.id],
+        `UPDATE base_exercises SET ${sets}, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?`,
+        [...params, actorOf(req), ctx.exercise.id],
       );
       return;
     }
-    const where = 'id = ? AND gym_id = ?';
-    const params = [value, actorOf(req), ctx.exercise.id, ctx.gymId];
     await db.query(
-      `UPDATE exercises SET ${col} = ?, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE ${where}`,
-      params,
+      `UPDATE exercises SET ${sets}, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ? AND gym_id = ?`,
+      [...params, actorOf(req), ctx.exercise.id, ctx.gymId],
     );
   }
 
@@ -378,36 +395,41 @@ export function createExerciseGenderMedia(options: ExerciseGenderMediaOptions): 
     if (!processed) return;
     const { exercise } = ctx;
     const col = column(gender, 'image');
+    const thumbCol = EXERCISE_GENDER_MEDIA_COLUMNS[gender].imageThumbnail;
     const previous = (exercise as any)[col] as string | null;
+    const previousThumbnail = (exercise as any)[thumbCol] as string | null;
 
     const imageKey = scope === 'platform'
       ? buildBaseExerciseGenderImageKey(exercise.id, exerciseMediaKeyIdentifier(exercise), gender)
       : buildGymExerciseGenderImageKey(ctx.folderPrefix as string, exercise.id, exerciseMediaKeyIdentifier(exercise), gender);
     const imageUrl = buildStorageObjectUrl(imageKey);
+    const thumbnailKey = thumbnailKeyFor(imageKey);
+    const thumbnailUrl = buildStorageObjectUrl(thumbnailKey);
 
     const failure = await uploadAll(
       [
         { key: imageKey, mime: EXERCISE_GENDER_IMAGE_MIME, body: processed.image },
-        { key: thumbnailKeyFor(imageKey), mime: EXERCISE_GENDER_IMAGE_MIME, body: processed.thumbnail },
+        { key: thumbnailKey, mime: EXERCISE_GENDER_IMAGE_MIME, body: processed.thumbnail },
       ],
       scope === 'platform' ? baseExerciseGenderFolderKeys('image') : gymExerciseGenderFolderKeys(ctx.folderPrefix as string, 'image'),
       ctx,
-      imageObjectUrls(previous),
+      imageObjectUrls(previous, previousThumbnail),
     );
     if (failure) { res.status(failure.status).json(failure.body); return; }
 
-    await writeColumn(ctx, col, imageUrl, req);
+    // #4618: the master and the thumbnail this upload generated are stored together.
+    await writeColumns(ctx, { [col]: imageUrl, [thumbCol]: thumbnailUrl }, req);
     // The key is the id and the slug (#3350), so a replacement overwrites its own
     // objects; the sweep matters only for an image stored under a pre-#3350
     // name-based key, which a replacement moves this way.
-    await sweep(previous, 'image', [imageUrl, ...othersOf(exercise, col)], ctx);
+    await sweep(previous, 'image', [imageUrl, thumbnailUrl, ...othersOf(exercise, col)], ctx, previousThumbnail);
 
     recordAudit(req, {
       action: 'update',
       entityType: 'exercise',
       entityId: exercise.id,
-      previous: { [col]: previous },
-      next: { [col]: imageUrl },
+      previous: { [col]: previous, [thumbCol]: previousThumbnail },
+      next: { [col]: imageUrl, [thumbCol]: thumbnailUrl },
     });
     await respond(req, res, exercise.id, ctx.gymId);
   }
@@ -431,17 +453,20 @@ export function createExerciseGenderMedia(options: ExerciseGenderMediaOptions): 
       const ctx = await load(req, res, false, 'images');
       if (!ctx) return;
       const col = column(gender, 'image');
+      const thumbCol = EXERCISE_GENDER_MEDIA_COLUMNS[gender].imageThumbnail;
       const previous = (ctx.exercise as any)[col] as string | null;
+      const previousThumbnail = (ctx.exercise as any)[thumbCol] as string | null;
 
-      await writeColumn(ctx, col, null, req);
-      await sweep(previous, 'image', othersOf(ctx.exercise, col), ctx);
+      // #4618: deleting an image clears its master and its thumbnail together.
+      await writeColumns(ctx, { [col]: null, [thumbCol]: null }, req);
+      await sweep(previous, 'image', othersOf(ctx.exercise, col), ctx, previousThumbnail);
 
       recordAudit(req, {
         action: 'update',
         entityType: 'exercise',
         entityId: ctx.exercise.id,
-        previous: { [col]: previous },
-        next: { [col]: null },
+        previous: { [col]: previous, [thumbCol]: previousThumbnail },
+        next: { [col]: null, [thumbCol]: null },
       });
       await respond(req, res, ctx.exercise.id, ctx.gymId);
     } catch (err) { next(err); }
@@ -529,7 +554,7 @@ export function createExerciseGenderMedia(options: ExerciseGenderMediaOptions): 
       );
       if (failure) return res.status(failure.status).json(failure.body);
 
-      await writeColumn(ctx, col, videoUrl, req);
+      await writeColumns(ctx, { [col]: videoUrl }, req);
       await sweep(previous, 'video', [videoUrl, ...othersOf(exercise, col)], ctx);
 
       recordAudit(req, {
@@ -552,7 +577,7 @@ export function createExerciseGenderMedia(options: ExerciseGenderMediaOptions): 
       const col = column(gender, 'video');
       const previous = (ctx.exercise as any)[col] as string | null;
 
-      await writeColumn(ctx, col, null, req);
+      await writeColumns(ctx, { [col]: null }, req);
       await sweep(previous, 'video', othersOf(ctx.exercise, col), ctx);
 
       recordAudit(req, {
