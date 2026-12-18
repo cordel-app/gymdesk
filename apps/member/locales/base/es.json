@@ -454,6 +454,7 @@
     "services_empty": "Tu gimnasio todavía no tiene servicios profesionales disponibles.",
     "services_error": "No se pudieron cargar tus servicios profesionales.",
     "services_balance": "{total, plural, one {# sesión} other {# sesiones}} ({available} disponibles + {booked} reservadas)",
+    "services_negative_balance": "Saldo negativo: {owed, plural, one {# sesión} other {# sesiones}}",
     "services_close": "Cerrar",
     "services_image_alt": "Imagen del producto",
     "products_filtered_notice": "Mostrando los productos que desbloquean la clase que intentaste reservar.",

@@ -20,6 +20,8 @@
 // summed here; Edit sets the total.
 // #3090 stage 8: the section is Professional Services Balance, and each row is
 // the `ProfessionalServiceRow` the Professional Services Schedule section draws too.
+// #4624: a balance below zero adds a red `Negative balance: 2 items` line under
+// the summary, from the API's `owed_items`.
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
@@ -30,6 +32,7 @@ import { primaryBtnSmall } from '@/components/ui';
 import {
   cardMutedTextStyle,
   formControlStyle,
+  errorTextColor,
   formErrorStyle,
   formFieldLabelStyle,
   inlineActionsRowStyle,
@@ -53,6 +56,8 @@ interface WalletRow {
   total_items: number;
   booked_items: number;
   available_items: number;
+  /** #4624: units owed while the balance is below zero (0 otherwise), from the API. */
+  owed_items?: number;
 }
 
 interface HistoryEntry {
@@ -198,7 +203,18 @@ export function MemberProfessionalServices({ memberId }: { memberId: number }) {
             name={row.name}
             imageThumbnailUrl={row.image_thumbnail_url}
             onImageClick={() => setImageRow(row)}
-            summary={t('prof_services_balance_line', { total: row.total_items, available: row.available_items, booked: row.booked_items })}
+            summary={(
+              <>
+                {t('prof_services_balance_line', { total: row.total_items, available: row.available_items, booked: row.booked_items })}
+                {/* #4624: a balance below zero keeps its non-negative summary
+                    and says what it owes, in red, on the line below. */}
+                {(row.owed_items ?? 0) > 0 && (
+                  <span role="status" style={{ display: 'block', color: errorTextColor, fontWeight: 600 }}>
+                    {t('prof_services_negative_balance', { owed: row.owed_items ?? 0 })}
+                  </span>
+                )}
+              </>
+            )}
             expanded={historyId === id || editingId === id}
             onToggle={() => void openHistory(id)}
             toggleLabel={`${row.name} – ${t('prof_services_history')}`}

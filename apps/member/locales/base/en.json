@@ -454,6 +454,7 @@
     "services_empty": "Your gym has no professional services available yet.",
     "services_error": "Could not load your professional services.",
     "services_balance": "{total, plural, one {# session} other {# sessions}} ({available} available + {booked} booked)",
+    "services_negative_balance": "Negative balance: {owed, plural, one {# session} other {# sessions}}",
     "services_close": "Close",
     "services_image_alt": "Product image",
     "products_filtered_notice": "Showing the products that unlock the class you tried to book.",

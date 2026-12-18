@@ -7,7 +7,7 @@ import { attachTranslations } from './professional-service-translations';
 import { getRequestLocale } from '../infra/locale';
 import { resolveMemberProfessionalServices } from '../domain/memberProfessionalServices';
 import { resolveRequestActor } from '../domain/auditActor';
-import { reservationBalance } from '../domain/serviceReservation';
+import { owedUnits, reservationBalance } from '../domain/serviceReservation';
 import { loadBookedByService, loadServiceBalanceViews } from './service-reservation';
 import { loadGrantHistory } from './professional-service-grant-history';
 import { familyWalletOf, inList, lockWallet, MEMBER_FAMILY_SQL } from './family-wallet';
@@ -59,6 +59,8 @@ memberProfessionalServicesRouter.get('/', async (req, res, next) => {
  * #2605 stage 3: `total_items` is that balance, `booked_items` the units held
  * by future bookings and `available_items` what is left to book
  * (`5 items (0 available + 5 booked)`), all from `loadServiceBalanceViews()`.
+ * #4624: `owed_items` is the debt of a balance below zero (`-2` → 2), which the
+ * three figures above never show because they stay non-negative.
  */
 memberProfessionalServicesRouter.get('/wallet', localizeCatalogueNames({ kinds: ['service'], fields: ['name'] }), async (req, res, next) => {
   const { gymId } = getTenantContext(req);
@@ -108,6 +110,8 @@ memberProfessionalServicesRouter.get('/wallet', localizeCatalogueNames({ kinds: 
       total_items: views.get(s.professional_service_id)?.total ?? 0,
       booked_items: views.get(s.professional_service_id)?.booked ?? 0,
       available_items: views.get(s.professional_service_id)?.available ?? 0,
+      // #4624: the units owed while the balance is below zero (0 otherwise).
+      owed_items: views.get(s.professional_service_id)?.owed ?? 0,
       sources: balances.get(s.professional_service_id)?.sources ?? [],
     })));
   } catch (err) { next(err); }
@@ -220,7 +224,7 @@ memberProfessionalServicesRouter.post('/:serviceId/adjust', requireModuleWrite('
         .find((b) => b.professional_service_id === serviceId)?.booked ?? 0;
       const view = (total: number) => {
         const v = reservationBalance(total, booked);
-        return { total_items: v.total, booked_items: v.booked, available_items: v.available };
+        return { total_items: v.total, booked_items: v.booked, available_items: v.available, owed_items: owedUnits(total) };
       };
       const delta = input.new_balance - before;
       if (delta === 0) return { status: 200 as const, body: { professional_service_id: serviceId, ...view(before), changed: false } };
