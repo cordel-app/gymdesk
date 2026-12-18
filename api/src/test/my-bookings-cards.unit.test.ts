@@ -60,3 +60,54 @@ describe('My Next Booking shows one Booked chip (#3965)', () => {
     expect(callOf(page)).not.toContain('showBookedChip');
   });
 });
+
+// #4619 — the collapsed My Bookings card: no Professional Services heading, the
+// booking's status as a chip over the image, one colour per status, and the
+// name's initials when the event has no picture.
+describe('My Bookings collapsed card (#4619)', () => {
+  it('gives each booking status its own tone within a tab', async () => {
+    const { upcomingBookingChip, pastBookingChip } = await import('../../../apps/member/src/lib/bookingStatusChip');
+    const upcoming = ['booked', 'pre_booked', 'waitlisted'].map((s) => upcomingBookingChip(s)!.tone);
+    expect(new Set(upcoming).size).toBe(3);
+    const past = [
+      { booking_status: 'cancelled' },
+      { booking_status: 'booked', attendance_status: 'present' },
+      { booking_status: 'booked', attendance_status: 'absent' },
+      { booking_status: 'booked', attendance_status: null },
+    ].map((i) => pastBookingChip(i).tone);
+    expect(new Set(past).size).toBe(4);
+    // A cancelled booking reads cancelled whatever attendance says.
+    expect(pastBookingChip({ booking_status: 'cancelled', attendance_status: 'present' }).labelKey).toBe('past_status_cancelled');
+  });
+
+  it('draws no chip when the member holds no booking on the event', async () => {
+    const { upcomingBookingChip } = await import('../../../apps/member/src/lib/bookingStatusChip');
+    for (const s of [null, undefined, '', 'cancelled']) expect(upcomingBookingChip(s)).toBeNull();
+  });
+
+  it('every chip label exists in every locale', async () => {
+    const { upcomingBookingChip, pastBookingChip } = await import('../../../apps/member/src/lib/bookingStatusChip');
+    const keys = [
+      ...['booked', 'pre_booked', 'waitlisted'].map((s) => upcomingBookingChip(s)!.labelKey),
+      ...[{ booking_status: 'cancelled' }, { attendance_status: 'present' }, { attendance_status: 'absent' }, {}].map((i) => pastBookingChip(i).labelKey),
+    ];
+    for (const l of ['en', 'es', 'ca']) {
+      const ms = JSON.parse(readFileSync(join(root, `../locales/base/${l}.json`), 'utf8')).member_schedule;
+      for (const k of keys) expect(ms[k], `${l}.${k}`).toBeTruthy();
+    }
+  });
+
+  it('drops the collapsed Professional Services heading and puts the status over the image', () => {
+    expect(page).not.toContain('<EventServicesList collapsed');
+    expect(page.match(/fallbackName=/g)?.length).toBe(2);
+    expect(page.match(/statusChip=/g)?.length).toBe(2);
+    expect(card).toContain("position: 'absolute', left: 6, bottom: 6");
+    expect(card).toContain('avatarInitials(fallbackName)');
+  });
+
+  it('Home\'s My Next Booking keeps its card unchanged', () => {
+    const home = readFileSync(join(root, 'app/[locale]/page.tsx'), 'utf8');
+    expect(home).not.toContain('fallbackName=');
+    expect(home).not.toContain('statusChip=');
+  });
+});

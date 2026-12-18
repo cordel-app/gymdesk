@@ -28,10 +28,10 @@ import { requiredServiceIds, productsPathForServices } from '@/lib/serviceRequir
 import { BOOKINGS_TABS, UPCOMING_WINDOW_DAYS, bookingsTabAfter, type BookingsTab } from '@/lib/bookingsTabs';
 import { MY_BOOKINGS_TAB_FLAGS, resolveFlaggedTab, visibleFlaggedTabs } from '@/lib/memberWebTabs';
 import { CancelBookingConfirmDialog } from '@/components/CancelBookingConfirmDialog';
-import { ImagePreviewButton } from '@/components/ImagePreview';
 import { EventServicesList, type EventService } from '@/components/EventServicesList';
 import { BookingDetailDialog } from '@/components/BookingDetailDialog';
 import { BookingCardImage, BookingCardSummary, bookingCardStyles } from '@/components/BookingCard';
+import { pastBookingChip, upcomingBookingChip } from '@/lib/bookingStatusChip';
 import { bookingControlsCollapsible, showBookingControls } from '@/lib/bookingCardControls';
 
 interface Session {
@@ -295,13 +295,6 @@ export default function MemberSchedulePage() {
     return Array.from(g.entries()).sort((a, b) => a[1][0].starts_at.localeCompare(b[1][0].starts_at));
   }, [sessions, gymFormat]);
 
-  function pastStatusLabel(item: PastBooking): string {
-    if (item.booking_status === 'cancelled') return t('member_schedule.past_status_cancelled');
-    if (item.attendance_status === 'present') return t('member_schedule.past_status_present');
-    if (item.attendance_status === 'absent') return t('member_schedule.past_status_absent');
-    return t('member_schedule.past_status_pending');
-  }
-
   return (
     <main style={styles.container}>
 
@@ -428,6 +421,13 @@ export default function MemberSchedulePage() {
                     alt={t('member_schedule.image_alt', { name: s.class_type_name })}
                     title={s.class_type_name}
                     description={s.class_type_description?.trim() || null}
+                    // #4619 — no picture draws the name's initials; the member's own
+                    // booking status sits over the image's bottom-left corner.
+                    fallbackName={s.class_type_name}
+                    statusChip={(() => {
+                      const chip = s.access_locked ? null : upcomingBookingChip(myStatus);
+                      return chip ? { label: t(`member_schedule.${chip.labelKey}`, { pos: s.my_waitlist_position ?? '?' }), tone: chip.tone } : null;
+                    })()}
                     renderDialog={(close) => (
                       <BookingDetailDialog
                         booking={{
@@ -452,10 +452,9 @@ export default function MemberSchedulePage() {
                     meta={{ center: s.center_name, space: s.location_type === 'online' ? t('member_schedule.location_online') : s.space_name, trainer: s.trainer_name }}
                     status={s.access_locked ? (
                       <span style={styles.pillLocked}>🔒 {t('member_schedule.plan_only')}</span>
-                    ) : myStatus === 'booked' || myStatus === 'pre_booked' ? (
-                      <span style={styles.pillBooked}>{t(myStatus === 'pre_booked' ? 'member_schedule.status_pre_booked' : 'member_schedule.status_booked')}</span>
-                    ) : myStatus === 'waitlisted' ? (
-                      <span style={styles.pillWait}>{t('member_schedule.waitlist_pos', { pos: s.my_waitlist_position ?? '?' })}</span>
+                    ) : upcomingBookingChip(myStatus) ? (
+                      /* #4619 — the booking's status is the chip over the image. */
+                      null
                     ) : (s.professional_services?.length ?? 0) > 0 ? (
                       /* #2500 — a single event capacity would mislead when each
                          service has its own; the list below carries them. */
@@ -465,11 +464,7 @@ export default function MemberSchedulePage() {
                     ) : (
                       <span style={styles.pillFull}>{t('member_schedule.full')}</span>
                     )}
-                  >
-                  {foldsControls && !isExpanded && (
-                    <EventServicesList collapsed services={s.professional_services} />
-                  )}
-                  </BookingCardSummary>
+                  />
                   </div>
                   <div style={styles.cardOptions}>
                   {!(foldsControls && !isExpanded) && (
@@ -592,25 +587,22 @@ export default function MemberSchedulePage() {
                 role="button"
                 tabIndex={0}
               >
-                {item.class_type_image_url?.trim() && (
-                  <div style={styles.imageCol}>
-                    <ImagePreviewButton
-                      src={item.class_type_image_url}
-                      alt={t('member_schedule.image_alt', { name: item.title })}
-                      title={item.title}
-                      description={item.class_type_description?.trim() || null}
-                    >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={item.class_type_image_url} alt="" style={styles.cardImage} />
-                    </ImagePreviewButton>
-                  </div>
-                )}
+                {/* #4619 — the same image column as an upcoming card: the picture or
+                    the title's initials, with the booking's status over its corner. */}
+                <BookingCardImage
+                  src={item.class_type_image_url}
+                  alt={t('member_schedule.image_alt', { name: item.title })}
+                  title={item.title}
+                  description={item.class_type_description?.trim() || null}
+                  fallbackName={item.title}
+                  statusChip={(() => {
+                    const chip = pastBookingChip(item);
+                    return { label: t(`member_schedule.${chip.labelKey}`), tone: chip.tone };
+                  })()}
+                />
                 <div style={{ ...styles.cardBody, padding: 14 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
                   <span style={styles.time}>{dayLabel(item.starts_at)} · {timeOnly(item.starts_at)} – {timeOnly(item.ends_at)}</span>
-                  <span style={item.booking_status === 'cancelled' ? styles.pillFull : styles.pillBooked}>
-                    {pastStatusLabel(item)}
-                  </span>
                 </div>
                 <div style={styles.name}>{item.title}</div>
                 {isExpanded && (
@@ -667,8 +659,6 @@ const styles: Record<string, React.CSSProperties> = {
   sessionCard: bookingCardStyles.card,
   cardTop: bookingCardStyles.cardTop,
   cardOptions: bookingCardStyles.cardOptions,
-  imageCol: bookingCardStyles.imageCol,
-  cardImage: bookingCardStyles.cardImage,
   cardBody: { flex: 1, minWidth: 0, padding: 14 },
   details: bookingCardStyles.details,
   chevron: bookingCardStyles.chevron,
@@ -676,8 +666,6 @@ const styles: Record<string, React.CSSProperties> = {
   name: { fontSize: 16, fontWeight: 600, color: memberTheme.text },
   sub: bookingCardStyles.sub,
   spots: bookingCardStyles.spots,
-  pillBooked: bookingCardStyles.pillBooked,
-  pillWait: bookingCardStyles.pillWait,
   pillFull: bookingCardStyles.pillFull,
   pillLocked: bookingCardStyles.pillLocked,
   btnBook: bookingCardStyles.btnBook,
