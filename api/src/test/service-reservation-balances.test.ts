@@ -56,6 +56,23 @@ async function event(hours = 48): Promise<number> {
     [gymId, centerId, activityTypeId, hours, hours + 1]);
   return insertId;
 }
+// #1986: a session spent with no balance (a staff booking that accepted a
+// negative balance) is a consumption of the manual-adjustment grant at
+// reference 0 — the one way a wallet goes below zero.
+async function spendWithoutBalance(memberId: number, count: number) {
+  for (let i = 0; i < count; i += 1) {
+    const eventId = await event(-48);
+    const { insertId: bookingId } = await db.query(
+      "INSERT INTO calendar_event_bookings (gym_id, calendar_event_id, member_id, status) VALUES (?, ?, ?, 'booked')",
+      [gymId, eventId, memberId]);
+    await db.query(
+      `INSERT INTO professional_service_consumptions
+         (gym_id, member_id, calendar_event_booking_id, calendar_event_id, professional_service_id,
+          source_kind, source_reference_id, product_id, reason)
+       VALUES (?, ?, ?, ?, ?, 'manual_adjustment', 0, 0, 'attendance')`,
+      [gymId, memberId, bookingId, eventId, serviceId]);
+  }
+}
 const book = (memberId: number, eventId: number) =>
   request.post('/bookings').set(headers()).send({ member_id: memberId, class_session_id: eventId, professional_service_id: serviceId });
 const wallet = async (memberId: number) =>
@@ -101,15 +118,14 @@ describe('Professional Service balances with reservations (#2605 stage 3)', () =
   it('reports the units owed by a negative balance on the wallet and the member list, and none otherwise', async () => {
     const clerkId = `rb-${uniq()}`;
     const m = await member(clerkId);
-    await grant(m, -2);
+    await spendWithoutBalance(m, 2);
     expect(await wallet(m)).toMatchObject({ total_items: 0, booked_items: 0, available_items: 0, owed_items: 2 });
     expect(await mine(clerkId)).toMatchObject({ remaining: 0, booked: 0, available: 0, owed: 2 });
 
-    const res = await request.post(`/members/${m}/professional-services/${serviceId}/adjust`).set(headers()).send({ new_balance: 0 });
-    expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ total_items: 0, owed_items: 0, changed: true });
-    expect(await wallet(m)).toMatchObject({ total_items: 0, owed_items: 0 });
-    expect(await mine(clerkId)).toMatchObject({ remaining: 0, owed: 0 });
+    // A later grant pays the debt off: the balance is back at zero or more and nothing is owed.
+    await grant(m, 3);
+    expect(await wallet(m)).toMatchObject({ total_items: 1, available_items: 1, owed_items: 0 });
+    expect(await mine(clerkId)).toMatchObject({ remaining: 1, owed: 0 });
 
     const positive = await member();
     await grant(positive, 3);
