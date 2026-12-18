@@ -22,6 +22,7 @@ import { allDayDate, gymInputValue, gymWallIso, toWallDate, wallInputValue, wall
 import { toEventLocationType } from '../../../lib/eventLocation';
 import { EventDetailsPanel, type EventImageInfo, type EventMeta, type EventParticipation } from './EventDetailsPanel';
 import { ClassSessionDetailPanel } from './ClassSessionDetailPanel';
+import { durationOf, fitSlotHeight, timeGridViewport, type GridDay } from '@/lib/calendarViewport';
 import { weeklyToBusinessHours, closedWeekdays, closedDayClassNames, holidayBackgroundEvents, type WeeklyShiftDTO, type HolidayDTO } from '@/lib/operatingHoursDisplay';
 import { CalendarThemeStyles } from '@/components/CalendarThemeStyles';
 import { CalendarStatusBadge } from '@/components/CalendarStatusBadge';
@@ -198,6 +199,45 @@ function CalendarPageContent() {
 
   const businessHours = weeklyToBusinessHours(weeklyHours);
   const closedDays = closedWeekdays(weeklyHours);
+
+  // #4608 stage 2: Day and Week open on the business hours of the displayed
+  // day(s) ± 1 h, widened for any event outside them (`lib/calendarViewport.ts`).
+  // The grid still runs 00:00–24:00, so staff scroll past the window freely;
+  // a refetch that leaves the window unchanged does not scroll them back.
+  const viewportKeyRef = useRef<string | null>(null);
+  const applyViewport = useCallback(() => {
+    const api = calendarRef.current?.getApi();
+    const host = calendarHostRef.current;
+    if (!api || !host) return;
+    const view = api.view;
+    if (view.type !== 'timeGridDay' && view.type !== 'timeGridWeek') {
+      viewportKeyRef.current = null;
+      host.style.removeProperty('--gd-calendar-slot-fit');
+      return;
+    }
+    // The grid's wall time is UTC-encoded (#3951 stage 2), so days are UTC days.
+    const days: GridDay[] = [];
+    for (let t = view.activeStart.getTime(); t < view.activeEnd.getTime(); t += 86_400_000) {
+      days.push({ weekday: new Date(t).getUTCDay(), start: t, end: t + 86_400_000 });
+    }
+    const spans = api.getEvents()
+      .filter((ev) => !ev.allDay && ev.display !== 'background' && ev.start)
+      .map((ev) => ({ start: ev.start!.getTime(), end: (ev.end ?? ev.start!).getTime() }));
+    const win = timeGridViewport(weeklyHours, days, spans);
+    const key = `${view.type}|${view.activeStart.getTime()}|${win ? `${win.startMinutes}-${win.endMinutes}` : 'none'}`;
+    if (key === viewportKeyRef.current) return;
+    viewportKeyRef.current = key;
+    const scroller = host.querySelector('.fc-timegrid-slots')?.closest('.fc-scroller') as HTMLElement | null;
+    if (win && scroller) host.style.setProperty('--gd-calendar-slot-fit', `${fitSlotHeight(scroller.clientHeight, win)}px`);
+    else host.style.removeProperty('--gd-calendar-slot-fit');
+    // After FullCalendar's own render pass, which resets the scroll on navigation.
+    setTimeout(() => {
+      api.updateSize();
+      // No window: FullCalendar's own default scroll time.
+      api.scrollToTime(win ? durationOf(win.startMinutes) : '06:00:00');
+    }, 0);
+  }, [weeklyHours]);
+  useEffect(() => { applyViewport(); }, [applyViewport]);
 
   const fetchEvents = useCallback(
     (info: any, successCb: (events: any[]) => void, failureCb: (err: Error) => void) => {
@@ -676,6 +716,8 @@ function CalendarPageContent() {
             }}
             events={fetchEvents}
             businessHours={businessHours}
+            datesSet={applyViewport}
+            eventsSet={applyViewport}
             dayHeaderClassNames={(arg: any) => closedDayClassNames(closedDays, wallToLocalDate(arg.date))}
             dayCellClassNames={(arg: any) => closedDayClassNames(closedDays, wallToLocalDate(arg.date))}
             selectable={canWrite}

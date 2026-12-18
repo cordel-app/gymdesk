@@ -201,8 +201,10 @@ export const CALENDAR_THEME_CSS = `
 .gd-calendar .fc .fc-timegrid-slot-label-cushion {
   color: var(--gd-calendar-time-axis-text, #6b7280);
 }
+/* #4608 stage 2: the page sets --gd-calendar-slot-fit so the business-hours
+   window fits the Day/Week viewport; it only ever shrinks the theme's height. */
 .gd-calendar .fc .fc-timegrid-slot {
-  height: var(--gd-calendar-slot-height, 1.5em);
+  height: min(var(--gd-calendar-slot-height, 1.5em), var(--gd-calendar-slot-fit, 9999px));
 }
 
 /* Active area (#1214): the business-hours lanes of the time grid. The
