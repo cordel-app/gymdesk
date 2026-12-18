@@ -1664,7 +1664,17 @@
     "title": "Compres",
     "filter_id": "ID de compra",
     "filter_id_placeholder": "p. ex. 123",
-    "empty": "Cap compra coincideix amb aquests filtres."
+    "empty": "Cap compra coincideix amb aquests filtres.",
+    "filter_from": "Data de compra des de",
+    "filter_to": "Data de compra fins a",
+    "filter_date_summary": "Data de compra (Creat el): {range}",
+    "filter_date_range": "{from} – {to}",
+    "filter_date_since": "des del {from}",
+    "filter_date_until": "fins al {to}",
+    "filter_date_show_all": "Mostra les compres de totes les dates",
+    "filter_date_default_note": "Filtre per defecte: només es mostren les compres creades l'últim mes.",
+    "filter_date_all": "Es mostren les compres de totes les dates.",
+    "filter_date_restore_default": "Restaura el filtre de data per defecte (últim mes)"
   },
   "payment_providers": {
     "title": "Proveïdors de pagament",

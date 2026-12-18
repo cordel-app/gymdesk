@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
@@ -8,14 +8,19 @@ import { useGym } from '@/context/GymContext';
 import { MultiSelectFilter } from '@/components/MultiSelectFilter';
 import { FilterBar, FilterField, filterButtonStyle, filterControlStyle } from '@/components/FilterBar';
 import {
-  EMPTY_BILLING_EVENT_FILTERS, billingEventIdFilter, filtersFromUrl, filtersToUrl, hasActiveFilter,
-  type BillingEventFilters,
+  EMPTY_BILLING_EVENT_FILTERS, billingEventIdFilter, hasActiveFilter, type BillingEventFilters,
 } from '../billing-events/billingEventFilters';
 import { MemberFilter } from '../billing-events/MemberFilter';
 import { PurchasesTable } from '../../members/MemberPurchases';
 import type { MemberPurchase } from '../../members/purchasesTabView';
 import { purchaseStatusKey } from '@/lib/purchaseName';
-import { PURCHASE_STATUS_VALUES, appendPurchaseApiFilters, purchaseStatuses } from './purchaseFilters';
+import {
+  PURCHASE_STATUS_VALUES, appendPurchaseApiFilters, isDefaultPurchaseDateRange, lastMonthRange,
+  purchaseFiltersFromUrl, purchaseFiltersToUrl, todayIsoDay,
+} from './purchaseFilters';
+import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
+import { formatGymDateOnly } from '@/lib/gymFormat';
+import { listNameBadgeStyle } from '@/components/listChrome';
 import { nextSort } from '@/lib/listSort';
 import {
   appendPurchaseApiSort, appendPurchaseSortToUrl, purchaseSortFromUrl, type PurchaseSort, type PurchaseSortKey,
@@ -45,10 +50,11 @@ export default function PurchasesPage() {
   const { apiFetch } = useApiClient();
   const { activeGymId, loading: gymLoading } = useGym();
 
-  const [filters, setFilters] = useState<BillingEventFilters>(() => {
-    const f = filtersFromUrl(searchParams);
-    return { ...f, userMembershipId: null, planName: '', status: purchaseStatuses(f.status) };
-  });
+  const fmt = useGymFormatSettings();
+  // #4648: the day the default range ends on, fixed for the life of the page.
+  const [today] = useState(() => todayIsoDay());
+  // #4648: a plain open (no filter in the URL) starts on the purchases created in the last month.
+  const [filters, setFilters] = useState<BillingEventFilters>(() => purchaseFiltersFromUrl(searchParams, today));
   // #4260: the clicked header's sort, kept in the URL beside the filters; the API orders every page.
   const [sort, setSort] = useState<PurchaseSort>(() => purchaseSortFromUrl(searchParams));
   const [draft, setDraft] = useState({ id: filters.id, product: filters.product, amountMin: filters.amountMin, amountMax: filters.amountMax });
@@ -60,7 +66,7 @@ export default function PurchasesPage() {
   const [error, setError] = useState(false);
 
   function replaceUrl(nextFilters: BillingEventFilters, nextSortState: PurchaseSort) {
-    const p = filtersToUrl(nextFilters);
+    const p = purchaseFiltersToUrl(nextFilters, today);
     appendPurchaseSortToUrl(p, nextSortState);
     router.replace(`/${locale}/payments/purchases${p.toString() ? '?' + p.toString() : ''}`, { scroll: false });
   }
@@ -120,6 +126,13 @@ export default function PurchasesPage() {
     return { value: v, label: key ? t(`members.${key}` as any) : v };
   });
   const pageEnd = Math.min(offset + DEFAULT_LIMIT, total);
+  const hasDateFilter = Boolean(filters.from || filters.to);
+  const isDefaultRange = isDefaultPurchaseDateRange(filters, today);
+  const dateRangeText = filters.from && filters.to
+    ? t('purchases_page.filter_date_range', { from: formatGymDateOnly(filters.from, fmt), to: formatGymDateOnly(filters.to, fmt) })
+    : filters.from
+      ? t('purchases_page.filter_date_since', { from: formatGymDateOnly(filters.from, fmt) })
+      : t('purchases_page.filter_date_until', { to: formatGymDateOnly(filters.to, fmt) });
 
   return (
     <div>
@@ -175,13 +188,13 @@ export default function PurchasesPage() {
             )}
           </select>
         </FilterField>
-        <FilterField label={t('billing_events_page.filter_from')} htmlFor="pu-filter-from">
+        <FilterField label={t('purchases_page.filter_from')} htmlFor="pu-filter-from">
           <input
             id="pu-filter-from" type="date" value={filters.from} max={filters.to || undefined}
             onChange={(e) => patchFilters({ from: e.target.value })} style={filterControlStyle}
           />
         </FilterField>
-        <FilterField label={t('billing_events_page.filter_to')} htmlFor="pu-filter-to">
+        <FilterField label={t('purchases_page.filter_to')} htmlFor="pu-filter-to">
           <input
             id="pu-filter-to" type="date" value={filters.to} min={filters.from || undefined}
             onChange={(e) => patchFilters({ to: e.target.value })} style={filterControlStyle}
@@ -223,6 +236,34 @@ export default function PurchasesPage() {
         )}
       </FilterBar>
 
+      {/* #4648: the date filter, always spelled out with the field it reads
+          (the purchase's creation day), so a narrowed list never reads as
+          missing purchases — and one click away from every date. */}
+      <div data-testid="pu-date-summary" style={dateSummaryRowStyle}>
+        {hasDateFilter ? (
+          <>
+            <button
+              type="button"
+              onClick={() => patchFilters({ from: '', to: '' })}
+              style={dateChipStyle}
+              aria-label={t('purchases_page.filter_date_show_all')}
+              title={t('purchases_page.filter_date_show_all')}
+            >
+              {t('purchases_page.filter_date_summary', { range: dateRangeText })}
+              <span aria-hidden="true" style={{ marginLeft: 5, opacity: 0.7 }}>×</span>
+            </button>
+            {isDefaultRange && <span>{t('purchases_page.filter_date_default_note')}</span>}
+          </>
+        ) : (
+          <span>{t('purchases_page.filter_date_all')}</span>
+        )}
+        {!isDefaultRange && (
+          <button type="button" onClick={() => patchFilters(lastMonthRange(today))} style={dateLinkStyle}>
+            {t('purchases_page.filter_date_restore_default')}
+          </button>
+        )}
+      </div>
+
       {error && <p role="alert" style={{ color: 'red', fontSize: 14 }}>{t('members.purchases_error')}</p>}
 
       <PurchasesTable
@@ -256,3 +297,25 @@ export default function PurchasesPage() {
     </div>
   );
 }
+
+// #4648: the date summary row wears the Billing Events Status row's chip
+// (#4646, itself the list's own `listNameBadgeStyle` pill) — no new badge style.
+const dateSummaryRowStyle: React.CSSProperties = {
+  display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, margin: '-6px 0 14px',
+  fontSize: 13, color: 'var(--gd-text-muted, #6b7280)',
+};
+
+const dateChipStyle: React.CSSProperties = {
+  ...listNameBadgeStyle,
+  marginLeft: 0,
+  border: 'none',
+  cursor: 'pointer',
+  display: 'inline-flex',
+  alignItems: 'center',
+  padding: '3px 8px',
+};
+
+const dateLinkStyle: React.CSSProperties = {
+  border: 'none', background: 'none', padding: 0, cursor: 'pointer', fontSize: 13,
+  color: 'var(--gd-link, #6c63ff)',
+};
