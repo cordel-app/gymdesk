@@ -72,14 +72,16 @@ describe('the expanded card is strictly read-only (§3, §13)', () => {
   });
 
   it('shows the media and nothing that changes it (§8)', () => {
-    // The preview is allowed exactly one control, and it is a *read*: the poster
-    // doubles as the play button (#717 §8/§9).
+    // The preview's controls are all *reads*: the poster doubles as the play
+    // button (#717 §8/§9), and the image opens the shared Exercise Detail Viewer
+    // on its full-size original (#4620).
     expect(mediaPreview).not.toContain("t('image_upload')");
     expect(mediaPreview).not.toContain("t('image_remove')");
     expect(mediaPreview).not.toContain("t('video_upload')");
     expect(mediaPreview).not.toContain("t('video_remove')");
     expect(mediaPreview).not.toContain('<input');
-    expect((mediaPreview.match(/<button/g) ?? []).length).toBe(2);
+    expect((mediaPreview.match(/<button/g) ?? []).length).toBe(3);
+    expect(mediaPreview).toContain('<ExerciseInfoModal');
   });
 });
 
