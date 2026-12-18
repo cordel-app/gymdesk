@@ -19,7 +19,7 @@ const ids: Record<string, number> = {};
 const asAdmin = (req: any, gym = gymId) => req.set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gym);
 const putOrder = (order: unknown, gym = gymId) =>
   asAdmin(request.put('/professional-services/order'), gym).send({ order });
-const ours = (names: string[]) => names.filter((n) => n in ids || n === 'Yoga - Copy');
+const ours = (names: string[]) => names.filter((n) => n in ids || n === 'Copy of Massage');
 const listNames = async (query = '') =>
   ours((await asAdmin(request.get(`/professional-services${query}`))).body.map((s: { name: string }) => s.name));
 
@@ -83,11 +83,16 @@ describe('Professional Service display order', () => {
     expect(ours(res.body.map((s: { name: string }) => s.name))).toEqual(['Pilates', 'Boxing', 'Yoga']);
   });
 
-  it('places a duplicate at the end', async () => {
-    const res = await asAdmin(request.post(`/professional-services/${ids.Yoga}/duplicate`));
+  // #4607: a duplicate sits immediately below its source, and every service
+  // after the source keeps its relative place.
+  it('places a duplicate immediately below its source', async () => {
+    expect(await listNames()).toEqual(['Pilates', 'Massage', 'Boxing', 'Yoga']);
+    const res = await asAdmin(request.post(`/professional-services/${ids.Massage}/duplicate`));
     expect(res.status).toBe(201);
-    expect((await listNames()).at(-1)).toBe('Yoga - Copy');
+    expect(res.body.name).toBe('Copy of Massage');
+    expect(await listNames()).toEqual(['Pilates', 'Massage', 'Copy of Massage', 'Boxing', 'Yoga']);
     await db.query('UPDATE professional_services SET deleted_at = UTC_TIMESTAMP() WHERE id = ?', [res.body.id]);
+    expect(await listNames()).toEqual(['Pilates', 'Massage', 'Boxing', 'Yoga']);
   });
 
   it('refuses an unknown, repeated or another gym\'s id and moves nothing', async () => {

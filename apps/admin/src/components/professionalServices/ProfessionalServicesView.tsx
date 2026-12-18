@@ -48,7 +48,7 @@ export interface ProfessionalServicesConfig {
   apiRoot: string;
   /** Base objects live under the platform root, so no gym bucket is needed. */
   requiresGymStorage: boolean;
-  /** A gym's service has a per-gym Active/Inactive status and Duplicate; a Base one has neither. */
+  /** A gym's service has a per-gym Active/Inactive status; a Base one has none. Both have Duplicate (#4607). */
   hasStatus: boolean;
   /** A Base service needs a name in every language; a gym's own falls back to English. */
   requireAllTranslations: boolean;
@@ -490,10 +490,11 @@ export function ProfessionalServicesView(cfg: ProfessionalServicesConfig) {
     // orders by `kind`); between them #802's Duplicate. Status is the expanded
     // card's top-right toggle since #4257, never a menu item. A read-only
     // definition hides Edit and Delete; a Base service has no status, so it
-    // keeps just Edit / Delete / Details.
+    // keeps Edit / Duplicate / Delete / Details. Duplicate is every row's,
+    // Base and gym alike (#4607): the API names the copy and places it below.
     const menuItems: ContextMenuItem[] = [
       ...(!isSystem ? [{ kind: 'edit' as const, label: t('edit'), onClick: () => openEdit(item), disabled: !canWrite, title: readOnlyTitle }] : []),
-      ...(cfg.hasStatus ? [{ label: t('duplicate'), onClick: () => handleDuplicate(item), disabled: !canWrite, title: readOnlyTitle }] : []),
+      { label: t('duplicate'), onClick: () => handleDuplicate(item), disabled: !canWrite, title: readOnlyTitle },
       ...(cfg.hasStatus && item.base_professional_service_id
         ? [{ label: t('update_system_data'), onClick: () => handleUpdateSystemData(item), disabled: !canWrite, title: readOnlyTitle }] : []),
       ...(!isSystem ? [{ kind: 'delete' as const, label: t('delete'), onClick: () => setDeleting(item), danger: true, disabled: !canWrite, title: readOnlyTitle }] : []),
