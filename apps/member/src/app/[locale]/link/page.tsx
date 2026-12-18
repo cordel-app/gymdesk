@@ -9,6 +9,7 @@ import { unregisterPushToken } from '@/lib/nativePush';
 import { memberTheme, primaryButtonStyle, secondaryButtonStyle } from '@/lib/memberChrome';
 import { isNative } from '@/lib/native';
 import { openInAppScheme, openInAppUrl } from '@/lib/openInApp';
+import { gymAppPath } from '@/lib/mobileApp';
 import { invitationRedirectUrl } from '@/lib/invitationRedirect';
 import { accountLinkFailure, accountLinkSignInPath, accountLinkToken, type AccountLinkFailure } from '@/lib/accountLink';
 
@@ -35,6 +36,20 @@ export default function LinkPage() {
   const [submitting, setSubmitting] = useState(false);
   const ranRef = useRef(false);
   const gymId = searchParams.get('gym_id');
+  // #4636: a gym with its own app is opened in that app, not the generic one.
+  // `undefined` while the gym's scheme is being read; null when it has none.
+  const [gymScheme, setGymScheme] = useState<string | null | undefined>(gymId ? undefined : null);
+  const appScheme = gymScheme ?? process.env.NEXT_PUBLIC_MOBILE_APP_SCHEME;
+
+  useEffect(() => {
+    if (!gymId) return;
+    let cancelled = false;
+    fetch(`/api/proxy${gymAppPath(gymId)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body) => { if (!cancelled) setGymScheme(typeof body?.mobile_app_scheme === 'string' ? body.mobile_app_scheme : null); })
+      .catch(() => { if (!cancelled) setGymScheme(null); });
+    return () => { cancelled = true; };
+  }, [gymId]);
   // #3859: a Clerk account link staff created — it names its Member, so it is redeemed
   // only by the API, after sign-in, and a refusal stays on screen (no auto-redirect).
   const accountLink = accountLinkToken(searchParams);
@@ -106,6 +121,7 @@ export default function LinkPage() {
     }
 
     if (!isLoaded) return;
+    if (gymScheme === undefined) return;
 
     // The offer comes first because a ticket is single-use: redeeming it here
     // would hand the app a spent invitation. `isNative()` is asked inside the
@@ -115,7 +131,7 @@ export default function LinkPage() {
       openInAppScheme({
         native: isNative(),
         userAgent: navigator.userAgent,
-        scheme: process.env.NEXT_PUBLIC_MOBILE_APP_SCHEME,
+        scheme: appScheme,
         hasTicket: !!ticket,
       })
     ) {
@@ -201,7 +217,7 @@ export default function LinkPage() {
 
     start();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isLoaded, isSignedIn, offerDeclined]);
+  }, [isLoaded, isSignedIn, offerDeclined, gymScheme]);
 
   async function handlePasswordSubmit(e: FormEvent) {
     e.preventDefault();
@@ -247,7 +263,7 @@ export default function LinkPage() {
     const scheme = openInAppScheme({
       native: false,
       userAgent: navigator.userAgent,
-      scheme: process.env.NEXT_PUBLIC_MOBILE_APP_SCHEME,
+      scheme: appScheme,
       hasTicket: true,
     });
     return (

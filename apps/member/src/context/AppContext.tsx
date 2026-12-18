@@ -6,6 +6,8 @@ import { useImpersonation } from '@/context/ImpersonationContext';
 import type { MembersImages } from '@/lib/membersBackground';
 import { MEMBER_ACCESS_REVOKED_EVENT, readAccessRevocation, type MemberAccessRevocation } from '@/lib/memberAccessRevoked';
 import { GYM_MAINTENANCE_EVENT, readGymMaintenance, type GymMaintenance } from '@/lib/gymMaintenance';
+import { loadMobileAppBranding, resolveMobileAppId, withMobileAppHeader } from '@/lib/mobileAppIdentity';
+import type { MobileAppBranding } from '@/lib/mobileApp';
 import { UNREAD_COUNT_POLL_MS } from '@/lib/unreadAlertBadge';
 import type { MembersAppFeatures } from '@/lib/membersAppFeatures';
 import { paymentTermsUrl } from '@/lib/paymentTerms';
@@ -127,6 +129,12 @@ interface AppContextValue {
    * return to Active restores the app. `MemberAccessGate` is the one consumer.
    */
   gymMaintenance: GymMaintenance | null;
+  /**
+   * #4636: the gym this native app belongs to and its branding, when the page
+   * runs in a gym's own app; null in a browser and in an app no gym owns.
+   * Known before anyone signs in (the sign-in screen is branded with it).
+   */
+  appBranding: MobileAppBranding | null;
   centers: MemberCenter[];
   activeCenterId: number | null;
   setActiveCenterId: (id: number) => void;
@@ -177,6 +185,7 @@ const AppContext = createContext<AppContextValue>({
   reload: () => {},
   accessRevoked: null,
   gymMaintenance: null,
+  appBranding: null,
   centers: [],
   activeCenterId: null,
   setActiveCenterId: () => {},
@@ -219,6 +228,14 @@ export function AppProvider({ children }: { children: ReactNode; gymId?: string 
   const [rateLimited, setRateLimited] = useState(false);
   const [accessRevoked, setAccessRevoked] = useState<MemberAccessRevocation | null>(null);
   const [gymMaintenance, setGymMaintenance] = useState<GymMaintenance | null>(null);
+  const [appBranding, setAppBranding] = useState<MobileAppBranding | null>(null);
+
+  // #4636: which gym's app this is, read once and before any sign-in.
+  useEffect(() => {
+    let cancelled = false;
+    loadMobileAppBranding().then((branding) => { if (!cancelled) setAppBranding(branding); });
+    return () => { cancelled = true; };
+  }, []);
   const [reloadKey, setReloadKey] = useState(0);
   const [memberModeEligible, setMemberModeEligible] = useState<boolean | null>(null);
   // #4328: the gym the app is on now, so a Member mode entry that answers after
@@ -237,6 +254,7 @@ export function AppProvider({ children }: { children: ReactNode; gymId?: string 
   const buildHeaders = useCallback((token: string, resolvedGymId: string) => {
     const headers: Record<string, string> = { Authorization: `Bearer ${token}`, 'x-gym-id': resolvedGymId };
     if (impersonateAs) headers['x-impersonate-as'] = impersonateAs;
+    withMobileAppHeader(headers);
     return withMemberModeHeader(headers, memberMode);
   }, [impersonateAs, memberMode]);
 
@@ -335,6 +353,10 @@ export function AppProvider({ children }: { children: ReactNode; gymId?: string 
 
         const authHeaders: Record<string, string> = { Authorization: `Bearer ${token}` };
         if (impersonateAs) authHeaders['x-impersonate-as'] = impersonateAs;
+        // #4636: a gym's own app lists only its gym (the API narrows /me/gyms).
+        await resolveMobileAppId();
+        if (cancelled) return;
+        withMobileAppHeader(authHeaders);
 
         // #341: load all accessible gyms, sorted alphabetically
         const gymsRes = await fetch('/api/proxy/me/gyms', { headers: authHeaders });
@@ -530,7 +552,7 @@ export function AppProvider({ children }: { children: ReactNode; gymId?: string 
   }
 
   return (
-    <AppContext.Provider value={{ gymId, gymName, gyms, switchGym, member, updateMember: setMember, isLinked, loading, loadError, rateLimited, reload, accessRevoked, gymMaintenance, centers, activeCenterId, setActiveCenterId, theme, membersAppFeatures, termsConditionsUrl, isSuperadmin, supportMode, memberMode, enterMemberMode, memberModeEligible, exitMemberMode, unreadNotifications, refreshUnreadCount: fetchUnreadCount }}>
+    <AppContext.Provider value={{ gymId, gymName, gyms, switchGym, member, updateMember: setMember, isLinked, loading, loadError, rateLimited, reload, accessRevoked, gymMaintenance, appBranding, centers, activeCenterId, setActiveCenterId, theme, membersAppFeatures, termsConditionsUrl, isSuperadmin, supportMode, memberMode, enterMemberMode, memberModeEligible, exitMemberMode, unreadNotifications, refreshUnreadCount: fetchUnreadCount }}>
       {children}
     </AppContext.Provider>
   );

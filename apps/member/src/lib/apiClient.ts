@@ -6,6 +6,7 @@ import { MEMBER_ACCESS_REVOKED_EVENT, readAccessRevocation } from '@/lib/memberA
 import { GYM_MAINTENANCE_EVENT, readGymMaintenance } from '@/lib/gymMaintenance';
 import { trackRequest } from '@/lib/requestActivity';
 import { withMemberModeHeader } from '@/lib/memberMode';
+import { withMobileAppHeader } from '@/lib/mobileAppIdentity';
 
 const IMPERSONATION_KEY = 'impersonation_session';
 
@@ -51,6 +52,8 @@ export function useApiClient() {
     } catch {}
     // #4291: a superadmin in Member mode acts as their own linked member.
     withMemberModeHeader(headers);
+    // #4636: a gym's own app names itself, so the API keeps it on its gym.
+    withMobileAppHeader(headers);
 
     // #2683: counted so pull-to-refresh knows when the page's reads settled.
     const res = await trackRequest(() => fetch(`/api/proxy${path}`, { ...options, headers }));
@@ -103,6 +106,8 @@ export function useApiClient() {
     } catch {}
     // #4291: a superadmin in Member mode acts as their own linked member.
     withMemberModeHeader(headers);
+    // #4636: a gym's own app names itself, so the API keeps it on its gym.
+    withMobileAppHeader(headers);
 
     const res = await trackRequest(() => fetch(`/api/proxy${path}`, { method: 'POST', headers, body: file }));
     if (!res.ok) {
@@ -135,6 +140,8 @@ export function useApiClient() {
     } catch {}
     // #4291: a superadmin in Member mode acts as their own linked member.
     withMemberModeHeader(headers);
+    // #4636: a gym's own app names itself, so the API keeps it on its gym.
+    withMobileAppHeader(headers);
 
     const res = await trackRequest(() => fetch(`/api/proxy${path}`, { headers }));
     if (!res.ok) {

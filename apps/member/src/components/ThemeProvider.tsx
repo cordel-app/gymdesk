@@ -17,17 +17,20 @@ import { InlineStyle } from './InlineStyle';
  * only resolves gym theme vs. defaults, unlike Admin's center-then-gym chain.
  */
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const { theme } = useApp();
+  const { theme, appBranding } = useApp();
+  // #4636: before a gym is loaded (signed out), a gym's own app already wears
+  // that gym's theme; a gym that is loaded always wins.
+  const brandingTokens = appBranding?.theme.tokens ?? null;
 
   useEffect(() => {
-    const tokens = (theme?.tokens ?? DEFAULT_TOKENS) as ThemeTokens;
+    const tokens = (theme?.tokens ?? brandingTokens ?? DEFAULT_TOKENS) as ThemeTokens;
     applyTokens(tokens);
     // #833 — then the Members App's own settings, each resolved against its
     // Admin source unless this Theme overrides it. Written after the Theme's
     // own variables so a Members App setting sharing a variable with its
     // source (the page background, the calendar surfaces, the titles) wins.
     applyMembersAppTokens(tokens);
-  }, [theme?.id, theme?.tokens]);
+  }, [theme?.id, theme?.tokens, brandingTokens]);
 
   // #2094 — the tab icon follows the gym's logo.
   const faviconSrc = faviconHref(theme);
