@@ -3,8 +3,8 @@ import { db, Tx } from '../infra/db';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
 import { resolveRequestActor } from '../domain/auditActor';
-import { PAYER_CHANGE_MESSAGES, REMOVAL_PAYER_WITHOUT_CARD_MESSAGE } from '../domain/familyPayerChange';
-import { checkFamilyPayerChange } from './family-payer-change';
+import { JOIN_PAYMENT_MESSAGES, PAYER_CHANGE_MESSAGES, REMOVAL_PAYER_WITHOUT_CARD_MESSAGE } from '../domain/familyPayerChange';
+import { checkFamilyPayerChange, checkJoiningMemberPayments } from './family-payer-change';
 import { createSoloFamily } from './family-membership';
 import { repointFamilyLedger } from './family-wallet';
 import { isFamilyViewer, parseViewerInput } from '../domain/familyViewer';
@@ -39,6 +39,11 @@ import { MoveRefusal, moveJoiningMemberItems, moveRemovedMemberItems } from './f
  * the join is refused while it would split a shared item (409 `join_blocked`) and, when anything
  * moves, until the caller confirms the transfer (`confirm_transfer: true`, else 409
  * `join_confirmation_required`). `GET /members/joining/:otherId` previews it for the Admin's modal.
+ *
+ * #4642: a join is decided by the joining member's source-family eligibility only — no shared item
+ * (`join_blocked`), not the owner of a family with others (`already_in_family`), and no payment in
+ * flight or past, unsettled charge of their own (`payment_in_flight`, `unsettled_payments`). The
+ * destination owner's stored card is never asked for, and no card moves.
  */
 export const familiesRouter = Router({ mergeParams: true });
 
@@ -197,6 +202,11 @@ familiesRouter.post('/members', requireModuleWrite('MEMBERS'), handle(async (req
       if (!join.can_remove) {
         throw new FamilyError(409, 'join_blocked', JOIN_BLOCKED_MESSAGE, undefined, { blocking: join.blocking });
       }
+      // #4642: only the joining member's own payments decide the join — a payment in flight or a past,
+      // unsettled charge refuses it; the destination owner's stored card never does.
+      const today = new Date().toISOString().slice(0, 10);
+      const paymentBlock = await checkJoiningMemberPayments(tx, gymId, added.id, today);
+      if (paymentBlock) throw new FamilyError(409, paymentBlock, JOIN_PAYMENT_MESSAGES[paymentBlock], [added.id]);
       if (join.moving.plans.length + join.moving.products.length > 0) {
         if (!confirmTransfer) {
           throw new FamilyError(409, 'join_confirmation_required', JOIN_CONFIRMATION_MESSAGE, undefined, { moving: join.moving });
@@ -204,10 +214,8 @@ familiesRouter.post('/members', requireModuleWrite('MEMBERS'), handle(async (req
         const ownerId = prev.owner_member_id;
         if (ownerId == null) throw new FamilyError(409, 'family_without_owner', 'The family has no owner to take over the costs');
         const out = await moveJoiningMemberItems(tx, {
-          gymId, destinationOwnerId: ownerId, analysis, actor, today: new Date().toISOString().slice(0, 10),
+          gymId, destinationOwnerId: ownerId, analysis, actor, today,
         });
-        // Checked after the move, so the obligations the owner now pays for count.
-        await assertPayerChangeSafe(tx, gymId, new Map([[added.id, ownerId], [ownerId, ownerId]]));
         const { rows: own } = await tx.query<{ id: number }>(
           "SELECT id FROM product_sets WHERE gym_id = ? AND owner_member_id = ? AND status = 'active'", [gymId, added.id]);
         transferred = {
