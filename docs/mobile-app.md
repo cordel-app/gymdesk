@@ -86,7 +86,10 @@ with Apple; universal links; push.
    are generated from the list of app profiles.
 5. **The web may need to know which app it runs in** (to brand the login screen before anyone has
    signed in). One way is for the shell to append an identifier to the user agent. This is a design
-   to validate, not something tried. After sign-in nothing changes: the member's gym already
+   to validate, not something tried. *Since #4629 the API half exists:* a gym records its own app in
+   `gyms.mobile_app_id` (and `mobile_app_scheme`), the shell names itself in `x-mobile-app-id`,
+   `GET /public/mobile-apps/:appId/branding` brands the signed-out screen, and the API keeps a gym's
+   app on that gym. The Members App half is #4636. After sign-in nothing changes: the member's gym already
    decides what they see (`GymSwitcher` is hidden when the actor has a single gym), so locking the
    app to one gym is a small, optional hardening, not a requirement.
 6. **Per-gym apps multiply the store plumbing, not the code:** one Bundle ID, Google iOS/Android

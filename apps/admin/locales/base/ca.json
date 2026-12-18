@@ -1863,6 +1863,8 @@
     "error_field_required": "Obligatori",
     "error_form_incomplete": "Completa els camps obligatoris marcats amb *.",
     "label_terms_conditions_url": "URL de Termes i Condicions",
+    "label_mobile_app_id": "ID de l'app pròpia",
+    "label_mobile_app_scheme": "Esquema d'URL de l'app pròpia",
     "error_terms_conditions_url_invalid": "Introdueix una adreça completa http:// o https://",
     "tab_general": "General",
     "tab_tax": "Informació fiscal",

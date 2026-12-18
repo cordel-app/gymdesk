@@ -83,6 +83,9 @@ interface Gym {
   maintenance_until: string | null;
   /** #4192: the page the Members App's payment consent links to; null before one is entered. */
   terms_conditions_url: string | null;
+  /** #4629: the gym's own native app, if it has one. */
+  mobile_app_id?: string | null;
+  mobile_app_scheme?: string | null;
   theme: GymTheme | null;
   payment_provider_id: number;
   payment_provider: GymPaymentProvider | null;
@@ -738,6 +741,8 @@ export default function SystemGymsPage() {
                 <SectionHeader title={t('section_general')} />
                 <DetailRow label={t('label_description')} value={gym.description ?? '—'} />
                 <DetailRow label={t('label_terms_conditions_url')} value={gym.terms_conditions_url ?? '—'} />
+                <DetailRow label={t('label_mobile_app_id')} value={gym.mobile_app_id ?? '—'} />
+                <DetailRow label={t('label_mobile_app_scheme')} value={gym.mobile_app_scheme ?? '—'} />
                 <DetailRow label={t('label_status')} value={tStatus(gym.status)} />
                 {gym.status === 'maintenance' && (
                   <DetailRow label={t('label_maintenance_until')} value={gym.maintenance_until ? formatGymDateTime(gym.maintenance_until, maintenanceFormatSettings(fmt, gym as any)) : '—'} />

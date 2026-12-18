@@ -1862,6 +1862,8 @@
     "error_field_required": "Required",
     "error_form_incomplete": "Complete the required fields marked with *.",
     "label_terms_conditions_url": "Terms & Conditions URL",
+    "label_mobile_app_id": "Own app ID",
+    "label_mobile_app_scheme": "Own app URL scheme",
     "error_terms_conditions_url_invalid": "Enter a full http:// or https:// address",
     "tab_general": "General",
     "tab_tax": "Tax Information",

@@ -107,6 +107,7 @@ import { localizedTranslationSql } from './product-translations';
 import { attachProductTranslations } from './product-translations';
 import { newMemberPreferredLocale, parseMemberPreferredLocaleInput, toMemberPreferredLocale } from '../domain/memberPreferredLocale';
 import { parseDeviceRegistration } from '../domain/deviceTokens';
+import { requestAppGymId } from '../infra/mobile-app-gym';
 import { themeLogoUrl } from '../domain/themeLogo';
 import { themeLogoSymbolUrl } from '../domain/themeLogoSymbol';
 import { memberImageUrls, type MemberImageRow } from '../domain/themeMemberImages';
@@ -533,6 +534,12 @@ meGymsRouter.get('/', async (req: Request, res: Response, next: NextFunction) =>
         [callerUserId],
       ));
     }
+
+    // #4629: a gym's own app lists that gym and no other (tenantContext refuses
+    // the rest); a person who is not in it gets an empty list, which the
+    // Members App reads as "not a member of this app's gym".
+    const appGymId = await requestAppGymId(req);
+    if (appGymId) rows = rows.filter((row) => row.id === appGymId);
 
     const memberImages = await memberImagesForGymRows(rows);
     res.json(rows.map((row) => mapGymRow(row, memberImages)));

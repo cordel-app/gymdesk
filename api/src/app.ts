@@ -71,6 +71,7 @@ import { familiesRouter } from './api/families';
 import { trainerAvailabilityRouter } from './api/trainer-availability';
 import { operatingHoursRouter } from './api/operating-hours';
 import { publicRouter } from './api/public';
+import { publicMobileAppsRouter } from './api/public-mobile-apps';
 import { meRouter, meLinkRouter, meGymRouter, meGymsRouter } from './api/me';
 import { themesRouter, themesPublicRouter } from './api/themes';
 import { gymThemesRouter } from './api/gym-themes';
@@ -278,6 +279,7 @@ app.get('/docs', swaggerUi.setup(swaggerSpec, { customSiteTitle: 'Gymdesk API' }
 // #599: website self-registration — per-gym API key, not a Clerk session.
 // #645: :gymRef is `{gymId}-{gym-name}` (a bare slug is still accepted).
 app.use('/public/gyms/:gymRef/registrations', publicRegistrationsRouter);
+app.use('/public/mobile-apps', publicMobileAppsRouter);
 app.use('/public', publicRouter);
 
 // Payment page — no Clerk auth; authenticated by single-use page_token

@@ -63,6 +63,9 @@ export interface GymFormValues {
   payment_provider_id: number | null;
   /** #4192: the gym's Terms & Conditions URL. */
   terms_conditions_url: string;
+  /** #4629: the gym's own native app (Bundle ID / package name) and its URL scheme. */
+  mobile_app_id: string;
+  mobile_app_scheme: string;
   contact: GymContactValues;
   fiscal: TaxProfileForm;
 }
@@ -83,6 +86,8 @@ type GymRowLike = Partial<Record<GymContactField, string | null>> & Partial<TaxP
   description?: string | null;
   payment_provider_id?: number | null;
   terms_conditions_url?: string | null;
+  mobile_app_id?: string | null;
+  mobile_app_scheme?: string | null;
 };
 
 /** A new gym's form: blank, but its fiscal profile names NIF (#3949 §4). */
@@ -102,6 +107,8 @@ export function gymToForm(gym: GymRowLike, paymentProviderId: number | null): Gy
     description: gym.description ?? '',
     payment_provider_id: paymentProviderId,
     terms_conditions_url: gym.terms_conditions_url ?? '',
+    mobile_app_id: gym.mobile_app_id ?? '',
+    mobile_app_scheme: gym.mobile_app_scheme ?? '',
     contact,
     fiscal: toTaxProfileForm(profile),
   };
@@ -169,6 +176,9 @@ export function toGymPayload(f: GymFormValues): Record<string, unknown> {
     description: f.description.trim() || null,
     payment_provider_id: f.payment_provider_id,
     ...(f.terms_conditions_url.trim() !== '' ? { terms_conditions_url: f.terms_conditions_url.trim() } : {}),
+    // #4629: blank clears (the gym has no app of its own); the API judges the format.
+    mobile_app_id: f.mobile_app_id.trim() || null,
+    mobile_app_scheme: f.mobile_app_scheme.trim() || null,
     ...contact,
     ...toTaxProfilePayload(f.fiscal),
   };

@@ -38,6 +38,7 @@ import {
   type TaxProfile,
 } from '../domain/taxProfile';
 import { recordComplianceEvent } from './compliance-audit-events';
+import { parseMobileAppIdInput, parseMobileAppSchemeInput } from '../domain/gymMobileApp';
 import { parseTermsConditionsUrlInput } from '../domain/gymTermsConditionsUrl';
 
 export const gymsRouter = Router();
@@ -281,6 +282,13 @@ type GymWriteRequest = Request & { superadminName?: string | null };
 const refuseGym = (status: number, body: Record<string, unknown>): GymWriteResult => ({ ok: false, status, body });
 
 /** Reads one gym as the superadmin routes answer it (theme and provider joined). */
+/** #4629: one app belongs to at most one gym (`gyms_mobile_app_id_unique`). */
+const MOBILE_APP_ID_TAKEN = { error: 'This app id already belongs to another gym', code: 'mobile_app_id_taken' };
+
+function isMobileAppIdConflict(err: any): boolean {
+  return err?.code === 'ER_DUP_ENTRY' && String(err?.message ?? err?.sqlMessage ?? '').includes('gyms_mobile_app_id_unique');
+}
+
 export async function loadPlatformGym(id: string): Promise<any | null> {
   const { rows } = await db.query(
     `SELECT g.* ${PLATFORM_GYM_SELECT} FROM gyms g ${PLATFORM_GYM_JOIN} WHERE g.id = ?`,
@@ -313,6 +321,11 @@ export async function createGym(
   // transfer import carries none, so for it the URL stays optional.
   const terms = parseTermsConditionsUrlInput(input?.terms_conditions_url, { required: !!opts.requireRegistration });
   if (!terms.ok) return refuseGym(400, { error: terms.error });
+  // #4629: a gym's own native app, optional on creation.
+  const appId = parseMobileAppIdInput(input?.mobile_app_id);
+  if (!appId.ok) return refuseGym(400, { error: appId.error });
+  const appScheme = parseMobileAppSchemeInput(input?.mobile_app_scheme);
+  if (!appScheme.ok) return refuseGym(400, { error: appScheme.error });
   let fiscal: Partial<TaxProfile> = {};
   if (opts.requireRegistration || mentionsTaxProfile(input ?? {})) {
     const parsed = parseTaxProfileInput(input, EMPTY_TAX_PROFILE);
@@ -323,6 +336,8 @@ export async function createGym(
     ...GYM_CONTACT_FIELDS.filter((k) => contact.changes[k] != null).map((k) => [k, contact.changes[k]] as const),
     ...TAX_PROFILE_FIELDS.filter((k) => fiscal[k] != null).map((k) => [k, fiscal[k]] as const),
     ...(terms.value !== undefined ? [['terms_conditions_url', terms.value] as const] : []),
+    ...(appId.value != null ? [['mobile_app_id', appId.value] as const] : []),
+    ...(appScheme.value != null ? [['mobile_app_scheme', appScheme.value] as const] : []),
   ];
 
   // #636: pre-populated with the default provider when the caller sends none,
@@ -362,6 +377,7 @@ export async function createGym(
       [id, name, slug, plan ?? 'free', theme_id ?? null, providerId, description?.trim() || null, 'active', actorName, ...extra.map(([, v]) => v)],
     );
   } catch (err: any) {
+    if (isMobileAppIdConflict(err)) return refuseGym(409, MOBILE_APP_ID_TAKEN);
     if (err.code === 'ER_DUP_ENTRY') return refuseGym(409, { error: 'Slug already taken' });
     throw err;
   }
@@ -422,6 +438,7 @@ export async function updateGym(
     && status === undefined && payment_provider_id === undefined && maintenance_until === undefined
     && !hasContact && !hasFiscal && body.terms_conditions_url === undefined
     && body.modules === undefined
+    && body.mobile_app_id === undefined && body.mobile_app_scheme === undefined
   ) {
     return refuseGym(400, { error: 'At least one field must be provided' });
   }
@@ -463,6 +480,13 @@ export async function updateGym(
   const terms = parseTermsConditionsUrlInput(body.terms_conditions_url, { required: false });
   if (!terms.ok) return refuseGym(400, { error: terms.error });
   const termsChanged = terms.value !== undefined && terms.value !== (existing[0].terms_conditions_url ?? null);
+  // #4629: absent keeps, null or blank clears, a malformed value is a 400.
+  const appId = parseMobileAppIdInput(body.mobile_app_id);
+  if (!appId.ok) return refuseGym(400, { error: appId.error });
+  const appScheme = parseMobileAppSchemeInput(body.mobile_app_scheme);
+  if (!appScheme.ok) return refuseGym(400, { error: appScheme.error });
+  const appIdChanged = appId.value !== undefined && appId.value !== (existing[0].mobile_app_id ?? null);
+  const appSchemeChanged = appScheme.value !== undefined && appScheme.value !== (existing[0].mobile_app_scheme ?? null);
   // #4580: `modules` names the toggles it changes; an unnamed module keeps its state.
   let modulesColumn: string | null | undefined;
   if (body.modules !== undefined) {
@@ -474,7 +498,9 @@ export async function updateGym(
   const themeIdValue = 'theme_id' in body ? (theme_id ?? null) : undefined;
   const actorName = resolvePlatformActor(req.superadminName ?? null);
 
-  const fiscalOutcome = await db.transaction(async (tx) => {
+  let fiscalOutcome: { ok: true } | { error: string };
+  try {
+  fiscalOutcome = await db.transaction(async (tx) => {
     let fiscalChanged: (keyof TaxProfile)[] = [];
     let fiscalChanges: Partial<TaxProfile> = {};
     if (hasFiscal) {
@@ -495,6 +521,8 @@ export async function updateGym(
       ...fiscalChanged.map((k) => [k, fiscalChanges[k] ?? null] as const),
       ...(termsChanged ? [['terms_conditions_url', terms.value as string] as const] : []),
       ...(modulesColumn !== undefined ? [['disabled_modules', modulesColumn] as const] : []),
+      ...(appIdChanged ? [['mobile_app_id', appId.value ?? null] as const] : []),
+      ...(appSchemeChanged ? [['mobile_app_scheme', appScheme.value ?? null] as const] : []),
     ];
     await tx.query(
     `UPDATE gyms SET
@@ -533,6 +561,10 @@ export async function updateGym(
     }
     return { ok: true } as const;
   });
+  } catch (err: any) {
+    if (isMobileAppIdConflict(err)) return refuseGym(409, MOBILE_APP_ID_TAKEN);
+    throw err;
+  }
   if ('error' in fiscalOutcome) return refuseGym(400, { error: fiscalOutcome.error as string });
 
   if (modulesColumn !== undefined) invalidateGymModulesCache(gymId);

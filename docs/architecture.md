@@ -241,6 +241,7 @@ router.delete('/:id', requireRole('admin'), handler);  // explicit last-admin gu
 
 // Public routes — no Clerk session:
 app.use('/public/gyms/:gymRef/registrations', publicRegistrationsRouter); // #599: per-gym API key + rate limits
+app.use('/public/mobile-apps', publicMobileAppsRouter); // #4629: a gym's own app's branding, no session
 app.use('/public', publicRouter);
 ```
 
