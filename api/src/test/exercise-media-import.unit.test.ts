@@ -40,7 +40,8 @@ describe('planExerciseMediaRefresh', () => {
 
   it("restores a master the gym's copy lacks or holds another of", () => {
     const plan = planExerciseMediaRefresh(refs({ image_male_url: SYS_IMAGE_M }), refs({ image_male_url: GYM_IMAGE_M }))!;
-    expect(plan.changes).toEqual({ image_male_url: SYS_IMAGE_M });
+    // #4618: the Base Exercise's stored thumbnail (none here) travels with its master.
+    expect(plan.changes).toEqual({ image_male_url: SYS_IMAGE_M, image_male_thumbnail_url: null });
     expect(plan.image).toBe(true);
     expect(plan.video).toBe(false);
     expect(plan.stale).toEqual([GYM_IMAGE_M]);
@@ -51,7 +52,7 @@ describe('planExerciseMediaRefresh', () => {
       refs({ image_male_url: SYS_IMAGE_M, image_female_url: SYS_IMAGE_F }),
       refs({ image_male_url: SYS_IMAGE_M, video_male_url: GYM_VIDEO_M }),
     )!;
-    expect(plan.changes).toEqual({ image_female_url: SYS_IMAGE_F });
+    expect(plan.changes).toEqual({ image_female_url: SYS_IMAGE_F, image_female_thumbnail_url: null });
     // The video the Base Exercise does not have is left exactly as the gym has it.
     expect(plan.changes).not.toHaveProperty('video_male_url');
     expect(plan.stale).toEqual([]);
@@ -82,6 +83,16 @@ describe('mediaRefsAfterRefresh', () => {
   it('keeps the masters the plan left alone', () => {
     const copy = refs({ image_male_url: GYM_IMAGE_M, video_male_url: GYM_VIDEO_M });
     const plan = planExerciseMediaRefresh(refs({ image_male_url: SYS_IMAGE_M }), copy)!;
-    expect(mediaRefsAfterRefresh(copy, plan)).toEqual({ ...copy, image_male_url: SYS_IMAGE_M });
+    expect(mediaRefsAfterRefresh(copy, plan)).toEqual({ ...copy, image_male_url: SYS_IMAGE_M, image_male_thumbnail_url: null });
+  });
+
+  it('#4618: restores the Base Exercise\'s stored thumbnail with its image', () => {
+    const copy = refs({ image_male_url: GYM_IMAGE_M, image_male_thumbnail_url: 'https://cdn/gym-t.webp' });
+    const plan = planExerciseMediaRefresh(
+      refs({ image_male_url: SYS_IMAGE_M, image_male_thumbnail_url: 'https://cdn/sys-t.webp' }),
+      copy,
+    )!;
+    expect(plan.changes).toEqual({ image_male_url: SYS_IMAGE_M, image_male_thumbnail_url: 'https://cdn/sys-t.webp' });
+    expect(plan.stale).toEqual([GYM_IMAGE_M]);
   });
 });

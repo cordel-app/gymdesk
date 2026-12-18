@@ -501,3 +501,50 @@ describe('GET /exercises/base — media_refreshable', () => {
     });
   });
 });
+
+// ─── #4618: an image's stored thumbnail travels with its master ───────────────
+
+describe('stored image thumbnails (#4618)', () => {
+  const SYSTEM_THUMB = url('cordel/exercises/images/901-System-Press-male-thumbnail.webp');
+
+  async function setBaseThumbnail(baseId: number, thumbnail: string | null) {
+    await db.query('UPDATE base_exercises SET image_male_thumbnail_url = ? WHERE id = ?', [thumbnail, baseId]);
+  }
+
+  async function thumbnailOf(id: number): Promise<string | null> {
+    const { rows } = await db.query<{ t: string | null }>('SELECT image_male_thumbnail_url AS t FROM exercises WHERE id = ?', [id]);
+    return rows[0].t;
+  }
+
+  it('an import copies the Base Exercise\'s stored thumbnail with its image', async () => {
+    const baseId = await createBaseExercise(`${NAME_PREFIX}Thumb Import`, { image_male_url: SYSTEM_IMAGE });
+    await setBaseThumbnail(baseId, SYSTEM_THUMB);
+    const res = await importIds([baseId]);
+    expect(res.status).toBe(201);
+    expect(res.body.imported[0]).toMatchObject({ image_male_url: SYSTEM_IMAGE, image_male_thumbnail_url: SYSTEM_THUMB });
+    expect(await thumbnailOf(res.body.imported[0].id)).toBe(SYSTEM_THUMB);
+  });
+
+  it('a re-import restores the Base Exercise\'s thumbnail together with its image', async () => {
+    const baseId = await createBaseExercise(`${NAME_PREFIX}Thumb Refresh`, { image_male_url: SYSTEM_IMAGE });
+    await setBaseThumbnail(baseId, SYSTEM_THUMB);
+    const copyId = await importOnce(baseId);
+    const gymImage = url(gymKey('images/9-Gym-Thumb-male.webp'));
+    const gymThumb = url(gymKey('images/9-Gym-Thumb-male-thumbnail.webp'));
+    await db.query('UPDATE exercises SET image_male_url = ?, image_male_thumbnail_url = ? WHERE id = ?', [gymImage, gymThumb, copyId]);
+    sendMock.mockClear();
+
+    expect((await importIds([baseId])).status).toBe(201);
+    expect(await mediaOf(copyId)).toMatchObject({ image_male_url: SYSTEM_IMAGE });
+    expect(await thumbnailOf(copyId)).toBe(SYSTEM_THUMB);
+    expect(deletedKeys().sort()).toEqual([gymKey('images/9-Gym-Thumb-male.webp'), gymKey('images/9-Gym-Thumb-male-thumbnail.webp')].sort());
+  });
+
+  it('a clone carries the stored thumbnail', async () => {
+    const baseId = await createBaseExercise(`${NAME_PREFIX}Thumb Clone`, { image_male_url: SYSTEM_IMAGE });
+    await setBaseThumbnail(baseId, SYSTEM_THUMB);
+    const res = await request.post(`/exercises/${baseId}/clone`).set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ image_male_url: SYSTEM_IMAGE, image_male_thumbnail_url: SYSTEM_THUMB });
+  });
+});

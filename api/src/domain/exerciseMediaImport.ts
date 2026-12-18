@@ -16,15 +16,24 @@
 
 /**
  * The four gender-specific media masters of an `exercises` row — a Base
- * Exercise's or a gym's copy's. A master's thumbnail or preview is derived from
- * its URL (`domain/exerciseGenderMedia.ts`), so a reference covers its companions.
+ * Exercise's or a gym's copy's — and each image's stored thumbnail (#4618), which
+ * always moves with its master. A video's preview is derived from its URL
+ * (`domain/exerciseGenderMedia.ts`), so a video reference covers its companions.
  */
 export interface ExerciseMediaRefs {
   image_male_url: string | null;
   image_female_url: string | null;
   video_male_url: string | null;
   video_female_url: string | null;
+  image_male_thumbnail_url?: string | null;
+  image_female_thumbnail_url?: string | null;
 }
+
+/** The stored thumbnail column that travels with each image master (#4618). */
+const IMAGE_THUMBNAIL_COLUMN = {
+  image_male_url: 'image_male_thumbnail_url',
+  image_female_url: 'image_female_thumbnail_url',
+} as const;
 
 /**
  * The four columns, in a fixed order. A writer builds its `SET` list from this
@@ -38,8 +47,19 @@ export const EXERCISE_MEDIA_COLUMNS = [
   'video_female_url',
 ] as const;
 
+/**
+ * Every column a refresh may write: the four masters and the two image
+ * thumbnails. The writer builds its `SET` list from this tuple, for the reason
+ * `EXERCISE_MEDIA_COLUMNS` gives.
+ */
+export const EXERCISE_MEDIA_WRITE_COLUMNS = [
+  ...EXERCISE_MEDIA_COLUMNS,
+  'image_male_thumbnail_url',
+  'image_female_thumbnail_url',
+] as const;
+
 export interface ExerciseMediaRefreshPlan {
-  /** The columns to write — only the masters the Base Exercise actually has. */
+  /** The columns to write — only the masters the Base Exercise actually has, each image with its thumbnail. */
   changes: Partial<ExerciseMediaRefs>;
   /**
    * The masters the copy stops pointing at. Candidates for deletion only: the
@@ -94,13 +114,17 @@ export function planExerciseMediaRefresh(
     if (!next || same(next, copy[column])) continue;
     changes[column] = next;
     if (copy[column]) stale.push(copy[column] as string);
-    if (column.startsWith('image_')) image = true;
-    else video = true;
+    if (column === 'image_male_url' || column === 'image_female_url') {
+      // #4618: the Base Exercise's stored thumbnail comes with its master.
+      const thumbnail = IMAGE_THUMBNAIL_COLUMN[column];
+      changes[thumbnail] = base[thumbnail] ?? null;
+      image = true;
+    } else video = true;
   }
 
   if (!image && !video) return null;
 
-  const kept = new Set(Object.values(changes).filter((v): v is string => !!v));
+  const kept = new Set(EXERCISE_MEDIA_COLUMNS.map((c) => changes[c]).filter((v): v is string => !!v));
   return { changes, stale: stale.filter((url) => !kept.has(url)), image, video };
 }
 

@@ -15,21 +15,40 @@ const m = (id: number, name: string, url: string | null, thumb: string | null = 
 const NONE = { effective_image_url: null, effective_image_thumbnail_url: null };
 
 describe('resolveEffectiveImage()', () => {
-  it("prefers the exercise's own male image, with its derived thumbnail (#1420)", () => {
+  // #4618: the thumbnail is the one stored beside the master, so the stored
+  // URLs here deliberately do not follow the master's name.
+  it("prefers the exercise's own male image, with its stored thumbnail (#1420, #4618)", () => {
     expect(resolveEffectiveImage(
-      { image_male_url: 'https://cdn/1-Press-male.webp', image_female_url: 'https://cdn/1-Press-female.webp' },
+      {
+        image_male_url: 'https://cdn/1-Press-male.webp', image_male_thumbnail_url: 'https://cdn/stored-male-t.webp',
+        image_female_url: 'https://cdn/1-Press-female.webp', image_female_thumbnail_url: 'https://cdn/stored-female-t.webp',
+      },
       [m(1, 'Chest', 'c', 'c-t')],
     )).toMatchObject({
       effective_image_url: 'https://cdn/1-Press-male.webp',
-      effective_image_thumbnail_url: 'https://cdn/1-Press-male-thumbnail.webp',
+      effective_image_thumbnail_url: 'https://cdn/stored-male-t.webp',
+      effective_image_male_thumbnail_url: 'https://cdn/stored-male-t.webp',
+      effective_image_female_thumbnail_url: 'https://cdn/stored-female-t.webp',
     });
   });
 
   it('uses the female image when there is no male one (no sex context)', () => {
-    expect(resolveEffectiveImage({ image_male_url: null, image_female_url: 'https://cdn/1-Press-female.webp' }, null))
+    expect(resolveEffectiveImage(
+      { image_male_url: null, image_female_url: 'https://cdn/1-Press-female.webp', image_female_thumbnail_url: 'https://cdn/stored-female-t.webp' },
+      null,
+    )).toMatchObject({
+      effective_image_url: 'https://cdn/1-Press-female.webp',
+      effective_image_thumbnail_url: 'https://cdn/stored-female-t.webp',
+    });
+  });
+
+  it('#4618: never derives a thumbnail from the master — a row with none stored reads null', () => {
+    expect(resolveEffectiveImage({ image_male_url: 'https://cdn/1-Press-male.webp' }, [m(1, 'Chest', 'c', 'c-t')]))
       .toMatchObject({
-        effective_image_url: 'https://cdn/1-Press-female.webp',
-        effective_image_thumbnail_url: 'https://cdn/1-Press-female-thumbnail.webp',
+        effective_image_url: 'https://cdn/1-Press-male.webp',
+        effective_image_thumbnail_url: null,
+        effective_image_male_thumbnail_url: null,
+        effective_image_male_url: 'https://cdn/1-Press-male.webp',
       });
   });
 
@@ -78,8 +97,12 @@ describe('SQL spelling', () => {
     expect(effectiveImageThumbnailUrlSql('e')).toContain('COALESCE(e.image_male_url, e.image_female_url) IS NULL');
   });
 
-  it('derives the thumbnails from the master URL instead of reading a column', () => {
-    expect(effectiveImageThumbnailUrlSql('e')).toContain("'-thumbnail.webp'");
+  it('reads the stored image thumbnails (#4618) and derives only the video poster', () => {
+    const thumbnail = effectiveImageThumbnailUrlSql('e');
+    expect(thumbnail).not.toContain("'-thumbnail.webp'");
+    expect(thumbnail).toContain('IF(e.image_male_url IS NOT NULL, e.image_male_thumbnail_url, e.image_female_thumbnail_url)');
+    expect(effectiveImageThumbnailUrlSql('e', 'female'))
+      .toContain('IF(e.image_female_url IS NOT NULL, e.image_female_thumbnail_url, e.image_male_thumbnail_url)');
     expect(effectiveVideoPosterSql('e')).toContain("'-thumbnail.webp'");
     expect(effectiveVideoPosterSql('e')).toContain("LIKE '%.mp4'");
     expect(effectiveVideoUrlSql('e')).toBe('COALESCE(e.video_male_url, e.video_female_url)');
@@ -110,9 +133,12 @@ describe('per-position gender thumbnails (#1704)', () => {
   }];
 
   it('falls back to the muscle image of the same sex, independently per position', () => {
-    expect(resolveEffectiveImage({ image_male_url: 'https://cdn/1-Press-male.webp', image_female_url: null }, muscles))
+    expect(resolveEffectiveImage(
+      { image_male_url: 'https://cdn/1-Press-male.webp', image_male_thumbnail_url: 'https://cdn/stored-male-t.webp', image_female_url: null },
+      muscles,
+    ))
       .toMatchObject({
-        effective_image_male_thumbnail_url: 'https://cdn/1-Press-male-thumbnail.webp',
+        effective_image_male_thumbnail_url: 'https://cdn/stored-male-t.webp',
         effective_image_female_thumbnail_url: 'chest-female-t',
       });
   });

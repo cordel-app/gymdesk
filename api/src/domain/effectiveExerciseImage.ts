@@ -1,4 +1,3 @@
-import { imageThumbnailUrlFor } from './exerciseGenderMedia';
 import { ExerciseTables, LEGACY_EXERCISE_TABLES } from './exerciseTables';
 
 /**
@@ -59,18 +58,28 @@ function asCandidates(value: unknown): MuscleImageCandidate[] {
   return Array.isArray(v) ? (v as MuscleImageCandidate[]).filter((m) => m && m.image_url) : [];
 }
 
-export function resolveEffectiveImage(
-  own: { image_male_url?: string | null; image_female_url?: string | null },
-  muscles: unknown,
-): EffectiveImage {
+/**
+ * An exercise's own image fields. Each thumbnail is the one stored beside its
+ * master (#4618), never derived from the master URL; a row with a master and no
+ * stored thumbnail (an external link) reads a null thumbnail, which the apps
+ * answer by showing the master.
+ */
+export interface OwnExerciseImages {
+  image_male_url?: string | null;
+  image_female_url?: string | null;
+  image_male_thumbnail_url?: string | null;
+  image_female_thumbnail_url?: string | null;
+}
+
+export function resolveEffectiveImage(own: OwnExerciseImages, muscles: unknown): EffectiveImage {
   const sorted = asCandidates(muscles).sort((a, b) => {
     const byName = String(a.name).toLowerCase().localeCompare(String(b.name).toLowerCase());
     return byName !== 0 ? byName : Number(a.id) - Number(b.id);
   });
   // #1704: each position falls back independently, to the first primary muscle carrying that sex's image.
-  const male = own.image_male_url ? imageThumbnailUrlFor(own.image_male_url)
+  const male = own.image_male_url ? own.image_male_thumbnail_url ?? null
     : sorted.find((m) => m.image_male_thumbnail_url)?.image_male_thumbnail_url ?? null;
-  const female = own.image_female_url ? imageThumbnailUrlFor(own.image_female_url)
+  const female = own.image_female_url ? own.image_female_thumbnail_url ?? null
     : sorted.find((m) => m.image_female_thumbnail_url)?.image_female_thumbnail_url ?? null;
   const maleMaster = own.image_male_url || (sorted.find((m) => m.image_male_url)?.image_male_url ?? null);
   const femaleMaster = own.image_female_url || (sorted.find((m) => m.image_female_url)?.image_female_url ?? null);
@@ -82,7 +91,8 @@ export function resolveEffectiveImage(
   };
   const ownUrl = own.image_male_url || own.image_female_url || null;
   if (ownUrl) {
-    return { effective_image_url: ownUrl, effective_image_thumbnail_url: imageThumbnailUrlFor(ownUrl), ...genders };
+    const ownThumbnail = own.image_male_url ? own.image_male_thumbnail_url : own.image_female_thumbnail_url;
+    return { effective_image_url: ownUrl, effective_image_thumbnail_url: ownThumbnail ?? null, ...genders };
   }
   const first = sorted[0];
   return {
@@ -129,18 +139,23 @@ export const effectiveImageUrlSql = (alias = 'e', sex: ImageSex = 'male') =>
   `COALESCE(${first(alias, sex).join(', ')}, ${primaryMuscleImageSql(alias, 'image_url', sex)})`;
 
 /**
- * `<name>.<ext>` → `<name>-thumbnail.webp` for the SQL expression `url`, NULL when
- * the URL does not end in `.<ext>` (an external link has no derived companion).
+ * `<name>.mp4` → `<name>-thumbnail.webp` for the SQL expression `url`, NULL when
+ * the URL does not end in `.mp4` (an external link has no derived companion). A
+ * video's preview is still derived; an image's thumbnail is stored (#4618).
  */
-const derivedCompanionSql = (url: string, ext: 'webp' | 'mp4') =>
-  `IF(${url} LIKE '%.${ext}', CONCAT(LEFT(${url}, CHAR_LENGTH(${url}) - ${ext.length + 1}), '-thumbnail.webp'), NULL)`;
+const derivedVideoPosterSql = (url: string) =>
+  `IF(${url} LIKE '%.mp4', CONCAT(LEFT(${url}, CHAR_LENGTH(${url}) - 4), '-thumbnail.webp'), NULL)`;
 
-/** An exercise's own thumbnail is derived from its master URL: `<name>.webp` → `<name>-thumbnail.webp`. */
+/**
+ * The thumbnail of the image `effectiveImageUrlSql` picks: the exercise's own
+ * stored thumbnail of the first sex that has a master (#4618 — never derived from
+ * the master URL), else the primary muscle's.
+ */
 export const effectiveImageThumbnailUrlSql = (alias = 'e', sex: ImageSex = 'male') => {
-  const own = `COALESCE(${first(alias, sex).join(', ')})`;
-  return `IF(${own} IS NULL,
+  const [m, o] = sex === 'female' ? ['female', 'male'] : ['male', 'female'];
+  return `IF(COALESCE(${first(alias, sex).join(', ')}) IS NULL,
       ${primaryMuscleImageSql(alias, 'image_thumbnail_url', sex)},
-      ${derivedCompanionSql(own, 'webp')})`;
+      IF(${alias}.image_${m}_url IS NOT NULL, ${alias}.image_${m}_thumbnail_url, ${alias}.image_${o}_thumbnail_url))`;
 };
 
 /** The video an exercise is shown with: the male one, else the female one (no sex context, #1412's convention). */
@@ -150,7 +165,7 @@ export const effectiveVideoUrlSql = (alias = 'e', sex: ImageSex = 'male') =>
 
 /** That video's 256x256 preview thumbnail, derived from its URL: `<name>.mp4` → `<name>-thumbnail.webp`. */
 export const effectiveVideoPosterSql = (alias = 'e', sex: ImageSex = 'male') =>
-  derivedCompanionSql(effectiveVideoUrlSql(alias, sex), 'mp4');
+  derivedVideoPosterSql(effectiveVideoUrlSql(alias, sex));
 
 /**
  * #3407 — the image of one sex position, as `resolveEffectiveImage()` decides it
@@ -168,9 +183,9 @@ const sexMuscleImageSql = (alias: string, sex: ImageSex, thumbnail: boolean) =>
 export const genderImageUrlSql = (alias: string, sex: ImageSex) =>
   `COALESCE(${alias}.image_${sex}_url, ${sexMuscleImageSql(alias, sex, false)})`;
 
-/** The 256x256 thumbnail shown for `sex`. */
+/** The 256x256 thumbnail shown for `sex`: the exercise's stored one (#4618), else the primary muscle's. */
 export const genderImageThumbnailUrlSql = (alias: string, sex: ImageSex) =>
-  `IF(${alias}.image_${sex}_url IS NULL, ${sexMuscleImageSql(alias, sex, true)}, ${derivedCompanionSql(`${alias}.image_${sex}_url`, 'webp')})`;
+  `IF(${alias}.image_${sex}_url IS NULL, ${sexMuscleImageSql(alias, sex, true)}, ${alias}.image_${sex}_thumbnail_url)`;
 
 const GENDER_IMAGE_FIELDS = (alias: string): [string, string][] => [
   ['exercise_image_male_url', genderImageUrlSql(alias, 'male')],
