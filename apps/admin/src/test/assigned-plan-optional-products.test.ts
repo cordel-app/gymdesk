@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import {
-  offerFromLine, offerViewRow, optionalToggleEnabled, withOptionalProduct, withoutOptionalProduct,
+  offerFromLine, offerViewRow, optionalToggleEnabled, sortPlanSectionRows, withOptionalProduct, withoutOptionalProduct,
   type OptionalPlanOffer,
 } from '../components/assignedPlan/optionalProducts';
 import type { ProductBenefitRow } from '../lib/benefitEditing';
@@ -74,5 +74,40 @@ describe('Optional Product toggles (#4158)', () => {
     expect(src).toContain('<YesNoToggleValue');
     expect(src).toContain('snapshot.optional_offers');
     expect(src).not.toContain('withoutEntry(');
+  });
+
+  // #4612: Mandatory lines first, then Optional ones, each A→Z; one order in both modes.
+  describe('section row order (#4612)', () => {
+    const r = (name: string, mandatory: boolean | undefined, member?: string) =>
+      ({ product_name: name, mandatory, member }) as unknown as ProductBenefitRow & { member?: string };
+    const names = (rows: Array<ProductBenefitRow & { member?: string }>) =>
+      rows.map((x) => `${x.product_name}${x.member ? `/${x.member}` : ''}`);
+
+    it('puts Mandatory first, then Optional, each alphabetical by Product name', () => {
+      const rows = [r('Towel', false), r('zumba pass', true), r('Locker', false), r('Access', true), r('bottle', false)];
+      expect(names(sortPlanSectionRows(rows, (x) => x))).toEqual(['Access', 'zumba pass', 'bottle', 'Locker', 'Towel']);
+    });
+
+    it('reads a line without the flag as Mandatory, as the grid tags it', () => {
+      expect(names(sortPlanSectionRows([r('B', false), r('A', undefined)], (x) => x))).toEqual(['A', 'B']);
+    });
+
+    it('keeps the per-member rows of one Product together, in their order', () => {
+      const rows = [r('Locker', false, 'Ana'), r('Bag', false), r('Locker', false, 'Ben')];
+      expect(names(sortPlanSectionRows(rows, (x) => x))).toEqual(['Bag', 'Locker/Ana', 'Locker/Ben']);
+    });
+
+    it('turning an Optional line off or on does not move it', () => {
+      // Held (included) and offered (not included) Optional lines sort together, by name only.
+      const included = [r('Access', true), r('Locker', false), r('Towel', false)];
+      const lockerOff = [r('Access', true), r('Towel', false), r('Locker', false)];
+      expect(names(sortPlanSectionRows(lockerOff, (x) => x))).toEqual(names(sortPlanSectionRows(included, (x) => x)));
+    });
+  });
+
+  it('the card sorts its rows and draws the read-only toggle disabled', () => {
+    const src = readFileSync(join(__dirname, '..', 'components', 'assignedPlan', 'AssignedPlanConfiguration.tsx'), 'utf-8');
+    expect(src).toContain('sortPlanSectionRows(');
+    expect(src).toMatch(/<YesNoToggleValue[^>]*\bdisabled\b/);
   });
 });

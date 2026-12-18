@@ -141,3 +141,22 @@ export function optionalToggleEnabled(opts: {
 }): boolean {
   return opts.cardEditing && opts.canWrite && opts.planStatus === 'in_cart' && !opts.saving;
 }
+
+/**
+ * #4612 — the order a section's rows are drawn in: Mandatory lines first, then Optional ones (held
+ * or offered alike), each group A→Z by Product name. One order for both modes, so Edit, Cancel and
+ * the Included toggle never move a row. Stable, so the per-member rows of one Product stay together
+ * in the order they arrived.
+ */
+export function sortPlanSectionRows<T>(items: readonly T[], rowOf: (item: T) => Pick<ProductBenefitRow, 'mandatory' | 'product_name'>): T[] {
+  return items
+    .map((item, i) => ({ item, i, row: rowOf(item) }))
+    .sort((a, b) => {
+      const ma = a.row.mandatory !== false ? 0 : 1;
+      const mb = b.row.mandatory !== false ? 0 : 1;
+      if (ma !== mb) return ma - mb;
+      const byName = (a.row.product_name ?? '').localeCompare(b.row.product_name ?? '', undefined, { sensitivity: 'base' });
+      return byName !== 0 ? byName : a.i - b.i;
+    })
+    .map((x) => x.item);
+}
