@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
@@ -10,15 +10,14 @@ import { MultiSelectFilter } from '@/components/MultiSelectFilter';
 import { MemberFilter } from './MemberFilter';
 import { FilterBar, FilterField, filterButtonStyle, filterControlStyle } from '@/components/FilterBar';
 import {
-  DEFAULT_BILLING_EVENT_STATUSES, EMPTY_BILLING_EVENT_FILTERS, appendApiFilters, billingEventFiltersFromUrl,
-  billingEventFiltersToUrl, billingEventIdFilter, hasActiveFilter, isDefaultStatusFilter,
+  EMPTY_BILLING_EVENT_FILTERS, appendApiFilters, billingEventFiltersFromUrl,
+  billingEventFiltersToUrl, billingEventIdFilter, hasActiveFilter,
   type BillingEventFilters,
 } from './billingEventFilters';
 import { appendSort, nextSort, sortFromUrl, type BillingEventSort, type BillingEventSortKey } from './billingEventSort';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDate, formatGymDateTime, formatGymDateOnly, type GymFormatSettings } from '@/lib/gymFormat';
 import { readOnlyStyle } from '@/components/ui';
-import { listNameBadgeStyle } from '@/components/listChrome';
 import { StatusBadge, fmtAmount, type Transaction, type BillingEventDetails } from './BillingEventExpandedRow';
 import {
   BillingEventsTable, useBillingEventActions,
@@ -199,11 +198,6 @@ export default function BillingEventsPage() {
   closePendingRef.current = closePending;
 
   const statusOptions = billingEventStatusFilterOptions().map((o) => ({ value: o.value, label: t(o.labelKey as any) }));
-  /** The selected statuses' labels, in the filter's own order (a value with no label, from a typed URL, as written). */
-  const statusLabels = [
-    ...statusOptions.filter((o) => filters.status.includes(o.value)).map((o) => o.label),
-    ...filters.status.filter((s) => !statusOptions.some((o) => o.value === s)),
-  ];
 
   return (
     <div>
@@ -347,39 +341,6 @@ export default function BillingEventsPage() {
         )}
       </FilterBar>
 
-      {/* #4646: the Status filter, always spelled out, so a narrowed list never
-          reads as missing events — and one click away from every status. */}
-      <div data-testid="be-status-summary" style={statusSummaryRowStyle}>
-        {filters.status.length > 0 ? (
-          <>
-            <button
-              type="button"
-              onClick={() => patchFilters({ status: [] })}
-              style={statusChipStyle}
-              aria-label={t('billing_events_page.filter_status_show_all')}
-              title={t('billing_events_page.filter_status_show_all')}
-            >
-              {t('billing_events_page.filter_status_summary', { statuses: statusLabels.join(', ') })}
-              <span aria-hidden="true" style={{ marginLeft: 5, opacity: 0.7 }}>×</span>
-            </button>
-            {isDefaultStatusFilter(filters.status) && (
-              <span>{t('billing_events_page.filter_status_default_note')}</span>
-            )}
-          </>
-        ) : (
-          <span>{t('billing_events_page.filter_status_all')}</span>
-        )}
-        {!isDefaultStatusFilter(filters.status) && (
-          <button
-            type="button"
-            onClick={() => patchFilters({ status: [...DEFAULT_BILLING_EVENT_STATUSES] })}
-            style={statusLinkStyle}
-          >
-            {t('billing_events_page.filter_status_restore_default')}
-          </button>
-        )}
-      </div>
-
       {/* Table */}
       {loading && <p style={{ color: 'var(--gd-text-muted, #6b7280)', fontSize: 14 }}>{t('billing_events_page.loading')}</p>}
       {error && <p style={{ color: 'red', fontSize: 14 }}>{error}</p>}
@@ -431,24 +392,3 @@ export default function BillingEventsPage() {
   );
 }
 
-// #4646: the Status summary row wears the exercise list's active-filter chip
-// (#969 §12: the list's own `listNameBadgeStyle` pill) — no new badge style.
-const statusSummaryRowStyle: React.CSSProperties = {
-  display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, margin: '-6px 0 14px',
-  fontSize: 13, color: 'var(--gd-text-muted, #6b7280)',
-};
-
-const statusChipStyle: React.CSSProperties = {
-  ...listNameBadgeStyle,
-  marginLeft: 0,
-  border: 'none',
-  cursor: 'pointer',
-  display: 'inline-flex',
-  alignItems: 'center',
-  padding: '3px 8px',
-};
-
-const statusLinkStyle: React.CSSProperties = {
-  border: 'none', background: 'none', padding: 0, cursor: 'pointer', fontSize: 13,
-  color: 'var(--gd-link, #6c63ff)',
-};
