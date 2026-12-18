@@ -206,9 +206,11 @@ export const CALENDAR_THEME_CSS = `
   color: var(--gd-calendar-time-axis-text, #6b7280);
 }
 /* #4608 stage 2: the page sets --gd-calendar-slot-fit so the business-hours
-   window fits the Day/Week viewport; it only ever shrinks the theme's height. */
+   window fits the Day/Week viewport; the min() only ever shrinks the theme's
+   height. #4608 stage 3: every hour is then drawn 30% taller (x1.3), so the
+   window overflows the viewport by that much and scrolls. */
 .gd-calendar .fc .fc-timegrid-slot {
-  height: min(var(--gd-calendar-slot-height, 1.5em), var(--gd-calendar-slot-fit, 9999px));
+  height: calc(1.3 * min(var(--gd-calendar-slot-height, 1.5em), var(--gd-calendar-slot-fit, 9999px)));
 }
 
 /* Active area (#1214): the business-hours lanes of the time grid. The
