@@ -820,9 +820,9 @@
     "required_remove_body": "Si quitas {product} también se quitará la promoción {promotions}, porque esta promoción requiere que {product} esté incluido en el plan {plan}. ¿Quieres continuar?",
     "required_remove_confirm": "Quitar",
     "required_remove_cancel": "Mantener",
-    "viewer_payments_of": "Estás viendo los pagos familiares de {name}.",
+    "viewer_payments_of": "Además de tus propios pagos, ves los pagos de {name} realizados desde que eres lector, el {date}.",
     "viewer_products_of": "También estás viendo los planes y productos familiares de {name}.",
-    "viewer_purchases_of": "Estás viendo las compras familiares de {name}."
+    "viewer_purchases_of": "Además de tus propias compras, ves las compras de {name} realizadas desde que eres lector, el {date}."
   },
   "payments": {
     "title": "Pagos",
@@ -874,7 +874,8 @@
     "prepaid_payment_year": "Prepago de {count, plural, one {# año} other {# años}}",
     "prepaid_payment_four_weeks": "Prepago de {count} × 4 semanas",
     "prepaid_payment_periods": "Prepago de {count, plural, one {# periodo} other {# periodos}}",
-    "payment_method": "Método de pago: {name}"
+    "payment_method": "Método de pago: {name}",
+    "paid_by": "Pagado por {name}"
   },
   "purchases": {
     "date": "Comprado el {date}",
@@ -888,6 +889,7 @@
     "for": "para {name}",
     "beneficiaries_heading": "Beneficiarios",
     "payment_method": "Método de pago: {method}",
+    "bought_by": "Comprado por {name}",
     "quantity": "× {quantity}",
     "view_payments": "Ver en Pagos",
     "empty": "Todavía no tienes compras.",

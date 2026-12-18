@@ -45,10 +45,10 @@ export function canAddPlansAndProducts(flag: boolean | null | undefined): boolea
 }
 
 /**
- * #2776 — whether the member sees the Payments tab: the Family Owner (or a
- * member with no family) only. The flag is `GET /me/membership`'s
- * `can_view_payments`, decided by the API; an absent flag (an older API) keeps
- * the tab, since the two reads it draws from refuse a non-owner on their own.
+ * #2776 / #4645 stage 3 — whether the member sees the Payments tab. Since #4645
+ * every Member does (they always read the payments they made); the flag is still
+ * `GET /me/membership`'s `can_view_payments`, decided by the API, and an absent
+ * flag (an older API) keeps the tab.
  */
 export function canViewPayments(flag: boolean | null | undefined): boolean {
   return flag !== false;

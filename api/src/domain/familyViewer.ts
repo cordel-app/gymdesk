@@ -58,3 +58,28 @@ export function viewerChangeRefusal(
   }
   return null;
 }
+
+/**
+ * #4645 stage 3 — what a Member may read of the money records in the Members App.
+ *
+ * `memberId` is the caller: their own records are always theirs to read (§3), whatever
+ * their family or role, and stay theirs after they leave a family or stop being owner.
+ * `viewerOf` is the extra, time-bounded access of a Viewer (§4–5): the current Family
+ * Owner's records from the start of the Viewer's open grant. Null when the caller is no
+ * Viewer, has no open grant, or is the owner. The SQL half is `api/family-add-rights.ts`.
+ */
+export interface FinancialReadScope {
+  memberId: number;
+  viewerOf: { ownerMemberId: number; since: Date } | null;
+}
+
+/** The scope of `memberId` from their family row (null = no family) and the start of their open grant. */
+export function financialReadScope(
+  memberId: number,
+  family: { owner_id: number | null; is_owner: unknown; is_viewer: unknown; viewer_since: Date | null } | null,
+): FinancialReadScope {
+  if (!family || family.owner_id == null || family.viewer_since == null) return { memberId, viewerOf: null };
+  const ownerMemberId = Number(family.owner_id);
+  if (!isFamilyViewer(family) || ownerMemberId === memberId) return { memberId, viewerOf: null };
+  return { memberId, viewerOf: { ownerMemberId, since: family.viewer_since } };
+}

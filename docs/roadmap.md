@@ -36,7 +36,7 @@ Every open issue, with what is left. An issue appears once.
 - [#4435](https://github.com/cordel-app/gymdesk/issues/4435) Live Final Price while editing a manual adjustment. PR #4457 open.
 - [#4453](https://github.com/cordel-app/gymdesk/issues/4453) Payments Dashboard money KPIs, drill-down, member debt ranking.
 - [#4454](https://github.com/cordel-app/gymdesk/issues/4454) Cordel → Payment Providers follows the theme.
-- [#4645](https://github.com/cordel-app/gymdesk/issues/4645) Payer attribution across Owner changes and Viewer financial access. Stage 1 (Member card Payments tab by payer, *Joined family*, *Payer* header) in review; left: stage 2 owner-change attribution tests, stage 3 Viewer grant periods + Members App Billing Events/Purchases access, stage 4 owner-change / leave-family modal summaries.
+- [#4645](https://github.com/cordel-app/gymdesk/issues/4645) Payer attribution across Owner changes and Viewer financial access. Stage 1 (Member card Payments tab by payer, *Joined family*, *Payer* header) and stage 2 (owner-change attribution) merged; stage 3 (Viewer grant periods + Members App Billing Events/Purchases access) in review; left: stage 4 owner-change / leave-family modal summaries.
 
 ## Decisions
 

@@ -108,6 +108,8 @@ export interface MemberBillingEvent {
   documents?: MemberPaymentDocument[];
   /** #2937 — the event's own priced lines (`billing_event_lines`), as stored. */
   lines?: MemberBillingEventLine[];
+  /** #4645 stage 3 — who paid it (its recorded payer); a Viewer reads the Family Owner's beside their own. */
+  payer?: { id: number; name: string | null };
 }
 
 /** #2937 — one priced line of a past Billing Event, exactly as the ledger stored it. */

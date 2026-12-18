@@ -1,8 +1,8 @@
-// #2776: in a Family only the Family Owner sees the Members App's Payments tab.
-// The two reads it draws from (`GET /me/billing-events`, `GET /me/billing-event-forecast`)
-// refuse another family member with 403 family_owner_only, whether or not they hold
-// payment records, `GET /me/membership` reports the flag the app hides the tab with, and a
-// member who is alone in their family (its owner) or in none keeps the tab as before.
+// #2776, rewritten by #4645 stage 3: every Member sees the Members App's Payments tab and
+// reads there the Billing Events they pay. A family member who is not the owner reads their
+// own (not the owner's); the forecast of the family's charges stays the Family Owner's
+// (`403 family_owner_only` for another member), and a member alone in their family (its
+// owner) or in none keeps the tab as before.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { verifyToken } from '@clerk/backend';
 import { db } from '../infra/db';
@@ -58,17 +58,19 @@ describe('Family Owner Payments tab (#2776)', () => {
     await db.query('INSERT INTO family_members (gym_id, family_id, member_id, is_owner) VALUES (?, ?, ?, 0)', [gymId, familyId, other]);
   });
 
-  it('reports the flag: true for the Family Owner, false for another family member', async () => {
+  it('reports the flag true for every Member (#4645 stage 3)', async () => {
     expect((await as(OWNER)('/me/membership')).body.can_view_payments).toBe(true);
-    expect((await as(OTHER)('/me/membership')).body.can_view_payments).toBe(false);
+    expect((await as(OTHER)('/me/membership')).body.can_view_payments).toBe(true);
   });
 
-  it('refuses both Payments reads to a family member who is not the owner, even with payment records', async () => {
-    for (const path of ['/me/billing-events', '/me/billing-event-forecast']) {
-      const res = await as(OTHER)(path);
-      expect(res.status).toBe(403);
-      expect(res.body.error).toBe('family_owner_only');
-    }
+  it('a family member who is not the owner reads their own payments, never the owner\'s; the forecast stays the owner\'s', async () => {
+    const events = await as(OTHER)('/me/billing-events');
+    expect(events.status).toBe(200);
+    expect(events.body.items).toHaveLength(1);
+    expect(events.body.items[0].payer.id).toBe(other);
+    const forecast = await as(OTHER)('/me/billing-event-forecast');
+    expect(forecast.status).toBe(403);
+    expect(forecast.body.error).toBe('family_owner_only');
     // Nothing was deleted or changed.
     const { rows } = await db.query<any>('SELECT COUNT(*) AS n FROM billing_events WHERE gym_id = ? AND member_id = ?', [gymId, other]);
     expect(Number(rows[0].n)).toBe(1);

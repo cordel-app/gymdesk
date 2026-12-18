@@ -17,6 +17,7 @@ import {
   appendPurchasePage,
   beneficiaryName,
   hasMorePurchases,
+  otherRecordHolderName,
   purchaseHistoryPath,
   purchaseStatusKey,
   purchaseStatusToneValue,
@@ -25,7 +26,7 @@ import {
   type PurchaseHistoryPage,
 } from '../lib/memberPurchaseHistory';
 
-export function PurchaseHistoryList({ load, text, formatDate, formatMoney, onOpenPayments, onPay, onCancel, busyId = null, reloadKey = 0 }: {
+export function PurchaseHistoryList({ load, text, formatDate, formatMoney, onOpenPayments, onPay, onCancel, busyId = null, reloadKey = 0, selfMemberId = null }: {
   /** The page's authenticated GET (`apiFetch`). */
   load: <T>(path: string) => Promise<T>;
   /** Resolves a locale key (with interpolation values) — the page's `t`. */
@@ -41,6 +42,8 @@ export function PurchaseHistoryList({ load, text, formatDate, formatMoney, onOpe
   busyId?: number | null;
   /** Changing it reads the list again from the first page (after a cancel). */
   reloadKey?: number;
+  /** #4645 stage 3 — the signed-in Member, so a Viewer's list says which purchases are the owner's. */
+  selfMemberId?: number | null;
 }) {
   const [items, setItems] = useState<PurchaseHistoryItem[]>([]);
   const [total, setTotal] = useState(0);
@@ -87,6 +90,7 @@ export function PurchaseHistoryList({ load, text, formatDate, formatMoney, onOpe
     // what was recorded (0 when nothing was) — never a sentence in its place.
     const amount = formatMoney(purchaseHeaderAmount(p)) ?? '—';
     const status = label(purchaseStatusKey(p.status), p.status);
+    const boughtBy = otherRecordHolderName(p.owner, selfMemberId);
     return (
       <MemberCollapsibleCard
         key={p.id}
@@ -100,6 +104,7 @@ export function PurchaseHistoryList({ load, text, formatDate, formatMoney, onOpe
           <span style={styles.muted}>{text('purchases.total')}</span>
           <strong>{amount}</strong>
         </div>
+        {boughtBy && <p style={styles.note} data-purchase-owner>{text('purchases.bought_by', { name: boughtBy })}</p>}
         {((p.can_pay && onPay) || (p.can_cancel && onCancel)) && (
           <div style={styles.actions} data-purchase-actions>
             {p.can_pay && onPay && (

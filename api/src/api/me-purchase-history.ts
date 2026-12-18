@@ -8,16 +8,17 @@
  * (`toMemberPurchaseView()`): the staff-only facts (who created or modified it, the channel, the
  * internal line and attempt ids) are left out.
  *
- * A purchase carries money (its total, its payments), so the tab is the Family Owner's, exactly as
- * Payments is (#2776, `paymentsSubjectOrRefuse()`).
+ * #4645 stage 3: a Member reads the purchases they own (`purchases.owner_member_id`), whatever their
+ * family or role, and a Viewer also the Family Owner's created since their open grant started
+ * (`purchaseReadSql()`), exactly as Payments reads Billing Events.
  */
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { getTenantContext, requireRole } from '../infra/tenantContext';
 import { requireFeatureEnabled } from '../infra/featureFlags';
 import { resolveMemberId } from './me';
 import { savedMethodChoiceOfCaller } from './saved-method-payment';
-import { paymentsSubjectOrRefuse } from './family-add-rights';
-import { loadMemberPurchases, type MemberPurchase } from './member-purchases';
+import { memberFinancialReadScope, purchaseReadSql } from './family-add-rights';
+import { loadMemberPurchases, loadPurchases, type MemberPurchase } from './member-purchases';
 import { db } from '../infra/db';
 import { commitCharge } from './product-set-checkout';
 import { CartCheckoutRefused, cartTotal, loadCartPurchases, payHandedOffPurchase, retryPurchaseCheckout } from './cart-checkout';
@@ -187,10 +188,9 @@ mePurchaseHistoryRouter.get('/', requireRole('member'), requireFeatureEnabled(MY
     if (!parsed.ok) return res.status(400).json({ error: parsed.error });
     try {
       const callerId = await resolveMemberId(gymId, ctx);
-      // #4309: a Viewer reads the Family Owner's.
-      const memberId = await paymentsSubjectOrRefuse(res, gymId, callerId);
-      if (memberId == null) return;
-      const { items, total } = await loadMemberPurchases(gymId, memberId, parsed.limit, parsed.offset);
+      // #4645 stage 3: their own purchases; a Viewer's also the owner's since the grant started.
+      const readScope = purchaseReadSql(await memberFinancialReadScope(db, gymId, callerId));
+      const { items, total } = await loadPurchases(gymId, { readScope, limit: parsed.limit, offset: parsed.offset });
       const withSet = await purchasesWithProductSet(gymId, items.filter((p) => p.status === 'pending_payment').map((p) => p.id));
       const views = await Promise.all(items.map(async (p) => {
         const view = toMemberPurchaseView(p);
