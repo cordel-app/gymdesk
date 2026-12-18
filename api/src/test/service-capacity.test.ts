@@ -179,13 +179,16 @@ describe('service capacity: booking', () => {
     expect(svc(body, single)).toMatchObject({ occupied: 1, status: 'full' });
   });
 
-  it('stays within the event capacity ceiling', async () => {
+  // #4622 reverses the pre-#4622 ceiling: an occurrence that offers Professional
+  // Services is not capped by its Activity's (or its own override's) capacity.
+  it("is not capped by the occurrence's Activity capacity (#4622)", async () => {
     const sessionId = await createSession(1);
-    const [a, b] = [await createMember(), await createMember()];
+    const [a, b, c] = [await createMember(), await createMember(), await createMember()];
+    expect(svc(await detail(sessionId), duo)).toMatchObject({ occupied: 0, capacity: 2 });
     expect((await book(a, sessionId, duo)).status).toBe(201);
-    const res = await book(b, sessionId, duo);
+    expect((await book(b, sessionId, duo)).status).toBe(201);
+    const res = await book(c, sessionId, duo);
     expect(res.status).toBe(409);
-    // The event capacity (1) caps the service's maximum (2), so the service is full.
     expect(res.body.code).toBe('service_full');
   });
 
@@ -205,6 +208,126 @@ describe('service capacity: booking', () => {
     expect(svc(await detail(sessionId), single).status).toBe('full');
     await request.delete(`/bookings/${booked.body.id}`).set(headers());
     expect(svc(await detail(sessionId), single)).toMatchObject({ occupied: 0, status: 'available' });
+  });
+});
+
+// #4622 — the capacity of a Professional Service offered on an Activity occurrence
+// is min(service max_capacity, Space capacity); the Activity's capacity is no
+// limit, whether the Activity requires Professional Services or is Private with
+// services on the occurrence. A Public Event Activity books without a service and
+// keeps its capacity.
+describe('service capacity: independent of the Activity capacity (#4622)', () => {
+  async function activity(maxCapacity: number, publicEvent: 0 | 1): Promise<number> {
+    const { insertId } = await db.query(
+      `INSERT INTO activity_types (gym_id, name, max_capacity, status, waitlist_mode, public_event) VALUES (?, ?, ?, 'active', 'disabled', ?)`,
+      [gymId, `Indep ${uniq()}`, maxCapacity, publicEvent],
+    );
+    return insertId;
+  }
+  async function space(capacity: number | null): Promise<number> {
+    const { insertId } = await db.query(
+      `INSERT INTO spaces (gym_id, name, capacity, status, center_id) VALUES (?, ?, ?, 'active', ?)`,
+      [gymId, `Space ${uniq()}`, capacity, centerId],
+    );
+    return insertId;
+  }
+  async function occurrence(o: { activityId: number; spaceId?: number | null; ownServices?: number[] }): Promise<number> {
+    const { insertId } = await db.query(
+      `INSERT INTO calendar_events
+         (gym_id, center_id, title, activity_type_id, space_id, starts_at, ends_at, capacity, status, eligible_services_override)
+       VALUES (?, ?, 'Indep', ?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 48 HOUR), DATE_ADD(UTC_TIMESTAMP(), INTERVAL 49 HOUR), NULL, 'scheduled', ?)`,
+      [gymId, centerId, o.activityId, o.spaceId ?? null, o.ownServices ? 1 : 0],
+    );
+    for (const s of o.ownServices ?? []) {
+      await db.query(
+        `INSERT INTO calendar_event_eligible_professional_services (gym_id, calendar_event_id, professional_service_id) VALUES (?, ?, ?)`,
+        [gymId, insertId, s],
+      );
+    }
+    return insertId;
+  }
+  async function offerOnActivity(activityTypeId: number, services: number[]) {
+    for (const s of services) {
+      await db.query(
+        `INSERT INTO activity_type_eligible_professional_services (gym_id, activity_type_id, professional_service_id) VALUES (?, ?, ?)`,
+        [gymId, activityTypeId, s],
+      );
+    }
+  }
+  const bookAll = async (sessionId: number, serviceId: number, n: number) => {
+    const out = [];
+    for (let i = 0; i < n; i++) out.push(await book(await createMember(), sessionId, serviceId));
+    return out;
+  };
+
+  it('an Activity of capacity 1 shows and books its 2-place service as 0/2 (the issue example)', async () => {
+    const at = await activity(1, 0);
+    await offerOnActivity(at, [duo]);
+    const ev = await occurrence({ activityId: at, spaceId: await space(5) });
+    const body = await detail(ev);
+    expect(svc(body, duo)).toMatchObject({ occupied: 0, capacity: 2, remaining: 2 });
+    expect(Number(body.effective_capacity)).toBe(2);
+    const [a, b, c] = await bookAll(ev, duo, 3);
+    expect([a.status, b.status]).toEqual([201, 201]);
+    expect(c.status).toBe(409);
+    expect(c.body.code).toBe('service_full');
+    expect(svc(await detail(ev), duo)).toMatchObject({ occupied: 2, capacity: 2, status: 'full' });
+  });
+
+  it('a Private Activity offering services on the occurrence ignores its capacity too', async () => {
+    const at = await activity(1, 0);
+    const ev = await occurrence({ activityId: at, spaceId: await space(10), ownServices: [duo] });
+    expect(svc(await detail(ev), duo)).toMatchObject({ occupied: 0, capacity: 2 });
+    const [a, b, c] = await bookAll(ev, duo, 3);
+    expect([a.status, b.status, c.status]).toEqual([201, 201, 409]);
+  });
+
+  it('the Space caps the service when it is lower than the service maximum', async () => {
+    const at = await activity(10, 0);
+    await offerOnActivity(at, [duo]);
+    const ev = await occurrence({ activityId: at, spaceId: await space(1) });
+    expect(svc(await detail(ev), duo)).toMatchObject({ capacity: 1 });
+    const [a, b] = await bookAll(ev, duo, 2);
+    expect(a.status).toBe(201);
+    expect(b.status).toBe(409);
+  });
+
+  it('an unset Space adds no limit: the service maximum alone decides', async () => {
+    const three = await createService('Trio', 3, 1);
+    const at = await activity(1, 0);
+    await offerOnActivity(at, [three]);
+    for (const spaceId of [null, await space(null)]) {
+      const ev = await occurrence({ activityId: at, spaceId });
+      expect(svc(await detail(ev), three)).toMatchObject({ capacity: 3 });
+      const res = await bookAll(ev, three, 4);
+      expect(res.map((r) => r.status)).toEqual([201, 201, 201, 409]);
+    }
+  });
+
+  it('each offered service keeps its own capacity, and a service with no maximum keeps the Activity limit', async () => {
+    const uncapped = await createService('No Max');
+    const at = await activity(3, 0);
+    await offerOnActivity(at, [single, duo, uncapped]);
+    const ev = await occurrence({ activityId: at, spaceId: await space(10) });
+    const body = await detail(ev);
+    expect(svc(body, single).capacity).toBe(1);
+    expect(svc(body, duo).capacity).toBe(2);
+    expect(svc(body, uncapped).capacity).toBe(3);
+  });
+
+  it('a Public Event Activity keeps its own capacity, even with a service list on record', async () => {
+    const at = await activity(1, 1);
+    await offerOnActivity(at, [duo]);
+    const ev = await occurrence({ activityId: at, spaceId: await space(5) });
+    expect(Number((await detail(ev)).effective_capacity)).toBe(1);
+    const first = await request.post('/bookings').set(headers()).send({
+      member_id: await createMember(), class_session_id: ev, override_eligibility: true,
+    });
+    expect(first.status).toBe(201);
+    const second = await request.post('/bookings').set(headers()).send({
+      member_id: await createMember(), class_session_id: ev, override_eligibility: true,
+    });
+    expect(second.status).toBe(409);
   });
 });
 

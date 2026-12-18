@@ -6,7 +6,10 @@
  * The effective capacity is the Professional Service's own `max_capacity`
  * (#2499: the service is the single source of truth, nothing on an Activity or
  * an occurrence overrides it), capped by the event's own capacity, which stays
- * the ceiling; a service with no maximum takes the event's capacity.
+ * the ceiling; a service with no maximum takes the Activity's limit, capped by
+ * the event. Since #4622 the event's capacity of an Activity occurrence offering
+ * services ignores the Activity's capacity, so a service's places are
+ * `min(max_capacity, Space capacity)`.
  * Occupancy is the `booked` rows that name the service: a booking counts once,
  * toward exactly one service, and never toward another's.
  */
@@ -15,13 +18,28 @@ export type ServiceOccupancyStatus = 'available' | 'incomplete' | 'full';
 
 export interface ServiceCapacityInputs {
   serviceMax: number | null | undefined;
+  /** The occurrence's effective capacity (`effectiveEventCapacitySql()`). */
   eventCapacity: number;
+  /**
+   * #4622: the Activity's own limit (`activityCapacitySql()`), the capacity of a
+   * service with no maximum of its own. An occurrence offering services is no
+   * longer capped by the Activity, so without it such a service would take
+   * another service's larger limit.
+   */
+  fallbackMax?: number | null;
 }
 
 const positive = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n > 0;
 
-export function effectiveServiceCapacity({ serviceMax, eventCapacity }: ServiceCapacityInputs): number {
+/**
+ * The places one offered service holds on an occurrence. With #4622's event
+ * capacity (Space, else the largest service limit, never the Activity's), a
+ * service with a maximum gets `min(max_capacity, Space capacity)`; one without
+ * keeps the Activity's limit, capped by the event as before.
+ */
+export function effectiveServiceCapacity({ serviceMax, eventCapacity, fallbackMax }: ServiceCapacityInputs): number {
   if (positive(serviceMax)) return Math.min(serviceMax, eventCapacity);
+  if (positive(fallbackMax)) return Math.min(fallbackMax, eventCapacity);
   return eventCapacity;
 }
 
