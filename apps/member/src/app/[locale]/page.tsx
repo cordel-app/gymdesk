@@ -38,6 +38,9 @@ import { useEventFormatSettings } from '@/lib/useEventFormatSettings';
 import { eventDayKey } from '@/lib/deviceTimeZone';
 import { goalDetail, goalLabel, mealTitle, type NutritionGoalItem, type NutritionRestrictionItem } from '@/lib/nutritionFood';
 import { MealThumbnail } from '@/components/MealThumbnail';
+import { AlertSenderIcon, type AlertSender } from '@/components/AlertSenderIcon';
+import { AlertTitleLine, AlertTypeLabel } from '@/components/StaffAlertContent';
+import { alertEventPath } from '@/lib/alertEventLink';
 import { NutritionItemThumbnail } from '@/components/NutritionItemThumbnail';
 import type { MealImageFields } from '@/lib/mealThumbnail';
 import { isCardNavigationClick } from '@/lib/homeNutritionSummary';
@@ -88,8 +91,14 @@ interface PendingRequest { status: string; source?: string | null; amount: strin
 interface NotificationItem {
   id: number;
   type: string;
+  /** #1391: the API's Staff/Auto category, derived from the type. */
+  category?: 'staff' | 'auto';
+  entity_type?: string | null;
+  entity_id?: number | null;
   read_at: string | null;
-  payload?: { starts_at?: string; center_name?: string; space_name?: string; trainer_name?: string } | null;
+  payload?: { title?: string; starts_at?: string; center_name?: string; space_name?: string; trainer_name?: string; sender_first_name?: string; icon?: string } | null;
+  /** #3803: a Staff alert's sender; null for an Auto alert. */
+  sender?: AlertSender | null;
 }
 
 interface MealItem { id: number; item_name: string; component_type: string; quantity: number | null; unit: string | null }
@@ -332,6 +341,37 @@ export default function HomePage() {
       {/* Alerts */}
       {!loading && alert && (
         <section style={styles.section}>
+          {alert.category === 'staff' ? (
+            // #4536 stage 2: a Staff alert reads here as it does on the Alerts
+            // page — the sender's thumbnail, *Message from {name}* with the
+            // Staff tag, the message icon and its sentence — and a Staff
+            // booking alert opens its event (`alertEventPath()`); anything
+            // else opens the Alerts list. An Auto alert keeps the warning card.
+            <div
+              style={styles.staffAlertCard}
+              role="link"
+              tabIndex={0}
+              onClick={() => router.push(alertEventPath(locale, alert) ?? `/${locale}/notifications`)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  router.push(alertEventPath(locale, alert) ?? `/${locale}/notifications`);
+                }
+              }}
+            >
+              <AlertSenderIcon category="staff" sender={alert.sender ?? null} />
+              <div style={styles.staffAlertBody}>
+                <p style={styles.staffAlertLabel}>
+                  <AlertTypeLabel alert={alert} />
+                  <span style={styles.staffAlertTag}>{t('notifications.category_staff')}</span>
+                </p>
+                <AlertTitleLine alert={alert} />
+                {alert.payload?.starts_at && (
+                  <p style={styles.staffAlertWhen}>{formatGymDate(alert.payload.starts_at, eventFormat)} · {formatGymTime(alert.payload.starts_at, eventFormat)}</p>
+                )}
+              </div>
+            </div>
+          ) : (
           <div style={styles.alertCard} onClick={() => router.push(`/${locale}/notifications`)}>
             <p style={styles.alertTitle}>⚠️ {alertTypeLabel(t, alert.type)}</p>
             {alert.type === 'booking_reminder_2h' && (() => {
@@ -346,6 +386,7 @@ export default function HomePage() {
             })()}
             <p style={styles.alertLink}>{t('home.alerts_view_all')} →</p>
           </div>
+          )}
         </section>
       )}
 
@@ -677,6 +718,12 @@ const styles: Record<string, React.CSSProperties> = {
   alertTitle:      { margin: 0, fontSize: 15, fontWeight: 700, color: 'inherit' },
   alertDetail:     { margin: '4px 0 0', fontSize: 13, color: 'inherit' },
   alertLink:       { margin: '6px 0 0', fontSize: 13, fontWeight: 600, color: 'inherit' },
+  // #4536 stage 2: a Staff alert on the Section Card surface, as on Alerts.
+  staffAlertCard:  { ...sectionCardStyle, borderRadius: 12, padding: '12px 14px', cursor: 'pointer', display: 'flex', alignItems: 'flex-start', gap: 12 },
+  staffAlertBody:  { flex: 1, minWidth: 0 },
+  staffAlertLabel: { margin: '0 0 4px', fontSize: 12, fontWeight: 600, color: memberTheme.primaryButton, textTransform: 'uppercase', letterSpacing: '0.04em' },
+  staffAlertTag:   { marginLeft: 8, fontSize: 10, fontWeight: 600, color: memberTheme.textMuted, textTransform: 'uppercase', letterSpacing: '0.04em' },
+  staffAlertWhen:  { margin: '2px 0 0', fontSize: 13, color: memberTheme.textMuted },
   mealsHeading:    { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   nutritionCard:   { ...sectionCardStyle, padding: '12px 16px', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'stretch', textAlign: 'left', gap: 10 },
   mealRow:         { display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 },
