@@ -11,6 +11,7 @@ import { insertRecurringLine } from '../api/recurring-line-writer';
 import { materialiseScheduledEvents } from '../api/product-set-configuration';
 
 afterAll(async () => {
+  await db.query('DELETE FROM payment_requests WHERE gym_id IN (?, ?)', [gymId, otherGymId]);
   await cleanupTestGyms();
   await db.end();
 });
@@ -264,17 +265,76 @@ describe('Join family — the joining member\'s individual items move to the des
     });
   });
 
-  it('is refused when the owner would take on recurring charges without a stored card, and rolls back', async () => {
+  // #4642: the destination owner's stored card is never asked for; only the joining member's own
+  // source-family eligibility decides the join.
+  it('#4642: joins and hands the charges over when the destination owner has no stored card', async () => {
     await onDate(MID_MONTH, async () => {
       const f = await scenario(MID_MONTH, { ownerCard: false });
       const res = await post(`/members/${f.owner}/family/members`, { member_id: f.joiner, confirm_transfer: true });
-      expect(res.status, JSON.stringify(res.body)).toBe(409);
-      expect(res.body.code).toBe('payer_without_card');
-      expect(await familyIdOf(f.joiner)).toBe(f.soloFamilyId);
-      expect(await activeSetOf(f.joiner)).toBe(f.joinerSet);
-      expect(await activeSetOf(f.owner)).toBe(f.ownerSet);
-      expect((await futureEvents(f.joiner, MID_MONTH))[0].items).toContain('Locker');
+      expect(res.status, JSON.stringify(res.body)).toBe(201);
+      expect(await familyIdOf(f.joiner)).toBe(f.familyId);
+      // The owner now pays for the joining member's future charges, still without a card…
+      expect((await futureEvents(f.owner, MID_MONTH)).some((e) => e.items.includes('Locker'))).toBe(true);
+      expect(await futureEvents(f.joiner, MID_MONTH)).toEqual([]);
+      // …and no stored card was created, moved or removed by the join.
+      const { rows: cards } = await db.query<{ member_id: number }>(
+        'SELECT member_id FROM payment_methods WHERE gym_id = ? AND member_id IN (?, ?)', [gymId, f.owner, f.joiner]);
+      expect(cards.map((c) => Number(c.member_id))).toEqual([f.joiner]);
     });
+  });
+
+  /** A joining member alone in a solo family, with one charge of their own active set. */
+  async function joinerWithCharge(charge: { eventType: 'charge_created' | 'failed_billing'; date: string }) {
+    const owner = await member('Pay Owner', false);
+    const joiner = await member('Pay Joiner');
+    const familyId = await createTestFamily(gymId, owner);
+    const soloFamilyId = await createTestFamily(gymId, joiner);
+    const set = await db.query(
+      "INSERT INTO product_sets (gym_id, owner_member_id, status, starts_at) VALUES (?, ?, 'active', '2020-01-01')", [gymId, joiner]);
+    const event = await db.query(
+      `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date)
+       VALUES (?, ?, ?, 'system', 25, ?, ?)`, [gymId, joiner, charge.eventType, set.insertId, charge.date]);
+    return { owner, joiner, familyId, soloFamilyId, eventId: Number(event.insertId) };
+  }
+
+  it('#4642: is refused while the joining member has a past charge that remains unpaid, whatever the cards', async () => {
+    const f = await joinerWithCharge({ eventType: 'failed_billing', date: '2020-02-01' });
+    const res = await post(`/members/${f.owner}/family/members`, { member_id: f.joiner, confirm_transfer: true });
+    expect(res.status, JSON.stringify(res.body)).toBe(409);
+    expect(res.body.code).toBe('unsettled_payments');
+    expect(res.body.member_ids).toEqual([f.joiner]);
+    expect(await familyIdOf(f.joiner)).toBe(f.soloFamilyId);
+  });
+
+  it('#4642: is refused while a payment of the joining member is in flight', async () => {
+    const f = await joinerWithCharge({ eventType: 'charge_created', date: '2999-01-01' });
+    await db.query(
+      `INSERT INTO payment_requests (gym_id, member_id, amount, currency, billing_event_id, status, source, provider, provider_order, attempt)
+       VALUES (?, ?, 25, 'EUR', ?, 'pending', 'billing_run', 'monei', ?, 1)`, [gymId, f.joiner, f.eventId, `ord-join-${uniq()}`]);
+    const res = await post(`/members/${f.owner}/family/members`, { member_id: f.joiner, confirm_transfer: true });
+    expect(res.status, JSON.stringify(res.body)).toBe(409);
+    expect(res.body.code).toBe('payment_in_flight');
+    expect(await familyIdOf(f.joiner)).toBe(f.soloFamilyId);
+  });
+
+  it('#4642: a joining member whose own charges are only scheduled for the future is not blocked by them', async () => {
+    const f = await joinerWithCharge({ eventType: 'charge_created', date: '2999-01-01' });
+    const res = await post(`/members/${f.owner}/family/members`, { member_id: f.joiner });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    expect(await familyIdOf(f.joiner)).toBe(f.familyId);
+  });
+
+  it('#4642: is refused while the joining member owns a family with other members', async () => {
+    const owner = await member('Dest Owner', false);
+    const joiner = await member('Other Family Owner');
+    const kid = await member('Other Family Kid');
+    const familyId = await createTestFamily(gymId, owner);
+    const otherFamilyId = await createTestFamily(gymId, joiner, [kid]);
+    const res = await post(`/members/${owner}/family/members`, { member_id: joiner });
+    expect(res.status, JSON.stringify(res.body)).toBe(409);
+    expect(res.body.code).toBe('already_in_family');
+    expect(await familyIdOf(joiner)).toBe(otherFamilyId);
+    expect(familyId).not.toBe(otherFamilyId);
   });
 
   it('the preview is tenant-scoped and needs authentication', async () => {

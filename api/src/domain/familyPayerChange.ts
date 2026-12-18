@@ -45,3 +45,23 @@ export const PAYER_CHANGE_MESSAGES: Record<PayerChangeBlockCode, string> = {
 /** #4560: the removal's wording — only past, unsettled charges block it. */
 export const REMOVAL_PAYER_WITHOUT_CARD_MESSAGE =
   'The member has past charges that remain unpaid and no stored card to pay them; settle them before removing the member';
+
+/**
+ * #4642: a member joining another family. The join is decided by the joining member's own
+ * payments only — never by the destination owner's stored card, even when the owner takes over
+ * future scheduled charges (the nightly run marks them Failed if no card is stored by then). It is
+ * refused while a payment of the joining member is in flight, or while they have past charges that
+ * remain unpaid (the #4560 notion of "past, unsettled").
+ */
+export type JoinPaymentBlockCode = 'payment_in_flight' | 'unsettled_payments';
+
+export function joinPaymentBlock(joining: { paymentInFlight: boolean; hasPastUnsettled: boolean }): JoinPaymentBlockCode | null {
+  if (joining.paymentInFlight) return 'payment_in_flight';
+  if (joining.hasPastUnsettled) return 'unsettled_payments';
+  return null;
+}
+
+export const JOIN_PAYMENT_MESSAGES: Record<JoinPaymentBlockCode, string> = {
+  payment_in_flight: 'A payment of this member is still being processed; try again once it is settled',
+  unsettled_payments: 'The member has past charges that remain unpaid; settle them before adding the member to another family',
+};
