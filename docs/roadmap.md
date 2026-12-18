@@ -6,7 +6,7 @@ The record of how each ticket landed is `docs/changelog.md` — one entry per sh
 
 ## Status (2026-12-18)
 
-**`pro` is live.** The first real gym (EFORGE) has run on `pro` since 2026-12-12. Since then only critical fixes go to `pro`; everything else ships to `dev` and waits for the next agreed `pro` deploy. *Open work* below lists **8 open issues**: 4 are `pro` launch steps done by hand, 4 are product tickets. The mobile app is live on both stores.
+**`pro` is live.** The first real gym (EFORGE) has run on `pro` since 2026-12-12. Since then only critical fixes go to `pro`; everything else ships to `dev` and waits for the next agreed `pro` deploy. *Open work* below lists **7 open issues**: 4 are `pro` launch steps done by hand, 3 are product tickets. The mobile app is live on both stores.
 
 | Area | State | Since October (see `docs/changelog.md`) | Open |
 |---|---|---|---|
@@ -15,7 +15,7 @@ The record of how each ticket landed is `docs/changelog.md` — one entry per sh
 | Billing, payments & fiscal documents | Live (real money not yet verified on `pro`) | Persisted Billing Event status, Pay now, refunds and Refund Receipts, saved-card payments, cancel in every state, VERI*FACTU (records, AEAT submission, Anulación, F3 replacement), invoices per line tax, Payment Provider commission settings (stored only) | #3902 (live Monei check), #4453 (Payments Dashboard KPIs), #4454 (Payment Providers theme) |
 | Products & Promotions | Live | Merchandise delivery, One per Member / One-time purchase, Online products, Mandatory Products register, Apply by default, Public/Staff Only Promotions | — |
 | Calendar, bookings & Professional Services | Live | Family wallets, reservations, Pre-booked status, recurring slots with schedule rules, Buffer Time, holidays in schedules, Online events, Sharing Type on the Professional Service (#4493), staff book a Professional Services event the Members App's way with one Save (#4542) | — |
-| Members (admin) | Live | Families and Viewer role, Access Rights lock-out, account links for existing Clerk accounts, Default Payment Method, First / Last Name synced with Clerk (#4451), Payments tab by payer (#4645 stage 1) | #4645 (payer attribution and Viewer financial access) |
+| Members (admin) | Live | Families and Viewer role, Access Rights lock-out, account links for existing Clerk accounts, Default Payment Method, First / Last Name synced with Clerk (#4451), payer attribution across Owner changes and Viewer financial access (#4645) | — |
 | Members App (web) | Live | Cart and checkout, Purchases and Payments tabs, Add Plan overview, past plans, device-clock event times, gym feature toggles | — (#4452 shipped; its Clerk template and device checks are `docs/go-to-production.md` items) |
 | Mobile app | Live on the App Store (iOS 1.0.0, build 58, Spain) and Google Play (production track) | Sign in with Apple, Xcode 27 builds, account deletion in-app | — |
 | Nutrition & Goals | Live | Base Meals, template imports, immutable active plans with versions | — |
@@ -36,7 +36,6 @@ Every open issue, with what is left. An issue appears once.
 - [#4435](https://github.com/cordel-app/gymdesk/issues/4435) Live Final Price while editing a manual adjustment. PR #4457 open.
 - [#4453](https://github.com/cordel-app/gymdesk/issues/4453) Payments Dashboard money KPIs, drill-down, member debt ranking.
 - [#4454](https://github.com/cordel-app/gymdesk/issues/4454) Cordel → Payment Providers follows the theme.
-- [#4645](https://github.com/cordel-app/gymdesk/issues/4645) Payer attribution across Owner changes and Viewer financial access. Stage 1 (Member card Payments tab by payer, *Joined family*, *Payer* header) and stage 2 (owner-change attribution) merged; stage 3 (Viewer grant periods + Members App Billing Events/Purchases access) in review; left: stage 4 owner-change / leave-family modal summaries.
 
 ## Decisions
 

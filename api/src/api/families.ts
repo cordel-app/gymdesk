@@ -13,6 +13,7 @@ import { loadFamilyMemberJoin, loadFamilyMemberRemoval, removalAnalysisJson } fr
 import { REMOVAL_BLOCKED_MESSAGE } from '../domain/familyMemberRemoval';
 import { JOIN_BLOCKED_MESSAGE, JOIN_CONFIRMATION_MESSAGE } from '../domain/familyMemberJoin';
 import { MoveRefusal, moveJoiningMemberItems, moveRemovedMemberItems } from './family-member-move';
+import { loadPendingPayments } from './family-pending-payments';
 
 /**
  * #2123 stage 1: Family, a first-class entity independent of Product Sets. Mounted at
@@ -68,7 +69,8 @@ async function assertPayerChangeSafe(
 type Q = Pick<Tx, 'query'> | typeof db;
 
 /**
- * #4645 stage 2: before a family's owner changes, every still-open Billing Event of its members
+ * #4645 stage 2: before a family's owner changes (stage 4: and before a member joins or leaves a
+ * family), every still-open Billing Event of its members
  * (`scheduled`, `pending`, `failed`, `overdue`, or an unstatused charge, never cancelled and with no
  * completed payment) whose payer is not recorded gets the payer it
  * resolves to now — the outgoing owner — so the nightly run, Retry and Pay now keep charging
@@ -248,6 +250,9 @@ familiesRouter.post('/members', requireModuleWrite('MEMBERS'), handle(async (req
           joining_member_product_set_id: own[0] ? Number(own[0].id) : null,
         };
       }
+      // #4645 stage 4: the charges they owe stay theirs — an open event with no recorded payer gets
+      // the payer it resolves to now (them, the owner of their solo family) before they join.
+      await freezeOpenEventPayers(tx, gymId, current.id, actor);
       // Read while the member still belongs to it; their solo family goes once they join.
       await tx.query('DELETE FROM family_members WHERE family_id = ? AND gym_id = ?', [current.id, gymId]);
       // #4645 stage 3: a member who changes family keeps no Viewer grant period open.
@@ -352,7 +357,14 @@ familiesRouter.get('/members/:otherId/removal', handle(async (req, res) => {
   const target = current.members.find((m) => m.member_id === otherId);
   if (!target) throw new FamilyError(404, 'not_a_family_member', 'The member does not belong to this family');
   const analysis = removalAnalysisJson(await loadFamilyMemberRemoval(db, gymId, family.id, otherId));
-  res.json({ removal: { member_id: otherId, ...analysis, can_remove: analysis.can_remove && !target.is_owner && current.members.length > 1 } });
+  // #4645 stage 4: what the family's owner still owes stays theirs once the member leaves.
+  const today = new Date().toISOString().slice(0, 10);
+  const pending = current.owner_member_id != null
+    ? await loadPendingPayments(db, gymId, current.owner_member_id, today) : null;
+  res.json({ removal: {
+    member_id: otherId, ...analysis, can_remove: analysis.can_remove && !target.is_owner && current.members.length > 1,
+    pending_payments: pending,
+  } });
 }));
 
 /**
@@ -378,6 +390,8 @@ familiesRouter.get('/members/joining/:otherId', handle(async (req, res) => {
     : { can_remove: true, blocking: { plans: [], products: [] }, moving: { plans: [], products: [] } };
   const owner = await shape(db, gymId, family);
   const { can_remove: canJoin, ...rest } = analysis;
+  // #4645 stage 4: what the joining member owes stays theirs; nothing of it goes to the family's owner.
+  const pending = await loadPendingPayments(db, gymId, joining.id, new Date().toISOString().slice(0, 10));
   res.json({
     join: {
       member_id: joining.id, name: joining.name,
@@ -387,6 +401,7 @@ familiesRouter.get('/members/joining/:otherId', handle(async (req, res) => {
       ...rest,
       can_join: canJoin && eligible,
       requires_confirmation: rest.moving.plans.length + rest.moving.products.length > 0,
+      pending_payments: pending,
     },
   });
 }));
@@ -423,10 +438,23 @@ familiesRouter.delete('/members/:otherId', requireModuleWrite('MEMBERS'), handle
     // Checked after the move, so the obligations the member now pays for themself count. #4560: only
     // past, unsettled charges block a card-less member; future scheduled ones never do.
     await assertPayerChangeSafe(tx, gymId, new Map([[otherId, otherId]]), { pastDueBefore: today });
+    // #4645 stage 4: what the owner pays stays theirs — an open event with no recorded payer gets the
+    // payer it resolves to now (the owner) before the member leaves, so the departing member never inherits it.
+    await freezeOpenEventPayers(tx, gymId, family.id, actor);
     await tx.query('DELETE FROM family_members WHERE family_id = ? AND gym_id = ? AND member_id = ?', [family.id, gymId, otherId]);
     // #4645 stage 3: leaving the family ends their Viewer grant period.
     await closeViewerGrants(tx, gymId, otherId, actor);
     await createSoloFamily(tx, gymId, otherId, target.name, actor);
+    // #4645 stage 4: the charges regenerated for what they took with them were written while they still
+    // belonged to the family, so they resolved its owner as payer; they are the member's own from now on.
+    if (moved.departingProductSetId != null) {
+      await tx.query(
+        `UPDATE billing_events be SET be.payer_member_id = ?, be.modified_at = UTC_TIMESTAMP(), be.modified_by = ?
+          WHERE be.gym_id = ? AND be.product_set_id = ? AND be.event_type = 'charge_created' AND be.billing_date > ?
+            AND be.cancelled_at IS NULL AND (be.payer_member_id IS NULL OR be.payer_member_id <> ?)
+            AND NOT EXISTS (SELECT 1 FROM payment_requests pr WHERE pr.billing_event_id = be.id)`,
+        [otherId, actor, gymId, moved.departingProductSetId, today, otherId]);
+    }
     await tx.query('UPDATE families SET modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ? AND gym_id = ?',
       [actor, family.id, gymId]);
     return { previous: prev, next: await shape(tx, gymId, family), id: family.id, moved: { ...removal.moving, product_set_id: moved.departingProductSetId } };
