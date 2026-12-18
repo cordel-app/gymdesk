@@ -1,4 +1,5 @@
 import { normalizePaymentStatus } from '../domain/providerPaymentStatus';
+import { recordedPayerSql } from './payer-resolution';
 import { lineReasonsView } from '../domain/checkoutSummary';
 import { assignmentOfLegacyIdSql } from '../domain/planAssignments';
 import { eventAssignmentSql, eventsOfAssignmentParams, eventsOfAssignmentSql } from '../domain/billingEventOwnership';
@@ -402,6 +403,9 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
   const { gymId } = getTenantContext(req);
   const q = parseQuery(req, res, z.object({
     member_id: z.coerce.number().int().positive().optional(),
+    // #4645: the events this Member pays (the Member card's Payments tab): the recorded payer,
+    // `payer_member_id` else the beneficiary (`recordedPayerSql()`), never the beneficiary alone.
+    payer_member_id: z.coerce.number().int().positive().optional(),
     // #1521: one specific event (the Member card's *View billing event*).
     id: z.coerce.number().int().positive().optional(),
     // #2553: every event of one Assigned Membership Plan, across all the
@@ -438,6 +442,7 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
     ];
     const params: any[] = [gymId];
     if (q.member_id !== undefined) { where.push('be.member_id = ?'); params.push(q.member_id); }
+    if (q.payer_member_id !== undefined) { where.push(`${recordedPayerSql('be')} = ?`); params.push(q.payer_member_id); }
     if (q.id !== undefined) { where.push('be.id = ?'); params.push(q.id); }
     if (q.user_membership_id !== undefined) {
       where.push(eventsOfAssignmentSql());
@@ -726,16 +731,20 @@ export interface FailedPaymentsAttention {
  * run pauses it. A rejected *first* payment writes no Billing Event (the
  * webhook inserts `payment_recorded` only on `completed`), so it is not counted.
  */
-export async function loadFailedPaymentsAttention(gymId: string, memberId?: number): Promise<FailedPaymentsAttention> {
+/**
+ * #4645: with `payerMemberId`, only the events that Member pays (the Member card's Payments
+ * tab badge counts the rows that tab lists, `?payer_member_id=`).
+ */
+export async function loadFailedPaymentsAttention(gymId: string, payerMemberId?: number): Promise<FailedPaymentsAttention> {
   // #3816 stage 4: the persisted status, so the badge counts exactly the rows the
   // list's `status=failed` filter shows (that filter reads `billing_events.status`).
   const { rows } = await db.query<{ cnt: number | string; oldest: Date | string | null }>(
     `SELECT COUNT(*) AS cnt, MIN(be.created_at) AS oldest
        FROM billing_events be
-      WHERE be.gym_id = ?${memberId === undefined ? '' : ' AND be.member_id = ?'}
+      WHERE be.gym_id = ?${payerMemberId === undefined ? '' : ` AND ${recordedPayerSql('be')} = ?`}
         AND be.event_type NOT IN ('product_purchase', 'card_verification')
         AND be.status = 'failed'`,
-    memberId === undefined ? [gymId] : [gymId, memberId],
+    payerMemberId === undefined ? [gymId] : [gymId, payerMemberId],
   );
   const count = Number(rows[0]?.cnt ?? 0);
   const oldest = count > 0 && rows[0]?.oldest != null ? new Date(rows[0].oldest) : null;
