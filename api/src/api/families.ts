@@ -75,18 +75,18 @@ type Q = Pick<Tx, 'query'> | typeof db;
  * them. A recorded payer is never touched, nor is a settled row (`recordedPayer()` already reads
  * those as the beneficiary's), so no history is rewritten.
  */
-async function freezeOpenEventPayers(tx: Tx, gymId: string, familyId: number) {
+async function freezeOpenEventPayers(tx: Tx, gymId: string, familyId: number, actor: string | null) {
   await tx.query(
     `UPDATE billing_events be
         JOIN family_members fm ON fm.member_id = be.member_id AND fm.gym_id = be.gym_id AND fm.family_id = ?
         JOIN family_members fo ON fo.family_id = fm.family_id AND fo.is_owner = 1
-        SET be.payer_member_id = fo.member_id
+        SET be.payer_member_id = fo.member_id, be.modified_at = UTC_TIMESTAMP(), be.modified_by = ?
       WHERE be.gym_id = ? AND be.payer_member_id IS NULL AND be.cancelled_at IS NULL
         AND (be.status IN ('scheduled', 'pending', 'failed', 'overdue')
              OR (be.status IS NULL AND be.event_type IN ('charge_created', 'failed_billing')))
         AND NOT EXISTS (SELECT 1 FROM payment_requests pr
                          WHERE pr.billing_event_id = be.id AND pr.status = 'completed')`,
-    [familyId, gymId]);
+    [familyId, actor, gymId]);
 }
 
 async function loadMember(q: Q, gymId: string, memberId: unknown) {
@@ -282,7 +282,7 @@ familiesRouter.put('/owner', requireModuleWrite('MEMBERS'), handle(async (req, r
       // #4645 stage 2: the change is allowed with pending charges — none of them moves. An open
       // event with no recorded payer gets the payer it had until now, so the new owner pays only
       // what is written after the change.
-      await freezeOpenEventPayers(tx, gymId, family.id);
+      await freezeOpenEventPayers(tx, gymId, family.id, actor);
       // Two statements inside the transaction: clear first so the one-owner key never collides.
       // No stored card, billing event or payment record moves with the ownership.
       await tx.query('UPDATE family_members SET is_owner = 0 WHERE family_id = ? AND gym_id = ?', [family.id, gymId]);
