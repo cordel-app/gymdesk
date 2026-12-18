@@ -5,7 +5,10 @@ import { allocateProfessionalServiceSlug } from './entity-slugs';
 import { getTenantContext, requireRole } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
 import { handleDupEntry } from '../infra/db-helpers';
-import { parseMaxCapacity, parseMinParticipants, minParticipantsError, parsePsTranslations } from '../domain/baseProfessionalServices';
+import {
+  DUPLICATE_NAME_PREFIX, duplicateProfessionalServiceName,
+  parseMaxCapacity, parseMinParticipants, minParticipantsError, parsePsTranslations,
+} from '../domain/baseProfessionalServices';
 import { DEFAULT_SERVICE_BOOKING_TYPE, parseServiceBookingType } from '../domain/serviceBookingType';
 import { DEFAULT_SERVICE_SHARING_TYPE, parseServiceSharingType } from '../domain/serviceSharingType';
 import { getRequestLocale } from '../infra/locale';
@@ -21,7 +24,7 @@ import {
   storeProfessionalServiceImage,
 } from './professional-service-image-storage';
 import {
-  PROFESSIONAL_SERVICE_ORDER_SQL, nextProfessionalServicePosition, reorderProfessionalServices,
+  PROFESSIONAL_SERVICE_ORDER_SQL, nextProfessionalServicePosition, professionalServicePositionBelow, reorderProfessionalServices,
 } from './professional-service-display-order';
 
 export const professionalServicesRouter = Router();
@@ -514,6 +517,10 @@ professionalServicesRouter.post('/:id/deactivate', requireRole('admin'), async (
 });
 
 // ─── POST /:id/duplicate ──────────────────────────────────────────────────────
+// #4607: a new, independent copy of one of the gym's own services, named
+// `Copy of <name>`, placed immediately below its source. Only the gym's own
+// rows: a Base service is duplicated in Cordel (`/platform/...`) and reaches a
+// gym through Import, so a duplicate never crosses scopes.
 
 professionalServicesRouter.post('/:id/duplicate', requireRole('admin'), async (req, res, next) => {
   const ctx = getTenantContext(req);
@@ -522,36 +529,37 @@ professionalServicesRouter.post('/:id/duplicate', requireRole('admin'), async (r
   try {
     const { rows: source } = await db.query(
       `SELECT id, name, description, max_capacity, min_participants, booking_type, sharing_type, image_url, image_thumbnail_url FROM professional_services
-       WHERE id = ? AND (gym_id IS NULL OR gym_id = ?) AND deleted_at IS NULL`,
+       WHERE id = ? AND gym_id = ? AND deleted_at IS NULL`,
       [req.params.id, gymId],
     );
     if (source.length === 0) return res.status(404).json({ error: 'Not found' });
     const src = source[0];
-    const newName = `${src.name} - Copy`;
+    const newName = duplicateProfessionalServiceName(src.name);
+    if ('error' in newName) return res.status(400).json(newName);
 
     const { insertId } = await db.transaction(async (tx) => {
       // #2951: a duplicate is a new service, slugged from its own name.
-      const slug = await allocateProfessionalServiceSlug(gymId, { name: newName }, tx);
+      const slug = await allocateProfessionalServiceSlug(gymId, { name: newName.value }, tx);
       const { insertId: serviceId } = await tx.query(
         `INSERT INTO professional_services
            (gym_id, name, slug, description, is_system, system_key, max_capacity, min_participants, booking_type, sharing_type, image_url, image_thumbnail_url, created_by, position)
          VALUES (?, ?, ?, ?, 0, NULL, ?, ?, ?, ?, ?, ?, ?, ?)`,
         // #2010: the copy inherits the source's image *references*. No object is
         // copied or re-processed, so one object may be referenced by several rows.
-        [gymId, newName, slug, src.description, src.max_capacity, src.min_participants, src.booking_type, src.sharing_type, src.image_url ?? null, src.image_thumbnail_url ?? null, actor,
-          await nextProfessionalServicePosition(tx, gymId)],
+        [gymId, newName.value, slug, src.description, src.max_capacity, src.min_participants, src.booking_type, src.sharing_type, src.image_url ?? null, src.image_thumbnail_url ?? null, actor,
+          await professionalServicePositionBelow(tx, gymId, src.id)],
       );
       await tx.query(
         `INSERT INTO gym_professional_services (gym_id, professional_service_id, status, created_by)
          VALUES (?, ?, 'active', ?)`,
         [gymId, serviceId, actor],
       );
-      await copyTranslations(tx, src.id, serviceId, ' - Copy');
+      await copyTranslations(tx, src.id, serviceId, DUPLICATE_NAME_PREFIX);
       return { insertId: serviceId };
     });
 
     const { rows } = await db.query(`${SELECT} WHERE ps.id = ?`, [gymId, insertId]);
-    recordAudit(req, { action: 'duplicate', entityType: 'professional_service', entityId: String(insertId), entityName: newName });
+    recordAudit(req, { action: 'duplicate', entityType: 'professional_service', entityId: String(insertId), entityName: newName.value });
     res.status(201).json(await shapeOne(req, rows[0]));
   } catch (err: any) {
     handleDupEntry(err, res, next, 'A professional service with this name already exists.');

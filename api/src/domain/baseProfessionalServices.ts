@@ -53,6 +53,23 @@ export function parseBaseName(value: unknown): { value: string } | { error: stri
   return { value: name };
 }
 
+/** #4607: what a duplicate's name (and each of its translated names) starts with. */
+export const DUPLICATE_NAME_PREFIX = 'Copy of ';
+
+/**
+ * #4607: the name of a duplicate of a service called `name` — exactly
+ * `Copy of <name>`, for a Base and a gym service alike. A name the prefix would
+ * push past the column's length is refused rather than cut, so the copy's name
+ * is never one nobody wrote.
+ */
+export function duplicateProfessionalServiceName(name: string): { value: string } | { error: string } {
+  const value = `${DUPLICATE_NAME_PREFIX}${name}`;
+  if (value.length > BASE_PS_NAME_MAX_LENGTH) {
+    return { error: `The copy's name would be longer than ${BASE_PS_NAME_MAX_LENGTH} characters. Shorten the service's name first.` };
+  }
+  return { value };
+}
+
 export function parseBaseDescription(value: unknown): { value: string | null } | { error: string } {
   if (value === null || value === undefined || value === '') return { value: null };
   if (typeof value !== 'string') return { error: 'description must be a string' };
