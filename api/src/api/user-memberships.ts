@@ -107,6 +107,7 @@ import { writeAssignmentLifecycle } from './assignment-lifecycle-writer';
 import { recordBillingEventCreatedAudit } from './billing-event-audit';
 import { toMembershipFeeDurationUnit } from '../domain/membershipFeeBenefitWindow';
 import { onScheduleSql } from '../domain/billingEventPersistedStatus';
+import { payerForNewEvent } from './payer-resolution';
 
 // #1108 stage 1 — an assignment is created `draft` and becomes `active` through
 // one explicit commit. #511 stage 1 had added two pre-activation statuses,
@@ -1474,9 +1475,9 @@ userMembershipsRouter.post('/:id/record-payment', requireModuleWrite('PAYMENTS')
         }
         const { insertId: cashEventId } = await tx.query(
           `INSERT INTO billing_events
-             (gym_id, product_set_id, member_id, event_type, amount, charge_type_id, source, created_by, notes)
-           VALUES (?, ?, ?, 'payment_recorded', ?, ?, ?, ?, ?)`,
-          [gymId, setId, committed.memberId, paid.toFixed(2), ctRows[0].id, sourceForRole(role), resolveRequestActor(getTenantContext(req)),
+             (gym_id, product_set_id, member_id, payer_member_id, event_type, amount, charge_type_id, source, created_by, notes)
+           VALUES (?, ?, ?, ?, 'payment_recorded', ?, ?, ?, ?, ?)`,
+          [gymId, setId, committed.memberId, await payerForNewEvent(tx, gymId, committed.memberId), paid.toFixed(2), ctRows[0].id, sourceForRole(role), resolveRequestActor(getTenantContext(req)),
            typeof notes === 'string' && notes.trim() ? notes.trim().slice(0, 500) : null],
         );
         paidEventId = Number(cashEventId);

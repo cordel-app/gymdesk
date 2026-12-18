@@ -25,3 +25,21 @@ export function resolvePayer(beneficiaryMemberId: number, familyOwnerMemberId: n
 export function recordedPayer(row: { member_id: number | null; payer_member_id?: number | null }): number | null {
   return row.payer_member_id ?? row.member_id;
 }
+
+/**
+ * #4645 stage 2: who pays an **existing** Billing Event. A payer recorded on the row is
+ * final — an owner change after the event was written never moves it (a pending charge
+ * created before the change is still the original payer's when it is collected). A row
+ * with no recorded payer (written before migration 345, or before #4645) is resolved as it
+ * always was: the beneficiary's current Family Owner, else the beneficiary.
+ */
+export function resolveEventPayer(
+  event: { member_id: number; payer_member_id?: number | null },
+  familyOwnerMemberId: number | null,
+): ResolvedPayer {
+  if (event.payer_member_id != null) {
+    const payer = Number(event.payer_member_id);
+    return { beneficiaryMemberId: event.member_id, payerMemberId: payer, viaFamily: payer !== event.member_id };
+  }
+  return resolvePayer(event.member_id, familyOwnerMemberId);
+}

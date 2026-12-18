@@ -64,6 +64,7 @@ import { paymentTransactionActor } from '../domain/paymentActors';
 import { isRefreshableTransaction, refreshableLatestTransactionId, refreshStatusAction, type RefreshStatusAction } from '../domain/paymentStatusRefresh';
 import { refreshPaymentStatus, refreshableTransactionOfEvent } from './payment-status-refresh';
 import { planNameSql } from '../domain/planDisplayName';
+import { payerForNewEvent } from './payer-resolution';
 
 /**
  * #129: Payments module — operational payment actions over billing_events.
@@ -225,10 +226,10 @@ paymentsRouter.post('/', requireModuleWrite('PAYMENTS'), async (req, res, next) 
       }
       const { insertId } = await tx.query(
         `INSERT INTO billing_events
-         (gym_id, product_set_id, member_id, event_type, charge_type_id, source, created_by, amount, notes)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (gym_id, product_set_id, member_id, payer_member_id, event_type, charge_type_id, source, created_by, amount, notes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
-          gymId, setId, memberId, event_type, charge_type_id ?? null,
+          gymId, setId, memberId, await payerForNewEvent(tx, gymId, Number(memberId)), event_type, charge_type_id ?? null,
           source ?? sourceForRole(role), resolveRequestActor(getTenantContext(req)), parsedAmount,
           notes && String(notes).trim() ? String(notes).trim() : null,
         ],

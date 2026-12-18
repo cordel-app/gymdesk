@@ -11,7 +11,7 @@ import { classifyProviderStatus, normaliseProviderStatus } from '../domain/provi
 import { recordProviderCallError } from './provider-call-error';
 import { issueReceiptNumber } from '../domain/receiptNumbers';
 import { recordStatusChange } from './billing-events';
-import { payerMemberSql } from './payer-resolution';
+import { eventPayerSql } from './payer-resolution';
 import { writeAssignmentLifecycle } from './assignment-lifecycle-writer';
 import {
   BILLING_RUN_OBLIGATION_TYPES, BILLING_RUN_SELECTABLE_STATUSES, billingRunSelectionSql, persistedBillingEventStatusSql,
@@ -137,18 +137,18 @@ export type ExecutedEventOutcome =
  */
 async function loadDueEvents(where: string, params: unknown[], gymId: string | null): Promise<DueEvent[]> {
   const { rows } = await db.query<DueEvent>(
-    `SELECT be.id, be.gym_id, be.product_set_id, be.member_id, ${payerMemberSql('be.member_id', 'be.gym_id')} AS payer_member_id, be.amount, be.name, pm.payment_token, pm.sequence_id, pm.provider,
+    `SELECT be.id, be.gym_id, be.product_set_id, be.member_id, ${eventPayerSql('be')} AS payer_member_id, be.amount, be.name, pm.payment_token, pm.sequence_id, pm.provider,
             (SELECT pay.default_payment_method FROM members pay
-              WHERE pay.id = ${payerMemberSql('be.member_id', 'be.gym_id')} AND pay.gym_id = be.gym_id) AS payer_default_payment_method,
+              WHERE pay.id = ${eventPayerSql('be')} AND pay.gym_id = be.gym_id) AS payer_default_payment_method,
             (SELECT g.name FROM gyms g WHERE g.id = be.gym_id) AS gym_name,
             (SELECT m.name FROM members m WHERE m.id = be.member_id) AS member_name
        FROM billing_events be
-       LEFT JOIN payment_methods pm ON pm.member_id = ${payerMemberSql('be.member_id', 'be.gym_id')} AND pm.gym_id = be.gym_id
+       LEFT JOIN payment_methods pm ON pm.member_id = ${eventPayerSql('be')} AND pm.gym_id = be.gym_id
       WHERE ${where} ${gymId ? 'AND be.gym_id = ?' : ''}
         -- #4342: a deleted member (staff delete or their own account deletion)
         -- is never charged: an obligation whose payer is deleted is not selected.
         AND NOT EXISTS (SELECT 1 FROM members dm
-                         WHERE dm.id = ${payerMemberSql('be.member_id', 'be.gym_id')}
+                         WHERE dm.id = ${eventPayerSql('be')}
                            AND dm.deleted_at IS NOT NULL)
       ORDER BY be.billing_date ASC, be.id ASC`,
     gymId ? [...params, gymId] : params,

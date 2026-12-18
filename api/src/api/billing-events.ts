@@ -8,6 +8,7 @@ import { recordAudit } from '../infra/audit';
 import { resolveRequestActor } from '../domain/auditActor';
 import { activeProductSetIdForMember, productSetIdForAssignment } from './product-set-bridge';
 import { recordBillingEventCreatedAudit } from './billing-event-audit';
+import { payerForNewEvent } from './payer-resolution';
 
 /**
  * P1.6 (#10): append-only billing ledger. GET + POST only — rows are never
@@ -175,10 +176,10 @@ billingEventsRouter.post('/', requireModuleWrite('PAYMENTS'), async (req, res, n
     const row = await db.transaction(async (tx) => {
       const { insertId } = await tx.query(
         `INSERT INTO billing_events
-         (gym_id, product_set_id, member_id, event_type, charge_type_id, source, created_by, amount, notes)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (gym_id, product_set_id, member_id, payer_member_id, event_type, charge_type_id, source, created_by, amount, notes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
-          gymId, setId, memberId, event_type, charge_type_id ?? null,
+          gymId, setId, memberId, await payerForNewEvent(tx, gymId, Number(memberId)), event_type, charge_type_id ?? null,
           source ?? sourceForRole(role), resolveRequestActor(ctx), parsedAmount,
           notes && String(notes).trim() ? String(notes).trim() : null,
         ],
