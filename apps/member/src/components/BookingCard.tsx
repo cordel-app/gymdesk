@@ -11,7 +11,10 @@ import {
   secondaryButtonStyle,
   sectionCardStyle,
   statusPillStyle,
+  imageStatusChipStyle,
+  type StatusTone,
 } from '@/lib/memberChrome';
+import { avatarInitials } from '@/lib/memberPlanCatalogue';
 
 /**
  * #3946 — the Members App's one booking card, shared by Bookings → My Bookings
@@ -32,6 +35,14 @@ export const bookingCardStyles: Record<string, React.CSSProperties> = {
   cardOptions: { padding: '0 14px 14px', minWidth: 0 },
   imageCol: { flex: '0 0 112px', alignSelf: 'stretch', position: 'relative' },
   cardImage: { width: '100%', height: '100%', objectFit: 'cover', display: 'block' },
+  // #4619 — the picture's stand-in (initials on the Theme's primary colour, tinted
+  // over the surface) and the status chip over the image's bottom-left corner.
+  initialsTile: {
+    width: '100%', height: '100%', minHeight: 96, display: 'flex', alignItems: 'center', justifyContent: 'center',
+    background: `color-mix(in srgb, ${memberTheme.primaryButton} 16%, ${memberTheme.surface})`,
+    color: memberTheme.primaryButton, fontSize: 28, fontWeight: 700, letterSpacing: 0.5, userSelect: 'none', lineHeight: 1,
+  },
+  imageChip: { position: 'absolute', left: 6, bottom: 6, pointerEvents: 'none', boxSizing: 'border-box' },
   body: { flex: 1, minWidth: 0, padding: '14px 14px 4px' },
   details: { marginTop: 8, paddingTop: 8, borderTop: `1px solid ${memberTheme.separator}` },
   chevron: { marginLeft: 8, fontSize: 14, color: memberTheme.textMuted, flex: '0 0 auto' },
@@ -52,21 +63,41 @@ export const bookingCardStyles: Record<string, React.CSSProperties> = {
   cancelNotice: { ...noticeStyle('warning'), fontSize: 13, flex: 1 },
 };
 
-/** The image column: the event's picture, opening the page's booking dialog. */
-export function BookingCardImage({ src, alt, title, description, renderDialog }: {
+/**
+ * The image column: the event's picture, opening the page's booking dialog.
+ *
+ * #4619 — My Bookings passes `fallbackName`, so an event with no picture (the
+ * API resolves the event's own image, then its Activity's) shows the name's
+ * initials on a theme-tinted tile instead of dropping the column, and
+ * `statusChip`, laid over the bottom-left corner. Home's My Next Booking
+ * passes neither and keeps its card as it was.
+ */
+export function BookingCardImage({ src, alt, title, description, renderDialog, fallbackName, statusChip }: {
   src: string | null | undefined;
   alt: string;
   title: string;
   description?: string | null;
   renderDialog?: (close: () => void) => React.ReactNode;
+  fallbackName?: string;
+  statusChip?: { label: string; tone: StatusTone } | null;
 }) {
-  if (!src || !src.trim()) return null;
+  const hasImage = !!src && !!src.trim();
+  if (!hasImage && fallbackName === undefined) return null;
   return (
     <div style={bookingCardStyles.imageCol}>
-      <ImagePreviewButton src={src} alt={alt} title={title} description={description ?? null} renderDialog={renderDialog}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={src} alt="" style={bookingCardStyles.cardImage} />
-      </ImagePreviewButton>
+      {hasImage ? (
+        <ImagePreviewButton src={src} alt={alt} title={title} description={description ?? null} renderDialog={renderDialog}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={src!} alt="" style={bookingCardStyles.cardImage} />
+        </ImagePreviewButton>
+      ) : (
+        <span style={bookingCardStyles.initialsTile} aria-hidden="true" data-initials-avatar>
+          {avatarInitials(fallbackName)}
+        </span>
+      )}
+      {statusChip && (
+        <span style={{ ...bookingCardStyles.imageChip, ...imageStatusChipStyle(statusChip.tone) }}>{statusChip.label}</span>
+      )}
     </div>
   );
 }

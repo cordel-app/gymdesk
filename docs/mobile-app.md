@@ -356,7 +356,8 @@ package).
   requirement; it is the strongest answer to guideline 4.2, "minimum functionality").
 - Clerk: Apple connection with our own credentials (Services ID, Team ID, Key ID, private key).
   App: the plugin's `apple` provider and the *Sign in with Apple* capability.
-- **Run a spike first**, as for Google: how Clerk accepts a native Apple token is not known.
+- **Run a spike first**, as for Google: how Clerk accepts a native Apple token was not known (the
+  result is recorded below).
 - **Risk — the relay email.** Apple lets the user hide their email and returns
   `…@privaterelay.appleid.com`, which does not match the address the gym invited, while
   `POST /me/link` matches by **email + `gym_id`**. Options to decide after the spike: (1) link by
@@ -369,19 +370,22 @@ package).
   member first (`api/src/domain/memberInviteTarget.ts`), cleared afterwards. The email match stays
   the fallback, so invitations issued before this carry no metadata and behave as before; the
   staff-collision guard applies to the ticket path too. A relay-address sign-in now links.
-- **Stage 2a — built, behind a flag, unverified.** The code half needs no Apple account:
-  `appleNativeConfig()` / `appleIdToken()` (`lib/native.ts`), `useNativeAppleSignIn()` behind
-  Clerk's own Apple button on the sign-in page (a tap runs the native sheet, as for Google; the
-  button is hidden in the app only where the sheet cannot run — App Review refused a separate
-  Apple button below the card under guideline 4, 2026-12-10), and the
-  `com.apple.developer.applesignin` entitlement written by `profile:apply` only when the profile
-  (or `MOBILE_APPLE_SIGN_IN`) enables it. `NEXT_PUBLIC_APPLE_SIGN_IN` is the Members App's switch
-  and is off by default (a build without the capability must show no button). The Clerk exchange
-  is one function, `signInWithAppleToken()` (`lib/nativeSignIn.ts`), written as a **hypothesis**
-  (`oauth_token_apple`), not a result. **No spike result is recorded here.**
-- **Stage 2b — still to do, and only the owner can close it:** the Apple spike (Services ID, Team ID,
-  Key ID, private key, the capability, a physical iPhone), the Clerk Apple connection and the
-  `apple` provider in `nativePlugins.ts` behind WP2's "absent when it cannot work" rule.
+- **Stage 2 — done, live on `pro` (closed 2026-12-18).** `appleNativeConfig()` / `appleIdToken()`
+  (`lib/native.ts`), `useNativeAppleSignIn()` behind Clerk's own Apple button on the sign-in page
+  (a tap runs the native sheet, as for Google; the button is hidden in the app only where the
+  sheet cannot run, Android included — App Review refused a separate Apple button below the card
+  under guideline 4, 2026-12-10, #4313), and the `com.apple.developer.applesignin` entitlement
+  written by `profile:apply` only when the profile (or `MOBILE_APPLE_SIGN_IN`) enables it.
+  `NEXT_PUBLIC_APPLE_SIGN_IN` is the Members App's switch and is off by default (a build without
+  the capability must show no button); `pro` sets it.
+- **Result of the spike: Clerk accepts the native Apple token.** `signInWithAppleToken()`
+  (`lib/nativeSignIn.ts`) exchanges the identity token with `strategy: 'oauth_token_apple'` against
+  Clerk Production's Apple connection (our own Services ID, Team ID, Key ID and private key), and
+  the iOS app signed in this way passed App Review (1.0.0, build 58, live 2026-12-14). An Apple ID
+  that matches no invited member is refused by Clerk's restricted sign-up mode and the app says
+  *not invited* (#4282); a dismissed sheet (error 1001) is not a failure (#4289). Still open for
+  stage 2 (per-gym apps): whether one Clerk Apple connection accepts tokens issued for several
+  Bundle IDs.
 
 ### WP4 — Universal links / app links (#1076) — **done (code), unverified on a device**
 
