@@ -364,3 +364,25 @@ describe('GET /class-sessions/:id — what the panel reads (#980 §8)', () => {
     expect(res.body).toHaveProperty('professional_service_name');
   });
 });
+
+describe("GET /class-sessions/:id — the Space's maximum capacity (#4627)", () => {
+  it('reports the Space capacity beside its name, and null when the Space has none', async () => {
+    const withMax = await createSession();
+    const res = await request.get(`/class-sessions/${withMax}`).set(headers());
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ space_name: 'Studio D1', space_capacity: 20 });
+
+    const { insertId: unlimitedSpace } = await db.query(
+      `INSERT INTO spaces (gym_id, center_id, name, capacity, status) VALUES (?, ?, 'Studio Unlimited', NULL, 'active')`,
+      [gymId, centerId],
+    );
+    const noMax = await createSession({ space: unlimitedSpace });
+    const res2 = await request.get(`/class-sessions/${noMax}`).set(headers());
+    expect(res2.status).toBe(200);
+    expect(res2.body.space_capacity).toBeNull();
+
+    const noSpace = await createSession({ space: null });
+    const res3 = await request.get(`/class-sessions/${noSpace}`).set(headers());
+    expect(res3.body.space_capacity).toBeNull();
+  });
+});

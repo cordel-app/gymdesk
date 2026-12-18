@@ -50,7 +50,7 @@ interface ActivityType {
 // `status` and `center_id` are what `GET /spaces` returns beside the name, and
 // #980's Edit mode needs both to offer the spaces an occurrence may actually
 // move to (its own center's active ones).
-interface Space { id: number; name: string; status?: string; center_id?: number | null }
+interface Space { id: number; name: string; status?: string; center_id?: number | null; capacity?: number | null }
 interface Center { id: number; name: string }
 interface Trainer { gym_membership_id: number; name: string }
 // #980 stage 3: the Professional Services the session panel's Eligible list picks from.

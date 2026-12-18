@@ -73,7 +73,12 @@ export function CalendarEventInfoCard({ view, showRows = true, extraRows, childr
             <DetailRow
               key={r.key}
               label={t(`event_${r.key === 'activity' ? 'activity_type' : r.key}` as any)}
-              value={r.key === 'location' ? tCommon('location_online') : r.value}
+              value={r.key === 'location'
+                ? tCommon('location_online')
+                // #4627: `Main Space (max. capacity 10)`; a Space with no maximum reads its name alone.
+                : r.key === 'space' && r.value && r.capacity != null
+                  ? t('event_space_with_capacity', { name: r.value, capacity: r.capacity })
+                  : r.value}
             />
           ))}
           {extraRows}
@@ -82,7 +87,7 @@ export function CalendarEventInfoCard({ view, showRows = true, extraRows, childr
       {children}
       {view.capacity && (
         <div style={{ fontSize: 13 }}>
-          <span style={{ color: '#6b7280' }}>{t('event_capacity')}: </span>
+          <span style={{ color: '#6b7280' }}>{t(view.capacityLabel === 'event_capacity' ? 'event_capacity_public' : 'event_capacity')}: </span>
           <span style={{ fontWeight: 600, color: view.capacity.enrolled >= view.capacity.total ? '#ef4444' : '#059669' }}>
             {view.capacity.enrolled} / {view.capacity.total}
           </span>
