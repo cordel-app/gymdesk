@@ -89,7 +89,8 @@ with Apple; universal links; push.
    to validate, not something tried. *Since #4629 the API half exists:* a gym records its own app in
    `gyms.mobile_app_id` (and `mobile_app_scheme`), the shell names itself in `x-mobile-app-id`,
    `GET /public/mobile-apps/:appId/branding` brands the signed-out screen, and the API keeps a gym's
-   app on that gym. The Members App half is #4636. After sign-in nothing changes: the member's gym already
+   app on that gym. *Since #4636 the Members App half exists too:* the app reads its id from the shell,
+   brands the sign-in screen and stays on its gym (`lib/mobileApp.ts`). After sign-in nothing changes: the member's gym already
    decides what they see (`GymSwitcher` is hidden when the actor has a single gym), so locking the
    app to one gym is a small, optional hardening, not a requirement.
 6. **Per-gym apps multiply the store plumbing, not the code:** one Bundle ID, Google iOS/Android

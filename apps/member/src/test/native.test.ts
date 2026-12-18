@@ -297,7 +297,9 @@ describe('which sign-in button renders', () => {
     expect(page).toContain('onClickCapture={swapForNative}');
     expect(page).toContain('.cl-socialButtonsBlockButton__google');
     expect(page).toContain('...(google.available ? {} : NO_NATIVE_GOOGLE_ELEMENTS)');
-    expect(page).toContain('appearance={native ? { elements: nativeElements } : undefined}');
+    // Only a native build hides anything; #4636's gym-app header adds to it, never replaces it.
+    expect(page).toContain('(native ? nativeElements : undefined)');
+    expect(page).toContain('...(native ? nativeElements : {})');
     expect(existsSync(join(SRC, 'components', 'NativeGoogleButton.tsx'))).toBe(false);
   });
 

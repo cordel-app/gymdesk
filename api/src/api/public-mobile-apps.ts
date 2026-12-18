@@ -54,3 +54,27 @@ publicMobileAppsRouter.get('/:appId/branding', async (req, res, next) => {
     next(err);
   }
 });
+
+/**
+ * #4636: the URL scheme of a gym's own app, by gym. An invitation link names its
+ * gym, and the Members App's "Open in the app" (opened in the phone's browser)
+ * offers that gym's app rather than the generic one. 404 when the gym has no
+ * app of its own, so the page falls back to the generic app's scheme.
+ */
+publicMobileAppsRouter.get('/by-gym/:gymId', async (req, res, next) => {
+  const gymId = String(req.params.gymId ?? '');
+  if (!/^[0-9a-f-]{36}$/i.test(gymId)) return res.status(404).json({ error: 'App not found' });
+  try {
+    const { rows } = await db.query<{ mobile_app_scheme: string | null }>(
+      `SELECT mobile_app_scheme FROM gyms
+        WHERE id = ? AND deleted_at IS NULL AND mobile_app_id IS NOT NULL AND mobile_app_scheme IS NOT NULL
+        LIMIT 1`,
+      [gymId],
+    );
+    if (!rows[0]) return res.status(404).json({ error: 'App not found' });
+    res.set('Cache-Control', `public, max-age=${BRANDING_CACHE_SECONDS}`);
+    res.json({ mobile_app_scheme: rows[0].mobile_app_scheme });
+  } catch (err) {
+    next(err);
+  }
+});

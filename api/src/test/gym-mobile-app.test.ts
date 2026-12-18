@@ -114,6 +114,19 @@ describe('GET /public/mobile-apps/:appId/branding', () => {
   });
 });
 
+describe('GET /public/mobile-apps/by-gym/:gymId (#4636)', () => {
+  it('answers the scheme of a gym that has its own app', async () => {
+    const res = await request.get(`/public/mobile-apps/by-gym/${appGym}`);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ mobile_app_scheme: 'com.example.gymapp' });
+  });
+
+  it('is a 404 for a gym with no app of its own and for a malformed id', async () => {
+    expect((await request.get(`/public/mobile-apps/by-gym/${outsideGym}`)).status).toBe(404);
+    expect((await request.get('/public/mobile-apps/by-gym/not-a-gym')).status).toBe(404);
+  });
+});
+
 describe('a gym\'s own app stays on its gym', () => {
   it('refuses a tenant request for another gym with 403 mobile_app_gym_mismatch', async () => {
     const res = await request.get('/members').set('Authorization', TEST_AUTH_HEADER)

@@ -1361,5 +1361,10 @@
     "open": "Obre a l'app",
     "get": "Disponible a Google Play",
     "dismiss": "Tanca"
+  },
+  "app_lock": {
+    "title": "No ets membre d'aquest gimnàs",
+    "message": "Aquesta app és per als membres de {gymName}. El compte amb què has entrat no és membre de {gymName}. Tanca la sessió i entra amb el compte que va convidar el gimnàs.",
+    "sign_in_subtitle": "Inicia la sessió per continuar"
   }
 }
