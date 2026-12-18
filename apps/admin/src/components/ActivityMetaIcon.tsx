@@ -5,7 +5,7 @@ import React from 'react';
  * space (#1556). One stroke style in `currentColor`, so the caller's text colour
  * is the only colour they ever wear; the shapes alone tell them apart.
  */
-export type ActivityMetaIconName = 'center' | 'trainer' | 'space' | 'capacity' | 'service' | 'clock' | 'calendar';
+export type ActivityMetaIconName = 'center' | 'trainer' | 'space' | 'capacity' | 'service' | 'clock' | 'calendar' | 'intensity' | 'access';
 
 const PATHS: Record<ActivityMetaIconName, React.ReactNode> = {
   center: (
@@ -47,6 +47,17 @@ const PATHS: Record<ActivityMetaIconName, React.ReactNode> = {
     <>
       <rect x="4" y="5" width="16" height="15" rx="2" />
       <path d="M4 10h16M9 3v4M15 3v4" />
+    </>
+  ),
+  // #4608: the Calendar details popover's Intensity (a pulse line) and Booking
+  // Access (a padlock), in the same single-stroke style.
+  intensity: (
+    <path d="M3 12h4l2-6 4 12 2-6h6" />
+  ),
+  access: (
+    <>
+      <rect x="5" y="11" width="14" height="9" rx="2" />
+      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
     </>
   ),
   space: (

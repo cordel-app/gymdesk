@@ -31,6 +31,8 @@ import { ActivityMetaIcon } from '@/components/ActivityMetaIcon';
 import { calendarEventServiceNames } from '@/lib/calendarEventServices';
 import { calendarEventBadgeStatus, calendarEventExecutionStatus, serviceOccupancyLabel } from '@/lib/calendarEventFullness';
 import { CalendarCenterFilter } from './CalendarCenterFilter';
+import { EventDayDetailsModal } from './EventDayDetailsModal';
+import { eventDayDetails, type EventDayDetails } from './eventDayDetails';
 import { locationFilterParams } from './calendarLocationFilter';
 import { filterControlStyle } from '@/components/FilterBar';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
@@ -145,6 +147,9 @@ function CalendarPageContent() {
   const [initialForm, setInitialForm] = useState<CalendarEventForm>(EMPTY_FORM);
   // #4576: the stored event's participants section reads these, never an Activity's.
   const [editingParticipation, setEditingParticipation] = useState<EventParticipation | null>(null);
+
+  // #4608: the Day view thumbnail's details popover.
+  const [dayDetails, setDayDetails] = useState<EventDayDetails | null>(null);
 
   // Class session panel
   const [sessionPanelId, setSessionPanelId] = useState<number | null>(null);
@@ -308,6 +313,13 @@ function CalendarPageContent() {
 
   function handleEventClick(info: any) {
     const e = info.event.extendedProps;
+    // #4608: a click on the Day view's thumbnail opens its details popover and
+    // nothing else (FullCalendar's own click handler sees it before React would).
+    if ((info.jsEvent?.target as Element | null)?.closest?.('[data-event-thumbnail]')) {
+      info.jsEvent.preventDefault();
+      setDayDetails(eventDayDetails(e, info.event.title));
+      return;
+    }
     if (e._type === 'session') {
       // Open instance management panel
       setSessionPanelId(Number(e.id));
@@ -758,8 +770,12 @@ function CalendarPageContent() {
               // #4373: the trainer and the space each wear their My Next
               // Bookings icon; a missing one draws neither text nor icon.
               const metaItems = calendarEventMetaItems(meta);
-              return (
-                <div style={{ padding: '2px 4px', fontSize: 12, overflow: 'hidden', cursor: 'pointer' }}>
+              // #4608: the Day view's circular thumbnail, left of the event —
+              // the event's own image over its Activity's (the API's
+              // `effective_image_*`); none at all when neither has one.
+              const thumbDetails = viewType === 'timeGridDay' ? eventDayDetails(e, arg.event.title) : null;
+              const body = (
+                <div style={{ padding: '2px 4px', fontSize: 12, overflow: 'hidden', cursor: 'pointer', minWidth: 0, flex: 1 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, overflow: 'hidden', whiteSpace: 'nowrap' }}>
                     <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>
                       {joinMetaParts([timeRange, arg.event.title])}
@@ -792,8 +808,39 @@ function CalendarPageContent() {
                   )}
                 </div>
               );
+              if (!thumbDetails?.thumbnailUrl) return body;
+              return (
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 4, overflow: 'hidden', height: '100%' }}>
+                  <span
+                    data-event-thumbnail=""
+                    role="button"
+                    tabIndex={0}
+                    aria-label={t('details_open', { title: arg.event.title })}
+                    title={t('details_open', { title: arg.event.title })}
+                    onKeyDown={(ev) => {
+                      if (ev.key === 'Enter' || ev.key === ' ') {
+                        ev.preventDefault();
+                        ev.stopPropagation();
+                        setDayDetails(thumbDetails);
+                      }
+                    }}
+                    style={{ flexShrink: 0, margin: '2px 0 0 2px', width: 28, height: 28, borderRadius: '50%', overflow: 'hidden', cursor: 'zoom-in', background: 'rgba(255,255,255,0.6)', boxShadow: '0 0 0 1px rgba(0,0,0,0.12)' }}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={thumbDetails.thumbnailUrl}
+                      alt=""
+                      draggable={false}
+                      onError={(ev) => { (ev.currentTarget.parentElement as HTMLElement).style.display = 'none'; }}
+                      style={{ display: 'block', width: '100%', height: '100%', objectFit: 'cover' }}
+                    />
+                  </span>
+                  {body}
+                </div>
+              );
             }}
           />
+          <EventDayDetailsModal details={dayDetails} onClose={() => setDayDetails(null)} />
         </div>
 
         {/* Calendar event details panel */}
