@@ -16,7 +16,7 @@ import { useFeatureFlags, isFeatureEnabled } from '@/context/FeatureFlagsContext
 import { useApiClient } from '@/lib/apiClient';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { useEventFormatSettings } from '@/lib/useEventFormatSettings';
-import { formatGymDateTime } from '@/lib/gymFormat';
+import { formatGymDateTimeRange } from '@/lib/gymFormat';
 import { serviceChoices, defaultChoice, selectionMissing, bookedService, bookingAction, buyServiceIds, zeroBalanceReason } from '@/lib/serviceSelection';
 import { useServiceBalances } from '@/lib/useServiceBalances';
 import { useFamilyMembers } from '@/lib/useFamilyMembers';
@@ -835,7 +835,8 @@ export default function MemberCalendarPage() {
             )}
             <h3 style={{ margin: '0 0 4px', fontSize: 16, color: memberTheme.title3, fontFamily: memberTheme.title3Font }}>{selected.class_type_name}</h3>
             <p style={{ margin: '0 0 6px', fontSize: 13, color: memberTheme.textMuted }}>
-              {formatGymDateTime(selected.starts_at, eventFormat)}
+              {/* #4625 — start and end, the end being the occurrence's own `ends_at` (no buffer). */}
+              {formatGymDateTimeRange(selected.starts_at, selected.ends_at, eventFormat)}
             </p>
             {([
               ['center', selected.center_name],
