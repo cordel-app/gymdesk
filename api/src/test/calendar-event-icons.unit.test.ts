@@ -51,3 +51,20 @@ describe('Members App calendar event box', () => {
     expect(block).toContain('<ActivityMetaIcon name="service"');
   });
 });
+
+// #4608 — the Day view's details popover names Center, Space and Trainer with
+// the icons they wear everywhere else, and draws no icon set of its own.
+describe('Admin calendar Day view details popover', () => {
+  const modal = read('apps/admin/src/app/[locale]/calendar/EventDayDetailsModal.tsx');
+
+  it.each(['center', 'space', 'trainer'])('draws the %s through ActivityMetaIcon', (name) => {
+    expect(modal).toContain(`icon="${name}"`);
+    expect(modal).toContain("import { ActivityMetaIcon");
+    expect(modal).not.toContain('<svg');
+  });
+
+  it('opens from the Day view thumbnail only', () => {
+    expect(adminPage).toContain("viewType === 'timeGridDay' ? eventDayDetails(");
+    expect(adminPage).toContain("closest?.('[data-event-thumbnail]')");
+  });
+});
