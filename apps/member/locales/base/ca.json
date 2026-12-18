@@ -454,6 +454,7 @@
     "services_empty": "El teu gimnàs encara no té serveis professionals disponibles.",
     "services_error": "No s'han pogut carregar els teus serveis professionals.",
     "services_balance": "{total, plural, one {# sessió} other {# sessions}} ({available} disponibles + {booked} reservades)",
+    "services_negative_balance": "Saldo negatiu: {owed, plural, one {# sessió} other {# sessions}}",
     "services_close": "Tancar",
     "services_image_alt": "Imatge del producte",
     "products_filtered_notice": "Mostrant els productes que desbloquegen la classe que vas intentar reservar.",

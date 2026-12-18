@@ -26,6 +26,8 @@ export interface MemberServiceBalance {
   remaining: number;
   booked: number;
   available: number;
+  /** #4624: units owed while the balance is below zero; 0 otherwise. */
+  owed: number;
 }
 
 export async function memberServiceBalances(gymId: string, memberId: number, locale: string): Promise<MemberServiceBalance[]> {
@@ -66,6 +68,7 @@ export async function memberServiceBalances(gymId: string, memberId: number, loc
     out.push({
       professional_service_id: id, name: s.name, description: s.description ?? null, image_url: s.image_url ?? null,
       total: remaining + spent, used: spent, remaining, booked: view?.booked ?? 0, available: view?.available ?? 0,
+      owed: view?.owed ?? 0,
     });
   }
   return out;

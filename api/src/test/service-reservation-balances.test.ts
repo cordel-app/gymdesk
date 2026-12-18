@@ -97,6 +97,25 @@ describe('Professional Service balances with reservations (#2605 stage 3)', () =
     expect(await wallet(m)).toMatchObject({ total_items: 3, booked_items: 1, available_items: 2 });
   });
 
+  // #4624: a balance below zero keeps its non-negative summary and reports what it owes.
+  it('reports the units owed by a negative balance on the wallet and the member list, and none otherwise', async () => {
+    const clerkId = `rb-${uniq()}`;
+    const m = await member(clerkId);
+    await grant(m, -2);
+    expect(await wallet(m)).toMatchObject({ total_items: 0, booked_items: 0, available_items: 0, owed_items: 2 });
+    expect(await mine(clerkId)).toMatchObject({ remaining: 0, booked: 0, available: 0, owed: 2 });
+
+    const res = await request.post(`/members/${m}/professional-services/${serviceId}/adjust`).set(headers()).send({ new_balance: 0 });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ total_items: 0, owed_items: 0, changed: true });
+    expect(await wallet(m)).toMatchObject({ total_items: 0, owed_items: 0 });
+    expect(await mine(clerkId)).toMatchObject({ remaining: 0, owed: 0 });
+
+    const positive = await member();
+    await grant(positive, 3);
+    expect(await wallet(positive)).toMatchObject({ total_items: 3, owed_items: 0 });
+  });
+
   it('a cancelled booking releases its unit back to available', async () => {
     const m = await member();
     await grant(m, 1);

@@ -357,6 +357,7 @@
     "prof_services_loading": "Carregant…",
     "prof_services_empty": "No hi ha serveis professionals actius en aquest gimnàs.",
     "prof_services_balance_line": "{total, plural, one {# sessió} other {# sessions}} ({available} disponibles + {booked} reservades)",
+    "prof_services_negative_balance": "Saldo negatiu: {owed, plural, one {# sessió} other {# sessions}}",
     "prof_services_close": "Tanca",
     "prof_services_no_image": "No hi ha cap imatge disponible.",
     "prof_services_no_description": "No hi ha cap descripció disponible.",

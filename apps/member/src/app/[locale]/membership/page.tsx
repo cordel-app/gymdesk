@@ -1439,6 +1439,7 @@ export default function MembershipPage() {
           empty: t('membership.services_empty'),
           error: t('membership.services_error'),
           balance: ({ remaining, available, booked }) => t('membership.services_balance', { total: remaining, available, booked }),
+          negativeBalance: (owed) => t('membership.services_negative_balance', { owed }),
           close: t('membership.services_close'),
           imageAlt: t('membership.services_image_alt'),
         }}
