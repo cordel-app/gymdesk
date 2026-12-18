@@ -1662,7 +1662,17 @@
     "title": "Compras",
     "filter_id": "ID de compra",
     "filter_id_placeholder": "p. ej. 123",
-    "empty": "Ninguna compra coincide con estos filtros."
+    "empty": "Ninguna compra coincide con estos filtros.",
+    "filter_from": "Fecha de compra desde",
+    "filter_to": "Fecha de compra hasta",
+    "filter_date_summary": "Fecha de compra (Creado el): {range}",
+    "filter_date_range": "{from} – {to}",
+    "filter_date_since": "desde {from}",
+    "filter_date_until": "hasta {to}",
+    "filter_date_show_all": "Mostrar compras de todas las fechas",
+    "filter_date_default_note": "Filtro por defecto: solo se muestran las compras creadas en el último mes.",
+    "filter_date_all": "Se muestran las compras de todas las fechas.",
+    "filter_date_restore_default": "Restaurar el filtro de fecha por defecto (último mes)"
   },
   "payment_providers": {
     "title": "Proveedores de pago",

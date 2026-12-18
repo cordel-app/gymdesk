@@ -1662,7 +1662,17 @@
     "title": "Purchases",
     "filter_id": "Purchase ID",
     "filter_id_placeholder": "e.g. 123",
-    "empty": "No purchases match these filters."
+    "empty": "No purchases match these filters.",
+    "filter_from": "Purchase date from",
+    "filter_to": "Purchase date to",
+    "filter_date_summary": "Purchase date (Created At): {range}",
+    "filter_date_range": "{from} – {to}",
+    "filter_date_since": "from {from}",
+    "filter_date_until": "until {to}",
+    "filter_date_show_all": "Show purchases from every date",
+    "filter_date_default_note": "Default filter: only purchases created in the last month are shown.",
+    "filter_date_all": "Showing purchases from every date.",
+    "filter_date_restore_default": "Restore default date filter (last month)"
   },
   "payment_providers": {
     "title": "Payment Providers",
