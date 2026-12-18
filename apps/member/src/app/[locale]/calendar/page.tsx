@@ -36,6 +36,7 @@ import {
 } from '@/lib/memberChrome';
 import { CANCELLATION_NOTICE_TITLE_KEY, cancellationNoticeKey, type CancellationBlock } from '@/lib/bookingCancellation';
 import { ActivityMetaIcon } from '@/components/ActivityMetaIcon';
+import { swipeWeekDelta } from '@/lib/trainingWeek';
 import { EventServicesList, type EventService } from '@/components/EventServicesList';
 import { CancelBookingConfirmDialog } from '@/components/CancelBookingConfirmDialog';
 import {
@@ -134,6 +135,29 @@ export default function MemberCalendarPage() {
 
   const calendarRef = useRef<InstanceType<typeof FullCalendar>>(null);
   const calendarHostRef = useRef<HTMLDivElement>(null);
+  // #4610 — a horizontal swipe on the grid moves to the adjacent period of
+  // the current view: FullCalendar's `next()` / `prev()` step a day in Day
+  // view, a week in Week view and a month in Month view, exactly as the
+  // toolbar arrows do. The gesture rule is My Training's (`swipeWeekDelta`):
+  // finger left is forward, and a short, vertical or diagonal drag is not a
+  // swipe, so scrolling the time grid never changes the period.
+  const periodSwipeStart = useRef<{ x: number; y: number } | null>(null);
+  function handlePeriodSwipeStart(e: React.TouchEvent) {
+    // A second finger is a pinch, never a swipe.
+    periodSwipeStart.current = e.touches.length === 1
+      ? { x: e.touches[0].clientX, y: e.touches[0].clientY }
+      : null;
+  }
+  function handlePeriodSwipeEnd(e: React.TouchEvent) {
+    const start = periodSwipeStart.current;
+    periodSwipeStart.current = null;
+    const touch = e.changedTouches[0];
+    if (!start || !touch) return;
+    const delta = swipeWeekDelta(touch.clientX - start.x, touch.clientY - start.y);
+    const api = calendarRef.current?.getApi();
+    if (delta === 1) api?.next();
+    else if (delta === -1) api?.prev();
+  }
   // #4602: a Staff booking alert links here with the event and its day
   // (`alertEventPath()`). The Calendar opens on that day, and the event's sheet
   // opens once the day's fetch returns it; the link is used once.
@@ -577,7 +601,14 @@ export default function MemberCalendarPage() {
 
       {/* Calendar — `gd-calendar` scopes the theme's Calendar tokens to
           FullCalendar (#559 stage 2); see CalendarThemeStyles. */}
-      <div ref={calendarHostRef} className="gd-calendar" style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
+      <div
+        ref={calendarHostRef}
+        className="gd-calendar"
+        style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}
+        onTouchStart={handlePeriodSwipeStart}
+        onTouchEnd={handlePeriodSwipeEnd}
+        onTouchCancel={() => { periodSwipeStart.current = null; }}
+      >
         <CalendarThemeStyles />
         <FullCalendar
           ref={calendarRef}
