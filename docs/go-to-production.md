@@ -18,7 +18,7 @@ only if `pro` cannot run safely without it. Tick items off in the PR that comple
 
 ## 0. Launch blockers
 
-Checked against GitHub on 2026-12-15.
+Checked against GitHub on 2026-12-18.
 
 - [ ] **Variables missing in the `pro` environment** (#3898): `TZ`, the five
       `VERIFACTU_SOFTWARE_*`, the secret `COMPLIANCE_CREDENTIALS_ENCRYPTION_KEY`, and the
@@ -45,10 +45,10 @@ Checked against GitHub on 2026-12-15.
 - [ ] **Scheduled jobs against `pro`** (#3901): dispatch each of the six once by hand and
       read its counters, and the Grafana contact point for `pro` alerts.
 - [ ] **`pro` API logs reach Grafana Cloud Loki** (#3899).
-- [ ] **Clerk Production confirmed** (#3897, §2): the mobile profile and
-      `MOBILE_ALLOW_NAVIGATION` already name the Production hosts (#4383). Confirm the `pro`
-      keys are `pk_live_…` / `sk_live_…` and the webhook endpoint is
-      `https://fitness.cordel.tech/api/webhooks/clerk`, then close #3897.
+- [x] **Clerk Production confirmed** (#3897, closed 2026-12-18): `pro` serves `pk_live_…` for
+      `clerk.cordel.tech`, the `clerk.` / `accounts.` / `clkmail.` records point at Clerk, and the
+      existing users were moved to their Production ids on 2026-12-10 (the one-off
+      `clerk-production-remap.yml`, since deleted).
 - [ ] **Base Themes on `pro`.** Cordel → Export / Import refused them (`A theme with this name
       already exists`); since #3917 stage 3 the transfer matches by slug, so re-run the import.
 - [ ] **Secrets on the command line.** The API's unit passes each variable as an

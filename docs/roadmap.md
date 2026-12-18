@@ -4,9 +4,9 @@ What the product does today, what is still open, and the decisions that shape th
 
 The record of how each ticket landed is `docs/changelog.md` — one entry per shipped ticket, by month. Nothing in this file is a diary: the Status table below is rewritten by area when an area's open item closes, never appended to.
 
-## Status (2026-12-17)
+## Status (2026-12-18)
 
-**`pro` is live.** The first real gym (EFORGE) has run on `pro` since 2026-12-12. Since then only critical fixes go to `pro`; everything else ships to `dev` and waits for the next agreed `pro` deploy. *Open work* below lists **11 open issues**: 5 are `pro` launch steps done by hand, 3 are the mobile epic, 3 are product tickets.
+**`pro` is live.** The first real gym (EFORGE) has run on `pro` since 2026-12-12. Since then only critical fixes go to `pro`; everything else ships to `dev` and waits for the next agreed `pro` deploy. *Open work* below lists **7 open issues**: 4 are `pro` launch steps done by hand, 3 are product tickets. The mobile app is live on both stores.
 
 | Area | State | Since October (see `docs/changelog.md`) | Open |
 |---|---|---|---|
@@ -17,17 +17,16 @@ The record of how each ticket landed is `docs/changelog.md` — one entry per sh
 | Calendar, bookings & Professional Services | Live | Family wallets, reservations, Pre-booked status, recurring slots with schedule rules, Buffer Time, holidays in schedules, Online events, Sharing Type on the Professional Service (#4493), staff book a Professional Services event the Members App's way with one Save (#4542) | — |
 | Members (admin) | Live | Families and Viewer role, Access Rights lock-out, account links for existing Clerk accounts, Default Payment Method, First / Last Name synced with Clerk (#4451) | — |
 | Members App (web) | Live | Cart and checkout, Purchases and Payments tabs, Add Plan overview, past plans, device-clock event times, gym feature toggles | — (#4452 shipped; its Clerk template and device checks are `docs/go-to-production.md` items) |
-| Mobile app | Android on Google Play (build 52); iOS approval pending | Sign in with Apple, Xcode 27 builds, account deletion in-app | #1077, #1075, #1078 |
+| Mobile app | Live on the App Store (iOS 1.0.0, build 58, Spain) and Google Play (production track) | Sign in with Apple, Xcode 27 builds, account deletion in-app | — |
 | Nutrition & Goals | Live | Base Meals, template imports, immutable active plans with versions | — |
 | Training & exercises | Live | Template imports with cascading Exercises, MOV/WebM video upload, standalone exercises, staff Progress tab | — |
 | Docs & process | — | Hard constraints moved to `docs/constraints/` (2026-12-15) | — |
 
-## Open work (2026-12-17)
+## Open work (2026-12-18)
 
 Every open issue, with what is left. An issue appears once.
 
 **`pro` launch (manual owner steps, not for the routines)**
-- [#3897](https://github.com/cordel-app/gymdesk/issues/3897) Clerk Production instance. The mobile profile and `MOBILE_ALLOW_NAVIGATION` already name the Production hosts (#4383), and the dev application is described as retired there. Left: confirm `pro`'s keys are `pk_live_…` / `sk_live_…`, then close.
 - [#3898](https://github.com/cordel-app/gymdesk/issues/3898) Variables still missing in the `pro` environment: `TZ`, the five `VERIFACTU_SOFTWARE_*`, `COMPLIANCE_CREDENTIALS_ENCRYPTION_KEY`, the four relay hop counts. Checked 2026-12-15: none of them is set.
 - [#3899](https://github.com/cordel-app/gymdesk/issues/3899) First deployment. Left: confirm `pro` API logs reach Grafana Cloud Loki.
 - [#3901](https://github.com/cordel-app/gymdesk/issues/3901) Scheduled jobs against `pro`. Left: one manual dispatch of each, and the Grafana contact point.
@@ -37,11 +36,6 @@ Every open issue, with what is left. An issue appears once.
 - [#4435](https://github.com/cordel-app/gymdesk/issues/4435) Live Final Price while editing a manual adjustment. PR #4457 open.
 - [#4453](https://github.com/cordel-app/gymdesk/issues/4453) Payments Dashboard money KPIs, drill-down, member debt ranking.
 - [#4454](https://github.com/cordel-app/gymdesk/issues/4454) Cordel → Payment Providers follows the theme.
-
-**Mobile app**
-- [#1077](https://github.com/cordel-app/gymdesk/issues/1077) WP5 release: Android is on Google Play. App Review refused iOS 1.0.0 (build 52) over the Sign in with Apple button; the fix is merged (#4313) and the iOS approval is pending.
-- [#1075](https://github.com/cordel-app/gymdesk/issues/1075) Sign in with Apple: shipped as Clerk's own button (#4313); closes with the iOS approval.
-- [#1078](https://github.com/cordel-app/gymdesk/issues/1078) The epic; closes with WP5.
 
 ## Decisions
 
@@ -96,7 +90,7 @@ Everything since September 2026 ran as individual issues rather than phases; `do
 
 ## Mobile app (Capacitor shell)
 
-**Status (2026-12-15): Android on Google Play (production track, build 52); iOS approval pending after App Review refused build 52 (fixed in #4313).** Epic: [#1078](https://github.com/cordel-app/gymdesk/issues/1078). Stage 1 is one generic app ("Cordel Fitness"); per-gym apps are a later stage on request. Plan and design rules: `docs/mobile-app.md`; operation: `docs/mobile-runbook.md`; decision: `docs/decisions.md` #18. WP1–WP4 (#1072, #1073, #1074, #1076) are done; WP3b (#1075, Sign in with Apple) and WP5 (#1077, release) close with the iOS approval.
+**Status (2026-12-18): live on the App Store (iOS 1.0.0, build 58, Spain, since 2026-12-14) and on Google Play (production track); stage 1 is done.** Epic: [#1078](https://github.com/cordel-app/gymdesk/issues/1078). Stage 1 is one generic app ("Cordel Fitness"); per-gym apps are a later stage on request. Plan and design rules: `docs/mobile-app.md`; operation: `docs/mobile-runbook.md`; decision: `docs/decisions.md` #18. Every work package is closed: WP1–WP4 (#1072, #1073, #1074, #1076), WP3b (#1075, Sign in with Apple) and WP5 (#1077, release).
 
 ## Critical path (2026-12-15)
 
