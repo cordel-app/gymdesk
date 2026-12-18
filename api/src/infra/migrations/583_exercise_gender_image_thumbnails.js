@@ -13,8 +13,10 @@
  *   derived for it — exactly what #1420's upload wrote under that name — so every
  *   existing row keeps the thumbnail it showed. A master that is not a `.webp`
  *   (an external link) had no derived thumbnail and keeps NULL, which the apps
- *   already answer by showing the master. Only NULL thumbnails are written, so a
- *   rerun changes nothing.
+ *   already answer by showing the master. The match is case-sensitive
+ *   (`utf8mb4_bin`, as the old `/\.webp$/` was), and a master longer than 1014
+ *   characters keeps NULL rather than overflowing the column. Only NULL
+ *   thumbnails are written, so a rerun changes nothing.
  * - `exercise_catalogue` lists its columns, so it is recreated with the two new
  *   ones (migration 342's definition otherwise unchanged).
  */
@@ -46,7 +48,9 @@ exports.up = async (knex) => {
       await knex.raw(`
         UPDATE ${table}
            SET ${column} = CONCAT(LEFT(image_${gender}_url, CHAR_LENGTH(image_${gender}_url) - 5), '-thumbnail.webp')
-         WHERE ${column} IS NULL AND image_${gender}_url LIKE '%.webp'
+         WHERE ${column} IS NULL
+           AND image_${gender}_url COLLATE utf8mb4_bin LIKE '%.webp'
+           AND CHAR_LENGTH(image_${gender}_url) <= 1014
       `);
     }
   }
