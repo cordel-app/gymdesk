@@ -81,7 +81,7 @@ import { useGym } from '@/context/GymContext';
 import { gymRoles } from '@/config/permissions';
 import { configurationEndpoints } from './configurationEndpoints';
 import {
-  offerAsLine, offerFromLine, offerViewRow, optionalToggleEnabled, withOptionalProduct,
+  offerAsLine, offerFromLine, offerViewRow, optionalToggleEnabled, sortPlanSectionRows, withOptionalProduct,
   type OptionalPlanOffer,
 } from './optionalProducts';
 import { YesNoToggle, YesNoToggleValue } from '@/components/YesNoToggle';
@@ -817,18 +817,20 @@ export function AssignedPlanConfiguration({
         // #2657 stage 2 — one row per member for an Individual Product, one for a Shared one.
         // #2835 / #4606: in Edit mode, the draft's rows (an Optional line turned off gone, a
         // typed adjustment on its cell); otherwise the snapshot's.
+        // `entry` is the row's index in `draft.entries`, which the Direct Adjustment cells edit.
         const heldRows = draft
-          ? draft.entries.map((e) => ({ line: e.line, row: e.view, offer: null as OptionalPlanOffer | null }))
+          ? draft.entries.map((e, i) => ({ line: e.line, row: e.view, offer: null as OptionalPlanOffer | null, entry: i as number | null }))
           : rows.flatMap((r) => toAllocationRows(r, promotionNamesByProduct, promotionBenefitsByProduct, t('fee_member_family'))
-            .map((v) => ({ ...v, offer: null as OptionalPlanOffer | null })));
+            .map((v) => ({ ...v, offer: null as OptionalPlanOffer | null, entry: null as number | null })));
         // #4158: the Plan's Optional Products this Draft does not hold stay on the card, off, at
         // €0.00, so staff can always turn one back on.
         const offers = [...(snapshot.optional_offers?.[section] ?? []), ...(draft?.extraOffers ?? [])]
           .filter((o) => !heldRows.some((h) => h.row.product_id === o.product_id));
-        const viewRows = [
+        // #4612: Mandatory first, then Optional, each A→Z — the same order in both modes.
+        const viewRows = sortPlanSectionRows([
           ...heldRows,
-          ...offers.map((o) => ({ line: offerAsLine(o), row: offerViewRow(o), offer: o as OptionalPlanOffer | null })),
-        ];
+          ...offers.map((o) => ({ line: offerAsLine(o), row: offerViewRow(o), offer: o as OptionalPlanOffer | null, entry: null as number | null })),
+        ], (v) => v.row);
         const toggleEnabled = optionalToggleEnabled({
           cardEditing: editable, canWrite, planStatus, saving,
         });
@@ -852,12 +854,18 @@ export function AssignedPlanConfiguration({
                 showMember
                 showLineMandatory
                 showDirectDiscount
-                renderDirectAdjustment={(row, idx) => (draft && adjustmentsEditable && idx < draft.entries.length
-                  ? adjustmentSelect(rowAdjustment(row), (a) => updateSection(section, (d) => ({ ...d, entries: withEntryAdjustment(d.entries, idx, a) })), row.product_name)
-                  : undefined)}
-                renderAdjustmentValue={(row, idx) => (draft && adjustmentsEditable && idx < draft.entries.length
-                  ? adjustmentValueInput(rowAdjustment(row), (a) => updateSection(section, (d) => ({ ...d, entries: withEntryAdjustment(d.entries, idx, a) })), row.product_name)
-                  : undefined)}
+                renderDirectAdjustment={(row, idx) => {
+                  const entry = viewRows[idx]?.entry ?? null;
+                  return draft && adjustmentsEditable && entry != null
+                    ? adjustmentSelect(rowAdjustment(row), (a) => updateSection(section, (d) => ({ ...d, entries: withEntryAdjustment(d.entries, entry, a) })), row.product_name)
+                    : undefined;
+                }}
+                renderAdjustmentValue={(row, idx) => {
+                  const entry = viewRows[idx]?.entry ?? null;
+                  return draft && adjustmentsEditable && entry != null
+                    ? adjustmentValueInput(rowAdjustment(row), (a) => updateSection(section, (d) => ({ ...d, entries: withEntryAdjustment(d.entries, entry, a) })), row.product_name)
+                    : undefined;
+                }}
                 renderRowAction={() => null}
                 renderIncluded={(row, idx) => {
                   // #4158: an Optional line is a toggle (included, or an offer that is not); a
@@ -885,6 +893,8 @@ export function AssignedPlanConfiguration({
                         yesLabel={t('optional_product_on')}
                         noLabel={t('optional_product_off')}
                         ariaLabel={label}
+                        // #4612: outside Edit the switch reads visibly disabled, still a value.
+                        disabled
                       />
                     );
                 }}

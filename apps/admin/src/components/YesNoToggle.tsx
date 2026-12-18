@@ -12,6 +12,9 @@ const productCheckboxCellStyle: React.CSSProperties = {
   minHeight: formValueStyle.minHeight,
 };
 
+/** How a switch that cannot be changed is dimmed (#3728, #4612). */
+const DISABLED_OPACITY = 0.55;
+
 /** The switch's track and knob, shared by the control and its read-only value. */
 function SwitchTrack({ checked }: { checked: boolean }) {
   return (
@@ -29,13 +32,22 @@ function SwitchTrack({ checked }: { checked: boolean }) {
  * accessible name carries both the label and the answer.
  */
 export function YesNoToggleValue({
-  checked, yesLabel, noLabel, ariaLabel,
-}: { checked: boolean; yesLabel: string; noLabel: string; ariaLabel: string }) {
+  checked, yesLabel, noLabel, ariaLabel, disabled = false,
+}: {
+  checked: boolean; yesLabel: string; noLabel: string; ariaLabel: string;
+  /**
+   * #4612 — drawn as the disabled switch (`YesNoToggle disabled`'s dimming), for a value that is a
+   * control in the same grid's Edit mode, so the read-only card says it cannot be changed here.
+   * Still a value: no `<input>`.
+   */
+  disabled?: boolean;
+}) {
   return (
     <span
       role="img"
       aria-label={`${ariaLabel}: ${checked ? yesLabel : noLabel}`}
-      style={{ ...productCheckboxCellStyle, gap: 10, cursor: 'default' }}
+      aria-disabled={disabled || undefined}
+      style={{ ...productCheckboxCellStyle, gap: 10, cursor: 'default', opacity: disabled ? DISABLED_OPACITY : 1 }}
     >
       <SwitchTrack checked={checked} />
       <span aria-hidden="true" style={switchLabelStyle(checked)}>{checked ? yesLabel : noLabel}</span>
@@ -60,7 +72,7 @@ export function YesNoToggle({
   disabled?: boolean;
 }) {
   return (
-    <label style={{ ...productCheckboxCellStyle, position: 'relative', cursor: disabled ? 'default' : 'pointer', gap: 10, opacity: disabled ? 0.55 : 1 }}>
+    <label style={{ ...productCheckboxCellStyle, position: 'relative', cursor: disabled ? 'default' : 'pointer', gap: 10, opacity: disabled ? DISABLED_OPACITY : 1 }}>
       <input
         type="checkbox"
         role="switch"
