@@ -53,6 +53,26 @@ export function formatGymDateTime(value: Date | string, s: GymFormatSettings = D
   return date === '—' ? date : `${date} ${formatGymTime(value, s)}`;
 }
 
+/**
+ * #4625 — an event's start and end as one range: `date start – end`, or the
+ * end's own date too when it falls on another gym-local day. The end is the
+ * value it is given (an occurrence's `ends_at`, never a buffer added to it);
+ * a missing or unreadable end leaves the start alone.
+ */
+export function formatGymDateTimeRange(
+  start: Date | string,
+  end: Date | string | null | undefined,
+  s: GymFormatSettings = DEFAULT_GYM_FORMAT,
+): string {
+  const from = formatGymDateTime(start, s);
+  if (from === '—' || end == null) return from;
+  const endDate = formatGymDate(end, s);
+  if (endDate === '—') return from;
+  return endDate === formatGymDate(start, s)
+    ? `${from} – ${formatGymTime(end, s)}`
+    : `${from} – ${endDate} ${formatGymTime(end, s)}`;
+}
+
 export function formatGymAmount(amount: number, s: GymFormatSettings = DEFAULT_GYM_FORMAT): string {
   if (!Number.isFinite(amount)) return '—';
   const fixed = Math.abs(amount).toFixed(2);
