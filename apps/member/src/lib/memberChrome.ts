@@ -275,6 +275,29 @@ export function statusPillStyle(tone: StatusTone): CSSProperties {
 }
 
 /**
+ * #4619 — a status chip laid over a picture (a My Bookings card's image). The
+ * status pill's colours, but its tinted fill is 85% opaque so the picture stays
+ * faintly visible beneath it, with a light blur and the status colour's own
+ * border so the text keeps its contrast over any picture.
+ */
+export function imageStatusChipStyle(tone: StatusTone): CSSProperties {
+  const fg = STATUS_TONE_COLOR[tone];
+  return {
+    ...statusPillStyle(tone),
+    background: `color-mix(in srgb, color-mix(in srgb, ${fg} 14%, ${memberTheme.surface}) 85%, transparent)`,
+    border: `1px solid color-mix(in srgb, ${fg} 45%, transparent)`,
+    backdropFilter: 'blur(3px)',
+    WebkitBackdropFilter: 'blur(3px)',
+    padding: '2px 8px',
+    fontSize: 11,
+    fontWeight: 700,
+    maxWidth: 'calc(100% - 12px)',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  };
+}
+
+/**
  * #3156 stage 3 — a chip that labels a role rather than a state (the Family
  * page's **Owner**). It wears the Theme's own primary button pair, fill and
  * text, so it follows the gym's brand exactly as a primary action does; a
