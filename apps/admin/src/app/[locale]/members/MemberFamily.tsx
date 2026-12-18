@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
-import { formatGymDate } from '@/lib/gymFormat';
+import { formatGymAmount, formatGymDate } from '@/lib/gymFormat';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { primaryBtnSmall } from '@/components/ui';
@@ -19,7 +19,7 @@ import { overlayStyle, modalStyle } from '@/components/ui';
 import { ProfessionalServiceImageModal } from '@/components/professionalServices/ProfessionalServiceImageModal';
 import {
   blockingFromRefusal, joinStep, movingFromJoinRefusal, removalPlanHref, removalStep,
-  type JoinPreview, type RemovalItems, type RemovalPreview, type RemovalStep,
+  type JoinPreview, type PendingPayments, type RemovalItems, type RemovalPreview, type RemovalStep,
 } from '@/lib/familyMemberRemoval';
 
 interface FamilyMember { member_id: number; name: string; email: string; is_owner: boolean; is_viewer?: boolean;
@@ -33,10 +33,47 @@ interface Candidate { id: number; name: string }
 // #4485: an Add member whose preview lists anything opens the join's blocked or confirm-the-transfer dialog.
 type JoiningMember = { member_id: number; name: string; image_url?: string | null;
   image_thumbnail_url?: string | null; modified_at?: string | null };
+// #4645 stage 4: each dialog also carries the payments that stay with whoever owes them (null when the
+// preview failed or did not say), drawn by `PendingPaymentsList`.
 type Pending =
-  | { kind: 'remove'; member: FamilyMember; step: RemovalStep }
-  | { kind: 'join'; member: JoiningMember; step: RemovalStep }
+  | { kind: 'remove'; member: FamilyMember; step: RemovalStep; payments: PendingPayments | null }
+  | { kind: 'join'; member: JoiningMember; step: RemovalStep; payments: PendingPayments | null }
   | null;
+
+/**
+ * #4645 stage 4 (§7) — the payments that stay with `payments.payer_name` through the change, each
+ * with its name and amount, and their total. Informative only: `note` says who keeps them; the
+ * amounts are the API's, formatted with the gym's settings.
+ */
+function PendingPaymentsList({ payments, note }: { payments: PendingPayments; note: string }) {
+  const t = useTranslations();
+  const gymFormat = useGymFormatSettings();
+  const amount = (v: string) => formatGymAmount(Number(v), gymFormat);
+  return (
+    <div style={{ marginTop: 12 }} data-testid="family-pending-payments">
+      <div style={{ fontWeight: 600, marginBottom: 6 }}>{t('members.family_pending_title')}</div>
+      {payments.items.length === 0 ? (
+        <p style={{ ...cardMutedTextStyle, margin: 0 }}>{t('members.family_pending_none', { name: payments.payer_name })}</p>
+      ) : (
+        <>
+          <p style={{ margin: '0 0 6px' }}>{note}</p>
+          <ul style={{ listStyle: 'none', margin: 0, padding: '0 0 0 12px', display: 'flex', flexDirection: 'column', gap: 4, maxHeight: '30vh', overflowY: 'auto' }}>
+            {payments.items.map((p) => (
+              <li key={p.billing_event_id} style={{ display: 'flex', gap: 12, justifyContent: 'space-between' }}>
+                <span>{p.name || t('members.family_pending_unnamed')}</span>
+                <span style={{ whiteSpace: 'nowrap' }}>{amount(p.amount)}</span>
+              </li>
+            ))}
+          </ul>
+          <div style={{ display: 'flex', gap: 12, justifyContent: 'space-between', fontWeight: 600, marginTop: 6, paddingLeft: 12 }}>
+            <span>{t('members.family_pending_total')}</span>
+            <span style={{ whiteSpace: 'nowrap' }}>{amount(payments.total)}</span>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
 
 /** A recurring Product's detail as the removal dialog's modal draws it (#4559). */
 interface ProductDetailTarget { name: string; imageUrl: string | null; description: string | null }
@@ -187,7 +224,9 @@ export function MemberFamily({ memberId, canWrite }: { memberId: number | string
       preview = (await apiFetch<{ removal: RemovalPreview }>(`${base}/members/${m.member_id}/removal`)).removal;
     } catch { preview = null; }
     setBusy(false);
-    setPending({ kind: 'remove', member: m, step: removalStep(preview) });
+    setPending({ kind: 'remove', member: m, step: removalStep(preview),
+      // The owner is never removed while others remain (the server says why); nothing of theirs to list.
+      payments: m.is_owner ? null : preview?.pending_payments ?? null });
   }
 
   async function confirmRemove(m: FamilyMember) {
@@ -201,7 +240,7 @@ export function MemberFamily({ memberId, canWrite }: { memberId: number | string
       setPending(null);
     } catch (err: any) {
       const blocking = blockingFromRefusal(err);
-      if (blocking) setPending({ kind: 'remove', member: m, step: { kind: 'blocked', items: blocking } });
+      if (blocking) setPending({ kind: 'remove', member: m, step: { kind: 'blocked', items: blocking }, payments: null });
       else { setError(err?.body?.error ?? t('members.family_action_error')); setPending(null); }
     } finally {
       setBusy(false);
@@ -221,7 +260,7 @@ export function MemberFamily({ memberId, canWrite }: { memberId: number | string
     const step = joinStep(preview);
     const who: JoiningMember = preview ?? { member_id: c.id, name: c.name };
     if (step.kind === 'confirm') confirmJoin(who, false);
-    else setPending({ kind: 'join', member: who, step });
+    else setPending({ kind: 'join', member: who, step, payments: preview?.pending_payments ?? null });
   }
 
   async function confirmJoin(m: JoiningMember, transfer: boolean) {
@@ -237,8 +276,10 @@ export function MemberFamily({ memberId, canWrite }: { memberId: number | string
     } catch (err: any) {
       const blocking = blockingFromRefusal(err, 'join_blocked');
       const moving = movingFromJoinRefusal(err);
-      if (blocking) setPending({ kind: 'join', member: m, step: { kind: 'blocked', items: blocking } });
-      else if (moving) setPending({ kind: 'join', member: m, step: { kind: 'move', items: moving } });
+      if (blocking) setPending({ kind: 'join', member: m, step: { kind: 'blocked', items: blocking }, payments: null });
+      else if (moving) setPending((p) => ({
+        kind: 'join', member: m, step: { kind: 'move', items: moving }, payments: p?.kind === 'join' ? p.payments : null,
+      }));
       else { setError(err?.body?.error ?? t('members.family_action_error')); setPending(null); }
     } finally {
       setBusy(false);
@@ -383,6 +424,12 @@ export function MemberFamily({ memberId, canWrite }: { memberId: number | string
                   <RemovalItemList items={pending.step.items} locale={locale}
                     plansLabel={t('members.family_remove_plans')} productsLabel={t('members.family_remove_products')} />
                 )}
+                {pending.payments && (
+                  <PendingPaymentsList payments={pending.payments}
+                    note={t('members.family_pending_stay_joining', {
+                      name: pending.payments.payer_name, owner: owner?.name ?? t('members.family_owner_badge'),
+                    })} />
+                )}
               </>
             )}
             confirmLabel={t('members.family_confirm_action')}
@@ -407,11 +454,17 @@ export function MemberFamily({ memberId, canWrite }: { memberId: number | string
         <ConfirmDialog
           open={pending !== null}
           message={pending ? t('members.family_confirm_remove', { name: pending.member.name }) : ''}
-          details={pending?.step.kind === 'move' ? (
+          details={pending && (pending.step.kind === 'move' || pending.payments) ? (
             <>
-              <p style={{ margin: '8px 0 0' }}>{t('members.family_remove_moving', { name: pending.member.name })}</p>
-              <RemovalItemList items={pending.step.items} locale={locale}
-                plansLabel={t('members.family_remove_plans')} productsLabel={t('members.family_remove_products')} />
+              {pending.step.kind === 'move' && (<>
+                <p style={{ margin: '8px 0 0' }}>{t('members.family_remove_moving', { name: pending.member.name })}</p>
+                <RemovalItemList items={pending.step.items} locale={locale}
+                  plansLabel={t('members.family_remove_plans')} productsLabel={t('members.family_remove_products')} />
+              </>)}
+              {pending.payments && (
+                <PendingPaymentsList payments={pending.payments}
+                  note={t('members.family_pending_stay_owner', { name: pending.member.name, owner: pending.payments.payer_name })} />
+              )}
             </>
           ) : undefined}
           confirmLabel={t('members.family_confirm_action')}

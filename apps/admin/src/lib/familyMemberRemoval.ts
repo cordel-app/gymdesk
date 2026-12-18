@@ -23,11 +23,32 @@ export interface RemovalProductItem {
 
 export interface RemovalItems { plans: RemovalPlanItem[]; products: RemovalProductItem[] }
 
+/**
+ * #4645 stage 4 — the payments a member keeps owing through a family change, as the API lists them
+ * (`pending_payments` on both previews): name, amount (euros, two-decimal string) and the total.
+ * The API decides what is owed; the dialogs only draw it.
+ */
+export interface PendingPayment {
+  billing_event_id: number;
+  name: string | null;
+  amount: string;
+  billing_date: string | null;
+  status: string | null;
+}
+export interface PendingPayments {
+  payer_member_id: number;
+  payer_name: string;
+  items: PendingPayment[];
+  total: string;
+}
+
 export interface RemovalPreview {
   member_id: number;
   can_remove: boolean;
   blocking: RemovalItems;
   moving: RemovalItems;
+  /** The family owner's pending payments, which stay theirs (#4645 stage 4). */
+  pending_payments?: PendingPayments | null;
 }
 
 /**
@@ -89,6 +110,8 @@ export interface JoinPreview {
   requires_confirmation: boolean;
   blocking: RemovalItems;
   moving: RemovalItems;
+  /** The joining member's pending payments, which stay theirs (#4645 stage 4). */
+  pending_payments?: PendingPayments | null;
 }
 
 export function joinStep(preview: JoinPreview | null): RemovalStep {

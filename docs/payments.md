@@ -1840,6 +1840,14 @@ Changing a family's owner (`PUT /members/:id/family/owner`) only flips `family_m
 - **Purchases** keep `purchases.owner_member_id` (the owner of the Product Set the cart was opened on); the change never rewrites one.
 - *Decisions taken (#4645 stage 2):* the payer-change check is dropped for the owner change only — a member removal and a family dissolution keep it, since there the departing member deliberately takes over their own past-due charges (#4560); a legacy open event is frozen to the outgoing owner rather than left to the dynamic resolution (that is the only way "a pending charge stays with its original payer" holds for rows written before payers were recorded), and a settled legacy row is left NULL because `recordedPayer()` already reads it as its beneficiary; `card_verification` events stay unrecorded (no charge, the card is the member's own).
 
+### B13. A family change moves no pending payment, and its dialog lists the ones that stay (#4645 stage 4)
+
+The Admin's Remove member and Add member (transfer) dialogs show, before the confirm, the payments that stay with whoever owes them. `loadPendingPayments()` (`api/src/api/family-pending-payments.ts`) reads them for the previews (`pending_payments` on `GET …/family/members/:otherId/removal` and `…/members/joining/:otherId`): the Billing Events whose payer (`eventPayerSql()`) is the **family owner** on a removal and the **joining member** on a join, each with its stored name (else its first line's) and `amount`, and the total.
+
+- **What counts as pending**: due and unsettled — persisted status `pending`, `failed` or `overdue`, or `scheduled` (or an unstatused legacy `charge_created` / `failed_billing`) dated today or earlier; never cancelled, expired, or with a completed payment request.
+- **The writes match the dialog**: the join and the removal run `freezeOpenEventPayers()` (B12) on the family being left before the membership moves, so a legacy open event keeps the payer it resolves to now. A removal then records the **leaver** as payer of the future, unattempted `charge_created` events of their new Active set: B10's materialiser wrote them while the leaver still belonged to the family, so `payerForNewEvent()` had resolved the family owner, whose card the nightly run would otherwise have charged.
+- *Decisions taken (#4645 stage 4):* a future scheduled charge is not listed — the change regenerates the future billing of what it moves, so it is not a debt either side carries through it; the Admin has no owner-change control since #2259, so §7's "transfer to the new Owner" dialog is the Add member transfer dialog (the joining member is the owner of their solo family, the destination owner the new one); the removal lists all of the owner's pending payments, not only the leaver's, since the payer — not the beneficiary — is who owes them (stage 1's rule).
+
 ## D. Product purchase (member, one-off)
 
 A member buying a Product from the Members App (#1121 stage 2, §5/§6; Promotions on it
@@ -1910,6 +1918,7 @@ Promotion grant's duration therefore has no purchase to apply to yet, which is w
 grants that *are* purchasable (the thread's `Q5`). A Promotion that prices a Product to
 nothing is also not offered: this flow buys a Product by paying for it, and granting one for
 free is a decision a ticket has to take.
+
 
 ### D2. Several standalone cart purchases, one payment (#2949 stage 4)
 
