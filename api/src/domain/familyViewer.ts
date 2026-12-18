@@ -58,3 +58,47 @@ export function viewerChangeRefusal(
   }
   return null;
 }
+
+/**
+ * #4645 stage 3 — what a Member may read of the money records in the Members App.
+ *
+ * `memberId` is the caller: their own records are always theirs to read (§3), whatever
+ * their family or role, and stay theirs after they leave a family or stop being owner.
+ * `viewerOf` is the extra, time-bounded access of a Viewer (§4–5): the current Family
+ * Owner's records from the start of the Viewer's open grant. Null when the caller is no
+ * Viewer, has no open grant, or is the owner. The SQL half is `api/family-add-rights.ts`.
+ */
+export interface FinancialReadScope {
+  memberId: number;
+  viewerOf: { ownerMemberId: number; since: Date } | null;
+}
+
+/** The scope of `memberId` from their family row (null = no family) and the start of their open grant. */
+export function financialReadScope(
+  memberId: number,
+  family: { owner_id: number | null; is_owner: unknown; is_viewer: unknown; viewer_since: Date | null } | null,
+): FinancialReadScope {
+  if (!family || family.owner_id == null || family.viewer_since == null) return { memberId, viewerOf: null };
+  const ownerMemberId = Number(family.owner_id);
+  if (!isFamilyViewer(family) || ownerMemberId === memberId) return { memberId, viewerOf: null };
+  return { memberId, viewerOf: { ownerMemberId, since: family.viewer_since } };
+}
+
+/**
+ * Whether the scope reads a Billing Event: the caller is its recorded payer (`recordedPayer()`:
+ * `payer_member_id`, else the beneficiary), or the caller is a Viewer, the owner is its recorded
+ * payer and it was paid (`paidAt`, the completion of its payment) strictly after the grant
+ * started. An unpaid event of the owner has no payment date, so a Viewer does not read it.
+ */
+export function mayReadBillingEvent(scope: FinancialReadScope, event: { payerMemberId: number; paidAt: Date | null }): boolean {
+  if (event.payerMemberId === scope.memberId) return true;
+  const v = scope.viewerOf;
+  return v != null && event.payerMemberId === v.ownerMemberId && event.paidAt != null && event.paidAt.getTime() > v.since.getTime();
+}
+
+/** Whether the scope reads a Purchase: its own, or the owner's created on or after the grant started. */
+export function mayReadPurchase(scope: FinancialReadScope, purchase: { ownerMemberId: number; createdAt: Date }): boolean {
+  if (purchase.ownerMemberId === scope.memberId) return true;
+  const v = scope.viewerOf;
+  return v != null && purchase.ownerMemberId === v.ownerMemberId && purchase.createdAt.getTime() >= v.since.getTime();
+}

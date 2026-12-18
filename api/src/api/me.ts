@@ -16,7 +16,8 @@ import { CANCELLED_PLAN_SET_SQL } from './cancelled-plan-sets';
 import { PRIVATE_EVENT_CODE, memberCanSeeOccurrenceSql, privateOccurrenceSql } from '../domain/privateEventVisibility';
 import { isFamilyViewer, parseViewerInput } from '../domain/familyViewer';
 import { setFamilyViewer } from './family-viewer';
-import { familyViewOwnerId, memberMayAddPlansAndProducts, memberPaymentsReadSubject, refuseUnlessMayAdd, paymentsSubjectOrRefuse } from './family-add-rights';
+import { billingEventReadSql, familyViewOwnerId, memberFinancialReadScope, memberMayAddPlansAndProducts, refuseUnlessMayAdd, paymentsSubjectOrRefuse, type ScopeSql } from './family-add-rights';
+import { recordedPayerSql } from './payer-resolution';
 import { resolvePayerFor } from './payer-resolution';
 import { recordPaymentAttempt } from './payment-attempt';
 import { parseNutritionPlanDate, planEffectiveOnSql } from '../domain/nutritionPlanDates';
@@ -2785,16 +2786,17 @@ meRouter.get('/membership', requireRole('member'), requireFeatureEnabled('member
     // #2770: whether this member may add Plans and Products (the Family Owner); the
     // add routes refuse anyone else, this only lets the app hide the actions.
     const can_add_plans_and_products = await memberMayAddPlansAndProducts(db, gymId, memberId);
-    // #2776: whether this member sees the Payments tab (the Family Owner); the
-    // reads it draws from refuse anyone else, this only lets the app hide the tab.
-    // #4309: a Viewer sees it too, reading the Family Owner's, named in
-    // `payments_owner_name` so the tab can say whose it is (null = the member's own).
-    const paymentsSubject = await memberPaymentsReadSubject(db, gymId, memberId);
-    const can_view_payments = paymentsSubject != null;
-    const payments_owner_name = paymentsSubject != null && paymentsSubject !== memberId
-      ? ((await db.query<{ name: string }>('SELECT name FROM members WHERE id = ? AND gym_id = ?', [paymentsSubject, gymId])).rows[0]?.name ?? null)
+    // #4645 stage 3: every Member sees the Payments and Purchases tabs — they always read their own
+    // records there. A Viewer reads the Family Owner's too, from the start of their open grant:
+    // `payments_owner_name` names the owner and `payments_viewer_since` the grant's start (both
+    // null for anyone else), so the tabs can say so. The reads decide on their own.
+    const financialScope = await memberFinancialReadScope(db, gymId, memberId);
+    const can_view_payments = true;
+    const payments_owner_name = financialScope.viewerOf
+      ? ((await db.query<{ name: string }>('SELECT name FROM members WHERE id = ? AND gym_id = ?', [financialScope.viewerOf.ownerMemberId, gymId])).rows[0]?.name ?? null)
       : null;
-    if (!current) return res.json({ membership: null, other_memberships: also_live, past_memberships, pending_membership, active_products_count, professional_service_sessions, can_add_plans_and_products, can_view_payments, payments_owner_name });
+    const payments_viewer_since = financialScope.viewerOf ? financialScope.viewerOf.since.toISOString() : null;
+    if (!current) return res.json({ membership: null, other_memberships: also_live, past_memberships, pending_membership, active_products_count, professional_service_sessions, can_add_plans_and_products, can_view_payments, payments_owner_name, payments_viewer_since });
 
     // #1325: the next billing date (and so the upcoming payments below) of a plan
     // a ProductSet bills is read off its ledger, not the legacy column.
@@ -2879,6 +2881,7 @@ meRouter.get('/membership', requireRole('member'), requireFeatureEnabled('member
       can_add_plans_and_products,
       can_view_payments,
       payments_owner_name,
+      payments_viewer_since,
     });
   } catch (err) {
     next(err);
@@ -3539,7 +3542,7 @@ async function loadMemberBillingEventLines(gymId: number | string, eventIds: num
  */
 async function loadMemberLedgerItems(
   gymId: string,
-  memberId: number,
+  scope: ScopeSql,
   extraWhere: string[],
   extraParams: Array<string | number>,
   tail: string,
@@ -3547,12 +3550,16 @@ async function loadMemberLedgerItems(
   // #1123 §4 — each past event reports its `status` ("Status: Paid"). Since
   // #3816 stage 3 it is the event's persisted `billing_events.status`, the
   // value the staff ledger shows too, so the two apps cannot disagree.
-  const where = ['be.gym_id = ?', 'be.member_id = ?', "be.event_type <> 'card_verification'", ...extraWhere];
+  // #4645 stage 3: the events the caller may read as payer (and, as a Viewer, the owner's paid
+  // since their grant), `billingEventReadSql()` — never by beneficiary.
+  const where = ['be.gym_id = ?', scope.sql, "be.event_type <> 'card_verification'", ...extraWhere];
   const { rows } = await db.query<any>(
     `SELECT be.id, be.event_type, be.name, be.previous_status, be.new_status,
             be.amount, be.notes, be.created_at, be.receipt_number, be.receipt_issued_at, be.cancelled_at, be.expired_at,
             be.billing_date, be.status AS persisted_status,
             ct.code AS charge_type_code,
+            ${recordedPayerSql('be')} AS payer_id,
+            (SELECT pm.name FROM members pm WHERE pm.id = ${recordedPayerSql('be')} AND pm.gym_id = be.gym_id) AS payer_name,
             (SELECT pr.amount FROM payment_requests pr
               WHERE pr.billing_event_id = be.id AND pr.transaction_type = 'payment' AND pr.status = 'completed'
               ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS collected_amount,
@@ -3561,7 +3568,7 @@ async function loadMemberLedgerItems(
      LEFT JOIN charge_types ct ON ct.id = be.charge_type_id
      WHERE ${where.join(' AND ')}
      ${tail}`,
-    [gymId, memberId, ...extraParams],
+    [gymId, ...scope.params, ...extraParams],
   );
   // #2936 — the latest stored document of each kind, for the download actions.
   const documents = await loadMemberPaymentDocuments(gymId, rows);
@@ -3571,9 +3578,11 @@ async function loadMemberLedgerItems(
   // #3297 — full or partial refund, from the one refund summary (#2480).
   const refundsByEvent = await loadRefundSummaries(gymId, rows.map((r: any) => Number(r.id)));
   return rows.map(({
-    receipt_issued_at: _receiptIssuedAt, billing_date, persisted_status, collected_amount, expired_at, ...row
+    receipt_issued_at: _receiptIssuedAt, billing_date, persisted_status, collected_amount, expired_at, payer_id, payer_name, ...row
   }: any) => ({
     ...row,
+    // #4645 stage 3: who paid it (the recorded payer), so a Viewer tells the owner's from their own.
+    payer: { id: Number(payer_id), name: payer_name ?? null },
     // #3816 stage 3: the persisted status (`billing_events.status`), as on the
     // staff list, and every event carries the day it is (or was) executed on,
     // which is what the Payments view groups by.
@@ -3599,14 +3608,13 @@ meRouter.get('/billing-events/past', requireRole('member'), requireFeatureEnable
   const { query } = parsed;
   try {
     const callerId = await resolveMemberId(gymId, ctx);
-    // #4309: a Viewer reads the Family Owner's.
-    const memberId = await paymentsSubjectOrRefuse(res, gymId, callerId);
-    if (memberId == null) return;
+    // #4645 stage 3: every Member reads what they paid; a Viewer also the owner's paid since their grant.
+    const scope = billingEventReadSql(await memberFinancialReadScope(db, gymId, callerId));
     const { sql, params } = pastPaymentsConditions(query);
     // One row beyond the page says whether another page exists. `limit` is a
     // validated integer, written into the statement (no bound LIMIT).
     const rows = await loadMemberLedgerItems(
-      gymId, memberId, sql, params, `ORDER BY ${PAST_PAYMENTS_ORDER_SQL} LIMIT ${query.limit + 1}`,
+      gymId, scope, sql, params, `ORDER BY ${PAST_PAYMENTS_ORDER_SQL} LIMIT ${query.limit + 1}`,
     );
     const items = rows.slice(0, query.limit);
     const last = items[items.length - 1];
@@ -3627,19 +3635,18 @@ meRouter.get('/billing-events/past/products', requireRole('member'), requireFeat
   const { gymId } = ctx;
   try {
     const callerId = await resolveMemberId(gymId, ctx);
-    // #4309: a Viewer reads the Family Owner's.
-    const memberId = await paymentsSubjectOrRefuse(res, gymId, callerId);
-    if (memberId == null) return;
+    // #4645 stage 3: the same events Past Payments lists (`billingEventReadSql()`).
+    const scope = billingEventReadSql(await memberFinancialReadScope(db, gymId, callerId));
     const { rows } = await db.query<any>(
       `SELECT bel.product_id,
               SUBSTRING_INDEX(GROUP_CONCAT(bel.item_name ORDER BY bel.id DESC SEPARATOR '\n'), '\n', 1) AS name
          FROM billing_event_lines bel
          JOIN billing_events be ON be.id = bel.billing_event_id AND be.gym_id = bel.gym_id
-        WHERE be.gym_id = ? AND be.member_id = ? AND be.event_type <> 'card_verification'
+        WHERE be.gym_id = ? AND ${scope.sql} AND be.event_type <> 'card_verification'
           AND bel.product_id IS NOT NULL AND ${PAST_EVENT_SQL}
         GROUP BY bel.product_id
         ORDER BY name, bel.product_id`,
-      [gymId, memberId],
+      [gymId, ...scope.params],
     );
     res.json({ items: rows.map((r: any) => ({ id: Number(r.product_id), name: String(r.name) })) });
   } catch (err) {
@@ -3655,17 +3662,16 @@ meRouter.get('/billing-events', requireRole('member'), requireFeatureEnabled(MY_
   const offset = Math.max(parseInt(String(req.query.offset ?? 0), 10) || 0, 0);
   try {
     const callerId = await resolveMemberId(gymId, ctx);
-    // #2776: the Payments tab is the Family Owner's.
-    // #4309: a Viewer reads the Family Owner's.
-    const memberId = await paymentsSubjectOrRefuse(res, gymId, callerId);
-    if (memberId == null) return;
+    // #4645 stage 3: every Member reads the events they pay (their recorded payer), whatever their
+    // family or role; a Viewer also the Family Owner's paid since their open grant started.
+    const scope = billingEventReadSql(await memberFinancialReadScope(db, gymId, callerId));
     const { rows: countRows } = await db.query(
       `SELECT COUNT(*) AS total FROM billing_events be
-        WHERE be.gym_id = ? AND be.member_id = ? AND be.event_type <> 'card_verification'`,
-      [gymId, memberId],
+        WHERE be.gym_id = ? AND ${scope.sql} AND be.event_type <> 'card_verification'`,
+      [gymId, ...scope.params],
     );
     const items = await loadMemberLedgerItems(
-      gymId, memberId, [], [],
+      gymId, scope, [], [],
       `ORDER BY COALESCE(be.billing_date, DATE(be.created_at)) DESC, be.created_at DESC, be.id DESC
        LIMIT ${limit} OFFSET ${offset}`,
     );
@@ -4006,18 +4012,16 @@ meRouter.get('/receipts/:billingEventId', requireRole('member'), requireFeatureE
 
   try {
     const callerId = await resolveMemberId(gymId, ctx);
-    // #2936: documents are part of the Payments tab, which is the Family Owner's (#2776).
-    // #4309: a Viewer reads the Family Owner's.
-    const memberId = await paymentsSubjectOrRefuse(res, gymId, callerId);
-    if (memberId == null) return;
+    // #2936: documents are part of the Payments tab. #4645 stage 3: of an event the caller reads there.
+    const scope = billingEventReadSql(await memberFinancialReadScope(db, gymId, callerId));
     const { rows: evRows } = await db.query<any>(
       `SELECT be.id, be.event_type, be.amount, be.receipt_number, be.receipt_issued_at,
               ct.code AS charge_type_code, m.name AS member_name
        FROM billing_events be
        LEFT JOIN charge_types ct ON ct.id = be.charge_type_id
        LEFT JOIN members m ON m.id = be.member_id
-       WHERE be.id = ? AND be.gym_id = ? AND be.member_id = ?`,
-      [billingEventId, gymId, memberId],
+       WHERE be.id = ? AND be.gym_id = ? AND ${scope.sql}`,
+      [billingEventId, gymId, ...scope.params],
     );
     if (evRows.length === 0) return res.status(404).json({ error: 'Not found' });
     const ev = evRows[0];
@@ -4054,10 +4058,9 @@ meRouter.get('/invoices/:id/pdf', requireRole('member'), requireFeatureEnabled('
   if (!invoiceId) return res.status(400).json({ error: 'Invalid id' });
   try {
     const callerId = await resolveMemberId(gymId, ctx);
-    // #4309: a Viewer reads the Family Owner's.
-    const memberId = await paymentsSubjectOrRefuse(res, gymId, callerId);
-    if (memberId == null) return;
-    const event = await ownEventOfDocument(gymId, memberId, 'invoices', invoiceId);
+    // #4645 stage 3: a document of an event the caller reads on the Payments tab.
+    const scope = billingEventReadSql(await memberFinancialReadScope(db, gymId, callerId));
+    const event = await ownEventOfDocument(gymId, scope, 'invoices', invoiceId);
     if (!event) return res.status(404).json({ error: 'Not found' });
     const offered = (await loadMemberPaymentDocuments(gymId, [event])).get(event.id) ?? [];
     if (!offered.some((d) => (d.kind === 'simplified_invoice' || d.kind === 'full_invoice') && d.id === invoiceId)) {
@@ -4086,10 +4089,9 @@ meRouter.get('/refund-receipts/:id/pdf', requireRole('member'), requireFeatureEn
   if (!refundReceiptId) return res.status(400).json({ error: 'Invalid id' });
   try {
     const callerId = await resolveMemberId(gymId, ctx);
-    // #4309: a Viewer reads the Family Owner's.
-    const memberId = await paymentsSubjectOrRefuse(res, gymId, callerId);
-    if (memberId == null) return;
-    const event = await ownEventOfDocument(gymId, memberId, 'refund_receipts', refundReceiptId);
+    // #4645 stage 3: a document of an event the caller reads on the Payments tab.
+    const scope = billingEventReadSql(await memberFinancialReadScope(db, gymId, callerId));
+    const event = await ownEventOfDocument(gymId, scope, 'refund_receipts', refundReceiptId);
     if (!event) return res.status(404).json({ error: 'Not found' });
     const offered = (await loadMemberPaymentDocuments(gymId, [event])).get(event.id) ?? [];
     if (!offered.some((d) => d.kind === 'refund_receipt' && d.id === refundReceiptId)) {

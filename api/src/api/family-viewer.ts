@@ -1,4 +1,4 @@
-import { db } from '../infra/db';
+import { db, Tx } from '../infra/db';
 import { viewerChangeRefusal, type ViewerChangeRefusal } from '../domain/familyViewer';
 
 /**
@@ -48,9 +48,34 @@ export async function setFamilyViewer(
     if (previous !== isViewer) {
       await tx.query('UPDATE family_members SET is_viewer = ? WHERE family_id = ? AND gym_id = ? AND member_id = ? AND is_owner = 0',
         [isViewer ? 1 : 0, familyId, gymId, targetMemberId]);
+      // #4645 stage 3: every grant is a new period; a revoke ends the open one.
+      await closeViewerGrants(tx, gymId, targetMemberId, actor);
+      if (isViewer) await openViewerGrant(tx, gymId, familyId, targetMemberId, actor);
       await tx.query('UPDATE families SET modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ? AND gym_id = ?',
         [actor, familyId, gymId]);
     }
     return { ok: true as const, familyId, previous };
   });
+}
+
+/**
+ * #4645 stage 3 — opens a Viewer grant period for `memberId` in `familyId`, starting now (UTC).
+ * Called only by `setFamilyViewer()`, after `closeViewerGrants()`, so a member holds at most one
+ * open grant and a new grant never reaches back before itself.
+ */
+export async function openViewerGrant(tx: Pick<Tx, 'query'>, gymId: string, familyId: number, memberId: number, actor: string | null): Promise<void> {
+  await tx.query(
+    'INSERT INTO family_viewer_grants (gym_id, family_id, member_id, granted_at, granted_by) VALUES (?, ?, ?, UTC_TIMESTAMP(), ?)',
+    [gymId, familyId, memberId, actor]);
+}
+
+/**
+ * #4645 stage 3 — ends every open Viewer grant of `memberId` now: the Viewer role is removed, the
+ * member becomes the Family Owner, or they leave the family (`api/families.ts`). The rows stay as
+ * the history of the periods. A no-op for a member with no open grant.
+ */
+export async function closeViewerGrants(tx: Pick<Tx, 'query'>, gymId: string, memberId: number, actor: string | null): Promise<void> {
+  await tx.query(
+    'UPDATE family_viewer_grants SET revoked_at = UTC_TIMESTAMP(), revoked_by = ? WHERE gym_id = ? AND member_id = ? AND revoked_at IS NULL',
+    [actor, gymId, memberId]);
 }

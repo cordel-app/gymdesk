@@ -75,18 +75,19 @@ export async function loadMemberPaymentDocuments(
 }
 
 /**
- * The Billing Event a document belongs to, when that event is the member's
- * own; null otherwise (another member's, another gym's, or unknown).
+ * The Billing Event a document belongs to, when the caller reads that event
+ * (`scope`, `billingEventReadSql()` for `be`, #4645 stage 3); null otherwise
+ * (another member's, another gym's, or unknown).
  */
 export async function ownEventOfDocument(
-  gymId: string, memberId: number, table: 'invoices' | 'refund_receipts', documentId: number,
+  gymId: string, scope: { sql: string; params: unknown[] }, table: 'invoices' | 'refund_receipts', documentId: number,
 ): Promise<MemberEventRef | null> {
   const { rows } = await db.query<any>(
     `SELECT be.id, be.receipt_number
        FROM ${table} d
        JOIN billing_events be ON be.id = d.billing_event_id AND be.gym_id = d.gym_id
-      WHERE d.id = ? AND d.gym_id = ? AND be.member_id = ?`,
-    [documentId, gymId, memberId],
+      WHERE d.id = ? AND d.gym_id = ? AND ${scope.sql}`,
+    [documentId, gymId, ...scope.params],
   );
   return rows[0] ? { id: Number(rows[0].id), receipt_number: rows[0].receipt_number } : null;
 }
