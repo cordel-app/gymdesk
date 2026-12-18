@@ -40,7 +40,7 @@ import {
   reusableCheckout, unopenedPendingAttempts,
 } from '../domain/billingEventPayNow';
 import { recordPaymentAttempt } from './payment-attempt';
-import { resolvePayerFor } from './payer-resolution';
+import { resolveEventPayerFor } from './payer-resolution';
 import { payerCheckoutUrl } from './checkout-url';
 import { paymentDescriptionForEvent } from './purchases';
 import { activateWithEvents } from './product-set-configuration';
@@ -58,6 +58,8 @@ interface PayNowContext {
   id: number;
   gym_id: string;
   member_id: number;
+  /** #4645 stage 2: the payer recorded on the event (NULL = resolved now). */
+  payer_member_id: number | null;
   user_membership_id: number | null;
   product_set_id: number | null;
   set_status: string | null;
@@ -78,7 +80,7 @@ interface PayNowContext {
 
 async function loadContext(exec: Pick<Tx, 'query'>, gymId: string, billingEventId: number): Promise<PayNowContext | null> {
   const { rows } = await exec.query<PayNowContext>(
-    `SELECT be.id, be.gym_id, be.member_id, ${eventAssignmentSql()} AS user_membership_id,
+    `SELECT be.id, be.gym_id, be.member_id, be.payer_member_id, ${eventAssignmentSql()} AS user_membership_id,
             be.product_set_id, ps.status AS set_status, be.event_type, be.amount, be.charge_type_id,
             be.status AS persisted_status, (be.overdue_at IS NOT NULL) AS overdue, (be.cancelled_at IS NOT NULL) AS cancelled, (be.expired_at IS NOT NULL) AS expired,
             (SELECT pr.status FROM payment_requests pr WHERE pr.billing_event_id = be.id
@@ -211,7 +213,7 @@ export async function payNowState(gymId: string, billingEventId: number): Promis
   const ev = await loadContext(db, gymId, billingEventId);
   const failure = refusal(ev);
   if (failure) return failure;
-  const payer = await resolvePayerFor(db, gymId, ev!.member_id);
+  const payer = await resolveEventPayerFor(db, gymId, ev!);
   const { rows } = await db.query<{ default_payment_method: string | null }>(
     'SELECT default_payment_method FROM members WHERE id = ? AND gym_id = ?', [payer.payerMemberId, gymId]);
   const credentials = await loadPayerCredentials(db, gymId, payer.payerMemberId);
@@ -254,7 +256,7 @@ export async function payNowAutomated(
     const failure = refusal(ev);
     if (failure) return { failure };
     const event = ev!;
-    const payer = await resolvePayerFor(tx, gymId, event.member_id);
+    const payer = await resolveEventPayerFor(tx, gymId, event);
     const credentials = await loadPayerCredentials(tx, gymId, payer.payerMemberId);
     if (!credentials) {
       return { failure: { status: 409, error: 'monei_token_missing', message: 'The payer has no stored MONEI payment token and sequence id; choose another payment method.' } };
@@ -489,7 +491,7 @@ export async function payNowHandOff(
       return { failure: { status: 409, error: 'payment_unresolved', message: `A payment for this billing event is still in progress (${guard.reason}).` } };
     }
     await expireAttempts(tx, lapsed, actor);
-    const payer = await resolvePayerFor(tx, gymId, event.member_id);
+    const payer = await resolveEventPayerFor(tx, gymId, event);
     const attempt = attempts.reduce((n: number, a: any) => Math.max(n, Number(a.attempt ?? 0)), 0) + 1;
     const { insertId } = await tx.query(
       `INSERT INTO payment_requests
@@ -556,7 +558,7 @@ export async function payNowMembersApp(
   const decided = await db.transaction(decide);
   if ('failure' in decided && decided.failure) return { failure: decided.failure };
   const ev = (decided as any).ev as PayNowContext;
-  const payer = await resolvePayerFor(db, gymId, ev.member_id);
+  const payer = await resolveEventPayerFor(db, gymId, ev);
   if (payer.payerMemberId !== opts.payerMemberId) {
     return { failure: { status: 404, error: 'Billing event not found' } };
   }

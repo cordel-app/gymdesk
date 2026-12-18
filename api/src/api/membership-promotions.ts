@@ -43,6 +43,7 @@ import {
 import { promotionWindowSql } from '../domain/promotionWindow';
 import { planNameSql } from '../domain/planDisplayName';
 import { productItemNameSql } from '../domain/productDisplayName';
+import { payerForNewEvent } from './payer-resolution';
 
 /**
  * P4.4: apply/revoke promotions on a user_membership.
@@ -468,9 +469,9 @@ async function recordFeeAdjustment(tx: Tx, params: {
   const chargeTypeId = ctRows[0]?.id ?? null;
   const { insertId } = await tx.query(
     `INSERT INTO billing_events
-     (gym_id, product_set_id, member_id, event_type, charge_type_id, source, created_by, amount, notes)
-     VALUES (?, ?, ?, 'adjustment', ?, ?, ?, ?, ?)`,
-    [gymId, setId, memberId, chargeTypeId, source, actor, after - before, note],
+     (gym_id, product_set_id, member_id, payer_member_id, event_type, charge_type_id, source, created_by, amount, notes)
+     VALUES (?, ?, ?, ?, 'adjustment', ?, ?, ?, ?, ?)`,
+    [gymId, setId, memberId, await payerForNewEvent(tx, gymId, memberId), chargeTypeId, source, actor, after - before, note],
   );
   await recordBillingEventCreatedAudit(tx, gymId, Number(insertId));
 }

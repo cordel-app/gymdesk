@@ -67,6 +67,28 @@ async function assertPayerChangeSafe(
 
 type Q = Pick<Tx, 'query'> | typeof db;
 
+/**
+ * #4645 stage 2: before a family's owner changes, every still-open Billing Event of its members
+ * (`scheduled`, `pending`, `failed`, `overdue`, or an unstatused charge, never cancelled and with no
+ * completed payment) whose payer is not recorded gets the payer it
+ * resolves to now — the outgoing owner — so the nightly run, Retry and Pay now keep charging
+ * them. A recorded payer is never touched, nor is a settled row (`recordedPayer()` already reads
+ * those as the beneficiary's), so no history is rewritten.
+ */
+async function freezeOpenEventPayers(tx: Tx, gymId: string, familyId: number, actor: string | null) {
+  await tx.query(
+    `UPDATE billing_events be
+        JOIN family_members fm ON fm.member_id = be.member_id AND fm.gym_id = be.gym_id AND fm.family_id = ?
+        JOIN family_members fo ON fo.family_id = fm.family_id AND fo.is_owner = 1
+        SET be.payer_member_id = fo.member_id, be.modified_at = UTC_TIMESTAMP(), be.modified_by = ?
+      WHERE be.gym_id = ? AND be.payer_member_id IS NULL AND be.cancelled_at IS NULL
+        AND (be.status IN ('scheduled', 'pending', 'failed', 'overdue')
+             OR (be.status IS NULL AND be.event_type IN ('charge_created', 'failed_billing')))
+        AND NOT EXISTS (SELECT 1 FROM payment_requests pr
+                         WHERE pr.billing_event_id = be.id AND pr.status = 'completed')`,
+    [familyId, actor, gymId]);
+}
+
 async function loadMember(q: Q, gymId: string, memberId: unknown) {
   const id = Number(memberId);
   if (!Number.isInteger(id) || id <= 0) return null;
@@ -262,8 +284,10 @@ familiesRouter.put('/owner', requireModuleWrite('MEMBERS'), handle(async (req, r
       throw new FamilyError(400, 'not_a_family_member', 'The new owner must be a member of the family');
     }
     if (prev.owner_member_id !== newOwnerId) {
-      await assertPayerChangeSafe(tx, gymId,
-        new Map(prev.members.map((m) => [m.member_id, newOwnerId] as [number, number])));
+      // #4645 stage 2: the change is allowed with pending charges — none of them moves. An open
+      // event with no recorded payer gets the payer it had until now, so the new owner pays only
+      // what is written after the change.
+      await freezeOpenEventPayers(tx, gymId, family.id, actor);
       // Two statements inside the transaction: clear first so the one-owner key never collides.
       // No stored card, billing event or payment record moves with the ownership.
       await tx.query('UPDATE family_members SET is_owner = 0 WHERE family_id = ? AND gym_id = ?', [family.id, gymId]);
