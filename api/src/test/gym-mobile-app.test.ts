@@ -87,6 +87,17 @@ describe('PUT /platform/gyms/:id — the gym\'s own app', () => {
     asSuperadmin();
     const res = await request.put(`/platform/gyms/${otherGym}`).set('Authorization', TEST_AUTH_HEADER).send(body);
     expect(res.status).toBe(400);
+    // The code is what the admin form translates; the English text is only a fallback.
+    expect(res.body.code).toBe('mobile_app_id' in body ? 'invalid_mobile_app_id' : 'invalid_mobile_app_scheme');
+  });
+
+  it('refuses a scheme written as a URL prefix or with an underscore, naming the code', async () => {
+    asSuperadmin();
+    for (const mobile_app_scheme of ['eforge://', 'com.cordel_eforge']) {
+      const res = await request.put(`/platform/gyms/${otherGym}`).set('Authorization', TEST_AUTH_HEADER).send({ mobile_app_scheme });
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe('invalid_mobile_app_scheme');
+    }
   });
 
   it('refuses an app id another gym already owns with 409', async () => {

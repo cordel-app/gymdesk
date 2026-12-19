@@ -242,7 +242,7 @@ export function GymForm({
           <input
             id={`${idPrefix}-mobile-app-scheme`}
             style={formControlStyle}
-            placeholder="com.example.app"
+            placeholder={t('placeholder_mobile_app_scheme')}
             value={values.mobile_app_scheme}
             onChange={(e) => onChange({ ...values, mobile_app_scheme: e.target.value })}
           />

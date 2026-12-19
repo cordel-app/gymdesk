@@ -323,9 +323,9 @@ export async function createGym(
   if (!terms.ok) return refuseGym(400, { error: terms.error });
   // #4629: a gym's own native app, optional on creation.
   const appId = parseMobileAppIdInput(input?.mobile_app_id);
-  if (!appId.ok) return refuseGym(400, { error: appId.error });
+  if (!appId.ok) return refuseGym(400, { error: appId.error, code: appId.code });
   const appScheme = parseMobileAppSchemeInput(input?.mobile_app_scheme);
-  if (!appScheme.ok) return refuseGym(400, { error: appScheme.error });
+  if (!appScheme.ok) return refuseGym(400, { error: appScheme.error, code: appScheme.code });
   let fiscal: Partial<TaxProfile> = {};
   if (opts.requireRegistration || mentionsTaxProfile(input ?? {})) {
     const parsed = parseTaxProfileInput(input, EMPTY_TAX_PROFILE);
@@ -482,9 +482,9 @@ export async function updateGym(
   const termsChanged = terms.value !== undefined && terms.value !== (existing[0].terms_conditions_url ?? null);
   // #4629: absent keeps, null or blank clears, a malformed value is a 400.
   const appId = parseMobileAppIdInput(body.mobile_app_id);
-  if (!appId.ok) return refuseGym(400, { error: appId.error });
+  if (!appId.ok) return refuseGym(400, { error: appId.error, code: appId.code });
   const appScheme = parseMobileAppSchemeInput(body.mobile_app_scheme);
-  if (!appScheme.ok) return refuseGym(400, { error: appScheme.error });
+  if (!appScheme.ok) return refuseGym(400, { error: appScheme.error, code: appScheme.code });
   const appIdChanged = appId.value !== undefined && appId.value !== (existing[0].mobile_app_id ?? null);
   const appSchemeChanged = appScheme.value !== undefined && appScheme.value !== (existing[0].mobile_app_scheme ?? null);
   // #4580: `modules` names the toggles it changes; an unnamed module keeps its state.
