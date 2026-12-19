@@ -42,20 +42,24 @@ export function isValidMobileAppScheme(value: unknown): value is string {
 
 export type MobileAppFieldParse =
   | { ok: true; value: string | null | undefined }
-  | { ok: false; error: string };
+  | { ok: false; error: string; code: MobileAppFieldErrorCode };
+
+/** What a 400 names, so the admin form can say it in the operator's language. */
+export type MobileAppFieldErrorCode = 'invalid_mobile_app_id' | 'invalid_mobile_app_scheme';
 
 function parseField(
   raw: unknown,
   field: string,
   valid: (v: unknown) => v is string,
   shape: string,
+  code: MobileAppFieldErrorCode,
 ): MobileAppFieldParse {
   if (raw === undefined) return { ok: true, value: undefined };
   if (raw === null) return { ok: true, value: null };
-  if (typeof raw !== 'string') return { ok: false, error: `${field} must be a string` };
+  if (typeof raw !== 'string') return { ok: false, error: `${field} must be a string`, code };
   const trimmed = raw.trim();
   if (trimmed === '') return { ok: true, value: null };
-  if (!valid(trimmed)) return { ok: false, error: `${field} must be ${shape}` };
+  if (!valid(trimmed)) return { ok: false, error: `${field} must be ${shape}`, code };
   return { ok: true, value: trimmed };
 }
 
@@ -66,6 +70,7 @@ export function parseMobileAppIdInput(raw: unknown): MobileAppFieldParse {
     'mobile_app_id',
     isValidMobileAppId,
     `a reverse-domain app id such as com.example.app (at most ${MOBILE_APP_ID_MAX_LENGTH} characters)`,
+    'invalid_mobile_app_id',
   );
 }
 
@@ -76,6 +81,7 @@ export function parseMobileAppSchemeInput(raw: unknown): MobileAppFieldParse {
     'mobile_app_scheme',
     isValidMobileAppScheme,
     `a lowercase URL scheme such as com.example.app (at most ${MOBILE_APP_SCHEME_MAX_LENGTH} characters)`,
+    'invalid_mobile_app_scheme',
   );
 }
 

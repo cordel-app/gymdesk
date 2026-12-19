@@ -194,3 +194,23 @@ export function regionLabelKey(country: string): string {
   if (country === 'DE' || country === 'AT') return 'label_region_state';
   return 'label_region';
 }
+
+/**
+ * #4629: the locale key (`system_gyms.*`) for a gym save the API refused with a
+ * code, or null to show the API's own message. The rule lives in the API
+ * (`api/src/domain/gymMobileApp.ts`); this only says it in the operator's language.
+ */
+export type GymSaveErrorKey =
+  | 'error_invalid_mobile_app_id'
+  | 'error_invalid_mobile_app_scheme'
+  | 'error_mobile_app_id_taken';
+
+const GYM_SAVE_ERROR_KEYS: Record<string, GymSaveErrorKey> = {
+  invalid_mobile_app_id: 'error_invalid_mobile_app_id',
+  invalid_mobile_app_scheme: 'error_invalid_mobile_app_scheme',
+  mobile_app_id_taken: 'error_mobile_app_id_taken',
+};
+
+export function gymSaveErrorKey(code: unknown): GymSaveErrorKey | null {
+  return typeof code === 'string' && Object.hasOwn(GYM_SAVE_ERROR_KEYS, code) ? GYM_SAVE_ERROR_KEYS[code] : null;
+}

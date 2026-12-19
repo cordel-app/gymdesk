@@ -31,6 +31,7 @@ import {
   GYM_CONTACT_LAYOUT,
   emptyGymForm,
   gymFormErrors,
+  gymSaveErrorKey,
   gymToForm,
   toGymPayload,
   type GymFormField,
@@ -218,6 +219,11 @@ const LIST_MIN_WIDTH =
 
 export default function SystemGymsPage() {
   const t = useTranslations('system_gyms');
+  // #4629: a refusal the API names by code is said in the operator's language.
+  const gymSaveErrorMessage = (err: any): string => {
+    const key = gymSaveErrorKey(err?.body?.code);
+    return key ? t(key) : (err?.message ?? t('error_generic'));
+  };
   const tStatus = useTranslations('status');
   // #1052: Website Integration keeps its own copy — the section moved from the
   // gym's Configuration group to this card, the words did not change.
@@ -332,7 +338,7 @@ export default function SystemGymsPage() {
       await load();
       await refreshGyms();
     } catch (err: any) {
-      setInlineNew({ ...inlineNew, saving: false, error: err.message ?? t('error_generic') });
+      setInlineNew({ ...inlineNew, saving: false, error: gymSaveErrorMessage(err) });
     }
   }
 
@@ -384,7 +390,7 @@ export default function SystemGymsPage() {
       await load();
       await refreshGyms();
     } catch (err: any) {
-      setEditError(err.message ?? t('error_generic'));
+      setEditError(gymSaveErrorMessage(err));
     } finally {
       setEditSaving(false);
     }
