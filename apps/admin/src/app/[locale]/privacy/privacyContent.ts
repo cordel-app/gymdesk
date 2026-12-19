@@ -4,7 +4,7 @@
 // must stay public (see isPublicRoute in src/middleware.ts).
 
 export const PRIVACY_CONTACT_EMAIL = 'privacy@cordel.tech';
-export const PRIVACY_LAST_UPDATED = '2026-12-02';
+export const PRIVACY_LAST_UPDATED = '2026-12-19';
 
 // The account-deletion section's anchor. Google Play's Data safety form points at
 // `/{locale}/privacy#delete-account` as the app's account deletion URL (#1077), so
@@ -30,7 +30,7 @@ const en: PrivacyContent = {
     {
       heading: 'What data we process',
       paragraphs: [
-        'Account data: name, email address and profile photo. When you sign in with Google we receive only your name, email address and profile photo; we do not access your Gmail, contacts, files or any other Google data.',
+        'Account data: name, email address and profile photo. When you sign in with Google we receive only your name, email address and profile photo; we do not access your Gmail, contacts, files or any other Google data. If you sign in with Apple we receive only your name and email address, which may be an address Apple creates to keep yours private.',
         'Gym data: memberships, bookings, attendance, training and nutrition plans, and payment records that the gym creates while using the platform.',
         'What members enter in the Cordel Fitness app: an optional phone number and profile photo, the bookings they make, the training they log (sets, weights and repetitions) and the readings of their personal goals, such as body weight, and the plans and products they buy.',
         'Payments: a card is entered on the payment provider\'s own page (MONEI) and goes straight to it; we never see or store the card number, only the result of the payment.',
@@ -47,7 +47,7 @@ const en: PrivacyContent = {
     {
       heading: 'Service providers',
       paragraphs: [
-        'We rely on providers that process data on our behalf: Clerk (authentication), Google (sign-in with Google), Oracle Cloud (database hosting), Cloudflare R2 (image storage), Resend (email delivery), Google Firebase Cloud Messaging (push notifications in the mobile app) and MONEI (payments).',
+        'We rely on providers that process data on our behalf: Clerk (authentication), Google (sign-in with Google), Apple (sign-in with Apple and delivery of notifications on iPhone), Oracle Cloud (database and server hosting), Cloudflare R2 (image storage), Resend (email delivery), Google Firebase Cloud Messaging (push notifications in the mobile app), Grafana Cloud (technical logs of the service, which may include IP addresses and internal identifiers) and MONEI (payments).',
       ],
     },
     {
@@ -90,7 +90,7 @@ const es: PrivacyContent = {
     {
       heading: 'Qué datos tratamos',
       paragraphs: [
-        'Datos de cuenta: nombre, correo electrónico y foto de perfil. Si inicias sesión con Google solo recibimos tu nombre, correo electrónico y foto de perfil; no accedemos a tu Gmail, contactos, archivos ni a ningún otro dato de Google.',
+        'Datos de cuenta: nombre, correo electrónico y foto de perfil. Si inicias sesión con Google solo recibimos tu nombre, correo electrónico y foto de perfil; no accedemos a tu Gmail, contactos, archivos ni a ningún otro dato de Google. Si inicias sesión con Apple solo recibimos tu nombre y tu correo electrónico, que puede ser una dirección que Apple crea para mantener la tuya privada.',
         'Datos del gimnasio: altas, reservas, asistencia, planes de entrenamiento y nutrición, y registros de pago que el gimnasio crea al usar la plataforma.',
         'Lo que los miembros introducen en la app Cordel Fitness: un teléfono y una foto de perfil opcionales, las reservas que hacen, el entrenamiento que registran (series, pesos y repeticiones) y las mediciones de sus objetivos personales, como el peso corporal, y los planes y productos que compran.',
         'Pagos: la tarjeta se introduce en la página del propio proveedor de pagos (MONEI) y va directamente a él; nunca vemos ni guardamos el número de la tarjeta, solo el resultado del pago.',
@@ -107,7 +107,7 @@ const es: PrivacyContent = {
     {
       heading: 'Proveedores',
       paragraphs: [
-        'Nos apoyamos en proveedores que tratan datos por nuestra cuenta: Clerk (autenticación), Google (inicio de sesión con Google), Oracle Cloud (alojamiento de la base de datos), Cloudflare R2 (almacenamiento de imágenes), Resend (envío de correos), Google Firebase Cloud Messaging (notificaciones de la app móvil) y MONEI (cobros).',
+        'Nos apoyamos en proveedores que tratan datos por nuestra cuenta: Clerk (autenticación), Google (inicio de sesión con Google), Apple (inicio de sesión con Apple y entrega de notificaciones en iPhone), Oracle Cloud (alojamiento de la base de datos y de los servidores), Cloudflare R2 (almacenamiento de imágenes), Resend (envío de correos), Google Firebase Cloud Messaging (notificaciones de la app móvil), Grafana Cloud (registros técnicos del servicio, que pueden incluir direcciones IP e identificadores internos) y MONEI (cobros).',
       ],
     },
     {
@@ -150,7 +150,7 @@ const ca: PrivacyContent = {
     {
       heading: 'Quines dades tractem',
       paragraphs: [
-        "Dades de compte: nom, correu electrònic i foto de perfil. Si inicies sessió amb Google només rebem el teu nom, correu electrònic i foto de perfil; no accedim al teu Gmail, contactes, fitxers ni a cap altra dada de Google.",
+        "Dades de compte: nom, correu electrònic i foto de perfil. Si inicies sessió amb Google només rebem el teu nom, correu electrònic i foto de perfil; no accedim al teu Gmail, contactes, fitxers ni a cap altra dada de Google. Si inicies sessió amb Apple només rebem el teu nom i el teu correu electrònic, que pot ser una adreça que Apple crea per mantenir la teva privada.",
         'Dades del gimnàs: altes, reserves, assistència, plans d\'entrenament i nutrició, i registres de pagament que el gimnàs crea en fer servir la plataforma.',
         "El que els membres introdueixen a l'app Cordel Fitness: un telèfon i una foto de perfil opcionals, les reserves que fan, l'entrenament que registren (sèries, pesos i repeticions) i les mesures dels seus objectius personals, com el pes corporal, i els plans i productes que compren.",
         "Pagaments: la targeta s'introdueix a la pàgina del mateix proveïdor de pagaments (MONEI) i va directament a ell; mai no veiem ni guardem el número de la targeta, només el resultat del pagament.",
@@ -167,7 +167,7 @@ const ca: PrivacyContent = {
     {
       heading: 'Proveïdors',
       paragraphs: [
-        "Ens recolzem en proveïdors que tracten dades per compte nostre: Clerk (autenticació), Google (inici de sessió amb Google), Oracle Cloud (allotjament de la base de dades), Cloudflare R2 (emmagatzematge d'imatges), Resend (enviament de correus), Google Firebase Cloud Messaging (notificacions de l'app mòbil) i MONEI (cobraments).",
+        "Ens recolzem en proveïdors que tracten dades per compte nostre: Clerk (autenticació), Google (inici de sessió amb Google), Apple (inici de sessió amb Apple i lliurament de notificacions a l'iPhone), Oracle Cloud (allotjament de la base de dades i dels servidors), Cloudflare R2 (emmagatzematge d'imatges), Resend (enviament de correus), Google Firebase Cloud Messaging (notificacions de l'app mòbil), Grafana Cloud (registres tècnics del servei, que poden incloure adreces IP i identificadors interns) i MONEI (cobraments).",
       ],
     },
     {
