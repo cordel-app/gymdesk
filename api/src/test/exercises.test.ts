@@ -690,6 +690,34 @@ describe('GET /exercises/base', () => {
     expect(row.muscles.some((m: any) => m.key === 'chest' && m.role === 'principal')).toBe(true);
   });
 
+  it('lists each base exercise with its thumbnail pair, and serves its details to the gym (#4656)', async () => {
+    // The Import modal draws the Exercises list's own thumbnails from this read
+    // and opens the details modal on `GET /exercises/:id` of the same Base row.
+    const male = 'https://cdn.example.test/zz4656/male.jpg';
+    const maleThumb = 'https://cdn.example.test/zz4656/male-thumb.jpg';
+    await db.query(
+      `UPDATE base_exercises SET image_male_url = ?, image_male_thumbnail_url = ?, image_female_url = NULL, image_female_thumbnail_url = NULL WHERE id = ?`,
+      [male, maleThumb, activeBaseId],
+    );
+    try {
+      const res = await get('/exercises/base');
+      const row = res.body.find((e: any) => e.id === activeBaseId);
+      expect(row.effective_image_male_thumbnail_url).toBe(maleThumb);
+      // A sex with no image of its own (and no primary-muscle image) stays empty,
+      // so the modal draws the list's neutral placeholder for it.
+      expect(row.effective_image_female_thumbnail_url).toBeNull();
+
+      const detail = await get(`/exercises/${activeBaseId}`);
+      expect(detail.status).toBe(200);
+      expect(detail.body.image_male_url).toBe(male);
+    } finally {
+      await db.query(
+        `UPDATE base_exercises SET image_male_url = NULL, image_male_thumbnail_url = NULL WHERE id = ?`,
+        [activeBaseId],
+      );
+    }
+  });
+
   it('excludes inactive base exercises', async () => {
     const res = await get('/exercises/base');
     expect(res.body.map((e: any) => e.id)).not.toContain(inactiveBaseId);
