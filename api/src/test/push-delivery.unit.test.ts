@@ -122,7 +122,7 @@ describe('buildPushMessage', () => {
       type: 'booking_confirmed',
       entity_type: 'session',
       entity_id: '42',
-      payload: JSON.stringify(content.payload),
+      payload: JSON.stringify({ starts_at: '2026-10-05T10:00:00.000Z' }),
     });
     // Every FCM data value must be a string.
     for (const value of Object.values(message.message.data)) expect(typeof value).toBe('string');
@@ -161,8 +161,9 @@ describe('buildPushMessage', () => {
 
     const withIcon = staff({ title: 'Gym closed', message: 'Friday', icon: 'trophy' });
     expect(withIcon.notification).toEqual({ title: '🏆 Gym closed', body: 'Friday' });
-    // The stored payload (and so the Alerts page's drawing) is untouched.
-    expect(JSON.parse(withIcon.data.payload).icon).toBe('trophy');
+    // The icon reaches the handset only through the title; the Alerts page reads
+    // it from the stored payload, never from the push.
+    expect(JSON.parse(withIcon.data.payload).icon).toBeUndefined();
 
     // No icon, an unknown one, or a blank title: the title stays as it was.
     expect(staff({ title: 'Hi' }).notification).toEqual({ title: 'Hi' });
@@ -191,6 +192,34 @@ describe('buildPushMessage', () => {
       expect(message.message.notification).toBeUndefined();
       expect(message.message.data.type).toBe('booking_confirmed');
     }
+  });
+
+  it('sends Firebase only what a tap routes on, never the names or text in the payload', () => {
+    const payload = {
+      title: 'Yoga', starts_at: '2026-10-05T10:00:00.000Z',
+      trainer_name: 'Marta Puig', center_name: 'Centre Gràcia', space_name: 'Sala 2',
+      cancelled_by_name: 'Joan Garcia', sender_first_name: 'Oscar', sender_staff_id: 7,
+      message: 'See you there', icon: 'calendar',
+    };
+    const message = buildPushMessage('tok-1', {
+      type: 'family_booking_cancelled', entityType: 'session', entityId: 9, payload,
+    }) as any;
+    expect(Object.keys(message.message.data).sort()).toEqual(['entity_id', 'entity_type', 'payload', 'type']);
+    expect(JSON.parse(message.message.data.payload)).toEqual({ starts_at: '2026-10-05T10:00:00.000Z' });
+    const sent = JSON.stringify(message.message.data);
+    for (const name of ['Marta', 'Gràcia', 'Sala 2', 'Joan', 'Oscar', 'See you there']) {
+      expect(sent).not.toContain(name);
+    }
+  });
+
+  it('sends an empty data payload when the alert has no start date', () => {
+    const message = buildPushMessage('tok-1', {
+      type: 'staff_message', entityType: null, entityId: null,
+      payload: { title: 'Hi', message: 'Body', starts_at: 12 },
+    }) as any;
+    expect(message.message.data.payload).toBe('{}');
+    // The visible notification is unchanged by what data carries.
+    expect(message.message.notification).toEqual({ title: 'Hi', body: 'Body' });
   });
 
   it('reports a null entity as an empty string rather than "null"', () => {

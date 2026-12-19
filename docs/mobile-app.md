@@ -182,7 +182,8 @@ beyond the bullet list, because WP2 and WP5 both depend on it.
   *message* as well, so deleting on it would empty the table on the first bug in the message
   builder. A 429 or a 5xx is an unknown outcome, not evidence against the token.
 - **The push carries no sentence.** It sends the payload's own `title` and a `data` block (type,
-  entity, payload) for routing; the per-type copy a member reads lives in the Members App's locale
+  entity and the start date only, `pushDataPayload()`) for routing — no name or free text of the
+  stored payload goes to Firebase; the per-type copy a member reads lives in the Members App's locale
   files, and composing it here would be a second copy of it in a module that would have to pick a
   language. A member's stored `preferred_locale` (#1039) makes that answerable — answering it is
   the ticket that decides where push copy lives.
