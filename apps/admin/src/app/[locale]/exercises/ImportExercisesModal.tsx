@@ -10,6 +10,7 @@ import { secondaryBtnStyle } from '@/components/formChrome';
 // two list pages (§19) rather than its own name box and single muscle select.
 import { ExerciseFilterBar, type ExerciseFacetOptions } from '@/components/exercises/ExerciseFilterBar';
 import { EMPTY_EXERCISE_FILTER, exerciseFilterQuery, type ExerciseFilterState } from '@/lib/exerciseFilters';
+import { ExerciseListThumbnails } from '@/components/exercises/ExerciseListThumbnails';
 
 /**
  * #718: Import Exercises — pick Base Exercises from the platform library and
@@ -41,6 +42,15 @@ export interface BaseExercise {
   image_female_url: string | null;
   video_male_url: string | null;
   video_female_url: string | null;
+  /**
+   * #4656: the list thumbnails, already resolved server-side (#1704: each sex
+   * falls back to the primary muscle's image) — the same pair the Exercises
+   * list draws before a name.
+   */
+  image_male_thumbnail_url?: string | null;
+  image_female_thumbnail_url?: string | null;
+  effective_image_male_thumbnail_url?: string | null;
+  effective_image_female_thumbnail_url?: string | null;
   muscles: BaseMuscle[] | null;
   /** The gym's own copy, when it already has one — such a row can't be imported again. */
   imported_exercise_id: number | null;
@@ -276,6 +286,9 @@ export function ImportExercisesModal({ open, muscleKeys, muscleLabel, onCancel, 
                   disabled={!selectable || importing}
                   onChange={() => toggle(row.id)}
                 />
+                {/* #4656: the Exercises list's own circular thumbnails, opening
+                    the same details modal; clicking one never ticks the row. */}
+                <ExerciseListThumbnails exercise={{ ...row, name: row.display_name ?? row.name }} />
                 {/* #967 §7: the library is searched across every translation and
                     listed in the reader's own language. */}
                 <span style={{ flex: 1, fontSize: 14, fontWeight: 500 }}>{row.display_name ?? row.name}</span>
