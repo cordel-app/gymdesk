@@ -183,6 +183,17 @@ export function pushTitle(content: PushNotificationContent): string {
 }
 
 /**
+ * The part of the stored payload a push's `data` carries: the start date and
+ * nothing else, which is what the Members App's `pushTapPath()` reads to open a
+ * Staff booking alert's event on its day. It stays nested under `payload`
+ * because that is where every installed app version looks for it.
+ */
+export function pushDataPayload(content: PushNotificationContent): { starts_at?: string } {
+  const startsAt = content.payload?.starts_at;
+  return typeof startsAt === 'string' && startsAt ? { starts_at: startsAt } : {};
+}
+
+/**
  * One FCM HTTP v1 message for one token.
  *
  * Two deliberate restraints.
@@ -198,10 +209,13 @@ export function pushTitle(content: PushNotificationContent): string {
  * a member's stored `preferred_locale` (#1039) makes that answerable, but
  * answering it is the ticket that decides where push copy lives, not this one.
  *
- * **The `data` block is for routing, not for display.** It carries the type and
- * the entity so a tapped notification can open `/notifications` (WP2) and
- * nothing that would need translating. Every FCM `data` value must be a string,
- * so the payload travels as JSON text and the ids as decimal strings.
+ * **The `data` block is for routing, and carries nothing else** (`pushDataPayload()`).
+ * It holds the type, the entity and the start date, which is all a tapped
+ * notification needs to open its event or `/notifications`; every name and
+ * free text of the stored payload stays in our database, because Firebase is a
+ * processor and gets only what the push needs (GDPR data minimisation). Every
+ * FCM `data` value must be a string, so the payload travels as JSON text and
+ * the ids as decimal strings.
  */
 export function buildPushMessage(token: string, content: PushNotificationContent): object {
   const title = pushTitle(content);
@@ -209,7 +223,7 @@ export function buildPushMessage(token: string, content: PushNotificationContent
     type: content.type,
     entity_type: content.entityType ?? '',
     entity_id: content.entityId === null ? '' : String(content.entityId),
-    payload: JSON.stringify(content.payload ?? {}),
+    payload: JSON.stringify(pushDataPayload(content)),
   };
   const message: Record<string, unknown> = { token, data };
   const body = pushBody(content);
