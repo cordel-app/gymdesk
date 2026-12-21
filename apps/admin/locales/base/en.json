@@ -1648,6 +1648,7 @@
     "col_actor": "Payer",
     "col_tx_actor": "Actor",
     "actor_job": "Job",
+    "payer_not_recorded": "Not recorded",
     "col_tx_actions": "Actions",
     "refresh_status": "Refresh payment status",
     "refresh_status_running": "Refreshing…",

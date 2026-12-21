@@ -482,8 +482,11 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
       be_created_by: string | null; modified_at: Date | null; modified_by: string | null;
       cart_status: string | null;
       cart_clock_expired: number | boolean | null;
+      payer_member_id: number | null; payer_name: string | null;
     }>(
       `SELECT be.id, be.member_id, m.name AS member_name,
+              -- #4669: the recorded payer and the canonical name of its Member row; never the actor.
+              be.payer_member_id, pm.name AS payer_name,
               -- #3442: Pay now's eligibility (a completed attempt is terminal; a cancelled or expired cart blocks).
               (SELECT COUNT(*) FROM payment_requests pr
                 WHERE pr.billing_event_id = be.id AND pr.status = 'completed'
@@ -526,6 +529,7 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
                 ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS latest_tx
        FROM billing_events be
        LEFT JOIN members m ON m.id = be.member_id
+       LEFT JOIN members pm ON pm.id = be.payer_member_id AND pm.gym_id = be.gym_id
        LEFT JOIN product_sets ps ON ps.id = be.product_set_id
        LEFT JOIN purchases pu ON pu.id = be.purchase_id AND pu.gym_id = be.gym_id
        -- #2125 M6b-16: the assignment's plan and status are its current plan snapshot's.
@@ -599,6 +603,13 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
       /** #3605: who took the event's latest action; `actor_is_job` for a run or webhook. */
       actor: string | null;
       actor_is_job: boolean;
+      /**
+       * #4669: the Member who pays the event (`billing_events.payer_member_id`, the Family Owner
+       * in force when it was written) and that Member's own name. Both null when no payer is
+       * recorded — never filled in from the beneficiary or the actor.
+       */
+      payer_member_id: number | null;
+      payer_name: string | null;
     };
 
     // #1325: the persisted, not-yet-executed events of a ProductSet are
@@ -668,6 +679,8 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
         last_transaction_at: activityByEvent.get(Number(r.id))?.last_transaction_at ?? null,
         actor: activityByEvent.get(Number(r.id))?.actor ?? null,
         actor_is_job: activityByEvent.get(Number(r.id))?.actor_is_job ?? false,
+        payer_member_id: r.payer_member_id != null ? Number(r.payer_member_id) : null,
+        payer_name: r.payer_name ?? null,
         // A transaction needs a membership to hang off, and a charge needs an
         // amount — an event missing either offers no payment action.
         ...(() => {

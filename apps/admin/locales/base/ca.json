@@ -1649,6 +1649,7 @@
     "col_actor": "Pagador",
     "col_tx_actor": "Actor",
     "actor_job": "Procés",
+    "payer_not_recorded": "No registrat",
     "col_tx_actions": "Accions",
     "refresh_status": "Actualitza l'estat del pagament",
     "refresh_status_running": "Actualitzant…",

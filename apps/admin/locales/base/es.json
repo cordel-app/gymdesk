@@ -1648,6 +1648,7 @@
     "col_actor": "Pagador",
     "col_tx_actor": "Actor",
     "actor_job": "Proceso",
+    "payer_not_recorded": "No registrado",
     "col_tx_actions": "Acciones",
     "refresh_status": "Actualizar estado del pago",
     "refresh_status_running": "Actualizando…",
