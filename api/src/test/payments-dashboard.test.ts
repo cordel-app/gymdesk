@@ -13,6 +13,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
 import { invalidateFeatureFlagsCache } from '../infra/featureFlags';
 import { countScheduledInWindow, monthWindows } from '../api/payments-dashboard';
+import { todayInZone } from '../domain/homeDashboard';
 import {
   TEST_AUTH_HEADER,
   cleanupTestGyms,
@@ -31,7 +32,12 @@ interface Summary {
   scheduled_next_month: Kpi;
   failed_overdue: Kpi;
   successful_previous_month: Kpi;
-  drilldown_statuses: Record<'scheduled_next_month' | 'failed_overdue' | 'successful_previous_month', string[]>;
+  current_month_start: string;
+  current_month_end: string;
+  billed_current_month: Kpi;
+  drilldown_statuses: Record<
+    'scheduled_next_month' | 'failed_overdue' | 'successful_previous_month' | 'billed_current_month', string[]
+  >;
 }
 
 // The month boundaries are computed the same way the router computes them
@@ -329,6 +335,101 @@ describe('GET /payments/dashboard/summary — money cards (#4453)', () => {
     const body = await summary(other);
     expect(body.failed_overdue.count).toBe(0);
     expect(body.successful_previous_month.count).toBe(0);
+  });
+});
+
+// ── #4670: Billed this month ─────────────────────────────────────────────────
+
+describe('GET /payments/dashboard/summary — billed this month (#4670)', () => {
+  let gym: string;
+  let memberId: number;
+  let ids: Record<string, number>;
+
+  /** A DATE comfortably inside the current calendar month. */
+  const thisMonthDay = () => `${W.currentMonthStart.slice(0, 8)}15`;
+
+  // The gym runs on UTC here so its month is the chart's (which counts UTC months):
+  //   scheduled this month 30.00, failed this month 12.50       → owed, due this month
+  //   paid this month, due this month: collected 20.00           → collected
+  //   paid this month for last month's debt                      → not this month's billing
+  //   scheduled next month, failed last month, cancelled/waived   → in neither
+  //                                                       total → 30 + 12.5 + 20 = 62.50 over 3
+  beforeAll(async () => {
+    gym = await freshGym('PD Billed This Month Gym');
+    await db.query(`UPDATE gyms SET time_zone = 'UTC' WHERE id = ?`, [gym]);
+    const billable = await createBillableMember(gym);
+    memberId = billable.memberId;
+    const { userMembershipId } = billable;
+    ids = {
+      scheduled: await insertObligation(gym, memberId, thisMonthDay(), '30.00'),
+      failed: await insertObligation(gym, memberId, W.currentMonthStart, '12.50'),
+      paidNow: await insertObligation(gym, memberId, W.currentMonthStart, '20.00'),
+      paidOld: await insertObligation(gym, memberId, lastMonthDay(), '55.00'),
+      next: await insertObligation(gym, memberId, nextMonthDay(), '44.00'),
+      lastFailed: await insertObligation(gym, memberId, W.previousMonthEnd, '33.00'),
+      cancelled: await insertObligation(gym, memberId, W.currentMonthEnd, '77.00', { cancelled: true }),
+    };
+    await insertAttempt(gym, ids.failed, memberId, userMembershipId, 'failed', '12.50');
+    await insertAttempt(gym, ids.lastFailed, memberId, userMembershipId, 'failed', '33.00');
+    await insertAttempt(gym, ids.paidNow, memberId, userMembershipId, 'completed', '20.00');
+    await insertAttempt(gym, ids.paidOld, memberId, userMembershipId, 'completed', '55.00');
+    await db.query(
+      `UPDATE payment_requests SET completed_at = UTC_TIMESTAMP() WHERE gym_id = ? AND status = 'completed'`, [gym],
+    );
+  });
+
+  it('reports the current calendar month it counted over', async () => {
+    const body = await summary(gym);
+    expect(body.current_month_start).toBe(W.currentMonthStart);
+    expect(body.current_month_end).toBe(W.currentMonthEnd);
+  });
+
+  it('sums and counts the Billing Events the current month bills', async () => {
+    expect((await summary(gym)).billed_current_month).toEqual({ amount: 62.5, count: 3 });
+  });
+
+  it("matches the monthly billing chart's current month (its persisted part)", async () => {
+    const res = await request.get('/financials/dashboard/monthly-billing')
+      .set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gym);
+    expect(res.status).toBe(200);
+    const month = res.body.months[0];
+    expect(month.start).toBe(W.currentMonthStart);
+    const body = await summary(gym);
+    expect(body.billed_current_month.amount).toBeCloseTo(month.paid + month.scheduled, 2);
+  });
+
+  it('follows a status change: a cancelled event leaves the card', async () => {
+    await db.query('UPDATE billing_events SET cancelled_at = NOW() WHERE id = ?', [ids.scheduled]);
+    try {
+      expect((await summary(gym)).billed_current_month).toEqual({ amount: 32.5, count: 2 });
+    } finally {
+      await db.query('UPDATE billing_events SET cancelled_at = NULL WHERE id = ?', [ids.scheduled]);
+    }
+  });
+
+  it('opens the list the way the current-month bar does, and leaves the other cards alone', async () => {
+    const body = await summary(gym);
+    expect([...body.drilldown_statuses.billed_current_month].sort())
+      .toEqual(['failed', 'overdue', 'paid', 'pending', 'scheduled']);
+    expect(body.scheduled_next_month).toEqual({ amount: 44, count: 1 });
+    expect(body.previous_month_start).toBe(W.previousMonthStart);
+  });
+
+  it("takes the current month from the gym's time zone", async () => {
+    // UTC+14 and UTC-11 are a day apart, so around a month turn they name different months.
+    for (const zone of ['Pacific/Kiritimati', 'Pacific/Pago_Pago']) {
+      const g = await freshGym(`PD Zone ${zone}`);
+      await db.query('UPDATE gyms SET time_zone = ? WHERE id = ?', [zone, g]);
+      const before = monthWindows(todayInZone(zone));
+      const body = await summary(g);
+      const after = monthWindows(todayInZone(zone));
+      expect([before.currentMonthStart, after.currentMonthStart]).toContain(body.current_month_start);
+      expect(body.billed_current_month).toEqual({ amount: 0, count: 0 });
+    }
+  });
+
+  it("never counts another gym's events", async () => {
+    expect((await summary(await freshGym('PD Billed Other Gym'))).billed_current_month).toEqual({ amount: 0, count: 0 });
   });
 });
 

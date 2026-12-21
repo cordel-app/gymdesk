@@ -87,10 +87,11 @@ describe('Payments → Dashboard page (#674)', () => {
     expect(pageSrc).toContain("timeZone: 'UTC'");
     expect(pageSrc).toContain('summary.next_month_start');
     expect(pageSrc).toContain('summary.previous_month_start');
+    expect(pageSrc).toContain('summary.current_month_start');
   });
 
-  it('renders the three money cards of #4453, and no action-queue or count-only card', () => {
-    for (const key of ['scheduled_next_month', 'failed_overdue', 'successful_previous_month']) {
+  it('renders the money cards of #4453 and #4670, and no action-queue or count-only card', () => {
+    for (const key of ['scheduled_next_month', 'failed_overdue', 'successful_previous_month', 'billed_current_month']) {
       expect(pageSrc).toContain(`summary.${key}`);
     }
     for (const gone of ['total_last_month', 'awaiting_action', 'scheduled_this_month']) {
@@ -116,7 +117,7 @@ describe('Payments → Dashboard translations (#674)', () => {
   it('defines every key the page asks for', () => {
     const expected = [
       'title', 'subtitle', 'billing_events', 'billing_events_count',
-      'card_scheduled_next_month', 'card_failed_overdue', 'card_successful_previous_month',
+      'card_scheduled_next_month', 'card_failed_overdue', 'card_successful_previous_month', 'card_billed_current_month',
       'period_outstanding', 'member_debt', 'member_debt_hint', 'member_debt_empty',
       'member_debt_unnamed', 'member_debt_open', 'member_debt_more',
       'loading', 'empty', 'error_generic',

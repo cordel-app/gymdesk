@@ -6310,6 +6310,7 @@
     "card_scheduled_next_month": "Esdeveniments de facturació programats — mes vinent",
     "card_failed_overdue": "Total d'esdeveniments de facturació fallits / vençuts",
     "card_successful_previous_month": "Esdeveniments de facturació cobrats — mes passat",
+    "card_billed_current_month": "Facturat aquest mes",
     "period_outstanding": "Pendent, qualsevol data",
     "billing_events_count": "{count, plural, =1 {1 esdeveniment de facturació} other {# esdeveniments de facturació}}",
     "member_debt": "Membres amb deute pendent",

@@ -1,7 +1,7 @@
 // #3576 — the pure rules of Finance → Dashboard's monthly billing chart.
 
 import { describe, expect, it } from 'vitest';
-import { buildMonthlyBillingChart, chartMonths, persistedEventMonth, type ChartEventInput } from '../domain/monthlyBillingChart';
+import { billedInMonth, buildMonthlyBillingChart, chartMonths, persistedEventMonth, type ChartEventInput } from '../domain/monthlyBillingChart';
 
 const TODAY = '2026-11-20';
 const months = chartMonths(TODAY);
@@ -72,5 +72,60 @@ describe('buildMonthlyBillingChart', () => {
     expect(chart.months[1]).toMatchObject({ scheduled: 10.3, total: 10.3 });
     expect(chart.months[2]).toMatchObject({ forecasted: 20, total: 20 });
     expect(chart.months[3].total).toBe(0);
+  });
+});
+
+// #4670 — Payment & Billing → Dashboard's Billed this month card.
+describe('billedInMonth', () => {
+  const thisMonth = (over: Partial<ChartEventInput>) => event({ billing_date: '2026-11-25', ...over });
+
+  it('sums and counts the events still owed and due this month, by persisted status', () => {
+    const events = [
+      thisMonth({ amount: 30, status: 'scheduled' }),
+      thisMonth({ amount: 12.5, status: 'pending' }),
+      thisMonth({ amount: 7.25, status: 'failed' }),
+      thisMonth({ amount: 5, status: 'overdue', event_type: 'failed_billing' }),
+      thisMonth({ amount: 99, status: 'waived', event_type: 'waived_billing' }),
+      thisMonth({ amount: 99, status: 'cancelled', cancelled: true }),
+      thisMonth({ amount: 99, event_type: 'card_verification' }),
+    ];
+    expect(billedInMonth(TODAY, events)).toEqual({ amount: 54.75, count: 4 });
+  });
+
+  it('counts money collected this month for something due this month or later, never last month\'s debt', () => {
+    const paid = (paid_at: string, billing_date: string) =>
+      event({ amount: 20, status: 'paid', latest_tx_status: 'completed', paid_at, billing_date });
+    expect(billedInMonth(TODAY, [
+      paid('2026-11-03 09:00:00', '2026-11-01'), // due and paid this month
+      paid('2026-11-10 09:00:00', '2027-01-01'), // paid early for a later month
+      paid('2026-11-10 09:00:00', '2026-10-15'), // last month's debt collected now
+      paid('2026-10-31 23:00:00', '2026-11-01'), // paid before the month started
+    ])).toEqual({ amount: 40, count: 2 });
+  });
+
+  it('bounds the month on its first and last day', () => {
+    const at = (billing_date: string) => event({ amount: 1, billing_date });
+    expect(billedInMonth(TODAY, [at('2026-10-31'), at('2026-11-01'), at('2026-11-30'), at('2026-12-01')]))
+      .toEqual({ amount: 2, count: 2 });
+  });
+
+  it('crosses the year end: December is its own month, January the next', () => {
+    const at = (billing_date: string) => event({ amount: 1, billing_date });
+    const events = [at('2026-11-30'), at('2026-12-01'), at('2026-12-31'), at('2027-01-01')];
+    expect(billedInMonth('2026-12-31', events)).toEqual({ amount: 2, count: 2 });
+    expect(billedInMonth('2027-01-01', events)).toEqual({ amount: 1, count: 1 });
+  });
+
+  it('equals the chart\'s current-month paid + scheduled, whatever the forecast adds', () => {
+    const events = [
+      event({ amount: 10.1, billing_date: '2026-11-21' }),
+      event({ amount: 20.2, billing_date: '2026-11-05', status: 'failed' }),
+      event({ amount: 30.3, billing_date: '2026-12-01', status: 'paid', latest_tx_status: 'completed', paid_at: '2026-11-19 10:00:00' }),
+      event({ amount: 40.4, billing_date: '2026-12-15' }),
+    ];
+    const chart = buildMonthlyBillingChart({ today: TODAY, events, forecast: [{ date: '2026-11-28', amount: 5 }] });
+    const card = billedInMonth(TODAY, events);
+    expect(card.amount).toBe(chart.months[0].paid + chart.months[0].scheduled);
+    expect(card).toEqual({ amount: 60.6, count: 3 });
   });
 });
