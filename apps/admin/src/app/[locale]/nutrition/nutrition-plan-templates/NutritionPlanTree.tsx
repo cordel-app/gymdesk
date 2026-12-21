@@ -16,6 +16,7 @@ import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ContextMenu } from '@/components/ContextMenu';
 import { weekdayChipStyle, weekdaySelectStyle } from '@/components/workoutChrome';
+import { NUTRITION_WEEKDAYS, nutritionWeekdayLabelKey } from './nutritionWeekday';
 import { cardSurfaceStyle, primaryBtnStyle, primaryBtnSmall } from '@/components/ui';
 import {
   cardBackgroundColor, errorTextColor, inputControlColors, mutedTextColor, secondaryBtnSmall, separatorColor,
@@ -232,7 +233,6 @@ const NUTRITION_GOALS = [
   'performance', 'recovery', 'energy',
 ] as const;
 
-const ALL_WEEKDAYS = [0, 1, 2, 3, 4, 5, 6, 7];
 
 /* ---- Quality badge colors ---- */
 
@@ -362,7 +362,7 @@ export function NutritionPlanTree({
     }
   }
 
-  const availableWeekdays = ALL_WEEKDAYS.filter((w) => !usedWeekdays.has(w));
+  const availableWeekdays = NUTRITION_WEEKDAYS.filter((w) => !usedWeekdays.has(w));
 
   return (
     <FoodDetailsContext.Provider value={openFood}>
@@ -374,7 +374,7 @@ export function NutritionPlanTree({
           <select value={addDayWeekday} onChange={(e) => setAddDayWeekday(e.target.value)} style={selectStyle}>
             <option value="">{t('nutrition_plan_templates.tree_select_weekday')}</option>
             {availableWeekdays.map((d) => (
-              <option key={d} value={d}>{t(`workouts.weekday_${d}`)}</option>
+              <option key={d} value={d}>{t(nutritionWeekdayLabelKey(d))}</option>
             ))}
           </select>
           <button onClick={addDay} disabled={addingDay} style={primaryBtnStyle()}>
@@ -542,7 +542,7 @@ function DayRow({
     marginBottom: 12,
   };
 
-  const weekdayLabel = t(`workouts.weekday_${day.weekday}`);
+  const weekdayLabel = t(nutritionWeekdayLabelKey(day.weekday));
 
   return (
     <div ref={setNodeRef} style={style}>
@@ -560,8 +560,8 @@ function DayRow({
             aria-label={t('nutrition_plan_templates.tree_day_label')}
             style={weekdaySelectStyle}
           >
-            {ALL_WEEKDAYS.filter((w) => w === day.weekday || !usedWeekdays.has(w)).map((w) => (
-              <option key={w} value={w}>{t(`workouts.weekday_${w}`)}</option>
+            {NUTRITION_WEEKDAYS.filter((w) => w === day.weekday || !usedWeekdays.has(w)).map((w) => (
+              <option key={w} value={w}>{t(nutritionWeekdayLabelKey(w))}</option>
             ))}
           </select>
         ) : (

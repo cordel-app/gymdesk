@@ -51,6 +51,16 @@ describe('helpers', () => {
     expect(isMealScheduledOn({ id: 1, weekday: 2 }, TODAY)).toBe(true);
     expect(isMealScheduledOn({ id: 1, weekday: 3 }, TODAY)).toBe(false);
   });
+  // #4661 — Nutrition numbers its days Monday-first: 0=Monday … 6=Sunday, 7 = every day.
+  it('maps all seven weekdays Monday = 0 … Sunday = 6', () => {
+    const week = ['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25', '2026-12-26', '2026-12-27'];
+    week.forEach((date, weekday) => {
+      for (let other = 0; other <= 6; other++) {
+        expect(isMealScheduledOn({ id: 1, weekday: other }, date)).toBe(other === weekday);
+      }
+      expect(isMealScheduledOn({ id: 1, weekday: 7 }, date)).toBe(true);
+    });
+  });
   it('the week is Monday first', () => {
     const w = mondayWeek(TODAY);
     expect(w[0]).toBe('2026-10-12');
