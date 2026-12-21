@@ -291,11 +291,31 @@ export default function NutritionPlansPage() {
   }
 
   function cancelEdit() {
-    // #3405: Cancel leaves a version Draft as it is, so the next Edit resumes it (it may stay a
-    // Draft for days); ⋮ → Delete on the Draft discards it. The active plan is never touched.
+    // #3405: Cancel leaves a version Draft that holds changes as it is, so the next Edit resumes it
+    // (it may stay a Draft for days); ⋮ → Delete on the Draft discards it. The active plan is never touched.
     setEditingId(null);
     setEditForm(emptyEditForm);
     setEditError(null);
+  }
+
+  /**
+   * #4665: the editor's Cancel (and collapsing the row being edited). A version Draft is offered to
+   * the API, which hard-deletes it only when it still equals the plan it was opened from; whether it
+   * did is the API's answer, never a comparison made here.
+   */
+  async function cancelEditing() {
+    const row = rows.find((r) => r.id === editingId);
+    cancelEdit();
+    if (!row || row.status !== 'draft' || row.draft_of_plan_id == null) return;
+    try {
+      const result = await apiFetch<{ discarded: boolean }>(`/member-nutrition-plans/${row.id}/discard-draft`, { method: 'POST' });
+      if (result?.discarded) {
+        setExpanded((prev) => { const next = new Set(prev); next.delete(row.id); return next; });
+        load();
+      }
+    } catch (err: any) {
+      toast(err.message ?? t('nutrition_plans.error_generic'));
+    }
   }
 
   /** The PUT body of the inline form. A version Draft's start date is set by its activation, so it is not sent. */
@@ -408,7 +428,7 @@ export default function NutritionPlansPage() {
     const isExpanded = expanded.has(row.id);
     if (isExpanded && editingId === row.id) {
       guardUnsaved(() => {
-        cancelEdit();
+        cancelEditing();
         setExpanded((prev) => { const next = new Set(prev); next.delete(row.id); return next; });
       });
       return;
@@ -502,7 +522,7 @@ export default function NutritionPlansPage() {
               onConvertToTemplate={() => guardUnsaved(() => convertToTemplate(row))}
               onEditFormChange={setEditForm}
               onSave={saveEdit}
-              onCancel={cancelEdit}
+              onCancel={cancelEditing}
               onChanged={() => refetchBranch(row.id)}
             />
           ))}

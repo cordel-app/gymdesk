@@ -24,6 +24,8 @@ import { memberNutritionPlanConversionRouter } from './nutrition-plan-template-c
 import { parseListSort } from '../domain/listSort';
 import { ASSIGNED_NUTRITION_PLAN_SORT } from '../domain/nutritionPlanSort';
 import { activateDraftNutritionPlanTx, activePlansReplacedBy } from './nutrition-plan-activation';
+import { sameAssignedPlanContent } from '../domain/assignedPlanContent';
+import { loadNutritionPlanContent, loadNutritionPlanTexts } from './assigned-plan-content';
 
 export const memberNutritionPlansRouter = Router();
 // #3484: Convert to Template (writes the working copy; the plan itself is only read).
@@ -484,6 +486,39 @@ memberNutritionPlansRouter.post('/:id/edit-draft', requireModuleWrite('NUTRITION
     res.status(created ? 201 : 200).json(rows[0]);
   } catch (err: any) {
     if (err.status) return res.status(err.status).json({ error: err.message });
+    next(err);
+  }
+});
+
+// #4665: Cancel on a version Draft. A Draft whose content and texts (every language) are still its
+// source plan's is hard-deleted with its whole tree and its audit rows, so an unchanged edit session
+// leaves no trace; a Draft that differs is kept for the next Edit to resume (#3405). The source plan
+// is only read. Answers `{ discarded }` either way, because keeping a changed Draft is not an error.
+memberNutritionPlansRouter.post('/:id/discard-draft', requireModuleWrite('NUTRITION'), async (req, res, next) => {
+  const { gymId } = getTenantContext(req);
+  const { id } = req.params as { id: string };
+  try {
+    const result = await db.transaction(async (tx) => {
+      const { rows } = await tx.query(
+        'SELECT id, status, draft_of_plan_id FROM member_nutrition_plans WHERE id = ? AND gym_id = ? FOR UPDATE', [id, gymId]);
+      const draft = rows[0];
+      if (!draft || draft.status === 'deleted') throw Object.assign(new Error('Member nutrition plan not found'), { status: 404 });
+      if (draft.status !== 'draft' || draft.draft_of_plan_id == null) {
+        throw Object.assign(new Error('Only the Draft of an edit session can be discarded'), { status: 409, code: 'not_a_version_draft' });
+      }
+      const sourceId = draft.draft_of_plan_id;
+      const unchanged = sameAssignedPlanContent(await loadNutritionPlanContent(tx, draft.id), await loadNutritionPlanContent(tx, sourceId))
+        && sameAssignedPlanContent(await loadNutritionPlanTexts(tx, draft.id), await loadNutritionPlanTexts(tx, sourceId));
+      if (!unchanged) return { discarded: false };
+      // Days, meals, items, restrictions, goals and translations go with it (ON DELETE CASCADE).
+      await tx.query('DELETE FROM member_nutrition_plans WHERE id = ? AND gym_id = ?', [draft.id, gymId]);
+      await tx.query(
+        "DELETE FROM audit_logs WHERE gym_id = ? AND entity_type = 'member_nutrition_plan' AND entity_id = ?", [gymId, String(draft.id)]);
+      return { discarded: true };
+    });
+    res.json(result);
+  } catch (err: any) {
+    if (err.status) return res.status(err.status).json(err.code ? { error: err.message, code: err.code } : { error: err.message });
     next(err);
   }
 });
