@@ -150,3 +150,31 @@ export function buildMonthlyBillingChart(input: {
     }),
   };
 }
+
+export interface BilledMonthTotal {
+  /** Sum in euros, two decimals. */
+  amount: number;
+  /** The persisted Billing Events that add up to it. */
+  count: number;
+}
+
+/**
+ * #4670 — Payment & Billing → Dashboard's **Billed this month** card: the
+ * persisted Billing Events the chart places in the month `today` falls in
+ * (`persistedEventMonth()` over that one month — collected this month for
+ * something due this month or later, plus what is still owed and due this month),
+ * summed and counted. It is the current-month bar's `paid + scheduled` by
+ * construction; the bar's `forecasted` part is not a Billing Event and is left
+ * out of the card, which counts Billing Events.
+ */
+export function billedInMonth(today: string, events: ChartEventInput[]): BilledMonthTotal {
+  const months = chartMonths(today, 1);
+  let total = 0;
+  let count = 0;
+  for (const e of events) {
+    if (!persistedEventMonth(e, months)) continue;
+    total += cents(e.amount);
+    count++;
+  }
+  return { amount: total / 100, count };
+}

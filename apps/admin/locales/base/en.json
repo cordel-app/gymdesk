@@ -6296,6 +6296,7 @@
     "card_scheduled_next_month": "Scheduled Billing Events — next month",
     "card_failed_overdue": "Total Failed / Overdue Billing Events",
     "card_successful_previous_month": "Successful Billing Events — last month",
+    "card_billed_current_month": "Billed this month",
     "period_outstanding": "Outstanding, any date",
     "billing_events_count": "{count, plural, =1 {1 billing event} other {# billing events}}",
     "member_debt": "Members with outstanding debt",
