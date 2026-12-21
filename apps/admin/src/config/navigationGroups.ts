@@ -275,8 +275,9 @@ export const navigationGroups: NavGroup[] = [
       {
         href: '/{{locale}}/nutrition/nutrition-plans',
         labelKey: 'nav.nutrition_plans',
+        // #4672: no divider above it — the Personal Goals rule below is the
+        // one divider around Assigned Nutrition Plans.
         featureKey: 'nutrition.nutrition_plans',
-        separatorAbove: true,
       },
       {
         // #948 §3/§9: its own section rather than a tab of the Nutrition Library.
