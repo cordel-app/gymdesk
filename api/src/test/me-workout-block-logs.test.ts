@@ -293,7 +293,7 @@ describe('Fully Done / Partially Done (#3494)', () => {
   let blockA: number;
   let blockB: number;
   let unscheduledBlock: number;
-  /** A Monday, matching the scheduled workout's weekday (1). */
+  /** A Monday, matching the scheduled workout's weekday (0 = Monday, #4662). */
   const DATE = '2026-11-23';
 
   beforeAll(async () => {
@@ -310,7 +310,7 @@ describe('Fully Done / Partially Done (#3494)', () => {
       [gymId, memberId, planId],
     );
     const { insertId: monday } = await db.query(
-      `INSERT INTO workouts (gym_id, training_plan_id, name, position, scheduled_weekday) VALUES (?, ?, 'Monday', 1, 1)`,
+      `INSERT INTO workouts (gym_id, training_plan_id, name, position, scheduled_weekday) VALUES (?, ?, 'Monday', 1, 0)`,
       [gymId, planId],
     );
     ({ insertId: blockA } = await db.query(

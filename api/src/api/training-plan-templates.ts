@@ -571,7 +571,7 @@ trainingPlanTemplatesRouter.post('/:id/workouts', requireModuleWrite('TRAINING')
   const scheduledWeekday = req.body.scheduled_weekday == null || req.body.scheduled_weekday === ''
     ? null : Number(req.body.scheduled_weekday);
   if (scheduledWeekday !== null && (scheduledWeekday < 0 || scheduledWeekday > 6)) {
-    return res.status(400).json({ error: 'scheduled_weekday must be between 0 and 6' });
+    return res.status(400).json({ error: 'scheduled_weekday must be between 0 (Monday) and 6 (Sunday)' });
   }
   try {
     const { rows: wtRows } = await db.query(
@@ -626,7 +626,7 @@ trainingPlanTemplatesRouter.put('/:id/workouts/:linkId', requireModuleWrite('TRA
   const scheduledWeekday = req.body.scheduled_weekday == null || req.body.scheduled_weekday === ''
     ? null : Number(req.body.scheduled_weekday);
   if (scheduledWeekday !== null && (scheduledWeekday < 0 || scheduledWeekday > 6)) {
-    return res.status(400).json({ error: 'scheduled_weekday must be between 0 and 6' });
+    return res.status(400).json({ error: 'scheduled_weekday must be between 0 (Monday) and 6 (Sunday)' });
   }
   try {
     const { rowCount } = await db.query(

@@ -12,10 +12,10 @@ const TODAY = '2026-11-25'; // a Wednesday
 // Plan A (completed, 1 Sep → 31 Oct): Legs on Monday, Arms on Tuesday.
 // Plan B (active from Sunday 1 Nov): Legs on Monday, Core on Friday.
 const workouts: ComplianceWorkout[] = [
-  { id: 1, name: 'Legs', position: 1, weekday: 1, blockIds: [11], startDate: '2026-09-01', endDate: '2026-10-31' },
-  { id: 2, name: 'Arms', position: 2, weekday: 2, blockIds: [21], startDate: '2026-09-01', endDate: '2026-10-31' },
-  { id: 3, name: 'Legs', position: 1, weekday: 1, blockIds: [31], startDate: '2026-11-01', endDate: null },
-  { id: 4, name: 'Core', position: 2, weekday: 5, blockIds: [41], startDate: '2026-11-01', endDate: null },
+  { id: 1, name: 'Legs', position: 1, weekday: 0, blockIds: [11], startDate: '2026-09-01', endDate: '2026-10-31' },
+  { id: 2, name: 'Arms', position: 2, weekday: 1, blockIds: [21], startDate: '2026-09-01', endDate: '2026-10-31' },
+  { id: 3, name: 'Legs', position: 1, weekday: 0, blockIds: [31], startDate: '2026-11-01', endDate: null },
+  { id: 4, name: 'Core', position: 2, weekday: 4, blockIds: [41], startDate: '2026-11-01', endDate: null },
 ];
 
 const logs: Completed[] = [

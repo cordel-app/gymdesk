@@ -19,14 +19,13 @@ export function addDays(date: string, days: number): string {
   return fromUtc(toUtc(date) + days * MS_DAY);
 }
 
-/** 0=Sunday … 6=Saturday, the numbering `workouts.scheduled_weekday` uses. */
-export function weekdayOf(date: string): number {
-  return new Date(toUtc(date)).getUTCDay();
-}
-
-/** Position in the Monday-first selector: Monday 0 … Sunday 6. */
+/**
+ * Monday 0 … Sunday 6: the position in the Monday-first selector, and the
+ * numbering both `workouts.scheduled_weekday` (#4662) and a Nutrition day's
+ * `weekday` (#4661) store.
+ */
 export function mondayIndex(date: string): number {
-  return (weekdayOf(date) + 6) % 7;
+  return (new Date(toUtc(date)).getUTCDay() + 6) % 7;
 }
 
 export function weekStart(date: string): string {

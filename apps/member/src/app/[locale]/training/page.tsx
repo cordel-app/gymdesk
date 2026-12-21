@@ -24,7 +24,7 @@ import { dayIndicatorBackground } from '@/lib/nutritionDayIndicator';
 import { plansOnDate } from '@/lib/trainingPlanDates';
 import { MY_TRAINING_TAB_FLAGS, TRAINING_TABS, resolveFlaggedTab, visibleFlaggedTabs, type TrainingTab } from '@/lib/memberWebTabs';
 import {
-  EMPTY_PROGRESS, TrainingProgress, deviceToday, monthCardLabel, stepWeek, swipeWeekDelta, weekDates, weekStart, weekdayOf,
+  EMPTY_PROGRESS, TrainingProgress, deviceToday, mondayIndex, monthCardLabel, stepWeek, swipeWeekDelta, weekDates, weekStart,
 } from '@/lib/trainingWeek';
 import { resultUnitKey, resultValueForPayload } from '@/lib/blockResult';
 import {
@@ -123,7 +123,7 @@ export default function TrainingPage() {
   // reading today's month from `summary`.
   const [summary, setSummary] = useState<TrainingProgress>(EMPTY_PROGRESS);
   const [touchStart, setTouchStart] = useState<{ x: number; y: number } | null>(null);
-  const selectedWeekday = weekdayOf(selectedDate);
+  const selectedWeekday = mondayIndex(selectedDate);
   const ddmm = (ymd: string) => `${ymd.slice(8, 10)}/${ymd.slice(5, 7)}`;
   const dayLabel = selectedDate === today ? t('training.progress_day') : ddmm(selectedDate);
   const weekLabel = weekStart(selectedDate) === weekStart(today)
@@ -314,9 +314,9 @@ export default function TrainingPage() {
           {weekDates(selectedDate).map((date) => {
             const selected = date === selectedDate;
             const isTodayCell = date === today;
-            const status = dayStatus(date, weekdayOf(date), today, workoutsOn(date), allBlockLogs);
+            const status = dayStatus(date, mondayIndex(date), today, workoutsOn(date), allBlockLogs);
             // #3494: the circle's green share is the day's completion (a future day keeps its colour).
-            const completion = dayCompletion(date, weekdayOf(date), workoutsOn(date), allBlockLogs);
+            const completion = dayCompletion(date, mondayIndex(date), workoutsOn(date), allBlockLogs);
             const longDate = new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
             return (
               <div key={date} style={styles.dayCell}>

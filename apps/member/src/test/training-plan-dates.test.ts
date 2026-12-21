@@ -21,11 +21,11 @@ describe('planCoversDate (#1956)', () => {
     expect(planCoversDate({ start_date: '2026-10-01', end_date: '2026-10-02' }, '2026-10-03')).toBe(false);
   });
   it('keeps only the plans valid that day, so a future day after the End Date is a rest day', () => {
-    const plans = [{ ...plan, workouts: [{ scheduled_weekday: 4, blocks: [{ id: 1 }] }] }];
+    const plans = [{ ...plan, workouts: [{ scheduled_weekday: 3, blocks: [{ id: 1 }] }] }];
     const day = '2026-10-29'; // Thursday, after the End Date
     const workouts = plansOnDate(plans, day).flatMap((p) => p.workouts);
-    expect(dayStatus(day, 4, '2026-10-21', workouts, [])).toBe('rest');
+    expect(dayStatus(day, 3, '2026-10-21', workouts, [])).toBe('rest');
     const inside = plansOnDate(plans, '2026-10-15').flatMap((p) => p.workouts);
-    expect(dayStatus('2026-10-15', 4, '2026-10-21', inside, [])).toBe('pending');
+    expect(dayStatus('2026-10-15', 3, '2026-10-21', inside, [])).toBe('pending');
   });
 });
