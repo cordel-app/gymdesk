@@ -2,6 +2,7 @@ import { Tx } from '../infra/db';
 import {
   canonicalRows, canonicalTranslations, NUTRITION_CONTENT_COLUMNS, TRAINING_CONTENT_COLUMNS,
 } from '../domain/assignedPlanContent';
+import { baseTrainingPlanName } from '../domain/trainingPlanVersioning';
 
 /**
  * #3870: the I/O half of `domain/assignedPlanContent.ts` — loads a plan's content tree in the
@@ -67,6 +68,32 @@ export async function loadNutritionPlanTexts(exec: Exec, planId: number | string
   for (const table of NUTRITION_PLAN_TEXT_TRANSLATION_TABLES) {
     const { rows: tr } = await exec.query(`SELECT * FROM ${table} WHERE member_nutrition_plan_id = ?`, [planId]);
     translations.push(canonicalTranslations(tr.map(({ member_nutrition_plan_id: _plan, ...rest }: any) => rest)));
+  }
+  return [base, translations];
+}
+
+const TRAINING_PLAN_TEXT_TRANSLATION_TABLES = [
+  'training_plan_translations',
+  'training_plan_description_translations',
+  'training_plan_member_notes_translations',
+] as const;
+
+/**
+ * #4666: a Training Plan's own texts — name, description and member notes, in the base language
+ * and in every translation — in a canonical shape, so a version Draft can be compared with its
+ * source. The name is read without its version suffix (`baseTrainingPlanName()`), because the
+ * Draft is created with the source's base name.
+ */
+export async function loadTrainingPlanTexts(exec: Exec, planId: number | string): Promise<unknown> {
+  const { rows } = await exec.query(
+    'SELECT name, description, member_notes FROM training_plans WHERE id = ?', [planId]);
+  const base = rows[0]
+    ? [baseTrainingPlanName(String(rows[0].name ?? '')), rows[0].description ?? null, rows[0].member_notes ?? null]
+    : null;
+  const translations: unknown[] = [];
+  for (const table of TRAINING_PLAN_TEXT_TRANSLATION_TABLES) {
+    const { rows: tr } = await exec.query(`SELECT * FROM ${table} WHERE training_plan_id = ?`, [planId]);
+    translations.push(canonicalTranslations(tr.map(({ training_plan_id: _plan, ...rest }: any) => rest)));
   }
   return [base, translations];
 }

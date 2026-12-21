@@ -11,6 +11,8 @@ import { recordAudit } from '../infra/audit';
 import { resolveRequestActor } from '../domain/auditActor';
 import { insertAndFetch } from '../infra/db-helpers';
 import { activateDraftTrainingPlanTx, gymLocalToday, loadActivationPreview } from './training-plan-activation';
+import { sameAssignedPlanContent } from '../domain/assignedPlanContent';
+import { loadTrainingPlanContent, loadTrainingPlanTexts } from './assigned-plan-content';
 import { localizedExerciseNameSql } from '../domain/exerciseTranslations';
 import { BASE_LOCALE, SUPPORTED_LOCALES, SupportedLocale, TRANSLATABLE_LOCALES, getRequestLocale } from '../infra/locale';
 import {
@@ -1035,6 +1037,42 @@ trainingPlansRouter.post('/:planId/edit-draft', requireModuleWrite('TRAINING'), 
     res.status(created ? 201 : 200).json(rows[0]);
   } catch (err: any) {
     if (err.status) return res.status(err.status).json({ error: err.message });
+    next(err);
+  }
+});
+
+// #4666: Cancel on a version Draft (#4665's rule for Assigned Training Plans). A Draft whose content
+// (workouts, blocks, exercises, workout translations) and texts in every language are still its
+// source plan's is hard-deleted with its whole tree and its audit rows, so an unchanged edit session
+// leaves no trace; a Draft that differs is left as it is and the Admin applies its own Cancel rule
+// to it (#1969/#3547). The source plan is only read. Answers `{ discarded }` either way.
+trainingPlansRouter.post('/:planId/discard-draft', requireModuleWrite('TRAINING'), async (req, res, next) => {
+  const { gymId } = getTenantContext(req);
+  const { memberId, planId } = req.params as { memberId: string; planId: string };
+  try {
+    const result = await db.transaction(async (tx) => {
+      const { rows } = await tx.query(
+        'SELECT id, status, draft_of_plan_id FROM training_plans WHERE id = ? AND member_id = ? AND gym_id = ? FOR UPDATE',
+        [planId, memberId, gymId],
+      );
+      const draft = rows[0];
+      if (!draft || draft.status === 'deleted') throw Object.assign(new Error('Training plan not found'), { status: 404 });
+      if (draft.status !== 'draft' || draft.draft_of_plan_id == null) {
+        throw Object.assign(new Error('Only the Draft of an edit session can be discarded'), { status: 409, code: 'not_a_version_draft' });
+      }
+      const sourceId = draft.draft_of_plan_id;
+      const unchanged = sameAssignedPlanContent(await loadTrainingPlanContent(tx, draft.id), await loadTrainingPlanContent(tx, sourceId))
+        && sameAssignedPlanContent(await loadTrainingPlanTexts(tx, draft.id), await loadTrainingPlanTexts(tx, sourceId));
+      if (!unchanged) return { discarded: false };
+      // Workouts, blocks, exercises and every translation go with it (ON DELETE CASCADE).
+      await tx.query('DELETE FROM training_plans WHERE id = ? AND gym_id = ?', [draft.id, gymId]);
+      await tx.query(
+        "DELETE FROM audit_logs WHERE gym_id = ? AND entity_type = 'training_plan' AND entity_id = ?", [gymId, String(draft.id)]);
+      return { discarded: true };
+    });
+    res.json(result);
+  } catch (err: any) {
+    if (err.status) return res.status(err.status).json(err.code ? { error: err.message, code: err.code } : { error: err.message });
     next(err);
   }
 });
