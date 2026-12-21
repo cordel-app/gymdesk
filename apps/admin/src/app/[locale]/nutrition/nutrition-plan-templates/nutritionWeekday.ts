@@ -1,9 +1,9 @@
 // #4661 — Nutrition's own weekday numbering, Monday-first: 0=Monday … 6=Sunday,
 // and 7 = "All Days". It is what the API stores (migrations 071 and 105, the
 // day routers' `0–6 (Mon–Sun) or 7` validation), what `domain/nutritionProgress`
-// counts and what the Members App filters with (`mondayIndex`). Workouts keep
-// their own Sunday-first `scheduled_weekday` and `workouts.weekday_N` labels:
-// never reuse those here, or a day stored as Monday reads "Sunday" in the Admin.
+// counts and what the Members App filters with (`mondayIndex`). Workouts'
+// `scheduled_weekday` is Monday-first too (#4662) but keeps its own
+// `workouts.weekday_N` labels and has no All Days value: never reuse those here.
 
 export const ALL_DAYS_WEEKDAY = 7;
 

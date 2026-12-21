@@ -1,6 +1,6 @@
 // #1370 stage 1 — what "done" may be claimed for, and how My Training counts
 // progress. Pure: no DB, no HTTP. Dates are `YYYY-MM-DD` strings in the gym's
-// time zone (#1246); weekday is 0=Sunday … 6=Saturday.
+// time zone (#1246); weekday is 0=Monday … 6=Sunday (#4662).
 import { DateTime } from 'luxon';
 
 export const ROLLING_WEEK_DAYS = 7;
@@ -48,7 +48,7 @@ export function blockCredit(level: unknown): number {
 
 export interface WorkoutDef {
   id: number;
-  /** 0=Sunday … 6=Saturday; `null` = listed on every day (#1709). */
+  /** 0=Monday … 6=Sunday (#4662); `null` = listed on every day (#1709). */
   weekday: number | null;
   blockIds: number[];
   /** The plan's own dates (`YYYY-MM-DD`); a day outside them lists no workout of it. */
@@ -66,13 +66,14 @@ function counts(completed: number, total: number): ProgressCounts {
   return { completed: c, total, percent: total === 0 ? 0 : Math.round((completed / total) * 100) };
 }
 
-function weekdayOf(date: string): number {
-  return DateTime.fromISO(date, { zone: 'UTC' }).weekday % 7;
+/** 0=Monday … 6=Sunday, the numbering of `scheduled_weekday` (#4662). */
+export function workoutWeekdayOf(date: string): number {
+  return DateTime.fromISO(date, { zone: 'UTC' }).weekday - 1;
 }
 
 /** Whether a workout is listed on a date: its weekday or no weekday (#1709), inside its plan's dates. */
 export function workoutListedOn(w: WorkoutDef, date: string): boolean {
-  if (w.weekday !== null && w.weekday !== weekdayOf(date)) return false;
+  if (w.weekday !== null && w.weekday !== workoutWeekdayOf(date)) return false;
   if (w.startDate && date < String(w.startDate).slice(0, 10)) return false;
   if (w.endDate && date > String(w.endDate).slice(0, 10)) return false;
   return true;

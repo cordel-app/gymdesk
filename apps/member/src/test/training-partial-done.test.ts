@@ -6,22 +6,22 @@ import { dayIndicatorBackground } from '../lib/nutritionDayIndicator';
 import { workoutBlockCounter } from '../lib/trainingWorkoutHeading';
 
 // #3494 — Fully Done / Partially Done and the proportional day circle.
-// 2026-10-14 is a Wednesday (weekday 3).
+// 2026-10-14 is a Wednesday (weekday 2, Monday-first #4662).
 const D = '2026-10-14';
 const workouts = [
-  { scheduled_weekday: 3, blocks: [{ id: 1 }, { id: 2 }] },
+  { scheduled_weekday: 2, blocks: [{ id: 1 }, { id: 2 }] },
   { scheduled_weekday: null, blocks: [{ id: 3 }] },
 ];
 
 describe('training completion (#3494)', () => {
   it('Partially Done is half of Fully Done, and the day is the mean over its workouts', () => {
-    expect(dayCompletion(D, 3, workouts, [])).toBe(0);
-    expect(dayCompletion(D, 3, workouts, [{ workout_block_id: 1, logged_date: D }])).toBe(25);
-    expect(dayCompletion(D, 3, workouts, [{ workout_block_id: 1, logged_date: D, level: 'partial' }])).toBe(13);
+    expect(dayCompletion(D, 2, workouts, [])).toBe(0);
+    expect(dayCompletion(D, 2, workouts, [{ workout_block_id: 1, logged_date: D }])).toBe(25);
+    expect(dayCompletion(D, 2, workouts, [{ workout_block_id: 1, logged_date: D, level: 'partial' }])).toBe(13);
     const all = [1, 2, 3].map((id) => ({ workout_block_id: id, logged_date: D, level: 'done' }));
-    expect(dayCompletion(D, 3, workouts, all)).toBe(100);
-    expect(dayStatus(D, 3, D, workouts, all)).toBe('completed');
-    expect(dayCompletion(D, 2, [{ scheduled_weekday: 3, blocks: [{ id: 1 }] }], [])).toBeNull();
+    expect(dayCompletion(D, 2, workouts, all)).toBe(100);
+    expect(dayStatus(D, 2, D, workouts, all)).toBe('completed');
+    expect(dayCompletion(D, 1, [{ scheduled_weekday: 2, blocks: [{ id: 1 }] }], [])).toBeNull();
   });
 
   it('switching levels replaces the contribution and a repeat adds nothing', () => {
@@ -33,7 +33,7 @@ describe('training completion (#3494)', () => {
     expect(blockCredits(logs, D).get(1)).toBe(1);
     logs = withBlockLevel(logs, 1, D, 'partial');
     expect(blockCredits(logs, D).get(1)).toBe(0.5);
-    expect(dayStatus(D, 3, D, [{ scheduled_weekday: 3, blocks: [{ id: 1 }] }], logs)).toBe('pending');
+    expect(dayStatus(D, 2, D, [{ scheduled_weekday: 2, blocks: [{ id: 1 }] }], logs)).toBe('pending');
   });
 
   it('the workout counter counts a Partially Done block as a half', () => {

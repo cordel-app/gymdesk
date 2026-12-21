@@ -61,9 +61,9 @@ export function workoutGroupKey(name: string): string {
   return name.trim().toLocaleLowerCase();
 }
 
-/** Monday-first rank of a weekday (0=Sunday … 6=Saturday); no weekday sorts last. */
+/** Rank of a weekday, already Monday-first (0=Monday … 6=Sunday, #4662); no weekday sorts last. */
 function weekdayRank(weekday: number | null): number {
-  return weekday === null ? 7 : (weekday + 6) % 7;
+  return weekday === null ? 7 : weekday;
 }
 
 export function trainingComplianceDashboard(

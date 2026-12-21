@@ -352,7 +352,7 @@ trainingPlansRouter.post('/:planId/workouts', requireModuleWrite('TRAINING'), as
   const { name, description, scheduled_weekday } = req.body;
   if (!name?.trim()) return res.status(400).json({ error: 'name is required' });
   const weekday = scheduled_weekday == null || scheduled_weekday === '' ? null : Number(scheduled_weekday);
-  if (weekday !== null && (weekday < 0 || weekday > 6)) return res.status(400).json({ error: 'scheduled_weekday must be between 0 and 6' });
+  if (weekday !== null && (weekday < 0 || weekday > 6)) return res.status(400).json({ error: 'scheduled_weekday must be between 0 (Monday) and 6 (Sunday)' });
   const parsedTranslations = parseWorkoutTranslations(req.body);
   if (parsedTranslations.error) return res.status(400).json({ error: parsedTranslations.error });
   try {
@@ -400,7 +400,7 @@ trainingPlansRouter.put('/:planId/workouts/:workoutId', requireModuleWrite('TRAI
   try { await assertPlanWritable(planId, memberId, gymId); } catch (e: any) { return res.status(e.status ?? 500).json({ error: e.message }); }
   const { name, description, scheduled_weekday } = req.body;
   const weekday = scheduled_weekday == null || scheduled_weekday === '' ? null : Number(scheduled_weekday);
-  if (weekday !== null && (!Number.isInteger(weekday) || weekday < 0 || weekday > 6)) return res.status(400).json({ error: 'scheduled_weekday must be between 0 and 6' });
+  if (weekday !== null && (!Number.isInteger(weekday) || weekday < 0 || weekday > 6)) return res.status(400).json({ error: 'scheduled_weekday must be between 0 (Monday) and 6 (Sunday)' });
   if (description != null && typeof description !== 'string') return res.status(400).json({ error: 'description must be a string' });
   // A blank note is a cleared note.
   const normalizedDescription = typeof description === 'string' && description.trim() !== '' ? description : null;

@@ -12,8 +12,8 @@ let memberId: number;
 const day = (offset: number) => DateTime.now().setZone('Europe/Madrid').plus({ days: offset }).toISODate() as string;
 const today = day(0);
 const yesterday = day(-1);
-// A workout's weekday: 0=Sunday … 6=Saturday.
-const weekdayOf = (d: string) => DateTime.fromISO(d, { zone: 'UTC' }).weekday % 7;
+// A workout's weekday: 0=Monday … 6=Sunday (#4662).
+const weekdayOf = (d: string) => DateTime.fromISO(d, { zone: 'UTC' }).weekday - 1;
 
 async function plan(status: string, start: string, end: string | null, mtpStatus = status === 'draft' ? 'active' : status): Promise<number> {
   const { insertId } = await db.query(

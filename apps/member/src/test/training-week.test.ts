@@ -1,21 +1,22 @@
 import { describe, it, expect } from 'vitest';
-import { stepWeek, addDays, canShowNextWeek, mondayIndex, parseTrainingDateParam, shiftWeek, shiftWeekWithin, swipeWeekDelta, weekDates, weekdayOf, weekStart } from '../lib/trainingWeek';
+import { stepWeek, addDays, canShowNextWeek, mondayIndex, parseTrainingDateParam, shiftWeek, shiftWeekWithin, swipeWeekDelta, weekDates, weekStart } from '../lib/trainingWeek';
 
 describe('trainingWeek (#1370 stage 2)', () => {
-  it('builds Monday-first weeks and numbers weekdays 0=Sunday', () => {
+  it('builds Monday-first weeks', () => {
     expect(weekDates('2026-10-14')).toEqual(['2026-10-12', '2026-10-13', '2026-10-14', '2026-10-15', '2026-10-16', '2026-10-17', '2026-10-18']);
     expect(weekStart('2026-10-18')).toBe('2026-10-12');
-    expect(weekdayOf('2026-10-18')).toBe(0);
     expect(mondayIndex('2026-10-18')).toBe(6);
   });
-  // #4661 — My Nutrition filters a day's meals with mondayIndex: Monday = 0 … Sunday = 6.
-  it('numbers every day of the week Monday = 0 … Sunday = 6 for Nutrition', () => {
+  // #4661 / #4662 — My Nutrition and My Training both filter a day with mondayIndex:
+  // Monday = 0 … Sunday = 6, what a Nutrition day's `weekday` and a workout's
+  // `scheduled_weekday` store.
+  it('numbers every day of the week Monday = 0 … Sunday = 6 for Nutrition and Workouts', () => {
     expect(weekDates('2026-12-23').map(mondayIndex)).toEqual([0, 1, 2, 3, 4, 5, 6]);
   });
   it('keeps the weekday when moving a week, across month and year edges', () => {
     expect(shiftWeek('2026-10-13', -1)).toBe('2026-10-06');
     expect(shiftWeek('2026-12-30', 1)).toBe('2027-01-06');
-    expect(weekdayOf(shiftWeek('2026-10-13', 5))).toBe(weekdayOf('2026-10-13'));
+    expect(mondayIndex(shiftWeek('2026-10-13', 5))).toBe(mondayIndex('2026-10-13'));
     expect(addDays('2026-03-01', -1)).toBe('2026-02-28');
   });
   it('only a long, mostly horizontal swipe changes the week', () => {
