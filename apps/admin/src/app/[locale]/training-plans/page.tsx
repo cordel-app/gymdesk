@@ -356,11 +356,21 @@ export default function TrainingPlansPage() {
     const discard = !!draftRow?.draft_of_plan_id
       && draftRow.id !== savedDraftId
       && (draftRow.id === createdDraftId || source?.status === 'active');
+    // #4666: every version Draft is first offered to the API, which hard-deletes it (with its
+    // audit entries) only when it still equals the plan it was opened from — whether it did is the
+    // API's answer, never a comparison made here. A Draft that holds changes keeps the rule above.
     setCreatedDraftId(null);
     setSavedDraftId(null);
-    if (discard && draftRow) {
-      apiFetch(`/members/${draftRow.member_id}/training-plans/${draftRow.id}`, { method: 'DELETE' })
-        .then(() => { load(); })
+    if (draftRow?.draft_of_plan_id) {
+      const base = `/members/${draftRow.member_id}/training-plans/${draftRow.id}`;
+      apiFetch<{ discarded: boolean }>(`${base}/discard-draft`, { method: 'POST' })
+        .then(async (result) => {
+          if (!result?.discarded && discard) await apiFetch(base, { method: 'DELETE' });
+          if (result?.discarded || discard) {
+            setExpanded((prev) => { const next = new Set(prev); next.delete(draftRow.id); return next; });
+            load();
+          }
+        })
         .catch((err: any) => toast(err.message ?? t('training_plans.error_generic')));
     }
     setEditingId(null);
