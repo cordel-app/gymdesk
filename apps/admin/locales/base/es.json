@@ -5260,6 +5260,7 @@
     "error_target_date_order": "La fecha objetivo debe ser igual o posterior a la fecha de inicio.",
     "label_image": "Imagen",
     "image_none": "Sin imagen",
+    "image_open": "Abrir la imagen a tamaño completo",
     "image_requirements": "Cualquier imagen JPEG, PNG, WebP o GIF. El servidor la ajusta a un WebP de 1080 × 1080 con una miniatura de 256 × 256.",
     "image_upload": "Subir imagen",
     "image_replace": "Reemplazar imagen",

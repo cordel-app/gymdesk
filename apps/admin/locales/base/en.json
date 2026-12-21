@@ -5273,6 +5273,7 @@
     "error_target_date_order": "The target date must be on or after the start date.",
     "label_image": "Image",
     "image_none": "No image",
+    "image_open": "Open image at full size",
     "image_requirements": "Any JPEG, PNG, WebP or GIF image. The server fits it into a 1080 × 1080 WebP with a 256 × 256 thumbnail.",
     "image_upload": "Upload image",
     "image_replace": "Replace image",
