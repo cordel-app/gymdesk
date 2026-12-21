@@ -6278,6 +6278,7 @@
     "card_scheduled_next_month": "Eventos de facturación programados — mes próximo",
     "card_failed_overdue": "Total de eventos de facturación fallidos / vencidos",
     "card_successful_previous_month": "Eventos de facturación cobrados — mes pasado",
+    "card_billed_current_month": "Facturado este mes",
     "period_outstanding": "Pendiente, cualquier fecha",
     "billing_events_count": "{count, plural, =1 {1 evento de facturación} other {# eventos de facturación}}",
     "member_debt": "Miembros con deuda pendiente",

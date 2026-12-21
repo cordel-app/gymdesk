@@ -17,6 +17,9 @@
  * read and the `financials` flag — so it is drawn only for a user who could see it
  * before the move. #4453: a bar opens that month in the Billing Events list.
  *
+ * #4670: a fourth card, Billed this month — the current month in the gym's time
+ * zone, counted by the chart's own rule (its current bar's paid + scheduled).
+ *
  * #4453: under it, the member debt ranking (`GET /payments/dashboard/member-debt`).
  */
 
@@ -49,10 +52,15 @@ interface PaymentsDashboardSummary {
   next_month_end: string;
   previous_month_start: string;
   previous_month_end: string;
+  current_month_start: string;
+  current_month_end: string;
   scheduled_next_month: DashboardKpi;
   failed_overdue: DashboardKpi;
   successful_previous_month: DashboardKpi;
-  drilldown_statuses: Record<'scheduled_next_month' | 'failed_overdue' | 'successful_previous_month', string[]>;
+  billed_current_month: DashboardKpi;
+  drilldown_statuses: Record<
+    'scheduled_next_month' | 'failed_overdue' | 'successful_previous_month' | 'billed_current_month', string[]
+  >;
 }
 
 interface MemberDebtEntry {
@@ -156,6 +164,16 @@ export default function PaymentsDashboard() {
       href: billingEventsHref(locale, {
         from: summary.previous_month_start, to: summary.previous_month_end,
         status: summary.drilldown_statuses.successful_previous_month,
+      }),
+    },
+    // #4670: the current month, beside last month's — the monthly billing chart's
+    // current-month Billing Events, opening the list the way that bar does.
+    {
+      key: 'billed_current_month', kpi: summary.billed_current_month,
+      period: monthLabel(summary.current_month_start),
+      href: billingEventsHref(locale, {
+        from: summary.current_month_start, to: summary.current_month_end,
+        status: summary.drilldown_statuses.billed_current_month,
       }),
     },
   ] : [];
