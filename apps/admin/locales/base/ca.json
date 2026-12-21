@@ -5287,6 +5287,7 @@
     "error_target_date_order": "La data objectiu ha de ser igual o posterior a la data d'inici.",
     "label_image": "Imatge",
     "image_none": "Sense imatge",
+    "image_open": "Obre la imatge a mida completa",
     "image_requirements": "Qualsevol imatge JPEG, PNG, WebP o GIF. El servidor l'ajusta a un WebP de 1080 × 1080 amb una miniatura de 256 × 256.",
     "image_upload": "Puja imatge",
     "image_replace": "Reemplaça la imatge",

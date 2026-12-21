@@ -474,6 +474,8 @@ export function GoalLibrarySection({
                 disabled={!canWrite}
                 disabledTitle={readOnlyTitle}
                 label={label}
+                // #4664 — the stored image opens the thumbnail's own modal.
+                onOpen={() => setImageGoal(goal)}
               />
             ) : (
               <span style={formHelpTextStyle}>{label('image_after_create')}</span>
@@ -516,6 +518,9 @@ export function GoalLibrarySection({
               src={memberImagePreviewSrc(goal.image_url ?? null, goal.modified_at ?? goal.created_at)}
               emptyLabel={label('image_none')}
               size={IMAGE_PREVIEW_THUMBNAIL_SIZE}
+              // #4664 — the same modal the List's thumbnail and the card open.
+              openLabel={label('image_open')}
+              onOpen={() => setImageGoal(goal)}
             />
           </div>
         )}
