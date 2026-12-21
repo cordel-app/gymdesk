@@ -1658,7 +1658,12 @@
     "refresh_status_error_generic": "The payment status could not be refreshed. The last known payment status is unchanged.",
     "pay_now_method_no_token": "no saved card",
     "pay_now_automated_failed": "The saved card was declined. The billing event stays unpaid; choose another payment method to collect it.",
-    "pay_now_automated_pending": "The charge to the saved card is being processed. The billing event is updated when the payment provider confirms it."
+    "pay_now_automated_pending": "The charge to the saved card is being processed. The billing event is updated when the payment provider confirms it.",
+    "col_payer_member": "Payer Member",
+    "export_button": "Export to Excel",
+    "export_busy": "Exporting…",
+    "export_empty": "No Billing Events match the current filters, so there is nothing to export.",
+    "export_failed": "The export could not be generated. Please try again."
   },
   "purchases_page": {
     "title": "Purchases",
