@@ -8,6 +8,10 @@ describe('trainingWeek (#1370 stage 2)', () => {
     expect(weekdayOf('2026-10-18')).toBe(0);
     expect(mondayIndex('2026-10-18')).toBe(6);
   });
+  // #4661 — My Nutrition filters a day's meals with mondayIndex: Monday = 0 … Sunday = 6.
+  it('numbers every day of the week Monday = 0 … Sunday = 6 for Nutrition', () => {
+    expect(weekDates('2026-12-23').map(mondayIndex)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+  });
   it('keeps the weekday when moving a week, across month and year edges', () => {
     expect(shiftWeek('2026-10-13', -1)).toBe('2026-10-06');
     expect(shiftWeek('2026-12-30', 1)).toBe('2027-01-06');

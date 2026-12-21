@@ -3,10 +3,11 @@ import en from '../../locales/base/en.json';
 import es from '../../locales/base/es.json';
 import ca from '../../locales/base/ca.json';
 
-// #1966 — `scheduled_weekday` / nutrition `weekday` store 0=Sunday … 6=Saturday
-// (7 = every day), which is also what the Members App reads. The labels the
-// Admin selectors show must follow that numbering, or a workout picked as
-// "Friday" (stored 4) appears on Thursday in the Members App.
+// #1966 — `scheduled_weekday` stores 0=Sunday … 6=Saturday, which is also what
+// the Members App reads. The labels the Admin selectors show must follow that
+// numbering, or a workout picked as "Friday" (stored 4) appears on Thursday in
+// the Members App. Nutrition is Monday-first and has its own labels (#4661,
+// `nutrition-weekday-labels.test.ts`).
 const EXPECTED: Record<string, string[]> = {
   en: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
   es: ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'],
