@@ -115,3 +115,43 @@ export function formatGymDayMonth(value: string | null | undefined, s: GymFormat
   if (s.date_format === 'YYYY-MM-DD') return `${m[1]}-${m[2]}`;
   return `${m[2]}/${m[1]}`;
 }
+
+// ── #4668: dates as real spreadsheet values ──────────────────────────────────
+//
+// An .xlsx export carries a date as a number (days since 1899-12-30, a time of
+// day as the fraction) plus a display format, so Excel can sort, filter and
+// compute with it. These are the gym formatter's own answer for that case: the
+// value is the gym-local wall-clock instant (the same day and time `formatGymDate`
+// / `formatGymDateTime` print), and the display format follows the gym's Date
+// Format and Time Format settings.
+
+const EXCEL_EPOCH_MS = Date.UTC(1899, 11, 30);
+const DAY_MS = 86_400_000;
+
+/** A date-only value (`YYYY-MM-DD…`) as a spreadsheet date serial, never moved across a time zone. */
+export function gymSpreadsheetDateOnly(value: string | null | undefined): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value ?? '');
+  if (!m) return null;
+  return (Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) - EXCEL_EPOCH_MS) / DAY_MS;
+}
+
+/** An instant as a spreadsheet date-time serial, read in the gym's time zone (to the minute). */
+export function gymSpreadsheetDateTime(value: Date | string | null | undefined, s: GymFormatSettings = DEFAULT_GYM_FORMAT): number | null {
+  if (value == null || value === '') return null;
+  const p = parts(value, s.time_zone, false);
+  if (!p) return null;
+  const local = Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour) % 24, Number(p.minute));
+  return (local - EXCEL_EPOCH_MS) / DAY_MS;
+}
+
+/** The spreadsheet number format of a date in the gym's Date Format. */
+export function gymSpreadsheetDateFormat(s: GymFormatSettings = DEFAULT_GYM_FORMAT): string {
+  if (s.date_format === 'MM/DD/YYYY') return 'mm/dd/yyyy';
+  if (s.date_format === 'YYYY-MM-DD') return 'yyyy-mm-dd';
+  return 'dd/mm/yyyy';
+}
+
+/** The spreadsheet number format of a date-time in the gym's Date and Time Formats. */
+export function gymSpreadsheetDateTimeFormat(s: GymFormatSettings = DEFAULT_GYM_FORMAT): string {
+  return `${gymSpreadsheetDateFormat(s)} ${s.time_format === '12h' ? 'hh:mm AM/PM' : 'hh:mm'}`;
+}
