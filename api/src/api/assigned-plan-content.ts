@@ -48,3 +48,25 @@ export async function loadNutritionPlanContent(exec: Exec, planId: number | stri
     canonicalRows(goals, NUTRITION_CONTENT_COLUMNS.goals).map((g) => g.values),
   ];
 }
+
+const NUTRITION_PLAN_TEXT_TRANSLATION_TABLES = [
+  'member_nutrition_plan_translations',
+  'member_nutrition_plan_description_translations',
+  'member_nutrition_plan_member_notes_translations',
+] as const;
+
+/**
+ * #4665: a plan's own texts — name, description and member notes, in the base language and in
+ * every translation — in a canonical shape, so a version Draft can be compared with its source.
+ */
+export async function loadNutritionPlanTexts(exec: Exec, planId: number | string): Promise<unknown> {
+  const { rows } = await exec.query(
+    'SELECT name, description, member_notes FROM member_nutrition_plans WHERE id = ?', [planId]);
+  const base = rows[0] ? [rows[0].name ?? null, rows[0].description ?? null, rows[0].member_notes ?? null] : null;
+  const translations: unknown[] = [];
+  for (const table of NUTRITION_PLAN_TEXT_TRANSLATION_TABLES) {
+    const { rows: tr } = await exec.query(`SELECT * FROM ${table} WHERE member_nutrition_plan_id = ?`, [planId]);
+    translations.push(canonicalTranslations(tr.map(({ member_nutrition_plan_id: _plan, ...rest }: any) => rest)));
+  }
+  return [base, translations];
+}
