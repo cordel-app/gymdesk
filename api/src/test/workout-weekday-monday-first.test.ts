@@ -8,7 +8,11 @@
 //      all seven days, and nothing else that week;
 //   2. migration 586 converts the stored values without moving any workout off
 //      its day (new = (old + 6) % 7, NULL untouched), on both the template and
-//      the assigned-plan tables, and is safe to re-run.
+//      the assigned-plan tables, and that down undoes it exactly.
+//
+// The round trip runs over the whole test database: safe only because
+// vitest.config.ts runs files sequentially (`fileParallelism: false`) and
+// down + up is the identity on every row.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
 import {
@@ -112,15 +116,14 @@ describe('migration 586 converts Sunday-first values without moving a workout of
       `SELECT scheduled_weekday AS v FROM training_plan_template_workouts WHERE id IN (${linkIds.join(',')}) ORDER BY id`,
     )).rows.map((r) => r.v);
 
-  it('down restores Sunday-first, and up (run twice) maps Sunday 0 → 6 and Monday 1 → 0', async () => {
+  it('down restores Sunday-first, and up maps Sunday 0 → 6 and Monday 1 → 0', async () => {
     // The migration already ran on this database: step back to the old numbering...
     await migration.down(knexLike);
     // Mon..Sun in Sunday-first: Monday 1 … Saturday 6, Sunday 0.
     expect(await workoutValues()).toEqual([1, 2, 3, 4, 5, 6, 0, null]);
     expect(await templateValues()).toEqual([1, 0, null]);
 
-    // ...and forward again. A second run must not shift anything twice.
-    await migration.up(knexLike);
+    // ...and forward again.
     await migration.up(knexLike);
     expect(await workoutValues()).toEqual([0, 1, 2, 3, 4, 5, 6, null]);
     expect(await templateValues()).toEqual([0, 6, null]);

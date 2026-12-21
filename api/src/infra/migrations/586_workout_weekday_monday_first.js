@@ -11,47 +11,29 @@
  *   - training_plan_template_workouts.scheduled_weekday (templates, System rows included)
  *   - workouts.scheduled_weekday (Assigned Training Plans, drafts and history included)
  *
- * The range does not change (0..6), so the CHECK keeps its rule; it is renamed so the
- * renamed constraint marks a converted table. A re-run after a partial failure finds the
- * new name and leaves that table alone, so no row is shifted twice. Nutrition's weekday
+ * The range does not change (0..6), so the existing CHECKs (tptw_weekday_check,
+ * workouts_weekday_check) stay as they are. The conversion is not idempotent (a second
+ * run would shift every row again), so this migration deliberately holds **no DDL**:
+ * a DDL statement would commit implicitly in MySQL and split it. With DML only, both
+ * UPDATEs and Knex's own `knex_migrations` row commit in the one per-migration
+ * transaction (knexfile.cjs keeps transactions on), so the conversion is applied
+ * exactly once or not at all. Do not add a schema change here. Nutrition's weekday
  * columns are not touched.
  */
-const TABLES = [
-  { table: 'training_plan_template_workouts', oldCheck: 'tptw_weekday_check', newCheck: 'tptw_weekday_monday_first_check' },
-  { table: 'workouts', oldCheck: 'workouts_weekday_check', newCheck: 'workouts_weekday_monday_first_check' },
-];
-
-const hasCheck = (knex, table, name) =>
-  knex.raw(
-    `SELECT COUNT(*) AS cnt FROM information_schema.TABLE_CONSTRAINTS
-      WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = ? AND CONSTRAINT_NAME = ?`,
-    [table, name],
-  ).then(([rows]) => Number(rows[0].cnt) > 0);
-
-async function swapCheck(knex, table, from, to) {
-  const drop = (await hasCheck(knex, table, from)) ? `DROP CHECK ${from}, ` : '';
-  await knex.raw(
-    `ALTER TABLE ${table} ${drop}ADD CONSTRAINT ${to} ` +
-    'CHECK (scheduled_weekday IS NULL OR scheduled_weekday BETWEEN 0 AND 6)',
-  );
-}
+const TABLES = ['training_plan_template_workouts', 'workouts'];
 
 exports.up = async (knex) => {
-  for (const { table, oldCheck, newCheck } of TABLES) {
-    if (await hasCheck(knex, table, newCheck)) continue;
+  for (const table of TABLES) {
     await knex.raw(
       `UPDATE ${table} SET scheduled_weekday = (scheduled_weekday + 6) % 7 WHERE scheduled_weekday IS NOT NULL`,
     );
-    await swapCheck(knex, table, oldCheck, newCheck);
   }
 };
 
 exports.down = async (knex) => {
-  for (const { table, oldCheck, newCheck } of TABLES) {
-    if (!(await hasCheck(knex, table, newCheck))) continue;
+  for (const table of TABLES) {
     await knex.raw(
       `UPDATE ${table} SET scheduled_weekday = (scheduled_weekday + 1) % 7 WHERE scheduled_weekday IS NOT NULL`,
     );
-    await swapCheck(knex, table, newCheck, oldCheck);
   }
 };
