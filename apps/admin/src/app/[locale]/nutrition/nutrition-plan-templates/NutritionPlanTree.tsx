@@ -175,6 +175,8 @@ export interface HierGoal {
   goal_image_thumbnail_url?: string | null;
   /** #3377: the System Nutrition Goal's name and description in the request locale. */
   goal_display_name?: string | null;
+  /** #4671: the catalogue goal's name in the plan's scope; `null` for a legacy value no catalogue row holds. */
+  goal_name?: string | null;
   goal_display_description?: string | null;
 }
 
@@ -227,11 +229,13 @@ function mealLabel(meal: HierMeal): string {
   return meal.meal_name;
 }
 
-const NUTRITION_GOALS = [
-  'protein', 'water', 'calories', 'carbohydrates', 'fats', 'fiber',
-  'weight_loss', 'weight_gain', 'muscle_gain', 'maintenance',
-  'performance', 'recovery', 'energy',
-] as const;
+/**
+ * #4671: a Nutrition Goal a plan goal may name — `GET <apiBase>/goal-options`,
+ * the Nutrition Goals catalogue of the router's scope (System goals for a Base
+ * template, System + the gym's own for a gym template or an assigned plan).
+ * There is no list in this file: the catalogue is the only source.
+ */
+interface GoalOption { slug: string; name: string; is_system: boolean }
 
 
 /* ---- Quality badge colors ---- */
@@ -1440,6 +1444,18 @@ function GoalsSection({
 
   const base = `${apiBase}/${templateId}/goals`;
 
+  // #4671: the selector's options come from the Nutrition Goals catalogue of the router serving this tree.
+  const [goalOptions, setGoalOptions] = useState<GoalOption[]>([]);
+  useEffect(() => {
+    if (!canWrite) return;
+    apiFetch<{ goals: GoalOption[] }>(`${apiBase}/goal-options`)
+      .then((data) => setGoalOptions(Array.isArray(data?.goals) ? data.goals : []))
+      .catch(() => setGoalOptions([]));
+  }, [apiFetch, apiBase, canWrite]);
+
+  const goalLabel = (g: HierGoal) => g.goal_name
+    || t(`nutrition_plan_templates.tree_goal_name_${g.item_name}`, { defaultValue: g.item_name });
+
   async function addGoal() {
     if (!addForm.item_name || !addForm.quantity || !addForm.unit.trim()) {
       toast(t('nutrition_plan_templates.tree_goal_required'));
@@ -1486,11 +1502,11 @@ function GoalsSection({
       {goals.map((g) => (
         <div key={g.id} style={tagRowStyle}>
           <NutritionGoalThumbnail
-            goal={goalImageTarget(g, t(`nutrition_plan_templates.tree_goal_name_${g.item_name}`, { defaultValue: g.item_name }))}
+            goal={goalImageTarget(g, goalLabel(g))}
             size={TREE_AVATAR_SIZE}
           />
           <span style={{ fontSize: 13.5, fontWeight: 500, marginLeft: 8 }}>
-            {t(`nutrition_plan_templates.tree_goal_name_${g.item_name}`, { defaultValue: g.item_name })}
+            {goalLabel(g)}
           </span>
           <span style={{ fontSize: 12.5, color: mutedTextColor, marginLeft: 8 }}>{g.quantity} {g.unit} · {g.frequency}</span>
           {canWrite && (
@@ -1515,8 +1531,8 @@ function GoalsSection({
                 style={{ ...selectStyle, width: '100%', boxSizing: 'border-box' as const }}
               >
                 <option value="">—</option>
-                {NUTRITION_GOALS.map((g) => (
-                  <option key={g} value={g}>{t(`nutrition_plan_templates.tree_goal_name_${g}`)}</option>
+                {goalOptions.map((g) => (
+                  <option key={g.slug} value={g.slug}>{g.name}</option>
                 ))}
               </select>
             </div>

@@ -3,6 +3,7 @@ import { memberNotesSetParams, parseMemberNotesInput } from '../domain/nutrition
 import { parseNumDaysInput } from '../domain/nutritionPlanTemplateDays';
 import { db, Tx } from '../infra/db';
 import { BASE_MEAL_JOIN_SQL, baseMealColumnsSql, listBaseMealsHandler, resolveBaseMealInput } from './base-meal-reference';
+import { goalOptionsHandler, validateNutritionPlanGoal } from './nutrition-plan-goal-catalogue';
 import { goalRowsSql, parseGoalIllustrationInput, validateGoalIllustration } from './nutrition-goal-illustration';
 import { requireSuperadmin } from '../infra/tenantContext';
 import { resolvePlatformActor } from '../domain/auditActor';
@@ -25,11 +26,6 @@ export const platformNutritionPlanTemplatesRouter = Router();
 const STATUSES = ['active', 'inactive', 'draft', 'deleted'];
 const VALID_WEEKDAYS = [0, 1, 2, 3, 4, 5, 6, 7];
 const COMPONENT_TYPES = TEMPLATE_COMPONENT_TYPES;
-const NUTRITION_GOALS = [
-  'protein', 'water', 'calories', 'carbohydrates', 'fats', 'fiber',
-  'weight_loss', 'weight_gain', 'muscle_gain', 'maintenance',
-  'performance', 'recovery', 'energy',
-] as const;
 
 /* ── helpers ─────────────────────────────────────────────────────────────── */
 
@@ -107,6 +103,9 @@ async function fetchMealWithItems(mealId: string | number, locale: SupportedLoca
 
 // #3328 stage 2: the Base Meals a meal may be (the picker's list). Before `/:id`.
 platformNutritionPlanTemplatesRouter.get('/base-meals', requireSuperadmin, listBaseMealsHandler);
+
+// #4671: the Nutrition Goals a Base template's goal may name — the System catalogue. Before `/:id`.
+platformNutritionPlanTemplatesRouter.get('/goal-options', requireSuperadmin, goalOptionsHandler('base'));
 
 platformNutritionPlanTemplatesRouter.get('/component-types', requireSuperadmin, (_req, res) => {
   res.json({ component_types: COMPONENT_TYPES });
@@ -671,9 +670,6 @@ platformNutritionPlanTemplatesRouter.post('/:id/goals', requireSuperadmin, async
   const { id } = req.params as { id: string };
   if (!(await baseTemplateExists(id))) return res.status(404).json({ error: 'Template not found' });
   const { item_name, quantity, unit, frequency, applies_all_days, nutrition_library_item_id } = req.body;
-  if (!item_name || !(NUTRITION_GOALS as readonly string[]).includes(item_name)) {
-    return res.status(400).json({ error: `item_name must be one of: ${NUTRITION_GOALS.join(', ')}` });
-  }
   if (quantity == null || isNaN(Number(quantity))) return res.status(400).json({ error: 'quantity is required and must be a number' });
   if (!unit?.trim()) return res.status(400).json({ error: 'unit is required' });
   // #932: a Base template's goal may only be illustrated by a System food —
@@ -681,6 +677,9 @@ platformNutritionPlanTemplatesRouter.post('/:id/goals', requireSuperadmin, async
   const illustration = parseGoalIllustrationInput(nutrition_library_item_id);
   if ('error' in illustration) return res.status(400).json({ error: illustration.error });
   try {
+    // #4671: a goal of the System Nutrition Goals catalogue.
+    const goalErr = await validateNutritionPlanGoal(null, item_name);
+    if (goalErr) return res.status(400).json({ error: goalErr });
     const illustrationErr = await validateGoalIllustration(null, illustration.id);
     if (illustrationErr) return res.status(400).json({ error: illustrationErr });
     const { rows: posRows } = await db.query(

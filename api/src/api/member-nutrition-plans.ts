@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { parseStatusListFilter, statusListSql } from '../domain/listStatusFilter';
 import { db, Tx } from '../infra/db';
 import { BASE_MEAL_JOIN_SQL, baseMealColumnsSql, listBaseMealsHandler, resolveBaseMealInput } from './base-meal-reference';
+import { goalOptionsHandler, validateNutritionPlanGoal } from './nutrition-plan-goal-catalogue';
 import { goalRowsSql, parseGoalIllustrationInput, validateGoalIllustration } from './nutrition-goal-illustration';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
@@ -37,11 +38,6 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 // member_nutrition_plan_meal_items.component_type has a narrower CHECK than the
 // template equivalent (chk_mnpmi_comp, migration 105) — no drink/dessert/other.
 const COMPONENT_TYPES = MEMBER_PLAN_COMPONENT_TYPES;
-const NUTRITION_GOALS = [
-  'protein', 'water', 'calories', 'carbohydrates', 'fats', 'fiber',
-  'weight_loss', 'weight_gain', 'muscle_gain', 'maintenance',
-  'performance', 'recovery', 'energy',
-] as const;
 const VALID_WEEKDAYS = [0, 1, 2, 3, 4, 5, 6, 7];
 
 // #4014 stage 2: every read reports the plan's texts in the request locale and their three maps.
@@ -166,6 +162,9 @@ memberNutritionPlansRouter.get('/base-meals', listBaseMealsHandler);
 memberNutritionPlansRouter.get('/locales', (_req, res) => {
   res.json({ locales: SUPPORTED_LOCALES, base_locale: BASE_LOCALE, translatable: TRANSLATABLE_LOCALES });
 });
+
+// #4671: the Nutrition Goals a goal may name — the gym's catalogue scope. Before `/:id`.
+memberNutritionPlansRouter.get('/goal-options', goalOptionsHandler('gym'));
 
 memberNutritionPlansRouter.get('/component-types', (_req, res) => {
   res.json({ component_types: COMPONENT_TYPES });
@@ -1019,9 +1018,6 @@ memberNutritionPlansRouter.post('/:id/goals', requireModuleWrite('NUTRITION'), a
   const { gymId } = getTenantContext(req);
   const { id } = req.params as { id: string };
   const { item_name, quantity, unit, frequency, applies_all_days, nutrition_library_item_id } = req.body;
-  if (!item_name || !(NUTRITION_GOALS as readonly string[]).includes(item_name)) {
-    return res.status(400).json({ error: `item_name must be one of: ${NUTRITION_GOALS.join(', ')}` });
-  }
   if (quantity == null || isNaN(Number(quantity))) return res.status(400).json({ error: 'quantity is required and must be a number' });
   if (!unit?.trim()) return res.status(400).json({ error: 'unit is required' });
   // #932: the food that illustrates the goal, optional.
@@ -1030,6 +1026,9 @@ memberNutritionPlansRouter.post('/:id/goals', requireModuleWrite('NUTRITION'), a
   try {
     const plan = await loadActivePlan(res, id, gymId);
     if (!plan) return;
+    // #4671: a goal of the gym's Nutrition Goals catalogue (System or its own).
+    const goalErr = await validateNutritionPlanGoal(gymId, item_name);
+    if (goalErr) return res.status(400).json({ error: goalErr });
     const illustrationErr = await validateGoalIllustration(gymId, illustration.id);
     if (illustrationErr) return res.status(400).json({ error: illustrationErr });
     const { rows: posRows } = await db.query(
