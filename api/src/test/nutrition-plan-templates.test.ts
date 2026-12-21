@@ -747,7 +747,7 @@ describe('restrictions', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Goals — item_name must be from the predefined whitelist (lowercase)
+// Goals — item_name must be a Nutrition Goal of the gym's catalogue (#4671)
 // ---------------------------------------------------------------------------
 
 describe('goals', () => {
@@ -776,8 +776,8 @@ describe('goals', () => {
   });
 
   // #3377: a goal of the System Nutrition Goal catalogue carries its own name and
-  // description in the request locale, so a clicked thumbnail can show them; one
-  // with no Base Nutrition Goal row (weight_loss is a Personal Goal) carries none.
+  // description in the request locale, so a clicked thumbnail can show them; a
+  // gym's own goal has no Base Nutrition Goal row and carries none.
   it('reports the System goal name and description in the request locale', async () => {
     const res = await request
       .post(`/nutrition-plan-templates/${tplId}/goals`)
@@ -796,14 +796,19 @@ describe('goals', () => {
     expect(res.body.goal_display_name).toBe(rows[0].name);
     expect(res.body.goal_display_description).toBe(rows[0].description);
 
+    // #4671: a gym's own Nutrition Goal has no System row, so no System text —
+    // its own catalogue name is `goal_name`.
+    const ownSlug = `own-goal-${Date.now()}`;
+    await db.query("INSERT INTO nutrition_goals (gym_id, name, entity_slug, status) VALUES (?, 'Own Goal', ?, 'active')", [gymId, ownSlug]);
     const plain = await request
       .post(`/nutrition-plan-templates/${tplId}/goals`)
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId)
-      .send({ item_name: 'weight_loss', quantity: 2, unit: 'kg' });
+      .send({ item_name: ownSlug, quantity: 2, unit: 'kg' });
     expect(plain.status).toBe(201);
     expect(plain.body.goal_display_name).toBeNull();
     expect(plain.body.goal_display_description).toBeNull();
+    expect(plain.body.goal_name).toBe('Own Goal');
   });
 
   it('deletes a goal', async () => {

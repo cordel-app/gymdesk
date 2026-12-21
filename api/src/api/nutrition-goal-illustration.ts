@@ -2,11 +2,12 @@ import { SYSTEM_GOALS } from '../domain/goalLibrary';
 import { db } from '../infra/db';
 import type { SupportedLocale } from '../infra/locale';
 import { localizedGoalColumn } from '../domain/nutritionGoalTranslations';
+import { planGoalNameColumnSql } from './nutrition-plan-goal-catalogue';
 
 /**
  * #932 — the food that illustrates a Nutrition Goal.
  *
- * A goal's `item_name` is a slug from the plan routers' closed vocabulary, not
+ * A goal's `item_name` is the slug of a Nutrition Goals catalogue row (#4671), not
  * a food, so it carries no picture of its own. Staff may pick a Nutrition
  * Library food to illustrate it (`nutrition_library_item_id`, migration 233),
  * and that food's own `image_url` is what the member sees — the one image
@@ -86,7 +87,8 @@ export function goalRowsSql(table: 'nutrition_plan_template_goals' | 'member_nut
   return `SELECT g.*, COALESCE(g.base_nutrition_library_item_id, g.nutrition_library_item_id) AS nutrition_library_item_id,
                  nli.name AS illustration_name, nli.image_url AS illustration_image_url,
                  ${NUTRITION_GOAL_IMAGE_COLUMNS_SQL},
-                 ${nutritionGoalTextColumnsSql(locale)}
+                 ${nutritionGoalTextColumnsSql(locale)},
+                 ${planGoalNameColumnSql(locale)}
           FROM ${table} g
           LEFT JOIN nutrition_library_item_catalogue nli ON nli.id = COALESCE(g.base_nutrition_library_item_id, g.nutrition_library_item_id)
           ${NUTRITION_GOAL_IMAGE_JOIN_SQL}

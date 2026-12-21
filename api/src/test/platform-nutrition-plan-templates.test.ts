@@ -86,6 +86,52 @@ describe('GET /platform/nutrition-plan-templates/component-types', () => {
 });
 
 // ---------------------------------------------------------------------------
+// #4671: a Base template's goals come from the System Nutrition Goals catalogue
+// ---------------------------------------------------------------------------
+
+describe('Base template goal options and validation (#4671)', () => {
+  const auth = { Authorization: TEST_AUTH_HEADER };
+  const uniq = `${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
+  const gymSlug = `gym-only-goal-${uniq}`;
+  let tplId: number;
+
+  it('offers the System Nutrition Goals only — no gym goal, no Personal Goal', async () => {
+    const { createTestGym } = await import('./helpers');
+    const gymId = await createTestGym('PNG4671 Gym');
+    await db.query("INSERT INTO nutrition_goals (gym_id, name, entity_slug, status) VALUES (?, ?, ?, 'active')", [gymId, `Gym Only ${uniq}`, gymSlug]);
+
+    const res = await request.get('/platform/nutrition-plan-templates/goal-options').set(auth);
+    expect(res.status).toBe(200);
+    const goals = res.body.goals as { slug: string; is_system: boolean }[];
+    const slugs = goals.map((g) => g.slug);
+    for (const s of ['protein', 'water', 'calories', 'carbohydrates', 'fats', 'fiber', 'fasting']) expect(slugs).toContain(s);
+    expect(slugs).not.toContain(gymSlug);
+    for (const s of ['weight_loss', 'weight_gain', 'muscle_gain', 'maintenance', 'performance', 'recovery', 'energy']) {
+      expect(slugs).not.toContain(s);
+    }
+    expect(goals.every((g) => g.is_system)).toBe(true);
+  });
+
+  it('requires superadmin', async () => {
+    mockGetUser.mockResolvedValueOnce({ publicMetadata: {}, fullName: 'Regular User', firstName: 'Regular', lastName: 'User' });
+    const res = await request.get('/platform/nutrition-plan-templates/goal-options').set(auth);
+    expect(res.status).toBe(403);
+  });
+
+  it('accepts a System goal (Fasting), rejects a Personal Goal and a gym goal', async () => {
+    const tpl = await request.post('/platform/nutrition-plan-templates').set(auth).send({ name: `PNG4671 Base ${uniq}` });
+    expect(tpl.status).toBe(201);
+    tplId = tpl.body.id;
+    const post = (item_name: string) => request.post(`/platform/nutrition-plan-templates/${tplId}/goals`).set(auth)
+      .send({ item_name, quantity: 1, unit: 'u' });
+    expect((await post('fasting')).status).toBe(201);
+    expect((await post('weight_loss')).status).toBe(400);
+    expect((await post('energy')).status).toBe(400);
+    expect((await post(gymSlug)).status).toBe(400);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // A Base template's goal illustration can be changed after creation (#932)
 // ---------------------------------------------------------------------------
 
