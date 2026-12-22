@@ -208,6 +208,34 @@ export const formControlStyle: React.CSSProperties = {
 };
 
 /**
+ * #4697 — a date input as wide as a date: the browser's own width for the
+ * formatted date and its calendar icon, never the form's full width. A block, so
+ * it keeps its own line under its label.
+ */
+export const compactDateControlStyle: React.CSSProperties = {
+  ...formControlStyle,
+  display: 'block',
+  width: 'fit-content',
+  maxWidth: '100%',
+};
+
+/**
+ * #4697 — a `<select>` sized to its longest option plus 10%. The browser already
+ * measures a `<select>` by its widest option, so the wrapper shrinks to that
+ * width and the control takes 110% of it; no label is measured in script. The
+ * wrapper's cap is what keeps those 110% inside a narrow container.
+ */
+export const contentSizedSelectWrapperStyle: React.CSSProperties = {
+  width: 'fit-content',
+  maxWidth: 'calc(100% / 1.1)',
+};
+export const contentSizedSelectStyle: React.CSSProperties = {
+  ...formControlStyle,
+  display: 'block',
+  width: '110%',
+};
+
+/**
  * #4028 — the Theme's Inputs section for every `<input>`, `<select>` and
  * `<textarea>` in the app, mounted once by `AppShell` (`FormControlThemeStyles`).
  *
