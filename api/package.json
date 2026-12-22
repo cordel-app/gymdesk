@@ -32,6 +32,7 @@
     "nutrition:base-images": "tsx src/scripts/backfill-base-nutrition-images.ts",
     "storage:rewrite-urls": "tsx src/scripts/rewrite-storage-urls.ts",
     "themes:migrate-asset-keys": "tsx src/scripts/migrate-theme-asset-keys.ts",
+    "payment-tokens:encrypt": "tsx src/scripts/encrypt-payment-tokens.ts",
     "test": "vitest run",
     "test:watch": "vitest"
   },

@@ -5,15 +5,15 @@ import { cleanupTestGyms, createTestGym, legacyAssignmentQuery, linkTestSetToAss
 
 const provider = vi.hoisted(() => ({
   next: { success: true, providerRef: 'ref', providerStatus: 'SUCCEEDED' } as any,
-  throws: false,
-  calls: [] as Array<{ orderId: string; amount: number; description?: string }>,
+  throws: false as boolean | string,
+  calls: [] as Array<{ orderId: string; amount: number; description?: string; paymentToken?: string }>,
 }));
 vi.mock('../payments', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../payments')>()),
   getPaymentProvider: () => ({
     executeRecurring: async (p: { orderId: string; amount: number; description?: string }) => {
       provider.calls.push(p);
-      if (provider.throws) throw new Error('timeout');
+      if (provider.throws) throw new Error(typeof provider.throws === 'string' ? provider.throws : 'timeout');
       return provider.next;
     },
   }),
@@ -21,6 +21,7 @@ vi.mock('../payments', async (importOriginal) => ({
 
 import { executeDueScheduledEvents } from '../api/scheduled-event-execution';
 import { onScheduleSql } from '../domain/billingEventPersistedStatus';
+import { encryptStoredCardOf, makeStoredCardUnreadable, withPaymentTokensKey } from './paymentTokenFixture';
 
 let gymId: string;
 const TODAY = new Date().toISOString().slice(0, 10);
@@ -456,5 +457,57 @@ describe('#3816 stage 2: the run selects by persisted Billing Event status', () 
       [gymId, memberId, eventId, `ORD-I-${eventId}`]);
     await executeDueScheduledEvents({ today: TODAY });
     expect((await attempts(eventId)).length).toBe(1);
+  });
+});
+
+describe('an encrypted stored token (#4688)', () => {
+  withPaymentTokensKey();
+
+  it('sends MONEI the original token, from an encrypted row and from one that is still plain', async () => {
+    const encrypted = await setup({ amount: 61 });
+    await encryptStoredCardOf(encrypted.memberId);
+    const plain = await setup({ amount: 62 });
+    await executeDueScheduledEvents({ today: TODAY });
+    for (const [amount, eventId] of [[6100, encrypted.eventId], [6200, plain.eventId]]) {
+      expect(provider.calls.filter((c) => c.amount === amount)).toEqual([expect.objectContaining({ paymentToken: 'tok' })]);
+      expect(await event(eventId)).toMatchObject({ status: 'paid' });
+    }
+  });
+
+  it('charges nothing when it cannot be decrypted, and leaves the event to be charged later', async () => {
+    const { memberId, eventId } = await setup({ amount: 63 });
+    await makeStoredCardUnreadable(memberId);
+    const before = await event(eventId);
+    // Two runs: neither counts as a failed day.
+    for (let i = 0; i < 2; i += 1) {
+      const outcomes: string[] = [];
+      const s = await executeDueScheduledEvents({
+        today: TODAY, onEvent: async (e, _a, o) => { if (e.id === eventId) outcomes.push(o.kind); },
+      });
+      expect(s.tokenUnreadable).toBe(1);
+      expect(s.processed).toBe(s.skipped + s.overdue + s.waived + s.succeeded + s.failed);
+      expect(outcomes).toEqual(['token_unreadable']);
+    }
+    expect(provider.calls.some((c) => c.amount === 6300)).toBe(false);
+    expect(await attempts(eventId)).toEqual([]);
+    expect(await event(eventId)).toEqual(before);
+
+    // The card is readable again: the same event is charged.
+    await db.query("UPDATE payment_methods SET payment_token = 'tok' WHERE member_id = ?", [memberId]);
+    await encryptStoredCardOf(memberId);
+    await executeDueScheduledEvents({ today: TODAY });
+    expect(await event(eventId)).toMatchObject({ status: 'paid' });
+  });
+
+  it('the token never reaches a recorded provider error', async () => {
+    const { memberId, eventId } = await setup({ amount: 64 });
+    await db.query("UPDATE payment_methods SET payment_token = 'tok_secret_4688' WHERE member_id = ?", [memberId]);
+    await encryptStoredCardOf(memberId);
+    provider.throws = 'refused tok_secret_4688';
+    await executeDueScheduledEvents({ today: TODAY });
+    const { rows } = await db.query<any>('SELECT failure_message FROM payment_requests WHERE billing_event_id = ?', [eventId]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].failure_message).toContain('refused');
+    expect(rows[0].failure_message).not.toContain('tok_secret_4688');
   });
 });

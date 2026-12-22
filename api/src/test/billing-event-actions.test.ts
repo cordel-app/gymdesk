@@ -12,6 +12,7 @@ import {
   createTestGym,
   createTestMembership,
   request, ensureTestProductSet, legacyAssignmentQuery, legacyChildQuery } from './helpers';
+import { encryptStoredCardOf, makeStoredCardUnreadable, withPaymentTokensKey } from './paymentTokenFixture';
 
 // Mutable so each test picks the provider outcome it needs.
 let executeRecurring = vi.fn();
@@ -454,5 +455,29 @@ describe('payment actions and the derived statuses', () => {
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId);
     expect(completed.body.map((m: any) => m.id)).toContain(partnerId);
+  });
+});
+
+describe('retry with an encrypted stored token (#4688)', () => {
+  withPaymentTokensKey();
+  const retry = (id: number) => request.post(`/payments/billing-events/${id}/retry`)
+    .set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
+
+  it('sends MONEI the original token', async () => {
+    const f = await createFailedEvent(gymId);
+    await encryptStoredCardOf(f.memberId);
+    const res = await retry(f.billingEventId);
+    expect(res.status).toBe(200);
+    expect(executeRecurring.mock.calls.map((c) => c[0].paymentToken)).toEqual(['tok_test']);
+  });
+
+  it('attempts nothing when it cannot be decrypted, so the plan is not paused', async () => {
+    const f = await createFailedEvent(gymId);
+    await makeStoredCardUnreadable(f.memberId);
+    const before = await transactionsOf(f.billingEventId);
+    const res = await retry(f.billingEventId);
+    expect(res.status).toBe(503);
+    expect(executeRecurring).not.toHaveBeenCalled();
+    expect(await transactionsOf(f.billingEventId)).toEqual(before);
   });
 });

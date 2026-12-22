@@ -39,6 +39,7 @@ vi.mock('../payments', async (importOriginal) => {
 import { db } from '../infra/db';
 import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
 import { TEST_PURCHASES } from './productSnapshotReads';
+import { encryptStoredCardOf, makeStoredCardUnreadable, withPaymentTokensKey } from './paymentTokenFixture';
 
 let gymId: string;
 let seq = 0;
@@ -317,6 +318,35 @@ describe('POST /members/:id/product-purchases/checkout with a method (#3733)', (
     expect(unsupported.body.error).toBe('unsupported_payment_method');
     const notString = await staff('post', `/members/${m}/product-purchases/checkout`).send({ method: 7 });
     expect(notString.status).toBe(400);
+    expect(await requestsOf(m)).toEqual([]);
+    expect(await eventsOf(m)).toEqual([]);
+    expect(await purchaseStatus(id)).toBe('in_cart');
+  });
+});
+
+describe('a cart paid with an encrypted stored token (#4688)', () => {
+  withPaymentTokensKey();
+
+  it('sends MONEI the original token', async () => {
+    const m = await member(true);
+    await encryptStoredCardOf(m);
+    const [id] = await cart(m, ['16.00']);
+    const res = await staff('post', `/members/${m}/product-purchases/checkout`).send({ method: 'monei' });
+    expect(res.status).toBe(201);
+    expect(res.body.outcome).toBe('paid');
+    expect(recurringCalls[recurringCalls.length - 1]).toMatchObject({ paymentToken: `tok-${m}`, amount: 1600 });
+    expect(await purchaseStatus(id)).toBe('active');
+  });
+
+  it('charges and writes nothing when it cannot be decrypted', async () => {
+    const m = await member(true);
+    await makeStoredCardUnreadable(m);
+    const [id] = await cart(m, ['17.00']);
+    const calls = recurringCalls.length;
+    const res = await staff('post', `/members/${m}/product-purchases/checkout`).send({ method: 'monei' });
+    expect(res.status).toBe(503);
+    expect(res.body.error).toBe('payment_token_unreadable');
+    expect(recurringCalls).toHaveLength(calls);
     expect(await requestsOf(m)).toEqual([]);
     expect(await eventsOf(m)).toEqual([]);
     expect(await purchaseStatus(id)).toBe('in_cart');

@@ -27,6 +27,8 @@ import { verifyToken } from '@clerk/backend';
 import { db } from '../infra/db';
 import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
 import { TEST_PURCHASES } from './productSnapshotReads';
+import { TEST_TOKENS_KEY, withPaymentTokensKey } from './paymentTokenFixture';
+import { decryptPaymentToken } from '../domain/paymentTokenEncryption';
 
 const SECRET = 'test-4437-webhook';
 let gymId: string;
@@ -138,5 +140,25 @@ describe('a first Members App payment (#4437)', () => {
     // A replay with older values never overwrites a stored card.
     await webhook(order, 'SUCCEEDED', { paymentToken: 'tok_old', sequenceId: 'seq_old' });
     expect(await cardOf(m.id)).toEqual([expect.objectContaining({ payment_token: 'tok_late', sequence_id: 'seq_late' })]);
+  });
+});
+
+describe('settlement with the tokens key configured (#4688)', () => {
+  withPaymentTokensKey();
+
+  it('stores the token encrypted, the rest as they are, and still counts as a stored card', async () => {
+    const m = await member();
+    const { order } = await checkout(m);
+    await webhook(order, 'SUCCEEDED', {
+      paymentToken: 'tok_enc', sequenceId: 'seq_enc', paymentMethod: { card: { last4: '4242', brand: 'visa' } },
+    });
+    const [card] = await cardOf(m.id);
+    expect(card).toMatchObject({ sequence_id: 'seq_enc', card_last4: '4242' });
+    expect(card.payment_token).toMatch(/^v1:/);
+    expect(decryptPaymentToken(TEST_TOKENS_KEY, { gymId, memberId: m.id }, card.payment_token)).toEqual({ ok: true, token: 'tok_enc' });
+
+    created.length = 0;
+    await checkout(m);
+    expect(created[0].startRecurringSequence).toBe(false);
   });
 });

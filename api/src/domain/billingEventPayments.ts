@@ -1,5 +1,6 @@
 import { resolveEventPayerFor } from '../api/payer-resolution';
 import { recordPaymentAttempt } from '../api/payment-attempt';
+import { PaymentTokenUnreadable, readPaymentToken } from '../api/payment-token';
 import { SYSTEM_ACTOR } from './auditActor';
 import { eventAssignmentSql, eventCarriedAssignmentsSql } from './billingEventOwnership';
 import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL, assignmentOfAnchorSql, assignmentOfLegacyIdSql } from './planAssignments';
@@ -312,6 +313,15 @@ export async function retryBillingEventPayment(
     };
   }
 
+  // #4688: an unreadable token is not a rejection — nothing is attempted, so nothing is paused.
+  let paymentToken: string;
+  try {
+    paymentToken = readPaymentToken({ gymId, memberId: payer.payerMemberId! }, pm.payment_token, 'retry payment');
+  } catch (err) {
+    if (err instanceof PaymentTokenUnreadable) return { failure: { status: err.status, error: err.message } };
+    throw err;
+  }
+
   const previousStatus = persistedStatusOf(event.persisted_status);
   const amount = parseFloat(event.amount!);
   const attempts: PaymentAttempt[] = [];
@@ -333,7 +343,7 @@ export async function retryBillingEventPayment(
         orderId,
         amount: toMinorUnits(amount),
         currency: 'EUR',
-        paymentToken: pm.payment_token,
+        paymentToken,
         sequenceId: pm.sequence_id,
         // #3727: a retry carries its Billing Event's name as MONEI's description.
         ...(event.name ? { description: event.name } : {}),
