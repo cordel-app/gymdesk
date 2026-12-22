@@ -135,6 +135,24 @@ describe('initialPaymentBreakdown', () => {
     expect(out.discount_total).toBe(12.1);
   });
 
+  // #4696 — a €50 monthly fee starting on the 21st, with two periods paid beforehand: 10 of 30 days
+  // (€16.67) plus €100, one line on its future date.
+  it('states a future fee\'s stretch and prepayment in one Base Price, deferred or pre-paid', () => {
+    const fee = {
+      item_name: 'Gold', kind: 'membership_fee' as const, regular_unit_price: 100, future_date: '2027-01-21', future_amount: 116.67,
+      fee_split: {
+        prorated: { days: 10, period_days: 30, start: '2027-01-21', end: '2027-01-30', amount: 16.67 },
+        prepaid: { periods: 2, start: '2027-02-01', end: '2027-03-31', amount: 100 },
+      },
+    };
+    const deferred = initialPaymentBreakdown([line({ ...fee, amount: 0, deferred: true })], 0);
+    expect(deferred.lines[0]).toEqual(expect.objectContaining({ base_price: 116.67, price: 0, discount: 0, amount: 0, base_price_breakdown: null }));
+    expect(deferred).toEqual(expect.objectContaining({ total_before_discounts: 0, discount_total: 0 }));
+    const prepaid = initialPaymentBreakdown([line({ ...fee, amount: 116.67, prepaid: true })], 116.67);
+    expect(prepaid.lines[0]).toEqual(expect.objectContaining({ base_price: 116.67, price: 116.67, discount: 0 }));
+    expect(prepaid).toEqual(expect.objectContaining({ total_before_discounts: 116.67, discount_total: 0 }));
+  });
+
   it('reports the charge it was handed, null included, never a re-added figure', () => {
     expect(initialPaymentBreakdown([], null).total).toBeNull();
     expect(initialPaymentBreakdown([], 0).total).toBe(0);
