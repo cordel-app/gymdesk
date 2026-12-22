@@ -4,7 +4,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
 import { db } from '../infra/db';
-import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
+import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request, prepayFutureLines } from './helpers';
 
 const uniq = () => `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 // A monthly schedule is anchored on the 1st (#2125 M5c), so a plan starting mid-month owes a
@@ -55,6 +55,7 @@ async function reviewOfNewAssignment(planId: number) {
   expect(res.status).toBe(201);
   const { rows } = await db.query<any>(
     `SELECT id FROM product_sets WHERE ${productSetOfLegacyAssignmentSql('?', 'product_sets')} ORDER BY id DESC LIMIT 1`, [res.body.id]);
+  await prepayFutureLines(gymId, Number(rows[0].id)); // #4696: the plan starts later.
   const review = await staff('get', `/product-sets/${rows[0].id}/review`);
   expect(review.status).toBe(200);
   return review.body;

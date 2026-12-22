@@ -28,8 +28,9 @@ import { writeEventLines } from './billing-event-lines-writer';
 import { initialEventNameFor } from './billing-event-name';
 import { loadInitialChargeTaxRates } from './initial-charge-taxes';
 import { initialLineTaxRate, withLineTax } from '../domain/initialChargeTaxes';
-import { applyInitialPaymentWaivers, applyWaiversToSimulationLines, initialPaymentLineKeys, lineWaivable, splitPrepaidMembershipFees } from '../domain/initialPaymentWaiver';
-import { loadInitialPaymentWaivers } from './initial-payment-waivers';
+import { applyInitialPaymentWaivers, applyWaiversToSimulationLines, initialPaymentLineKeys, lineWaivable, splitPrepaidMembershipFees, obligationKey, type LineIdentity } from '../domain/initialPaymentWaiver';
+import { applyFutureStart, startsInFuture } from '../domain/futureStart';
+import { loadInitialPaymentChoices } from './initial-payment-waivers';
 import { recordBillingEventCreatedAudit } from './billing-event-audit';
 import { onScheduleSql } from '../domain/billingEventPersistedStatus';
 import { checkoutStartsRecurringSequence } from './checkout-tokenisation';
@@ -124,10 +125,19 @@ export interface InitialCharge {
    * pays a prorated stretch, which ends after its prorated days rather than one cadence later.
    */
   periodEnd?: string | null;
+  /**
+   * #4696 — the future obligations this charge settles (pre-paid or waived), so the forecast shows
+   * each on its own date owing only what is left. A deferred line settles nothing.
+   */
+  futureSettled?: Array<{ date: string; kind: string; product_id: number | null; label: string; amount: number; as: 'prepaid' | 'waived' }>;
   linePeriods?: Array<{ index: number; scheduleKey: string; periodStart: string; periodEnd: string | null }>;
 }
 
-/** What the version's first obligation is: every line dated on its start date. */
+/**
+ * What the version's first obligation is: every line due by today. #4696: an item whose first charge
+ * falls after today is listed too, at €0.00 (`deferred`), unless staff chose to pre-pay it; its
+ * obligation stays on its own date (`domain/futureStart.ts`).
+ */
 export async function initialCharge(
   gymId: string, productSetId: number, startsAt: string, exec: Exec = db,
   /**
@@ -213,6 +223,9 @@ export async function initialCharge(
     // The added plans' first cycle, its fee and its own included Products, beside what else is new.
     first = mergeEvents(first, addedFirst);
   }
+  // #4696: only what is due by today is charged; what starts later is listed with its own date.
+  first = first.filter((e) => !startsInFuture(e.date, today));
+  const future = await futureFirstLines(exec, gymId, productSetId, today, opts.previousProductSetId ?? null);
   // #2746: the one-time Products in the cart are paid by the same initial payment, at their frozen amount.
   const chargeable = await chargeableSetPurchases(exec, gymId, productSetId);
   const setPurchaseIds = chargeable.map((p) => p.id);
@@ -220,41 +233,69 @@ export async function initialCharge(
   // #2949 stage 5: and so are the owner's standalone cart purchases, so one Save & Pay pays the whole cart.
   const cart = opts.includeCart === false ? [] : await cartPurchasesForCharge(exec, gymId, productSetId);
   const purchases = [...setPurchases, ...cart.map(cartChargeLine)];
-  if (first.length === 0 && purchases.length === 0) return null;
+  if (first.length === 0 && purchases.length === 0 && future.length === 0) return null;
   // #2947: every line states the rate it is charged at and its net, after its discounts.
   const engineLines = first.flatMap((e) => e.lines);
   const engineEvents = first.flatMap((e) => e.lines.map(() => e));
   const taxRates = await loadInitialChargeTaxRates(exec, gymId, productSetId,
-    engineLines.map((l) => l.product_id).filter((id): id is number => id != null));
+    [...engineLines, ...future.map((f) => f.line)].map((l) => l.product_id).filter((id): id is number => id != null));
   const priced = [
     ...engineLines.map((l) => withLineTax(lineFromSimulation(l), initialLineTaxRate(l, taxRates))),
     ...purchases.map((p) => withLineTax(p.line, initialLineTaxRate({ ...p.line, frozen_rate: p.line.tax_rate_percent }, taxRates))),
   ];
   // #3284 stage 2: every line's stable identity, then the staff waivers stored on the cart.
   const keys = initialPaymentLineKeys([
-    ...engineLines.map((l) => ({
-      kind: l.kind, assignmentId: l.user_membership_id, productId: l.product_id,
-      assignedMemberId: l.assigned_member_id ?? null, lineRef: l.line_ref ?? null,
-    })),
+    ...engineLines.map(lineIdentity),
     ...[...setPurchaseIds, ...cart.map((p) => p.id)].map((id) => ({ kind: 'product' as const, purchaseId: id })),
+    ...future.map((f) => lineIdentity(f.line)),
   ]);
   // #3440 stage 2: a Membership Fee's prorated stretch and its prepayment are two lines, each with
   // its own key, so either can be waived alone; `index` maps each priced line to its first part.
   const split = splitPrepaidMembershipFees(priced.map((l, i) => ({ ...l, line_key: keys[i] })));
   const keyed = split.lines;
-  const lines = opts.applyWaivers === false
-    ? keyed.map((l) => ({ ...l, waived: false, waivable: lineWaivable(l) }))
-    : applyInitialPaymentWaivers(keyed, await loadInitialPaymentWaivers(exec, gymId, productSetId));
-  const planEvent = first.find((e) => e.scheduleKey === PLAN_SCHEDULE_KEY);
+  const futureKeyed = future.map((f, i) => ({
+    ...withLineTax(lineFromSimulation(f.line), initialLineTaxRate(f.line, taxRates)),
+    line_key: keys[priced.length + i], future_date: f.date, covers_key: obligationKey(lineIdentity(f.line)),
+  }));
+  let dueLines: BillingEventLineRow[];
+  let futureLines: BillingEventLineRow[];
+  if (opts.applyWaivers === false) {
+    dueLines = keyed.map((l) => ({ ...l, waived: false, waivable: lineWaivable(l) }));
+    futureLines = futureKeyed;
+  } else {
+    const waived = await loadInitialPaymentChoices(exec, gymId, productSetId, 'waive');
+    const prepaid = await loadInitialPaymentChoices(exec, gymId, productSetId, 'prepay');
+    dueLines = applyInitialPaymentWaivers(keyed, waived);
+    futureLines = futureKeyed.map((l) => applyFutureStart(l, waived, prepaid));
+  }
+  const lines = [...dueLines, ...futureLines];
+  const settledFuture = future.flatMap((f, i) => {
+    const l = futureLines[i];
+    return l.covers_as ? [{ ...f, row: l, as: l.covers_as }] : [];
+  });
+  const chargeDate = earliestDate(first) ?? (startsInFuture(startsAt, today) ? today : startsAt);
+  // #4696: before the version starts nothing due is the plan's first period, even a Product line billed on
+  // the plan's schedule (it carries its own period, #3508): claiming it would leave the plan uncharged.
+  const planEvent = startsInFuture(startsAt, today) ? undefined : first.find((e) => e.scheduleKey === PLAN_SCHEDULE_KEY);
   return {
     amount: linesTotal(lines), lines,
     // #3606: the forecast's Initial Payment shows the same waivers the review charges.
-    simulationLines: applyWaiversToSimulationLines(
-      [...first.flatMap((e) => e.lines), ...purchases.map((p) => p.simulation)], lines, split.index),
+    // #4696: a pre-paid or waived future line is part of it; a deferred one stays on its own date.
+    simulationLines: [
+      ...applyWaiversToSimulationLines(
+        [...first.flatMap((e) => e.lines), ...purchases.map((p) => p.simulation)], dueLines, split.index),
+      ...applyWaiversToSimulationLines(
+        settledFuture.map((f) => f.line), settledFuture.map((f) => f.row), settledFuture.map((_, i) => i)),
+    ],
+    futureSettled: settledFuture.map((f) => ({
+      date: f.date, kind: f.line.kind, product_id: f.line.product_id, label: f.line.label,
+      amount: Number(f.row.future_amount), as: f.as,
+    })),
     scheduleKey: planEvent && opts.previousProductSetId == null ? PLAN_SCHEDULE_KEY : null,
     periodEnd: planEvent && opts.previousProductSetId == null ? initialPeriodEnd(planEvent, first, planned) : null,
     cartPurchases: cart.map((p) => ({ id: p.id, amount: p.amount, product_name: p.product_name })),
-    ...(earliestDate(first) != null && earliestDate(first) !== startsAt ? { billingDate: earliestDate(first)! } : {}),
+    // #4696: money is never dated in the future: what is collected before the start date is dated today.
+    ...(chargeDate !== startsAt ? { billingDate: chargeDate } : {}),
     coveredDates: [...new Set(first.map((e) => e.date))].sort(),
     linePeriods: engineLines.flatMap((l, index) => {
       const period = recurringLinePeriod(l, engineEvents[index]);
@@ -350,6 +391,51 @@ async function linesDueBeforeStart(exec: Exec, gymId: string, productSetId: numb
   return planned.filter((e) => e.date < startsAt && e.date <= today);
 }
 
+/** The identity of an engine line (`initialPaymentLineKeys()`, `obligationKey()`). */
+export const lineIdentity = (l: SimulationLine): LineIdentity => ({
+  kind: l.kind, assignmentId: l.user_membership_id, productId: l.product_id,
+  assignedMemberId: l.assigned_member_id ?? null, lineRef: l.line_ref ?? null,
+});
+
+/**
+ * #4696 — the first charge of every item this version adds that starts after today, each with its own
+ * date: a plan's first cycle on its own start date (`addedPlansFirstCycle()`) and a recurring Product
+ * line's first charge. What the version it replaces already carries is not new, so it is not listed.
+ */
+async function futureFirstLines(
+  exec: Exec, gymId: string, productSetId: number, today: string, previousProductSetId: number | null,
+): Promise<Array<{ date: string; line: SimulationLine }>> {
+  const out: Array<{ date: string; line: SimulationLine }> = [];
+  const { events } = await addedPlansFirstCycle(gymId, productSetId, today, exec);
+  for (const e of events) {
+    if (startsInFuture(e.date, today)) out.push(...e.lines.map((line) => ({ date: e.date, line })));
+  }
+  const { rows } = await exec.query<{ line_ref: number; starts_at: unknown }>(
+    `SELECT s.line_ref, s.starts_at
+       FROM product_set_periodical_snapshots lnk
+       JOIN product_periodical_snapshots s ON s.id = lnk.product_periodical_snapshot_id
+      WHERE s.gym_id = ? AND lnk.product_set_id = ? AND s.starts_at > ? AND s.line_ref IS NOT NULL
+        AND (s.ends_at IS NULL OR s.ends_at >= s.starts_at)
+        AND NOT EXISTS (SELECT 1 FROM product_set_periodical_snapshots pl
+                          JOIN product_periodical_snapshots p ON p.id = pl.product_periodical_snapshot_id
+                         WHERE pl.product_set_id = ? AND p.line_ref = s.line_ref)
+      ORDER BY s.starts_at, s.source_id`,
+    [gymId, productSetId, today, previousProductSetId ?? 0]);
+  const refsByStart = new Map<string, Set<number>>();
+  for (const r of rows) {
+    const start = (r.starts_at instanceof Date ? r.starts_at.toISOString() : String(r.starts_at)).slice(0, 10);
+    refsByStart.set(start, (refsByStart.get(start) ?? new Set()).add(Number(r.line_ref)));
+  }
+  for (const [start, refs] of refsByStart) {
+    for (const e of await planScheduledEvents(gymId, productSetId, start, 1, exec)) {
+      for (const line of e.lines) {
+        if (line.line_ref != null && refs.delete(Number(line.line_ref))) out.push({ date: e.date, line });
+      }
+    }
+  }
+  return out;
+}
+
 /** Enough cycles for the stretch before a plan's start to be projected in full. */
 const MAX_EARLY_CYCLES = 60;
 
@@ -427,18 +513,23 @@ export async function ensureInitialEvent(tx: Tx, input: {
                            WHERE pr.billing_event_id = be.id AND pr.status = 'completed')`,
       [input.gymId, scheduleId, input.startsAt]);
   }
+  const billingDate = input.charge.billingDate ?? input.startsAt;
   const { insertId } = await tx.query(
     // #4669: the payer is recorded at creation, like every other writer (`payerForNewEvent()`).
     `INSERT INTO billing_events
        (gym_id, member_id, payer_member_id, event_type, name, source, amount, charge_type_id, product_set_id, schedule_id,
-        period_start, period_end, billing_date, created_by)
-     VALUES (?, ?, ?, 'payment_recorded', ?, 'customer', ?, ?, ?, ?, ?, ?, ?, ?)`,
+        period_start, period_end, billing_date, created_by, defers_future_start)
+     VALUES (?, ?, ?, 'payment_recorded', ?, 'customer', ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
     [input.gymId, input.memberId, await payerForNewEvent(tx, input.gymId, input.memberId),
       name, input.charge.amount.toFixed(2), input.chargeTypeId, input.productSetId,
-      scheduleId, input.startsAt, scheduleId != null ? input.charge.periodEnd ?? null : null,
-      input.charge.billingDate ?? input.startsAt, input.actor],
+      // #4696: an event paid before the version starts pays for no period of its own.
+      scheduleId, billingDate < input.startsAt ? billingDate : input.startsAt,
+      scheduleId != null ? input.charge.periodEnd ?? null : null,
+      billingDate, input.actor],
   );
-  await writeLines(tx, input.gymId, insertId, await withLinePeriods(tx, input.productSetId, input.charge));
+  // #4696: a deferred line is owed on its own date, so this event says nothing about it.
+  await writeLines(tx, input.gymId, insertId,
+    (await withLinePeriods(tx, input.productSetId, input.charge)).filter((l) => l.deferred !== true));
   // #3865: the checkout's 24 hours start with its event (each attempt restarts them).
   await startCheckoutDeadline(tx, input.gymId, Number(insertId));
   await recordBillingEventCreatedAudit(tx, input.gymId, Number(insertId));

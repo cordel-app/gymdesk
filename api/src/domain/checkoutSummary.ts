@@ -12,6 +12,7 @@
 
 import type { FeeChargeSplit, LineSource, PrepaidBreakdownGroup, SessionAllowanceBreakdown } from './billingSimulation';
 import { benefitDuration, type BenefitDuration } from './billingSimulation';
+import { linePrepayable } from './futureStart';
 import { LINE_REASON_SOURCES, LINE_REASON_TYPES, type LineReason } from './billingEventLines';
 
 /** One line of the commit charge, as `GET /product-sets/:id/review` reports it. */
@@ -60,6 +61,11 @@ export interface ChargeLineLike {
   waive_refusal?: WaiveRefusalCode | null;
   /** #3282 stage 3 — a waived line's In Cart final price before the waiver; absent where unknown. */
   price_before_waive?: number | null;
+  /** #4696 — an item that starts in the future (`domain/futureStart.ts`); all absent on any other line. */
+  future_date?: string | null;
+  future_amount?: number | null;
+  deferred?: boolean;
+  prepaid?: boolean;
 }
 
 /** #3763 — the engine's line kinds (`BillingEventLineRow.kind`). */
@@ -143,6 +149,10 @@ export function chargeLineView(l: any): ChargeLineLike {
     waivable: l.waivable === true,
     waive_refusal: waiveRefusalOf(l.waive_refusal),
     price_before_waive: l.price_before_waive != null ? Number(l.price_before_waive) : null,
+    future_date: l.future_date ?? null,
+    future_amount: l.future_amount != null ? Number(l.future_amount) : null,
+    deferred: l.deferred === true,
+    prepaid: l.prepaid === true,
   };
 }
 
@@ -283,6 +293,16 @@ export interface InitialPaymentLine {
   waivable: boolean;
   /** #3284 stage 3 — why Waive is disabled, worded beside the button; `null` when it is enabled or absent. */
   waive_refusal: WaiveRefusalCode | null;
+  /**
+   * #4696 — the date a line that starts in the future is first charged on, and that charge (VAT
+   * included); `null` on a line due now. Unless `prepaid` or `waived`, such a line is €0.00 here and
+   * is charged on that date.
+   */
+  effective_date: string | null;
+  scheduled_amount: number | null;
+  /** #4696 — staff chose to collect the line now; and whether they may (`linePrepayable()`). */
+  prepaid: boolean;
+  prepayable: boolean;
 }
 
 export interface InitialPaymentTaxRow {
@@ -378,7 +398,9 @@ export function initialPaymentBreakdown(lines: ChargeLineLike[], amountDue: numb
     // persisted waived line awaiting payment) states its amount.
     const price = l.waived === true && l.price_before_waive != null ? round2(Number(l.price_before_waive)) : amount;
     const { unit } = regularLinePrices(l.regular_unit_price, quantity, amount);
-    const regular = lineRegularTotal(l);
+    // #4696: nothing of a deferred line is charged now, so it has no price, discount or tax here.
+    const deferred = l.deferred === true;
+    const regular = deferred ? 0 : lineRegularTotal(l);
     const lineTotal = regular != null ? regular : amount;
     const discount = Math.max(0, round2(lineTotal - amount));
     const proration = lineProration(l);
@@ -388,12 +410,12 @@ export function initialPaymentBreakdown(lines: ChargeLineLike[], amountDue: numb
     const row = taxes.get(key) ?? { rate_percent: rate, base: 0, tax: 0 };
     row.base = round2(row.base + net);
     row.tax = round2(row.tax + tax);
-    taxes.set(key, row);
+    if (!deferred) taxes.set(key, row);
     return {
       name: l.item_name, kind: chargeLineKindOf(l.kind), quantity, unit_price: unit, line_total: lineTotal, discount,
       base_price: lineTotal, price,
       charged_unit_price: charged.unit, charged_unit_breakdown: charged.breakdown,
-      base_price_breakdown: basePriceBreakdown(l.regular_unit_price, quantity, proration),
+      base_price_breakdown: deferred ? null : basePriceBreakdown(l.regular_unit_price, quantity, proration),
       promotion_name: l.promotion_name, treatment_action: l.treatment_action, treatment_value: l.treatment_value,
       tax_rate_percent: rate, tax_amount: tax, amount,
       prepaid_periods: l.prepaid_periods != null && l.prepaid_periods > 0 ? Number(l.prepaid_periods) : null,
@@ -409,6 +431,10 @@ export function initialPaymentBreakdown(lines: ChargeLineLike[], amountDue: numb
       waived: l.waived === true,
       waivable: l.waivable === true,
       waive_refusal: l.waivable === true ? null : waiveRefusalOf(l.waive_refusal),
+      effective_date: l.future_date ?? null,
+      scheduled_amount: l.future_date != null && l.future_amount != null ? round2(Number(l.future_amount)) : null,
+      prepaid: l.prepaid === true,
+      prepayable: linePrepayable(l),
     };
   });
   const taxRows = [...taxes.values()]

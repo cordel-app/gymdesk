@@ -17,7 +17,7 @@ import { ASSIGNMENT_CONFIG_JOIN, assignmentConfig, assignmentPlanSnapshotId, ass
 import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL, ASSIGNMENT_HISTORY_ROWS_SQL, assignmentOfLegacyIdSql, GYM_ASSIGNMENT_ROWS_SQL, editedAssignmentSql, isCurrentAssignmentSnapshotSql, productSetCarriedAssignmentsSql } from '../domain/planAssignments';
 import { lockAssignmentRecord, writeAssignmentReplacement } from './plan-assignment-sync';
 import { loadAssignmentAssigneeOptions, parseSection as parseUnitSection, writeUnitAssignees } from './plan-unit-assignees';
-import { activeSetCarryingAssignment, pendingSetIdForAssignment, setLinksAssignment, linkInitialPaymentToSet, openInitialEventForAssignment, productSetIdForAssignment } from './product-set-bridge';
+import { draftOwesOnlyLater, activeSetCarryingAssignment, pendingSetIdForAssignment, setLinksAssignment, linkInitialPaymentToSet, openInitialEventForAssignment, productSetIdForAssignment } from './product-set-bridge';
 import { setBillingDuration as psSetBillingDuration, setMembershipFeePrice as psSetMembershipFeePrice, setFeeBenefit as psSetFeeBenefit, writeBenefitSection as psWriteBenefitSection, setBillingCadence as psSetBillingCadence, addCoveredMember as psAddCoveredMember, removeCoveredMember as psRemoveCoveredMember, setPlanBeneficiaries as psSetPlanBeneficiaries, syncMandatoryQuantities } from './product-set-draft';
 import { beneficiarySelectionError, parseBeneficiaryIds, parseMemberLimitInput, toPlanMemberLimit } from '../domain/planBeneficiaries';
 import { ownerFamilyMemberIds } from './owner-family';
@@ -1356,7 +1356,8 @@ userMembershipsRouter.post('/:id/activate', requireModuleWrite('PAYMENTS'), asyn
  *
  * A Draft that owes **nothing** for its first cycle — a free plan, a Free
  * Period — has no payment to wait for, so it is committed straight to
- * `active` here: a pending state nothing can ever confirm would strand it.
+ * `active` here: a pending state nothing can ever confirm would strand it. So is one whose
+ * every charge starts later (#4696).
  */
 userMembershipsRouter.post('/:id/save-and-pay', requireModuleWrite('PAYMENTS'), async (req, res, next) => {
   const { gymId, userId, role } = getTenantContext(req);
@@ -1364,7 +1365,8 @@ userMembershipsRouter.post('/:id/save-and-pay', requireModuleWrite('PAYMENTS'), 
   try {
     const fee = await currentMembershipFee(gymId, Number(req.params.id));
     if (fee == null) return res.status(404).json({ error: 'Membership not found' });
-    const owesNothing = !(fee > 0);
+    // #4696: a plan that starts later owes nothing until then, unless its cart collects something now.
+    const owesNothing = !(fee > 0) || await draftOwesOnlyLater(gymId, Number(req.params.id));
 
     const outcome: CommitOutcome | SubmitOutcome = await db.transaction(async (tx) => owesNothing
       ? commitAssignment(tx, {

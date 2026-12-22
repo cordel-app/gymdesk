@@ -152,6 +152,13 @@ export function CartSummary({ review, defaultOpen = false }: { review: MemberSet
                     </span>
                   </div>
                   <div style={S.sub}>{t('membership.summary_line_quantity', { quantity: l.quantity })}</div>
+                  {l.future_date && l.future_amount != null && (l.deferred || l.prepaid) && (
+                    // #4696 — the item starts later: charged on that date, or already in this payment.
+                    <div style={S.sub} data-summary-future-start>
+                      {t(l.prepaid ? 'membership.summary_future_prepaid' : 'membership.summary_future_scheduled',
+                        { date: formatGymDateOnly(l.future_date, gymFmt), amount: money(l.future_amount) ?? '' })}
+                    </div>
+                  )}
                   {allowance && (
                     // #3645 — how a renewing Session Benefit's quantity was reached in this cycle.
                     <div style={S.sub} data-summary-session-allowance>

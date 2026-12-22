@@ -5,7 +5,7 @@
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
-import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
+import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request, prepayFutureLines } from './helpers';
 
 afterAll(async () => {
   await cleanupTestGyms();
@@ -65,6 +65,7 @@ async function scenario(planLineAction: 'no_benefit' | 'waive') {
   expect(assigned.status).toBe(201);
   const { rows: sets } = await db.query<{ id: number }>('SELECT id FROM product_sets WHERE gym_id = ?', [gymId]);
   const setId = Number(sets[0].id);
+  await prepayFutureLines(gymId, setId); // #4696: the plan starts later.
   const review = await request.get(`/product-sets/${setId}/review`)
     .set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
   expect(review.status).toBe(200);

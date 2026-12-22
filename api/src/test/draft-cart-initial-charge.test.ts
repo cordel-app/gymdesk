@@ -8,8 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { productSetOfLegacyAssignmentSql, productSetFirstCarriedAssignmentSql } from '../domain/planAssignments';
 import { db } from '../infra/db';
 import {
-  TEST_AUTH_HEADER, activateTestAssignment, cleanupTestGyms, createTestFamily, createTestGym, createTestMembership, request,
-} from './helpers';
+  TEST_AUTH_HEADER, activateTestAssignment, cleanupTestGyms, createTestFamily, createTestGym, createTestMembership, request, prepayFutureLines } from './helpers';
 import { legacyProductInsert } from './legacyProductFixture';
 
 const uniq = () => `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -137,16 +136,16 @@ describe('Draft initial payment and simulation (#2899)', () => {
     expect(labels).not.toContain('Stale Locker 3031');
   });
 
-  // #3441 — the plan the Draft adds owes its first cycle at Save & Pay whatever day it starts on, as
-  // a first version does: a plan starting next week, or back-dated last week, used to read "Nothing
-  // is due today" in the Summary and the Save & Pay modal alike. Its paid first cycle is then not
-  // persisted as an obligation too.
+  // #3441 — the plan the Draft adds owes its first cycle at Save & Pay, as a first version does: one
+  // back-dated last week at once, one starting next week when staff pre-pay it (#4696). Its paid first
+  // cycle is then never charged as an obligation too.
   for (const [label, offset] of [['starts in the future', 10], ['started in the past', -5]] as const) {
     it(`charges the added plan's first cycle when it ${label}, and never again as an obligation`, async () => {
       const { owner, kid } = await familyWithRunningPlan();
       const added = await plan(70, 0);
       const set = await setOf(await assign(added, owner, [owner, kid], dayFromToday(offset)));
       expect(set.previous_product_set_id).not.toBeNull();
+      if (offset > 0) await prepayFutureLines(gymId, Number(set.id));
 
       const review = await staff('get', `/product-sets/${set.id}/review`);
       expect(review.status).toBe(200);
@@ -163,7 +162,7 @@ describe('Draft initial payment and simulation (#2899)', () => {
       expect(pay.body.amount).toBe(review.body.amount_due);
       const { rows } = await db.query<any>(
         `SELECT be.billing_date FROM billing_events be
-          WHERE be.product_set_id = ? AND be.event_type = 'charge_created' AND be.billing_date <= ?`,
+          WHERE be.product_set_id = ? AND be.event_type = 'charge_created' AND be.billing_date <= ? AND be.amount > 0`,
         [set.id, dayFromToday(Math.max(offset, 0))]);
       expect(rows).toEqual([]);
     });

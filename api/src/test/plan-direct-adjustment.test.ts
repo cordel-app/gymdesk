@@ -16,7 +16,7 @@ vi.mock('../payments', async (importOriginal) => {
 import { productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
 import { db } from '../infra/db';
 import { withMemberPay } from './memberPay';
-import { TEST_AUTH_HEADER, TEST_USER_ID, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
+import { TEST_AUTH_HEADER, TEST_USER_ID, cleanupTestGyms, createTestGym, createTestMembership, request, prepayFutureLines } from './helpers';
 
 const uniq = () => `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 const firstOfNextMonth = () => {
@@ -111,6 +111,7 @@ describe('an Assigned Membership Plan (a Draft)', () => {
     const { rows } = await db.query<any>(
       `SELECT id FROM product_sets WHERE ${productSetOfLegacyAssignmentSql('?', 'product_sets')} ORDER BY id DESC LIMIT 1`, [umId]);
     setId = Number(rows[0].id);
+    await prepayFutureLines(gymId, setId); // #4696: the plan starts later.
   });
 
   it('freezes the catalogue\'s pair onto its plan snapshot lines', async () => {

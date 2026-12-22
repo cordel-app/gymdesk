@@ -1,6 +1,6 @@
 // #3167 — a recurring ad-hoc Product added to a cart whose Membership Plan starts later starts
 // today, on its own: its first stretch is charged now by the initial payment, the plan keeps its
-// start date, the forecast lists that charge once, and the scheduled obligations never charge it
+// start date and is charged on it (#4696), the forecast lists that charge once, and the scheduled obligations never charge it
 // again. Integration against real MySQL; only the provider's `createPaymentRequest` is stubbed.
 
 import crypto from 'crypto';
@@ -140,7 +140,7 @@ describe('a recurring Product added beside a plan that starts later (#3167)', ()
     const { rows: set } = await db.query<any>(`SELECT DATE_FORMAT(starts_at, '%Y-%m-%d') AS s FROM product_sets WHERE id = ?`, [draftId]);
     expect(set[0].s).toBe(nextMonth15);
 
-    // Initial Payment: the plan's first cycle plus the Product prorated to the end of this month.
+    // Initial Payment: nothing of the plan yet (#4696), only the Product prorated to the end of this month.
     const stub = proratedToNextFirst(31);
     const review = await auth(request.get(`${mset(draftId)}/review`));
     expect(review.status).toBe(200);
@@ -153,7 +153,7 @@ describe('a recurring Product added beside a plan that starts later (#3167)', ()
     expect(initial).toHaveLength(1);
     expect(initial[0].date).toBe(TODAY);
     expect(Number(initial[0].total)).toBeCloseTo(planOnlyDue + stub, 2);
-    expect(sim.body.dates.filter((d: any) => d.date === TODAY || d.date === nextMonth15)).toHaveLength(1);
+    expect(sim.body.dates.filter((d: any) => d.date === TODAY)).toHaveLength(1);
     // The next full monthly charge falls on the 1st (unless today already is the 1st).
     if (TODAY !== firstOfNextMonth && !TODAY.endsWith('-01')) {
       const next = sim.body.dates.find((d: any) => d.date === firstOfNextMonth);
@@ -170,12 +170,12 @@ describe('a recurring Product added beside a plan that starts later (#3167)', ()
     expect(initialEvent[0].billing_date).toBe(TODAY);
     expect((await pay(paid.body.payment_request_id)).status).toBe(200);
 
-    // No scheduled obligation charges today's stretch or the plan's first cycle again.
+    // No scheduled obligation charges today's stretch again; the plan's first cycle, not paid yet, stays on its own date.
     const { rows: scheduled } = await db.query<any>(
       `SELECT DATE_FORMAT(be.billing_date, '%Y-%m-%d') AS d, be.amount FROM billing_events be
         WHERE be.product_set_id = ? AND be.event_type = 'charge_created' ORDER BY be.billing_date`, [draftId]);
     expect(scheduled.map((e: any) => e.d)).not.toContain(TODAY);
-    expect(scheduled.map((e: any) => e.d)).not.toContain(nextMonth15);
+    expect(scheduled.map((e: any) => e.d)).toContain(nextMonth15);
     if (!TODAY.endsWith('-01')) {
       const dec = scheduled.find((e: any) => e.d === firstOfNextMonth);
       expect(Number(dec.amount)).toBe(31);

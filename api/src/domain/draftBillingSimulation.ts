@@ -23,6 +23,7 @@ import {
   BillingEventSimulationResult,
 } from './billingEventSimulation';
 import type { SimulationLine } from './billingSimulation';
+import { INITIAL_PAYMENT_WAIVE_CODE } from './initialPaymentWaiver';
 
 export type DraftBillingEventDate = BillingEventDate & {
   /** `initial_payment` marks the date the Draft's commit is paid on. */
@@ -53,6 +54,11 @@ export interface DraftSimulationInput {
      * charge is listed twice.
      */
     coveredDates?: string[];
+    /**
+     * #4696: the future charges the initial payment settles early (`InitialCharge.futureSettled`). Each
+     * keeps its line on its own date, owing what is left of it; the money is counted once, in `lines`.
+     */
+    futureSettled?: Array<{ date: string; kind: string; product_id: number | null; label: string; amount: number; as: 'prepaid' | 'waived' }>;
   } | null;
   oneOffs: PendingOneOff[];
   /** `YYYY-MM-DD` — the date one-offs are paid on. */
@@ -87,6 +93,20 @@ export function composeDraftSimulation(input: DraftSimulationInput): DraftBillin
   if (input.initial && input.initial.lines.length > 0) {
     const existing = groups.get(input.initial.date);
     for (const covered of input.initial.coveredDates ?? []) groups.delete(covered);
+    for (const s of input.initial.futureSettled ?? []) {
+      const group = groups.get(s.date);
+      const i = group?.lines.findIndex((l) => !l.prepaid_covered && l.kind === s.kind && l.product_id === s.product_id
+        && l.label === s.label && Number(l.actual_charge) > 0) ?? -1;
+      if (!group || i < 0) continue;
+      const line = group.lines[i];
+      const actual_charge = Math.max(0, cents(Number(line.actual_charge) - s.amount));
+      group.lines[i] = s.as === 'prepaid'
+        ? { ...line, actual_charge, prepaid_covered: true }
+        : { ...line, actual_charge, benefits: [...line.benefits, {
+          source: 'personal', name: null, action: 'waive', value: null, code: INITIAL_PAYMENT_WAIVE_CODE, period_status: null,
+        }] };
+      group.total = totalOf(group.lines);
+    }
     groups.set(input.initial.date, {
       date: input.initial.date,
       lines: [...input.initial.lines],

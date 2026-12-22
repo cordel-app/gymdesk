@@ -15,7 +15,7 @@ vi.mock('../payments', async (importOriginal) => {
 });
 import { db } from '../infra/db';
 import { withMemberPay } from './memberPay';
-import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
+import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request, prepayFutureLines } from './helpers';
 
 beforeAll(() => {
   process.env.MONEI_API_KEY = 'test-api-key';
@@ -89,6 +89,7 @@ describe('a Promotion reason carries the Promotion’s duration (#3282)', () => 
     expect(assigned.status).toBe(201);
     const { rows: sets } = await db.query<{ id: number }>('SELECT id FROM product_sets WHERE gym_id = ?', [gymId]);
     setId = Number(sets[0].id);
+    await prepayFutureLines(gymId, setId); // #4696: the plan starts later.
     const r = await staff('get', `/product-sets/${setId}/review`);
     expect(r.status).toBe(200);
     review = r.body;

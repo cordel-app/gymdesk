@@ -15,7 +15,7 @@ vi.mock('../payments', async (importOriginal) => {
 import { productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
 import { db } from '../infra/db';
 import { withMemberPay } from './memberPay';
-import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
+import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request, prepayFutureLines } from './helpers';
 
 const uniq = () => `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 const firstOfNextMonth = () => {
@@ -79,6 +79,7 @@ describe('Initial Payment and Billing Event Line reasons (#3284)', () => {
     const { rows } = await db.query<any>(
       `SELECT id FROM product_sets WHERE ${productSetOfLegacyAssignmentSql('?', 'product_sets')} ORDER BY id DESC LIMIT 1`, [res.body.id]);
     setId = Number(rows[0].id);
+    await prepayFutureLines(gymId, setId); // #4696: the plan starts later.
     const r = await staff('get', `/product-sets/${setId}/review`);
     expect(r.status).toBe(200);
     review = r.body;
