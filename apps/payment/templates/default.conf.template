@@ -45,7 +45,9 @@ server {
 
     access_log /var/log/nginx/access.log pay_no_query;
 
-    add_header Content-Security-Policy "default-src 'self'; script-src 'self' https://js.monei.com; frame-src https://js.monei.com https://*.monei.com; connect-src 'self' https://api.monei.com https://js.monei.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://js.monei.com;" always;
+    # `form-action` and `base-uri` do not fall back to `default-src`: without them a script
+    # on this page could still post a form to any host. monei.js needs neither.
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self' https://js.monei.com; frame-src https://js.monei.com https://*.monei.com; connect-src 'self' https://api.monei.com https://js.monei.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://js.monei.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self';" always;
     add_header X-Frame-Options SAMEORIGIN always;
     add_header X-Content-Type-Options nosniff always;
     add_header Referrer-Policy no-referrer always;

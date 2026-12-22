@@ -660,9 +660,10 @@ runbook is how.
         deployed ahead of the relay would hand Monei a URL that 404s.
 - [ ] **Monei AoC** (Attestation of Compliance) obtained — SAQ A eligibility is void
       without it.
-- [ ] **PCI DSS v4.0 Req 6.4.3** — versioned `monei.js` URL + `sha384` SRI hash from Monei,
-      recorded in `apps/payment/SCRIPT-INVENTORY.md`; otherwise a page-integrity monitoring
-      service as the compensating control.
+- [x] **Payment page script integrity** — `monei.js` cannot carry an SRI hash, so a daily
+      check and the page's Content-Security-Policy stand in for it
+      (`apps/payment/SCRIPT-INVENTORY.md`). A failed *Payment page script check* run needs a
+      person the same day.
 - [ ] Dedicated VPS for `fitness-pay` — recommended, currently an accepted risk; required
       before any formal QSA assessment.
 - [ ] **Retry Payment runs the provider charge inside the HTTP request** (#640): one click

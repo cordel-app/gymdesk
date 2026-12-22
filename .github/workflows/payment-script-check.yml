@@ -1,0 +1,20 @@
+name: Payment page script check
+
+# monei.js cannot be pinned with an SRI hash (apps/payment/SCRIPT-INVENTORY.md), so this
+# compares it once a day with the copy a person last reviewed. A failed run is the alert.
+on:
+  schedule:
+    - cron: '17 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Compare monei.js
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: node .github/scripts/check-monei-js.mjs

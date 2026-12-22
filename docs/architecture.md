@@ -97,7 +97,7 @@ gymdesk/
                                        # files, the /payment-page/ and /themes/ proxies,
                                        # and the POST /webhooks/payment relay to the API
       Dockerfile                   # nginx:alpine; published :8083 by #205
-      SCRIPT-INVENTORY.md          # PCI DSS 6.4.3 third-party script inventory
+      SCRIPT-INVENTORY.md          # Third-party script inventory, and what to do when monei.js changes
   shared/
     charts/                        # @gymdesk/charts (#1037 stage 4) — the shared charting layer, an npm
                                    #   workspace both apps depend on and the only place that imports ECharts
@@ -1570,6 +1570,7 @@ CI (`ci.yml`) runs migrations against a **throwaway MySQL 8.4 service container*
 | `deploy-member.yml` | Build/push/restart `fitness-members` |
 | `deploy-payment.yml` | Build/push/restart `fitness-pay` (corfront `:8083`) |
 | `runner-smoke.yml` | Self-hosted runner check (workflow_dispatch) |
+| `payment-script-check.yml` | Daily (07:17 UTC): fails when MONEI's `monei.js` is no longer the reviewed copy in `apps/payment/monei-js.json` |
 
 ### Operator scripts (`api/src/scripts/`)
 

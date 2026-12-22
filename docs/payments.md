@@ -2710,7 +2710,7 @@ differently.
 | [#790](https://github.com/cordel-app/gymdesk/issues/790) | ✅ done — the first `next_billing_date` (and a reactivated one) is the first boundary after today; elapsed and paused cycles are written off |
 | — | Partly closed by [#2087](https://github.com/cordel-app/gymdesk/issues/2087): a first payment is read back from the provider when the hosted page finishes and before cleanup writes an opened request off (§A4, §B8). There is still no job that compares settled rows, recurring (MIT) charges or refunds against the provider. |
 
-Production-readiness items (live credentials, Monei AoC, SRI for `monei.js`, the dedicated
+Production-readiness items (live credentials, Monei AoC, the dedicated
 `fitness-pay` VPS) are tracked in `docs/go-to-production.md` §5, not here.
 
 ## A 4-weekly Session Benefit on the gym's grid (#3687)
