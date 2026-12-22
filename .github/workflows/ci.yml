@@ -69,7 +69,9 @@ jobs:
     name: API (shard ${{ matrix.shard }}/3)
     needs: select
     if: needs.select.outputs.api == 'true'
-    runs-on: ubuntu-24.04
+    # ARM ran these tests faster than x64 with the same 2 CPUs and costs less per minute.
+    # It is also what production runs on.
+    runs-on: ubuntu-24.04-arm
     environment: dev
     # The suite is split in three. Each shard is its own job with its own MySQL
     # service container, so no shard can see another's rows: that is what makes
