@@ -25,6 +25,7 @@ import { createLatestWinsSaver, type LatestWinsSaver } from '@/lib/latestWinsSav
 import { FoodThumbnail } from '@/components/nutritionLibrary/FoodThumbnail';
 import { FoodDetailsModal, type FoodDetailsRow } from '@/components/nutritionLibrary/FoodDetailsModal';
 import { MealPicker, MealThumbnail, type MealImageTarget } from '@/components/meals/MealImage';
+import { planGoalDetail } from '@/lib/nutritionPlanGoal';
 import { NutritionGoalThumbnail, type NutritionGoalImageTarget } from '@/components/goalLibrary/NutritionGoalImage';
 
 /**
@@ -164,7 +165,7 @@ export interface HierRestriction {
 }
 export interface HierGoal {
   id: number; position: number;
-  item_name: string; quantity: number; unit: string;
+  item_name: string; quantity: number | null; unit: string | null;
   frequency: string; applies_all_days: number;
   /** #932: the Nutrition Library food that illustrates the goal, if staff picked one. */
   nutrition_library_item_id?: number | null;
@@ -1457,7 +1458,8 @@ function GoalsSection({
     || t(`nutrition_plan_templates.tree_goal_name_${g.item_name}`, { defaultValue: g.item_name });
 
   async function addGoal() {
-    if (!addForm.item_name || !addForm.quantity || !addForm.unit.trim()) {
+    // #4698: only the name is required; quantity and unit are optional independently.
+    if (!addForm.item_name) {
       toast(t('nutrition_plan_templates.tree_goal_required'));
       return;
     }
@@ -1467,8 +1469,8 @@ function GoalsSection({
         method: 'POST',
         body: JSON.stringify({
           item_name: addForm.item_name,
-          quantity: parseFloat(addForm.quantity),
-          unit: addForm.unit.trim(),
+          quantity: addForm.quantity ? parseFloat(addForm.quantity) : null,
+          unit: addForm.unit.trim() || null,
           frequency: addForm.frequency,
           applies_all_days: 1,
         }),
@@ -1508,7 +1510,7 @@ function GoalsSection({
           <span style={{ fontSize: 13.5, fontWeight: 500, marginLeft: 8 }}>
             {goalLabel(g)}
           </span>
-          <span style={{ fontSize: 12.5, color: mutedTextColor, marginLeft: 8 }}>{g.quantity} {g.unit} · {g.frequency}</span>
+          <span style={{ fontSize: 12.5, color: mutedTextColor, marginLeft: 8 }}>{planGoalDetail(g)}</span>
           {canWrite && (
             <button onClick={() => setRemovingId(g.id)} style={removeBtnStyle}>×</button>
           )}

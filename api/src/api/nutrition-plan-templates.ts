@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { db, Tx } from '../infra/db';
 import { BASE_MEAL_JOIN_SQL, baseMealColumnsSql, listBaseMealsHandler, resolveBaseMealInput } from './base-meal-reference';
 import { goalOptionsHandler, validateNutritionPlanGoal } from './nutrition-plan-goal-catalogue';
+import { parseGoalQuantity, parseGoalUnit } from '../domain/nutritionPlanGoalAmount';
 import { goalRowsSql, parseGoalIllustrationInput, validateGoalIllustration } from './nutrition-goal-illustration';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
@@ -1190,8 +1191,11 @@ nutritionPlanTemplatesRouter.post('/:id/goals', requireModuleWrite('NUTRITION'),
   const { id } = req.params as { id: string };
   if (!(await templateExists(id, gymId))) return res.status(404).json({ error: 'Nutrition plan template not found' });
   const { item_name, quantity, unit, frequency, applies_all_days, nutrition_library_item_id } = req.body;
-  if (quantity == null || isNaN(Number(quantity))) return res.status(400).json({ error: 'quantity is required and must be a number' });
-  if (!unit?.trim()) return res.status(400).json({ error: 'unit is required' });
+  // #4698: both optional, independently.
+  const goalQuantity = parseGoalQuantity(quantity);
+  if ('error' in goalQuantity) return res.status(400).json({ error: goalQuantity.error });
+  const goalUnit = parseGoalUnit(unit);
+  if ('error' in goalUnit) return res.status(400).json({ error: goalUnit.error });
   // #932: the food that illustrates the goal, optional.
   const illustration = parseGoalIllustrationInput(nutrition_library_item_id);
   if ('error' in illustration) return res.status(400).json({ error: illustration.error });
@@ -1207,7 +1211,7 @@ nutritionPlanTemplatesRouter.post('/:id/goals', requireModuleWrite('NUTRITION'),
     );
     const { insertId } = await db.query(
       'INSERT INTO nutrition_plan_template_goals (gym_id, nutrition_plan_template_id, item_name, quantity, unit, frequency, applies_all_days, position, nutrition_library_item_id, base_nutrition_library_item_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT id FROM nutrition_library_items WHERE id = ? AND gym_id IS NOT NULL), (SELECT id FROM base_nutrition_library_items WHERE id = ?))',
-      [gymId, id, item_name, Number(quantity), unit.trim(), frequency?.trim() ?? 'daily', applies_all_days != null ? Number(applies_all_days) : 1, posRows[0].next_position, illustration.id, illustration.id],
+      [gymId, id, item_name, goalQuantity.value, goalUnit.value, frequency?.trim() ?? 'daily', applies_all_days != null ? Number(applies_all_days) : 1, posRows[0].next_position, illustration.id, illustration.id],
     );
     const { rows } = await db.query(goalRowsSql('nutrition_plan_template_goals', 'g.id = ?', getRequestLocale(req)), [insertId]);
     res.status(201).json(rows[0]);
@@ -1236,12 +1240,15 @@ nutritionPlanTemplatesRouter.put('/:id/goals/:gid', requireModuleWrite('NUTRITIO
     updates.push('item_name = ?'); params.push(item_name);
   }
   if (quantity !== undefined) {
-    if (isNaN(Number(quantity))) return res.status(400).json({ error: 'quantity must be a number' });
-    updates.push('quantity = ?'); params.push(Number(quantity));
+    // #4698: absent keeps, null (or blank) clears.
+    const goalQuantity = parseGoalQuantity(quantity);
+    if ('error' in goalQuantity) return res.status(400).json({ error: goalQuantity.error });
+    updates.push('quantity = ?'); params.push(goalQuantity.value);
   }
   if (unit !== undefined) {
-    if (!unit?.trim()) return res.status(400).json({ error: 'unit cannot be empty' });
-    updates.push('unit = ?'); params.push(unit.trim());
+    const goalUnit = parseGoalUnit(unit);
+    if ('error' in goalUnit) return res.status(400).json({ error: goalUnit.error });
+    updates.push('unit = ?'); params.push(goalUnit.value);
   }
   if (frequency !== undefined) { updates.push('frequency = ?'); params.push(frequency?.trim() ?? 'daily'); }
   if (applies_all_days !== undefined) { updates.push('applies_all_days = ?'); params.push(Number(applies_all_days)); }

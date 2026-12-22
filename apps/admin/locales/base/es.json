@@ -5030,7 +5030,7 @@
     "tree_goal_frequency": "Frecuencia",
     "tree_goal_frequency_daily": "Diario",
     "tree_goal_frequency_weekly": "Semanal",
-    "tree_goal_required": "El nombre, la cantidad y la unidad son obligatorios.",
+    "tree_goal_required": "El nombre es obligatorio.",
     "add_new": "+ Nueva plantilla de plan nutricional",
     "tree_select_meal_type": "Seleccionar tipo de comida…",
     "tree_select_meal_type_required": "Por favor selecciona un tipo de comida.",
