@@ -18,6 +18,7 @@ import { useBillingEventDocumentsChanged } from './documentsChanged';
 import { billingEventStatusLabelKey, transactionStatusLabelKey } from './billingEventStatusLabel';
 import { paymentActorLabel } from './paymentActorLabel';
 import { NormalizedPaymentStatusBadge } from './BillingEventShared';
+import { transactionResponseCells } from './transactionResponse';
 import { refreshStatusErrorKey, refreshStatusPath } from './paymentStatusRefresh';
 import { formErrorStyle, secondaryBtnSmall } from '@/components/formChrome';
 import {
@@ -37,8 +38,9 @@ export interface Transaction {
   source: string | null;
   attempt: number | null;
   payment_method_name?: string | null;
-  failure_code: string | null;
-  failure_message: string | null;
+  /** #4694: the provider's response code and message, on any outcome; independent of each other. */
+  response_code: string | null;
+  response_message: string | null;
   notes: string | null;
   created_at: string;
   /** #4123: Last Updated — the last time the transaction's data was created or changed. */
@@ -429,7 +431,7 @@ export function ExpandedRow({
           <table style={{ borderCollapse: 'collapse', fontSize: 13, width: '100%' }}>
             <thead>
               <tr style={{ borderBottom: billingEventsInnerDivider }}>
-                {(['col_tx_date', 'col_tx_updated_at', 'col_tx_status', 'col_tx_provider_status', 'col_tx_amount', 'col_tx_source', 'col_tx_actor', 'col_tx_attempt', 'col_tx_method', 'col_tx_card', 'col_tx_ref', 'col_tx_reason'] as const).map((k) => (
+                {(['col_tx_date', 'col_tx_updated_at', 'col_tx_status', 'col_tx_provider_status', 'col_tx_amount', 'col_tx_source', 'col_tx_actor', 'col_tx_attempt', 'col_tx_method', 'col_tx_card', 'col_tx_ref', 'col_tx_code', 'col_tx_message'] as const).map((k) => (
                   <th key={k} style={billingEventsInnerHeaderCellStyle}>
                     {t(`billing_events_page.${k}`)}
                   </th>
@@ -442,7 +444,9 @@ export function ExpandedRow({
               </tr>
             </thead>
             <tbody>
-              {rows?.map((tx) => (
+              {rows?.map((tx) => {
+                const response = transactionResponseCells(tx);
+                return (
                 <tr key={tx.id} style={{ borderBottom: billingEventsInnerDivider }}>
                   <td style={{ ...cell, whiteSpace: 'nowrap' }}>{fmtDate(tx.created_at, gymFmt)}</td>
                   <td style={{ ...cell, whiteSpace: 'nowrap' }}>{fmtDateTime(tx.updated_at ?? tx.created_at, gymFmt)}</td>
@@ -469,7 +473,11 @@ export function ExpandedRow({
                   <td style={{ ...cell, fontVariantNumeric: 'tabular-nums' }}>
                     {tx.transaction_type === 'refund' ? '−' : ''}{fmtAmount(tx.amount)} {tx.currency ?? ''}
                   </td>
-                  <td style={cell}>{tx.source ?? '—'}</td>
+                  <td style={cell}>
+                    {tx.source ?? '—'}
+                    {/* What staff typed on a manual payment or a waiver; never the provider's words (#4694). */}
+                    {tx.notes && <div style={{ color: BILLING_EVENTS_MUTED_TEXT, fontSize: 12 }}>{tx.notes}</div>}
+                  </td>
                   <td style={cell}>{paymentActorLabel(tx, t as (k: string) => string)}</td>
                   <td style={{ ...cell, fontVariantNumeric: 'tabular-nums' }}>{tx.transaction_type === 'refund' ? '—' : (tx.attempt ?? '—')}</td>
                   <td style={cell}>{tx.payment_method_name ?? '—'}</td>
@@ -479,16 +487,16 @@ export function ExpandedRow({
                   <td style={{ ...cell, color: BILLING_EVENTS_MUTED_TEXT, fontFamily: 'monospace', fontSize: 12 }}>
                     {(tx.transaction_type === 'refund' ? tx.provider_refund_ref : tx.provider_ref) ?? '—'}
                   </td>
-                  <td style={{ ...cell, color: tx.failure_code ? BILLING_EVENTS_ERROR_TEXT : BILLING_EVENTS_MUTED_TEXT }}>
-                    {[tx.failure_code, tx.failure_message].filter(Boolean).join(': ') || tx.notes || '—'}
-                  </td>
+                  <td style={{ ...cell, color: response.isError ? BILLING_EVENTS_ERROR_TEXT : BILLING_EVENTS_MUTED_TEXT }}>{response.code}</td>
+                  <td style={{ ...cell, color: response.isError ? BILLING_EVENTS_ERROR_TEXT : BILLING_EVENTS_MUTED_TEXT }}>{response.message}</td>
                   {showTxActions && (
                     <td style={{ ...cell, whiteSpace: 'nowrap' }}>
                       {tx.can_refresh_status ? refreshButton(tx.id) : null}
                     </td>
                   )}
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         )}

@@ -33,6 +33,7 @@
  * The amounts are the purchases' frozen ones (`resolvePurchase()` priced each when it entered the
  * cart): a cart is paid at the price it shows, exactly as a cart Product Set's linked purchases are.
  */
+import { providerResponseOf } from '../domain/providerResponse';
 import { adjustmentBenefits, toDirectAdjustment, type DirectAdjustment } from '../domain/lineDirectAdjustment';
 import { startCheckoutDeadline } from './checkout-deadline';
 import { amountChangedBody, isStaleAmount } from '../domain/expectedCheckoutAmount';
@@ -494,12 +495,13 @@ async function chargeStoredToken(
     const raw = normaliseProviderStatus(result.providerStatus ?? null);
     const cls = classifyProviderStatus(raw ?? (result.success ? 'SUCCEEDED' : 'FAILED'));
     const internal = result.success === true && cls === 'settled' ? 'completed' : cls === 'in_flight' ? 'pending' : 'failed';
+    const response = providerResponseOf(result);
     await db.transaction(async (tx) => {
       await tx.query(
         `UPDATE payment_requests SET status = ?, provider_ref = ?, provider_status = ?, failure_code = ?, failure_message = ?,
                 completed_at = ${internal === 'completed' ? 'UTC_TIMESTAMP()' : 'NULL'}, modified_at = UTC_TIMESTAMP(), modified_by = ?
           WHERE id = ? AND gym_id = ? AND status = 'pending'`,
-        [internal, result.providerRef ?? null, raw, result.errorCode ?? null, result.errorMessage?.slice(0, 500) ?? null,
+        [internal, result.providerRef ?? null, raw, response.code, response.message,
           actor, paymentRequestId, gymId]);
       await syncBillingEventStatusesForRequests(tx, [paymentRequestId]);
       if (internal === 'completed') await completeProductPurchase(tx as Tx, gymId, paymentRequestId);

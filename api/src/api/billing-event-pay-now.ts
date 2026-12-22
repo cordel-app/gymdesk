@@ -24,6 +24,7 @@
  * every earlier attempt, so a paid event is never charged again and concurrent
  * submissions settle once. No Billing Event is ever created here.
  */
+import { providerResponseOf } from '../domain/providerResponse';
 import crypto from 'crypto';
 import { Tx, db } from '../infra/db';
 import { getPaymentProvider } from '../payments';
@@ -328,6 +329,7 @@ export async function payNowAutomated(
   const internal: 'completed' | 'pending' | 'failed' =
     answer.success === true && cls === 'settled' ? 'completed' : cls === 'in_flight' ? 'pending' : 'failed';
   const result = answer;
+  const response = providerResponseOf(answer);
   try {
     await db.transaction(async (tx) => {
       await tx.query('SELECT id FROM billing_events WHERE id = ? AND gym_id = ? FOR UPDATE', [event.id, gymId]);
@@ -338,7 +340,7 @@ export async function payNowAutomated(
                 completed_at = ${internal === 'completed' ? 'UTC_TIMESTAMP()' : 'NULL'},
                 modified_at = UTC_TIMESTAMP(), modified_by = ?
           WHERE id = ? AND status = 'pending'`,
-        [internal, result.providerRef ?? null, raw, result.errorCode ?? null, result.errorMessage?.slice(0, 500) ?? null, actor, attemptId]);
+        [internal, result.providerRef ?? null, raw, response.code, response.message, actor, attemptId]);
       // The webhook settled it first: its answer stands.
       if (!affectedRows) return;
       if (internal === 'completed') {

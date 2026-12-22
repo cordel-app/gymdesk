@@ -1,3 +1,4 @@
+import { providerResponseOf } from '../domain/providerResponse';
 import { touchProcessedProviderResponse } from './payment-transaction-updated-at';
 import { ensurePaidEventDocuments } from './paid-event-documents';
 import type { logger } from '../lib/logger';
@@ -258,6 +259,10 @@ async function settleInTransaction(
     // #3571: the outcome is audited in this transaction, only on a branch that
     // settles — a payload delivered again returned above and records nothing.
     const auditBefore = await billingAuditState(tx, pr.id);
+    // #4694: a definitive answer brings its own code and message, on success as
+    // on failure. They replace the pair as a whole, so the diagnosis of an
+    // earlier call that threw never reads as this answer's.
+    const response = providerResponseOf(payload);
     const settled = async (status: 'completed' | 'failed' | 'expired'): Promise<SettleOutcome> => {
       await recordPaymentOutcomeAudit(tx, pr.id, auditBefore, auditSource(via));
       return { kind: 'settled', status };
@@ -270,10 +275,10 @@ async function settleInTransaction(
       // replacing their card is still owed. All it does is store the new token.
       await tx.query(
         `UPDATE payment_requests
-         SET status = 'completed', provider_ref = ?, completed_at = UTC_TIMESTAMP(),
+         SET status = 'completed', provider_ref = ?, failure_code = ?, failure_message = ?, completed_at = UTC_TIMESTAMP(),
              modified_at = UTC_TIMESTAMP(), modified_by = ?
          WHERE id = ?`,
-        [payload.providerRef, SYSTEM_ACTOR, pr.id],
+        [payload.providerRef, response.code, response.message, SYSTEM_ACTOR, pr.id],
       );
 
       if (payload.paymentToken && payload.sequenceId) {
@@ -296,10 +301,11 @@ async function settleInTransaction(
       // MONEI returns a `sequenceId` for nothing else.
       await tx.query(
         `UPDATE payment_requests
-         SET status = 'completed', provider_ref = ?, provider_status = COALESCE(?, provider_status), completed_at = UTC_TIMESTAMP(),
+         SET status = 'completed', provider_ref = ?, provider_status = COALESCE(?, provider_status),
+             failure_code = ?, failure_message = ?, completed_at = UTC_TIMESTAMP(),
              modified_at = UTC_TIMESTAMP(), modified_by = ?
          WHERE id = ?`,
-        [payload.providerRef, normaliseProviderStatus(payload.providerStatus ?? null), SYSTEM_ACTOR, pr.id],
+        [payload.providerRef, normaliseProviderStatus(payload.providerStatus ?? null), response.code, response.message, SYSTEM_ACTOR, pr.id],
       );
 
       if (payload.paymentToken && payload.sequenceId) {
@@ -348,10 +354,11 @@ async function settleInTransaction(
 
       await tx.query(
         `UPDATE payment_requests
-         SET status = 'completed', provider_ref = ?, provider_status = COALESCE(?, provider_status), completed_at = UTC_TIMESTAMP(),
+         SET status = 'completed', provider_ref = ?, provider_status = COALESCE(?, provider_status),
+             failure_code = ?, failure_message = ?, completed_at = UTC_TIMESTAMP(),
              modified_at = UTC_TIMESTAMP(), modified_by = ?
          WHERE id = ?`,
-        [payload.providerRef, normaliseProviderStatus(payload.providerStatus ?? null), SYSTEM_ACTOR, pr.id],
+        [payload.providerRef, normaliseProviderStatus(payload.providerStatus ?? null), response.code, response.message, SYSTEM_ACTOR, pr.id],
       );
       await closeSiblingAttempts(tx, pr.gym_id, pr.billing_event_id, pr.id, via);
 
@@ -446,9 +453,10 @@ async function settleInTransaction(
       await tx.query(
         `UPDATE payment_requests
             SET status = ?, provider_ref = ?, provider_status = COALESCE(?, provider_status),
-                modified_at = UTC_TIMESTAMP(), modified_by = ?
+                failure_code = ?, failure_message = ?, modified_at = UTC_TIMESTAMP(), modified_by = ?
           WHERE id = ?`,
-        [payload.status, payload.providerRef, normaliseProviderStatus(payload.providerStatus ?? null), SYSTEM_ACTOR, pr.id],
+        [payload.status, payload.providerRef, normaliseProviderStatus(payload.providerStatus ?? null),
+          response.code, response.message, SYSTEM_ACTOR, pr.id],
       );
       // #1121 stage 2: a purchase nobody paid for is `cancelled`, which frees
       // the pending key so the member can try again.

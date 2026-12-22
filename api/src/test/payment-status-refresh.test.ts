@@ -6,7 +6,7 @@ import { db } from '../infra/db';
 // stubbed: `monei.payments` is what a lookup answers, keyed by our
 // `provider_ref`; `monei.down` makes every lookup throw.
 const monei = vi.hoisted(() => ({
-  payments: new Map<string, { orderId: string; status: string }>(),
+  payments: new Map<string, { orderId: string; status: string; statusCode?: string; statusMessage?: string }>(),
   lookups: [] as string[],
   down: false,
 }));
@@ -81,15 +81,15 @@ async function event(): Promise<number> {
 }
 
 /** A provider attempt the provider knows (`ref`/`order`), or a cash one when `method` says so. */
-async function attempt(eventId: number, opts: { status?: string; providerStatus?: string | null; method?: string } = {}) {
+async function attempt(eventId: number, opts: { status?: string; providerStatus?: string | null; method?: string; source?: string } = {}) {
   const method = opts.method ?? 'provider';
   const ref = method === 'provider' ? `pay_${uniq()}` : null;
   const order = method === 'provider' ? `ord-${uniq()}` : null;
   const { insertId } = await db.query(
     `INSERT INTO payment_requests (gym_id, member_id, amount, currency, billing_event_id, status, provider, source,
         method, provider_ref, provider_order, provider_status)
-     VALUES (?, ?, '20.00', 'EUR', ?, ?, 'monei', 'billing_run', ?, ?, ?, ?)`,
-    [gymId, memberId, eventId, opts.status ?? 'pending', method, ref, order, opts.providerStatus ?? null]);
+     VALUES (?, ?, '20.00', 'EUR', ?, ?, 'monei', ?, ?, ?, ?, ?)`,
+    [gymId, memberId, eventId, opts.status ?? 'pending', opts.source ?? 'billing_run', method, ref, order, opts.providerStatus ?? null]);
   return { id: Number(insertId), ref: ref!, order: order! };
 }
 
@@ -188,6 +188,53 @@ describe('POST /payments/transactions/:id/refresh-status', () => {
     const byId = new Map(res.body.items.map((t: any) => [t.id, t.can_refresh_status]));
     expect(byId.get(cash.id)).toBe(false);
     expect(byId.get(prov.id)).toBe(true);
+  });
+});
+
+describe('#4694 response code and message', () => {
+  const E202 = { statusCode: 'E202', statusMessage: 'Transacción rechazada por el banco emisor' };
+  const E000 = { statusCode: 'E000', statusMessage: 'Transaction approved' };
+  const refresh = async (id: number) => expect((await as(request.post(`/payments/transactions/${id}/refresh-status`))).status).toBe(200);
+  const listed = async (ev: number, id: number) =>
+    (await as(request.get(`/payments/billing-events/${ev}/transactions`))).body.items.find((t: any) => t.id === id);
+
+  it.each(['billing_run', 'card_update'])('serves them apart after a %s is settled by a read-back', async (source) => {
+    const ev = await event();
+    const failed = await attempt(ev, { source });
+    const paid = await attempt(ev, { source });
+    monei.payments.set(failed.ref, { orderId: failed.order, status: 'FAILED', ...E202 });
+    monei.payments.set(paid.ref, { orderId: paid.order, status: 'SUCCEEDED', ...E000 });
+    await refresh(failed.id);
+    await refresh(paid.id);
+    expect(await listed(ev, failed.id)).toMatchObject({ status: 'failed', response_code: E202.statusCode, response_message: E202.statusMessage });
+    expect(await listed(ev, paid.id)).toMatchObject({ status: 'completed', response_code: E000.statusCode, response_message: E000.statusMessage });
+  });
+
+  it('fills a transaction settled before they were kept, and a later answer without them erases nothing', async () => {
+    const ev = await event();
+    const a = await attempt(ev, { status: 'failed', providerStatus: 'FAILED', source: 'card_update' });
+    monei.payments.set(a.ref, { orderId: a.order, status: 'FAILED', ...E202 });
+    await refresh(a.id);
+    expect(await listed(ev, a.id)).toMatchObject({ status: 'failed', provider_status: 'FAILED', response_code: 'E202' });
+    monei.payments.set(a.ref, { orderId: a.order, status: 'FAILED' });
+    await refresh(a.id);
+    expect(await listed(ev, a.id)).toMatchObject({ response_code: 'E202', response_message: E202.statusMessage });
+  });
+
+  it('stores none from an answer that is no outcome', async () => {
+    const ev = await event();
+    const a = await attempt(ev);
+    monei.payments.set(a.ref, { orderId: a.order, status: 'AUTHORIZED', ...E000 });
+    await refresh(a.id);
+    expect(await listed(ev, a.id)).toMatchObject({ status: 'pending', response_code: null, response_message: null });
+  });
+
+  it("does not report a successful payment's code as the event's failure reason", async () => {
+    const ev = await event();
+    const a = await attempt(ev);
+    monei.payments.set(a.ref, { orderId: a.order, status: 'SUCCEEDED', ...E000 });
+    await refresh(a.id);
+    expect((await as(request.get(`/payments/billing-events/${ev}`))).body.failure_reason).toBeNull();
   });
 });
 

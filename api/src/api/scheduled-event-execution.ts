@@ -1,3 +1,4 @@
+import { providerResponseOf } from '../domain/providerResponse';
 import { isRunningAssignmentStatus } from '../domain/assignmentStatus';
 import { SYSTEM_ACTOR } from '../domain/auditActor';
 import { assignmentOfAnchorSql, productSetCarriedAssignmentsSql } from '../domain/planAssignments';
@@ -430,6 +431,7 @@ export async function executeDueScheduledEvents(opts: {
       providerStatus = rawStatus;
       providerMessage = [result.errorCode, result.errorMessage].filter(Boolean).join(': ') || null;
 
+      const response = providerResponseOf(result);
       await db.transaction(async (tx) => {
         const before = await billingAuditState(tx, attemptId);
         await tx.query(
@@ -438,8 +440,7 @@ export async function executeDueScheduledEvents(opts: {
                   completed_at = ${internal === 'completed' ? 'UTC_TIMESTAMP()' : 'NULL'},
                   modified_at = UTC_TIMESTAMP(), modified_by = ?
             WHERE id = ?`,
-          [internal, result.providerRef ?? null, rawStatus, result.errorCode ?? null,
-            result.errorMessage?.slice(0, 500) ?? null, SYSTEM_ACTOR, attemptId],
+          [internal, result.providerRef ?? null, rawStatus, response.code, response.message, SYSTEM_ACTOR, attemptId],
         );
         if (internal === 'completed') {
           await tx.query(`UPDATE billing_events SET status = 'paid', event_type = 'recurring_payment',
