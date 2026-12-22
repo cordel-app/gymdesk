@@ -11,18 +11,21 @@
  *  2. the provider's raw status is then stored on the row when it differs
  *     (`provider_status` only: the request's own `status` and the Billing
  *     Event's lifecycle are never inferred from it), audited in the same
- *     transaction as a payment outcome change.
+ *     transaction as a payment outcome change. So are the provider's response
+ *     code and message, when the answer is an outcome that carries them (#4694).
  *
  * A lookup that fails (unreachable provider, an answer for another order)
  * writes nothing, so the last known provider status stands. It never creates a
  * Payment Transaction and never charges.
  */
 
+import { providerResponseOf, type ProviderResponse } from '../domain/providerResponse';
 import { db } from '../infra/db';
 import { logger } from '../lib/logger';
 import { getPaymentProvider } from '../payments';
 import type { WebhookPayload } from '../payments/types';
-import { normaliseProviderStatus, normalizePaymentStatus } from '../domain/providerPaymentStatus';
+import { CARD_UPDATE_SOURCE, isApprovedCardVerification } from '../domain/storedCards';
+import { classifyProviderStatus, normaliseProviderStatus, normalizePaymentStatus } from '../domain/providerPaymentStatus';
 import { isRefreshableTransaction, refreshableLatestTransactionId } from '../domain/paymentStatusRefresh';
 import { settleFromProviderLookup } from './payment-settlement';
 import { billingAuditState, recordPaymentOutcomeAudit } from './billing-event-audit';
@@ -48,11 +51,12 @@ interface TxRow {
   provider_ref: string | null;
   provider_order: string | null;
   provider_status: string | null;
+  source: string | null;
 }
 
 async function loadTransaction(gymId: string, id: number): Promise<TxRow | null> {
   const { rows } = await db.query<TxRow>(
-    `SELECT id, status, method, transaction_type, provider_ref, provider_order, provider_status
+    `SELECT id, status, method, transaction_type, provider_ref, provider_order, provider_status, source
        FROM payment_requests WHERE id = ? AND gym_id = ?`,
     [id, gymId]);
   return rows[0] ?? null;
@@ -65,6 +69,21 @@ function view(row: Pick<TxRow, 'id' | 'status' | 'provider_status'>): RefreshedT
     provider_status: row.provider_status ?? null,
     normalized_payment_status: normalizePaymentStatus(row.provider_status),
   };
+}
+
+/**
+ * #4694: the code and message to store from a read-back — only from an outcome of the payment
+ * itself (settled, unsuccessful, or an approved card verification, whose final status is
+ * `AUTHORIZED`), and only when the provider supplied at least one, so an answer without them never
+ * erases what is stored. This is what fills a transaction settled before they were kept.
+ */
+function definitiveResponse(row: Pick<TxRow, 'source'>, payload: WebhookPayload): ProviderResponse | null {
+  const cls = classifyProviderStatus(payload.providerStatus ?? null);
+  const definitive = cls === 'settled' || cls === 'unsuccessful'
+    || (row.source === CARD_UPDATE_SOURCE && isApprovedCardVerification(payload.providerStatus));
+  if (!definitive) return null;
+  const response = providerResponseOf(payload);
+  return response.code || response.message ? response : null;
 }
 
 /** Refreshes one Payment Transaction of the gym from the provider's own answer. */
@@ -95,11 +114,19 @@ export async function refreshPaymentStatus(
 
   // 2. The provider's raw status, whatever the request's own status.
   const providerStatus = normaliseProviderStatus(payload.providerStatus);
+  const response = definitiveResponse(row, payload);
   await db.transaction(async (tx) => {
-    const { rows } = await tx.query<{ provider_status: string | null }>(
-      'SELECT provider_status FROM payment_requests WHERE id = ? AND gym_id = ? FOR UPDATE',
+    const { rows } = await tx.query<{ provider_status: string | null; failure_code: string | null; failure_message: string | null }>(
+      'SELECT provider_status, failure_code, failure_message FROM payment_requests WHERE id = ? AND gym_id = ? FOR UPDATE',
       [paymentRequestId, gymId]);
-    if (!rows[0] || providerStatus == null || rows[0].provider_status === providerStatus) return;
+    if (!rows[0]) return;
+    if (response && (rows[0].failure_code !== response.code || rows[0].failure_message !== response.message)) {
+      await tx.query(
+        `UPDATE payment_requests SET failure_code = ?, failure_message = ?, modified_at = UTC_TIMESTAMP(), modified_by = ?
+          WHERE id = ? AND gym_id = ?`,
+        [response.code, response.message, actor, paymentRequestId, gymId]);
+    }
+    if (providerStatus == null || rows[0].provider_status === providerStatus) return;
     const before = await billingAuditState(tx, paymentRequestId);
     await tx.query(
       `UPDATE payment_requests SET provider_status = ?, modified_at = UTC_TIMESTAMP(), modified_by = ?
@@ -115,7 +142,7 @@ export async function refreshPaymentStatus(
 /** The Billing Event's latest Payment Transaction when it is a provider one, else `null`. */
 export async function refreshableTransactionOfEvent(gymId: string, billingEventId: number): Promise<number | null> {
   const { rows } = await db.query<TxRow>(
-    `SELECT id, status, method, transaction_type, provider_ref, provider_order, provider_status
+    `SELECT id, status, method, transaction_type, provider_ref, provider_order, provider_status, source
        FROM payment_requests WHERE billing_event_id = ? AND gym_id = ?
       ORDER BY created_at DESC, id DESC LIMIT 1`,
     [billingEventId, gymId]);

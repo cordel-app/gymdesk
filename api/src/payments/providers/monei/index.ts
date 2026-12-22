@@ -171,6 +171,8 @@ export class MoneiProvider implements PaymentProvider {
     return {
       success,
       providerRef: payment.id,
+      responseCode: payment.statusCode ?? null,
+      responseMessage: payment.statusMessage ?? null,
       errorCode: success ? null : (payment.statusCode ?? null),
       errorMessage: success ? null : (payment.statusMessage ?? null),
       providerStatus: typeof payment.status === 'string' ? payment.status : null,

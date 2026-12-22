@@ -292,7 +292,7 @@ describe('POST /members/:id/product-purchases/checkout with a method (#3733)', (
     expect(rows[0].failure_message).toContain('body.sequence.type');
     const tx = await staff('get', `/payments/billing-events/${rows[0].billing_event_id}/transactions`);
     expect(tx.status).toBe(200);
-    expect(tx.body.items[0]).toMatchObject({ provider_status: 'BadRequestError', normalized_payment_status: 'error', failure_code: 'provider_http_400' });
+    expect(tx.body.items[0]).toMatchObject({ provider_status: 'BadRequestError', normalized_payment_status: 'error', response_code: 'provider_http_400' });
   });
 
   it('monei: a timeout with no answer stores no provider status and stays pending', async () => {

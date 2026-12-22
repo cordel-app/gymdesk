@@ -1,3 +1,4 @@
+import { providerResponseOf } from '../domain/providerResponse';
 import { persistedStatusOf } from '../domain/billingEventPersistedStatus';
 import { db, type Tx } from '../infra/db';
 import { recordPaymentAttempt } from './payment-attempt';
@@ -388,13 +389,15 @@ export async function refundBillingEvent(
     providerStatus = answer.providerStatus;
     providerRefundRef = answer.providerRefundRef;
     const outcome = refundOutcomeFromProvider(answer.providerStatus);
+    // #4694: kept for a confirmed refund as for a refused one, never for one still in flight.
+    const response = outcome === 'pending' ? { code: null, message: null } : providerResponseOf(answer);
     await db.query(
       `UPDATE payment_requests
           SET status = ?, provider_status = ?, provider_refund_ref = ?, failure_code = ?, failure_message = ?,
               completed_at = IF(? = 'completed', UTC_TIMESTAMP(), NULL), modified_at = UTC_TIMESTAMP(), modified_by = ?
         WHERE id = ? AND status = 'pending'`,
       [outcome, providerStatus, providerRefundRef,
-        outcome === 'failed' ? answer.errorCode : null, outcome === 'failed' ? answer.errorMessage : null,
+        response.code, response.message,
         outcome, actor, refundId],
     );
     if (outcome === 'failed') {

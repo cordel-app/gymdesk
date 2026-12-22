@@ -730,3 +730,63 @@ describe('POST /webhooks/payment — a completed attempt closes the event’s ot
     expect((await readRequest(abandoned.id)).status).toBe('completed');
   });
 });
+
+// #4694 — the provider's code and message are kept on every definitive outcome.
+describe('POST /webhooks/payment — response code and message (#4694)', () => {
+  let gymId: string;
+  let memberId: number;
+  let userMembershipId: number;
+  let chargeTypeId: number;
+
+  beforeAll(async () => {
+    gymId = await createTestGym('Webhook Response Gym');
+    memberId = await createMember(gymId);
+    userMembershipId = await createUserMembership(gymId, memberId, await createMembershipPlan(gymId));
+    chargeTypeId = await getChargeTypeId();
+  });
+
+  async function settle(kind: 'payment' | 'card_update', status: string, extra: Record<string, string>, diagnosis?: string) {
+    const orderId = crypto.randomUUID();
+    const id = kind === 'payment'
+      ? await insertPendingPaymentRequest(gymId, userMembershipId, memberId, chargeTypeId, orderId)
+      : await insertPendingCardUpdate(gymId, userMembershipId, memberId, orderId);
+    if (diagnosis) await db.query('UPDATE payment_requests SET failure_code = ?, failure_message = ? WHERE id = ?', [diagnosis, 'timeout', id]);
+    const envelope = buildMoneiEnvelope(orderId, status, crypto.randomBytes(20).toString('hex')) as any;
+    Object.assign(envelope.object, extra);
+    expect((await postWebhook(envelope)).status).toBe(200);
+    const { rows } = await db.query<any>(
+      'SELECT status, failure_code AS code, failure_message AS message FROM payment_requests WHERE id = ?', [id]);
+    return rows[0];
+  }
+
+  const rejected = { statusCode: 'E202', statusMessage: 'Transacción rechazada por el banco emisor' };
+  const approved = { statusCode: 'E000', statusMessage: 'Transaction approved' };
+
+  it.each(['payment', 'card_update'] as const)('keeps them on a rejected and on a successful %s', async (kind) => {
+    expect(await settle(kind, 'FAILED', rejected)).toEqual({ status: 'failed', code: rejected.statusCode, message: rejected.statusMessage });
+    expect(await settle(kind, 'SUCCEEDED', approved)).toEqual({ status: 'completed', code: approved.statusCode, message: approved.statusMessage });
+  });
+
+  it('keeps them on a card verification MONEI approves as AUTHORIZED', async () => {
+    expect(await settle('card_update', 'AUTHORIZED', approved)).toEqual({ status: 'completed', code: 'E000', message: 'Transaction approved' });
+  });
+
+  it('stores each value alone, and nothing when the provider sent neither', async () => {
+    expect(await settle('payment', 'FAILED', { statusCode: 'E202' })).toEqual({ status: 'failed', code: 'E202', message: null });
+    expect(await settle('payment', 'FAILED', { statusMessage: 'Declined' })).toEqual({ status: 'failed', code: null, message: 'Declined' });
+    expect(await settle('payment', 'SUCCEEDED', {})).toEqual({ status: 'completed', code: null, message: null });
+  });
+
+  it('writes nothing for an outcome still in flight', async () => {
+    expect(await settle('payment', 'PENDING_PROCESSING', approved)).toEqual({ status: 'pending', code: null, message: null });
+  });
+
+  it('replaces the diagnosis of an earlier call that never got an answer', async () => {
+    expect(await settle('payment', 'SUCCEEDED', { statusCode: 'E000' }, 'provider_unreachable')).toEqual({ status: 'completed', code: 'E000', message: null });
+  });
+
+  it('settles whatever the length of the message', async () => {
+    const row = await settle('payment', 'FAILED', { statusCode: 'E'.repeat(80), statusMessage: 'm'.repeat(700) });
+    expect(row).toEqual({ status: 'failed', code: 'E'.repeat(64), message: 'm'.repeat(500) });
+  });
+});

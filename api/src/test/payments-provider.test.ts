@@ -119,6 +119,23 @@ describe('verifyAndParseWebhook()', () => {
     }
   });
 
+  // #4694 — MONEI's code and message come on every outcome, each on its own.
+  it.each([
+    ['FAILED', { statusCode: 'E202', statusMessage: 'Transacción rechazada por el banco emisor' }, 'E202', 'Transacción rechazada por el banco emisor'],
+    ['SUCCEEDED', { statusCode: 'E000', statusMessage: 'Transaction approved' }, 'E000', 'Transaction approved'],
+    ['AUTHORIZED', { statusMessage: 'Transaction approved' }, null, 'Transaction approved'],
+    ['FAILED', { statusCode: 'E202' }, 'E202', null],
+    ['SUCCEEDED', {}, null, null],
+  ])('reads the response code and message of a %s payment (%j)', (status, extra, code, message) => {
+    const object = { id: 'pay_r', orderId: 'ord-r', status, ...extra };
+    const envelope = Buffer.from(JSON.stringify({ ...validBody, object }));
+    const bare = Buffer.from(JSON.stringify(object));
+    for (const raw of [envelope, bare]) {
+      expect(verifyAndParseWebhook(buildSignedHeaders(raw), raw, secret))
+        .toMatchObject({ providerStatus: status, responseCode: code, responseMessage: message });
+    }
+  });
+
   it('returns null for optional fields absent from payload', () => {
     const sparse = {
       ...validBody,
@@ -239,6 +256,15 @@ describe('MoneiProvider.getPaymentStatus() (#2087)', () => {
     });
   });
 
+  it('reads the response code and message back (#4694)', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      id: 'pay_1', orderId: 'o', status: 'FAILED', statusCode: 'E202', statusMessage: 'Rejected by the issuer',
+    }))));
+    const { MoneiProvider } = await import('../payments/providers/monei');
+    expect(await new MoneiProvider('k', 's').getPaymentStatus('pay_1'))
+      .toMatchObject({ responseCode: 'E202', responseMessage: 'Rejected by the issuer' });
+  });
+
   it('keeps an unrecognised status verbatim beside the internal mapping', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ id: 'pay_1', orderId: 'o', status: 'PENDING_PROCESSING' }))));
     const { MoneiProvider } = await import('../payments/providers/monei');
@@ -293,6 +319,16 @@ describe('MoneiProvider.executeRecurring() request and errors (#4140)', () => {
     const { MoneiProvider } = await import('../payments/providers/monei');
     const result = await new MoneiProvider('k', 's').executeRecurring(charge);
     expect(result).toMatchObject({ success: false, providerStatus: 'PENDING' });
+  });
+
+  it('reports the response code and message on success, without calling them an error (#4694)', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      id: 'pay_r', status: 'SUCCEEDED', statusCode: 'E000', statusMessage: 'Transaction approved',
+    }), { status: 200 })));
+    const { MoneiProvider } = await import('../payments/providers/monei');
+    expect(await new MoneiProvider('k', 's').executeRecurring(charge)).toMatchObject({
+      success: true, responseCode: 'E000', responseMessage: 'Transaction approved', errorCode: null, errorMessage: null,
+    });
   });
 
   it("an HTTP error carries MONEI's own error status and keeps the detail", async () => {

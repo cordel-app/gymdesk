@@ -129,5 +129,7 @@ export function chargePayload(charge: MoneiCallbackPayment, rawBody?: Buffer): W
     // Kept verbatim: the map above defaults an unrecognised status to `failed`,
     // which is exactly what must not be inferred from it (#1325).
     providerStatus: typeof charge.status === 'string' ? charge.status : null,
+    responseCode: charge.statusCode ?? null,
+    responseMessage: charge.statusMessage ?? null,
   };
 }

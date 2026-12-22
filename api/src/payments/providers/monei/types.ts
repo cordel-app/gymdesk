@@ -41,6 +41,9 @@ export interface MoneiWebhookBody {
     status: string;
     paymentToken?: string;
     sequenceId?: string;
+    /** MONEI's payment status code and its readable message, on every outcome (#4694). */
+    statusCode?: string;
+    statusMessage?: string;
     paymentMethod?: {
       card?: {
         last4: string;

@@ -181,7 +181,7 @@ describe('POST /product-sets/:id/pay (#1664)', () => {
     const txs = await auth(request.get(`/payments/billing-events/${eventId}/transactions`));
     expect(txs.status).toBe(200);
     const list = txs.body.items;
-    expect(list[0]).toMatchObject({ status: 'pending', provider_status: null, failure_code: 'provider_http_502' });
+    expect(list[0]).toMatchObject({ status: 'pending', provider_status: null, response_code: 'provider_http_502' });
     const detail = await auth(request.get(`/payments/billing-events/${eventId}`));
     expect(detail.status).toBe(200);
     expect(detail.body.failure_reason).toContain('provider_http_502');

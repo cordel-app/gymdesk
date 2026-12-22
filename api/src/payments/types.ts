@@ -59,6 +59,9 @@ export interface WebhookPayload {
    * provider adapter that has not been taught it stays valid.
    */
   providerStatus?: string | null;
+  /** #4694: the provider's response code and message for this payment, on any outcome. */
+  responseCode?: string | null;
+  responseMessage?: string | null;
 }
 
 export interface ExecuteRecurringParams {
@@ -78,6 +81,10 @@ export interface ExecuteRecurringParams {
 export interface ExecuteRecurringResult {
   success: boolean;
   providerRef: string;
+  /** #4694: the provider's response code and message, on success as on failure. */
+  responseCode?: string | null;
+  responseMessage?: string | null;
+  /** The same pair only when the charge did not succeed; `null` on success. */
   errorCode: string | null;
   errorMessage: string | null;
   /** The provider's own status, verbatim (#1325); see `WebhookPayload.providerStatus`. */

@@ -1,3 +1,4 @@
+import { providerResponseOf } from './providerResponse';
 import { resolveEventPayerFor } from '../api/payer-resolution';
 import { recordPaymentAttempt } from '../api/payment-attempt';
 import { PaymentTokenUnreadable, readPaymentToken } from '../api/payment-token';
@@ -224,8 +225,9 @@ async function insertTransaction(params: {
   provider: string;
   providerOrder: string | null;
   providerRef: string | null;
-  failureCode: string | null;
-  failureMessage: string | null;
+  /** The provider's response code and message (#4694), or the diagnosis of a call that threw. */
+  responseCode: string | null;
+  responseMessage: string | null;
   notes: string | null;
   /** #1182: plain-text actor snapshot written as `created_by` / `modified_by`. */
   actor: string | null;
@@ -248,7 +250,7 @@ async function insertTransaction(params: {
       params.amount.toFixed(2), params.chargeTypeId, params.ev.id,
       params.status, params.provider, params.providerOrder, params.providerRef,
       params.source, params.attempt, params.actor,
-      params.failureCode, params.failureMessage, params.notes,
+      params.responseCode, params.responseMessage, params.notes,
       params.method ?? (params.source === 'manual' ? 'cash' : 'provider'), params.providerStatus ?? null,
       params.status === 'completed' ? new Date() : null,
       params.actor,
@@ -334,8 +336,8 @@ export async function retryBillingEventPayment(
 
     let status: 'completed' | 'failed' = 'failed';
     let providerRef: string | null = null;
-    let failureCode: string | null = null;
-    let failureMessage: string | null = null;
+    let responseCode: string | null = null;
+    let responseMessage: string | null = null;
     let rawProviderStatus: string | null = null;
 
     try {
@@ -350,17 +352,14 @@ export async function retryBillingEventPayment(
       });
       providerRef = result.providerRef ?? null;
       rawProviderStatus = result.providerStatus ?? null;
-      if (result.success) {
-        status = 'completed';
-      } else {
-        failureCode = result.errorCode ?? null;
-        failureMessage = result.errorMessage ?? null;
-      }
+      // #4694: the provider's code and message are kept on success as on failure.
+      ({ code: responseCode, message: responseMessage } = providerResponseOf(result));
+      if (result.success) status = 'completed';
     } catch (err) {
       // A provider/transport error is a failed attempt like any other: it is
       // recorded as a transaction so the Details view can explain the gap.
-      failureCode = 'provider_error';
-      failureMessage = (err as Error).message?.slice(0, 500) ?? null;
+      responseCode = 'provider_error';
+      responseMessage = (err as Error).message?.slice(0, 500) ?? null;
       // #4140: the provider's own error status, when it answered the call with one.
       rawProviderStatus = providerErrorStatusOf(err);
     }
@@ -368,13 +367,14 @@ export async function retryBillingEventPayment(
     const paymentRequestId = await insertTransaction({
       ev: event, chargeTypeId, amount, status, source: 'retry', attempt,
       provider: pm.provider, providerOrder: orderId, providerRef,
-      failureCode, failureMessage, notes: null, actor,
+      responseCode, responseMessage, notes: null, actor,
       providerStatus: rawProviderStatus, payerMemberId: payer.payerMemberId,
     });
 
     attempts.push({
       payment_request_id: paymentRequestId, attempt, status,
-      provider_ref: providerRef, failure_code: failureCode, failure_message: failureMessage,
+      provider_ref: providerRef,
+      failure_code: status === 'failed' ? responseCode : null, failure_message: status === 'failed' ? responseMessage : null,
     });
     if (status === 'completed') succeeded = true;
   }
@@ -490,7 +490,7 @@ export async function recordManualPayment(
       ev: event, chargeTypeId, amount, status: 'completed', source: 'manual', method,
       attempt: Number(event.last_attempt ?? 0) + 1,
       provider: 'manual', providerOrder: null, providerRef: null,
-      failureCode: null, failureMessage: null, notes, actor, exec: tx,
+      responseCode: null, responseMessage: null, notes, actor, exec: tx,
     });
 
     await closeScheduledEvent(tx, event, 'paid', actor);
@@ -565,7 +565,7 @@ export async function waiveBillingEvent(
       ev: event, chargeTypeId, amount: 0, status: 'completed', source: 'manual', method: 'waive',
       attempt: Number(event.last_attempt ?? 0) + 1,
       provider: 'manual', providerOrder: null, providerRef: null,
-      failureCode: null, failureMessage: null, notes: reason, actor, exec: tx,
+      responseCode: null, responseMessage: null, notes: reason, actor, exec: tx,
     });
     await tx.query(
       `UPDATE billing_events SET event_type = 'waived_billing',

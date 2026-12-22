@@ -1,3 +1,4 @@
+import { providerResponseOf } from '../domain/providerResponse';
 import { localizeCatalogueNames } from './catalogue-names';
 import { namesDirectAdjustment } from '../domain/lineDirectAdjustment';
 import { productSetCarriedAssignmentsSql, productSetFirstCarriedAssignmentSql } from '../domain/planAssignments';
@@ -510,12 +511,13 @@ productSetsRouter.post('/:id/pay', requireModuleWrite('PAYMENTS'), async (req, r
       const cls = classifyProviderStatus(raw ?? (result.success ? 'SUCCEEDED' : 'FAILED'));
       const settled = result.success === true && cls === 'settled';
       const internal = settled ? 'completed' : cls === 'in_flight' ? 'pending' : 'failed';
+      const response = providerResponseOf(result);
       await db.transaction(async (tx) => {
         await tx.query(
           `UPDATE payment_requests SET status = ?, provider_ref = ?, provider_status = ?, failure_code = ?, failure_message = ?,
                   completed_at = ${internal === 'completed' ? 'UTC_TIMESTAMP()' : 'NULL'}, modified_at = UTC_TIMESTAMP(), modified_by = ?
             WHERE id = ?`,
-          [internal, result.providerRef ?? null, raw, result.errorCode ?? null, result.errorMessage?.slice(0, 500) ?? null, actor, attemptId]);
+          [internal, result.providerRef ?? null, raw, response.code, response.message, actor, attemptId]);
         await syncBillingEventStatusesForRequests(tx, [attemptId]);
         if (internal === 'completed') {
           const a = await activateWithEvents(tx, { gymId, productSetId: Number(set.id), today: todayUtc(), actor });

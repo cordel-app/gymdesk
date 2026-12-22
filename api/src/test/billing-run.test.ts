@@ -305,6 +305,21 @@ describe('POST /billing/run', () => {
     expect(txs[0]).toMatchObject({ status: 'completed', provider_ref: 'test-provider-ref', method: 'provider', attempt: 1 });
   });
 
+  it("keeps the provider's code and message of a successful charge (#4694)", async () => {
+    providerResult.current = {
+      success: true, providerRef: 'test-approved-ref', errorCode: null, errorMessage: null,
+      responseCode: 'E000', responseMessage: 'Transaction approved',
+    };
+    const gymId = await createTestGym('Billing Approved Gym');
+    await createTestMembership(gymId);
+    const memberId = await createMember(gymId);
+    const { eventId } = await seedScheduledEvent(gymId, memberId, { amount: '29.99', card: 'approved' });
+    await request.post('/billing/run').set('x-internal-secret', SECRET);
+    const { rows: txs } = await db.query<any>(
+      'SELECT status, failure_code, failure_message FROM payment_requests WHERE billing_event_id = ?', [eventId]);
+    expect(txs).toEqual([{ status: 'completed', failure_code: 'E000', failure_message: 'Transaction approved' }]);
+  });
+
   it('records a rejected charge with its reason on the attempt', async () => {
     providerResult.current = {
       success: false, providerRef: 'test-rejected-ref',

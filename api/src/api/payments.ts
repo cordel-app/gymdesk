@@ -871,7 +871,7 @@ paymentsRouter.get('/billing-events/:id/transactions', async (req, res, next) =>
     const { rows } = await db.query<any>(
       `SELECT pr.id, pr.status, pr.amount, pr.currency, pr.provider, pr.provider_order,
               pr.provider_ref, pr.source, pr.created_at, pr.completed_at,
-              pr.attempt, pr.provider_status, pr.payment_method_code, pr.payment_method_name, pr.failure_code, pr.failure_message, pr.notes,
+              pr.attempt, pr.provider_status, pr.payment_method_code, pr.payment_method_name, pr.failure_code AS response_code, pr.failure_message AS response_message, pr.notes,
               pr.transaction_type, pr.refund_of_payment_request_id, pr.provider_refund_ref, pr.method,
               pr.created_by, pr.modified_at, pr.modified_by, pr.updated_at,
               rr.id AS refund_receipt_id, rr.receipt_number AS refund_receipt_number,
@@ -940,6 +940,8 @@ paymentsRouter.get('/billing-events/:id', async (req, res, next) => {
                 ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS latest_tx_status,
               (SELECT CONCAT_WS(': ', pr.failure_code, pr.failure_message) FROM payment_requests pr
                 WHERE pr.billing_event_id = be.id AND pr.failure_code IS NOT NULL
+                  -- #4694: a completed transaction carries the provider's code too; it is no failure.
+                  AND pr.status <> 'completed'
                 ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS transaction_failure_reason,
               (SELECT pr.provider_status FROM payment_requests pr
                 WHERE pr.billing_event_id = be.id
