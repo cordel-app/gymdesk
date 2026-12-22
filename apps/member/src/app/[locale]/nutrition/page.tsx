@@ -1,6 +1,6 @@
 'use client';
 
-import { completionActions } from '@/lib/nutritionCompletion';
+import { completionActions, itemsToMark, sectionLevel, type CompletionLevel } from '@/lib/nutritionCompletion';
 import { dayIndicatorBackground } from '@/lib/nutritionDayIndicator';
 import { useEffect, useState } from 'react';
 import { useTranslations, useLocale } from 'next-intl';
@@ -8,6 +8,7 @@ import { useRouter } from 'next/navigation';
 import { useApp } from '@/context/AppContext';
 import { useApiClient } from '@/lib/apiClient';
 import { useFeatureFlags, isFeatureEnabled } from '@/context/FeatureFlagsContext';
+import { BlockExerciseCarousel } from '@/components/BlockExerciseCarousel';
 import { NutritionFoodCarousel } from '@/components/NutritionFoodCarousel';
 import { NutritionItemRow, nutritionItemGridStyle } from '@/components/NutritionItemRow';
 import { MealThumbnail } from '@/components/MealThumbnail';
@@ -88,6 +89,7 @@ export default function NutritionPage() {
   // #1603: goal / dietary-restriction completions, keyed `goal|id|date` / `restriction|id|date` -> level.
   const [reqLevels, setReqLevels] = useState<Record<string, 'partial' | 'done'>>({});
   const [pendingReq, setPendingReq] = useState<string | null>(null);
+  const [pendingRestrictions, setPendingRestrictions] = useState(false);
   const [pendingMeal, setPendingMeal] = useState<number | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [legendOpen, setLegendOpen] = useState(false);
@@ -174,33 +176,79 @@ export default function NutritionPage() {
   }
 
   // #1603: the server decides eligibility and only ever raises partial -> done.
-  async function markRequirement(kind: 'goal' | 'restriction', id: number, level: 'partial' | 'done') {
-    const key = `${kind}|${id}|${selectedDate}`;
+  function logRequirement(kind: 'goal' | 'restriction', id: number, level: 'partial' | 'done') {
+    const body = { [kind === 'goal' ? 'goal_id' : 'restriction_id']: id, logged_date: selectedDate, level };
+    return apiFetch<{ level: 'partial' | 'done' }>('/me/nutrition-requirement-logs', { method: 'POST', body: JSON.stringify(body) });
+  }
+
+  async function markGoal(id: number) {
+    const key = `goal|${id}|${selectedDate}`;
     setPendingReq(key);
     setMessage(null);
     try {
-      const body = { [kind === 'goal' ? 'goal_id' : 'restriction_id']: id, logged_date: selectedDate, level };
-      const row = await apiFetch<{ level: 'partial' | 'done' }>('/me/nutrition-requirement-logs', { method: 'POST', body: JSON.stringify(body) });
+      const row = await logRequirement('goal', id, 'done');
       setReqLevels((prev) => ({ ...prev, [key]: row.level }));
       loadProgress(selectedDate);
     } catch (err: any) { setMessage(err.message ?? t('nutrition.error')); }
     finally { setPendingReq(null); }
   }
 
-  function requirementActions(kind: 'goal' | 'restriction', id: number) {
-    const level = reqLevels[`${kind}|${id}|${selectedDate}`];
-    if (level === 'done') {
-      return <span style={{ ...statusPillStyle(statusTone('completed')), fontSize: 11, padding: '2px 8px', alignSelf: 'flex-start' }}>✓ {t('nutrition.meal_done')}</span>;
-    }
-    const actions = completionActions(kind, level, selectedDate, today);
-    if (!actions.showMarkDone) return null;
-    const busy = pendingReq === `${kind}|${id}|${selectedDate}`;
+  const restrictionLevel = (id: number): CompletionLevel => reqLevels[`restriction|${id}|${selectedDate}`];
+
+  // #4702: the restrictions are completed together, like a meal's foods, but each keeps its own
+  // log — what the progress counts. Every answer that arrived is kept even if another one failed.
+  async function markRestrictions(items: NutritionRestrictionItem[], level: 'partial' | 'done') {
+    const targets = itemsToMark(items, restrictionLevel, level);
+    setPendingRestrictions(true);
+    setMessage(null);
+    const results = await Promise.allSettled(targets.map((r) => logRequirement('restriction', r.id, level)));
+    const saved: Record<string, 'partial' | 'done'> = {};
+    results.forEach((res, i) => {
+      if (res.status === 'fulfilled') saved[`restriction|${targets[i].id}|${selectedDate}`] = res.value.level;
+    });
+    setReqLevels((prev) => ({ ...prev, ...saved }));
+    const failed = results.find((res): res is PromiseRejectedResult => res.status === 'rejected');
+    if (failed) setMessage(failed.reason?.message ?? t('nutrition.error'));
+    setPendingRestrictions(false);
+    loadProgress(selectedDate);
+  }
+
+  function levelPill(level: CompletionLevel) {
+    if (level === 'done') return <span style={{ ...statusPillStyle(statusTone('completed')), fontSize: 11, padding: '2px 8px' }}>✓ {t('nutrition.meal_done')}</span>;
+    if (level === 'partial') return <span style={{ ...statusPillStyle(statusTone('scheduled')), fontSize: 11, padding: '2px 8px' }}>{t('nutrition.partially_done_state')}</span>;
+    return null;
+  }
+
+  function goalActions(id: number) {
+    const level = reqLevels[`goal|${id}|${selectedDate}`];
+    if (level === 'done') return levelPill(level);
+    if (!completionActions('goal', level, selectedDate, today).showMarkDone) return null;
     return (
-      <div style={styles.reqActions}>
-        {level === 'partial' && <span style={{ ...statusPillStyle(statusTone('scheduled')), fontSize: 11, padding: '2px 8px' }}>{t('nutrition.partially_done_state')}</span>}
-        <button type="button" onClick={() => markRequirement(kind, id, 'done')} disabled={busy} style={styles.cardBtn}>{kind === 'restriction' ? t('nutrition.fully_done') : t('nutrition.mark_done')}</button>
+      <button type="button" onClick={() => markGoal(id)} disabled={pendingReq === `goal|${id}|${selectedDate}`} style={styles.cardBtn}>{t('nutrition.mark_done')}</button>
+    );
+  }
+
+  // The state and the two completion actions of a header: a meal's and, since #4702, the
+  // Dietary Restrictions section's, so the two cannot drift apart. #3546: one group that stays
+  // beside the name while it fits and otherwise wraps onto a row of its own, aligned right.
+  function headerActions(kind: 'meal' | 'restriction', name: string, level: CompletionLevel, busy: boolean, onMark: (level: 'partial' | 'done') => void) {
+    const actions = completionActions(kind, level, selectedDate, today);
+    if (!level && !actions.showMarkDone) return null;
+    return (
+      <div style={styles.mealActions}>
+        {levelPill(level)}
+        {/* #3489: Fully Done (the full credit) beside Partially Done (half of it). */}
+        {actions.showMarkDone && (
+          <button type="button" onClick={() => onMark('done')} disabled={busy}
+                  aria-label={t('nutrition.fully_done_aria', { name })} style={styles.reqBtn}>
+            {t('nutrition.fully_done')}
+          </button>
+        )}
         {actions.showPartiallyDone && (
-          <button type="button" onClick={() => markRequirement(kind, id, 'partial')} disabled={busy} style={styles.cardBtn}>{t('nutrition.partially_done')}</button>
+          <button type="button" onClick={() => onMark('partial')} disabled={busy}
+                  aria-label={t('nutrition.partially_done_aria', { name })} style={styles.reqBtn}>
+            {t('nutrition.partially_done')}
+          </button>
         )}
       </div>
     );
@@ -221,6 +269,7 @@ export default function NutritionPage() {
   const goals = shown?.goals ?? [];
   const restrictions = shown?.restrictions ?? [];
   const restrictionsFrequency = frequencyLabel(t, shown?.restrictions_frequency);
+  const restrictionsLevel = sectionLevel(restrictions.map((r) => restrictionLevel(r.id)));
 
   // The plan's day numbering is Monday-based (0=Mon … 6=Sun), unlike training's.
   // #1874: another week shows its own dates and results.
@@ -327,9 +376,6 @@ export default function NutritionPage() {
               <div style={styles.mealList}>
                 {mealsForDate.map((meal) => {
                   const level = mealLevels[`${meal.id}|${selectedDate}`];
-                  const done = level === 'done';
-                  const mealActions = completionActions('meal', level, selectedDate, today);
-                  const mealBusy = pendingMeal === meal.id;
                   // #3841: the meal's title is its Base Meal's name, localized by the API — nothing else.
                   const title = mealTitle(meal);
                   return (
@@ -350,29 +396,8 @@ export default function NutritionPage() {
                           <ExpandableNotes notes={meal.notes} style={styles.mealNotes}
                             expandLabel={t('nutrition.plan_notes_expand')} collapseLabel={t('nutrition.plan_notes_collapse')} />
                         </div>
-                        {/* #3546: the status and the completion actions are one group that
-                            stays beside the name while it fits and otherwise wraps onto a row
-                            of its own under it, aligned right — the name is never squeezed. */}
-                        {(done || mealActions.partial || mealActions.showMarkDone || mealActions.showPartiallyDone) && (
-                        <div style={styles.mealActions}>
-                        {done && <span style={{ ...statusPillStyle(statusTone('completed')), fontSize: 11, padding: '2px 8px' }}>✓ {t('nutrition.meal_done')}</span>}
-                        {mealActions.partial && <span style={{ ...statusPillStyle(statusTone('scheduled')), fontSize: 11, padding: '2px 8px' }}>{t('nutrition.partially_done_state')}</span>}
-                        {/* #1580: completion belongs to the whole meal, so its actions sit in the meal's own header;
-                            #3489: Fully Done (the full credit) beside Partially Done (half of it). */}
-                        {mealActions.showMarkDone && (
-                          <button type="button" onClick={() => markMeal(meal, 'done')} disabled={mealBusy}
-                                  aria-label={t('nutrition.fully_done_aria', { name: title })} style={styles.reqBtn}>
-                            {t('nutrition.fully_done')}
-                          </button>
-                        )}
-                        {mealActions.showPartiallyDone && (
-                          <button type="button" onClick={() => markMeal(meal, 'partial')} disabled={mealBusy}
-                                  aria-label={t('nutrition.partially_done_aria', { name: title })} style={styles.reqBtn}>
-                            {t('nutrition.partially_done')}
-                          </button>
-                        )}
-                        </div>
-                        )}
+                        {/* #1580: completion belongs to the whole meal, so its actions sit in the meal's own header. */}
+                        {headerActions('meal', title, level, pendingMeal === meal.id, (l) => markMeal(meal, l))}
                       </div>
                       {meal.items.length > 0 && (
                       <div style={styles.mealCard}>
@@ -405,26 +430,44 @@ export default function NutritionPage() {
                     name={goalLabel(t, g.item_name)}
                     detail={goalDetail(t, g)}
                     imageUrl={g.image_url ?? null}
-                    actions={requirementActions('goal', g.id)}
+                    actions={goalActions(g.id)}
                   />
                 ))}</div>
               )}
             </div>
           </section>
 
+          {/* #4702: laid out like a meal — the header (name, the one frequency they share, the
+              completion actions) on the page background, the restrictions in a carousel below. */}
           <section style={styles.section}>
-            <h2 style={styles.h2}>{t('nutrition.restrictions')}</h2>
-            {restrictions.length > 0 && restrictionsFrequency && <p style={styles.sectionFrequency}>{restrictionsFrequency}</p>}
-            <div style={styles.card}>
-              {restrictions.length === 0 ? (
-                <p style={styles.sectionEmpty}>{t('nutrition.restrictions_empty')}</p>
-              ) : (
-                <div style={nutritionItemGridStyle}>{restrictions.map((r) => (
-                  <NutritionItemRow key={r.id} name={r.item_name} imageUrl={r.image_url} crossed
-                    actions={requirementActions('restriction', r.id)} />
-                ))}</div>
-              )}
+            <div style={styles.restrictionsHead}>
+              <div style={styles.mealTitleCol}>
+                <h2 style={{ ...styles.h2, margin: 0 }}>{t('nutrition.restrictions')}</h2>
+                {restrictions.length > 0 && restrictionsFrequency && <p style={styles.sectionFrequency}>{restrictionsFrequency}</p>}
+              </div>
+              {restrictions.length > 0 && headerActions('restriction', t('nutrition.restrictions'), restrictionsLevel, pendingRestrictions, (l) => markRestrictions(restrictions, l))}
             </div>
+            {restrictions.length === 0 ? (
+              <div style={styles.card}><p style={styles.sectionEmpty}>{t('nutrition.restrictions_empty')}</p></div>
+            ) : (
+              <div style={styles.mealCard}>
+                <BlockExerciseCarousel
+                  groupLabel={t('nutrition.restrictions')}
+                  prevLabel={t('nutrition.previous_food')}
+                  nextLabel={t('nutrition.next_food')}
+                  positionLabel={(current, total) => t('nutrition.carousel_position', { current, total })}
+                  cards={restrictions.map((r) => {
+                    // A restriction shows its own state only where it differs from the section's
+                    // (they were completed one by one before #4702).
+                    const own = restrictionLevel(r.id);
+                    return (
+                      <NutritionItemRow key={r.id} name={r.item_name} imageUrl={r.image_url} crossed
+                        actions={own !== restrictionsLevel ? levelPill(own) : null} />
+                    );
+                  })}
+                />
+              </div>
+            )}
           </section>
 
         </>
@@ -447,8 +490,8 @@ const styles: Record<string, React.CSSProperties> = {
   // #3546: the name's 9rem basis is what makes this group wrap under it on a phone;
   // `marginLeft: auto` keeps the group right-aligned on either row.
   mealActions: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, marginLeft: 'auto' },
+  restrictionsHead: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 14, marginBottom: 14 },
   mealCard:   { ...sectionCardStyle, padding: '14px 18px' },
-  reqActions: { display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'stretch' },
   reqBtn:     { ...primaryButtonStyle, padding: '6px 12px', borderRadius: 8, fontSize: 13, fontWeight: 600 },
   cardBtn:    { ...primaryButtonStyle, display: 'block', boxSizing: 'border-box', maxWidth: '100%', width: '100%', margin: 0, padding: '10px 14px', borderRadius: 8, fontSize: 14, fontWeight: 600 },
   markDoneBtn: { ...primaryButtonStyle, display: 'block', width: '100%', margin: '10px 0 0', padding: '10px 14px', borderRadius: 8, fontSize: 14, fontWeight: 600 },
@@ -468,7 +511,7 @@ const styles: Record<string, React.CSSProperties> = {
   mealTitleCol: { flex: '1 1 9rem', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 },
   mealName:   { margin: 0, minWidth: 0, fontSize: 22, fontWeight: 700, lineHeight: 1.2, color: memberTheme.title2, fontFamily: memberTheme.title2Font, overflowWrap: 'anywhere' },
   mealNotes:  { fontSize: 13, lineHeight: 1.45, color: memberTheme.textMuted, fontStyle: 'italic' },
-  sectionFrequency: { color: memberTheme.textMuted, fontSize: 13, margin: '-4px 0 10px' },
+  sectionFrequency: { color: memberTheme.textMuted, fontSize: 13, margin: 0 },
   sectionEmpty: { color: memberTheme.textMuted, fontSize: 13, margin: '14px 0' },
   emptyCard:  { ...sectionCardStyle, padding: '40px 24px', textAlign: 'center' },
   hint:       { color: memberTheme.textMuted, fontSize: 14, textAlign: 'center', margin: '20px 0' },
