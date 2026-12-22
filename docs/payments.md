@@ -267,7 +267,7 @@ window top-up) follow the rule.
 
 **What starts in the future is owed on its own date (#4696, migration 589).** A plan or recurring
 Product whose first charge falls after today is listed in the Initial Payment at €0.00 (`deferred`,
-with `effective_date` and `scheduled_amount`) and its obligation is generated on that date like any
+with `effective_date`, `scheduled_amount` and its real `base_price`, which the totals leave out) and its obligation is generated on that date like any
 other. A cart that owes nothing else is committed by the free activation. Staff may **Pre-pay** a line
 (`POST /product-sets/:id/initial-payment/prepay` · `revert-prepay`, PAYMENTS write, `{ line_key }`): its
 full first charge joins the Initial Payment. The initial event is dated today and its line says what it

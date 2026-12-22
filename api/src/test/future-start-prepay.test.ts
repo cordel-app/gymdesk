@@ -147,6 +147,9 @@ describe('a plan that starts in the future, by default', () => {
     expect(feeOf(r)).toMatchObject({
       amount: 0, effective_date: START, scheduled_amount: 40, prepaid: false, prepayable: true, waived: false, waivable: true,
     });
+    // The real Base Price beside the €0.00, in the line only: the totals are what is charged now.
+    expect(feeOf(r)).toMatchObject({ base_price: 40, discount: 0 });
+    expect(r.initial_payment).toMatchObject({ total_before_discounts: 0, discount_total: 0, total: 0 });
     expect((await post(`/product-sets/${setId}/save-and-pay`)).body.error).toBe('nothing_to_pay');
     expect((await post(`/product-sets/${setId}/activate`)).status).toBe(200);
 
@@ -186,7 +189,8 @@ describe('a recurring Product with its own future start', () => {
     const added = await post(`/product-sets/${setId}/services`, { product_id: extra.id, starts_at: START });
     expect(added.status).toBeLessThan(300);
     const before = await review(setId);
-    expect(named(before, extra.name)).toMatchObject({ amount: 0, effective_date: START, scheduled_amount: 30, prepayable: true });
+    expect(named(before, extra.name)).toMatchObject({
+      amount: 0, base_price: 30, effective_date: START, scheduled_amount: 30, prepayable: true });
 
     expect((await choose(setId, 'prepay', named(before, extra.name).line_key)).status).toBe(200);
     const after = await review(setId);
@@ -310,6 +314,30 @@ describe('Pre-pay', () => {
     const atStart = [...await scheduled(setId), ...await scheduled(nextId)].filter((e) => e.date === START);
     // The included Product and the new one: the fee's 40 € is not asked for again.
     expect(atStart.reduce((n, e) => n + e.amount, 0)).toBe(45);
+  });
+});
+
+describe('the Base Price of a future line', () => {
+  it('is the configured price in every state, for the fee, an included Product and an added one', async () => {
+    const included = await product('15.00');
+    const { setId } = await cart(START, { included });
+    const extra = await product('20.00');
+    expect((await post(`/product-sets/${setId}/services`, { product_id: extra.id, starts_at: START, quantity: 2 })).status).toBeLessThan(300);
+    const prices = (r: any) => ({
+      fee: feeOf(r).base_price, included: named(r, included.name).base_price, extra: named(r, extra.name).base_price });
+    const expected = { fee: 40, included: 15, extra: 40 };
+
+    const before = await review(setId);
+    expect(before.amount_due).toBe(0);
+    expect(prices(before)).toEqual(expected);
+    expect(named(before, extra.name).base_price_breakdown).toMatchObject({ quantity: 2, unit_price: 20 });
+
+    await choose(setId, 'prepay', feeOf(before).line_key);
+    await choose(setId, 'waive', named(before, included.name).line_key);
+    const after = await review(setId);
+    expect(prices(after)).toEqual(expected);
+    // The deferred Product is in neither total; the waived line keeps its price, as any waived line.
+    expect(after.initial_payment).toMatchObject({ total: 40, total_before_discounts: 55, discount_total: 0 });
   });
 });
 
