@@ -64,6 +64,7 @@ import {
 import { hasRevokeWarning } from '@/lib/invitationResendWarning';
 import { MemberAccountLinkDialog } from './MemberAccountLinkDialog';
 import { API_MUTATION_EVENT, affectsMemberProducts, type ApiMutationDetail } from '@/lib/apiMutations';
+import { tabCountsRequest } from '@/lib/memberTabBadges';
 
 interface Plan {
   id: number;
@@ -216,18 +217,20 @@ export default function MembersPage() {
 
   // #2182 — badge counts per expanded Member, refetched when a card opens and
   // whenever its tab changes (leaving a tab is when its edits become counts).
+  // #4682: a card opened by URL is expanded before the active gym is known; the
+  // counts wait for it and are asked for once it is.
   const [tabCounts, setTabCounts] = useState<Record<number, Partial<Record<MemberTabId, number>>>>({});
-  const countsKey = [...expandedMemberIds].map((id) => `${id}:${memberTabs[id] ?? ''}`).join(',');
+  const countsRequest = tabCountsRequest(activeGymId, expandedMemberIds, memberTabs);
   useEffect(() => {
     let cancelled = false;
-    for (const id of expandedMemberIds) {
+    for (const id of countsRequest.memberIds) {
       apiFetch<Partial<Record<MemberTabId, number>>>(`/members/${id}/tab-counts`)
         .then((c) => { if (!cancelled) setTabCounts((prev) => ({ ...prev, [id]: c })); })
         .catch(() => { /* a badge is a courtesy: no count is no badge */ });
     }
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [countsKey]);
+  }, [countsRequest.key]);
 
   // #3243 — a write that can move the Products badge (a plan, a Product Set,
   // a purchase, a payment) re-reads the open cards' counts, so the badge follows
