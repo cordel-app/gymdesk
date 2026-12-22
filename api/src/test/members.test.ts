@@ -10,6 +10,7 @@ import {
   request,
   snapshotTestAssignment,
 } from './helpers';
+import { STAFF_MEMBER_REQUIRED_FIELDS } from '../domain/memberProfileCompletion';
 import { testAssignmentWrite } from './assignmentFixture';
 
 afterAll(async () => {
@@ -1339,5 +1340,48 @@ describe('POST /members — full profile in one step (#4026)', () => {
     expect(res.status).toBe(400);
     const { rows } = await db.query('SELECT id FROM members WHERE email = ?', [email]);
     expect(rows).toHaveLength(0);
+  });
+});
+
+// #4710: the Admin forms mark and check `STAFF_MEMBER_REQUIRED_FIELDS` (held equal in
+// member-required-fields.unit.test.ts); here the API shows it enforces exactly those.
+describe('Member fields staff must fill in (#4710)', () => {
+  let gymId: string;
+  const full = () => ({
+    first_name: 'Rita', last_name: 'Pons', email: `required-${Date.now()}-${Math.random()}@test.com`, phone: '600111222',
+    date_of_birth: '1990-05-04', gender: 'Woman', address: 'Carrer Major 1', emergency_contact: 'Anna 600333444',
+    nif_nie_passport: '12345678Z', notes: 'Mornings',
+  });
+  const send = (method: 'post' | 'put', path: string, body: Record<string, unknown>) =>
+    request[method](path).set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId).send(body);
+
+  beforeAll(async () => {
+    gymId = await createTestGym('Members Required Fields Gym');
+    await createTestMembership(gymId, 'admin');
+    await db.query(`INSERT INTO centers (gym_id, name) VALUES (?, 'Main Center')`, [gymId]);
+  });
+
+  it('POST refuses exactly the listed fields when they are left empty', async () => {
+    const refused: string[] = [];
+    for (const field of Object.keys(full())) {
+      const res = await send('post', '/members', { ...full(), nif_nie_passport: null, [field]: null });
+      if (res.status === 400) refused.push(field);
+      else expect(res.status, field).toBe(201);
+    }
+    expect(refused.sort()).toEqual([...STAFF_MEMBER_REQUIRED_FIELDS].sort());
+  });
+
+  it('PUT refuses exactly the listed fields it writes (never the Email) and clears an Emergency contact', async () => {
+    const created = await send('post', '/members', full());
+    expect(created.status).toBe(201);
+    const { email: _email, ...editable } = full();
+    const refused: string[] = [];
+    for (const field of Object.keys(editable)) {
+      const res = await send('put', `/members/${created.body.id}`, { ...editable, [field]: null });
+      if (res.status === 400) refused.push(field);
+      else expect(res.status, field).toBe(200);
+      if (field === 'emergency_contact') expect(res.body.emergency_contact).toBeNull();
+    }
+    expect(refused).toEqual(STAFF_MEMBER_REQUIRED_FIELDS.filter((f) => f !== 'email'));
   });
 });

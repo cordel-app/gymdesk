@@ -29,9 +29,14 @@ export function memberCreationLocationBody(
   return showCenters ? { location_type: 'physical', default_center_id: defaultCenterId } : { location_type: 'physical' };
 }
 
-/** Whether the create form must refuse to submit for want of a Default Center. */
+/** #4710 — whether a form must have a Default Center: what marks its label and what refuses the save. */
+export function defaultCenterRequired(location: MemberLocationType, showCenters: boolean): boolean {
+  return location === 'physical' && showCenters;
+}
+
+/** Whether a form must refuse to submit for want of a Default Center. */
 export function missingDefaultCenter(
   location: MemberLocationType, showCenters: boolean, defaultCenterId: number | null,
 ): boolean {
-  return location === 'physical' && showCenters && defaultCenterId == null;
+  return defaultCenterRequired(location, showCenters) && defaultCenterId == null;
 }

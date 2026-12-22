@@ -1,5 +1,5 @@
 // #4451 stage 4: the Members App's required profile fields — Email, Phone,
-// NIF/NIE/Passport, Gender and Emergency contact. `GET /me/profile` names what is
+// NIF/NIE/Passport and Gender (Emergency contact is optional since #4710). `GET /me/profile` names what is
 // missing, `PUT /me/profile/completion` refuses an incomplete or invalid profile,
 // and the API (not the form) is what makes the rule impossible to bypass.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -91,12 +91,12 @@ describe('GET /me/profile', () => {
     const res = await asMember('get', '/me/profile');
 
     expect(res.status).toBe(200);
-    expect(res.body.profile_missing_fields).toEqual(['phone', 'nif_nie_passport', 'gender', 'emergency_contact']);
+    expect(res.body.profile_missing_fields).toEqual(['phone', 'nif_nie_passport', 'gender']);
   });
 
-  it('reports nothing missing once every required field is held', async () => {
+  it('reports nothing missing once every required field is held, with no Emergency contact (#4710)', async () => {
     await db.query(
-      `UPDATE members SET phone = '600', nif_nie_passport = '12345678Z', gender = 'Man', emergency_contact = 'Mum' WHERE id = ?`,
+      `UPDATE members SET phone = '600', nif_nie_passport = '12345678Z', gender = 'Man' WHERE id = ?`,
       [memberId],
     );
 
@@ -140,7 +140,7 @@ describe('PUT /me/profile/completion', () => {
   });
 
   it.each([
-    ['phone'], ['nif_nie_passport'], ['gender'], ['emergency_contact'], ['first_name'],
+    ['phone'], ['nif_nie_passport'], ['gender'], ['first_name'],
   ])('refuses a profile without %s and writes nothing', async (field) => {
     const res = await asMember('put', '/me/profile/completion').send({ ...COMPLETE, [field]: '   ' });
 
@@ -153,7 +153,35 @@ describe('PUT /me/profile/completion', () => {
     const res = await asMember('put', '/me/profile/completion').send({ first_name: 'Laia' });
 
     expect(res.status).toBe(400);
-    expect(res.body.fields).toEqual(['phone', 'nif_nie_passport', 'gender', 'emergency_contact']);
+    expect(res.body.fields).toEqual(['phone', 'nif_nie_passport', 'gender']);
+  });
+
+  // #4710: Emergency contact is optional.
+  it.each([['empty', '  '], ['null', null]])('saves with an %s Emergency contact, storing none', async (_label, value) => {
+    await db.query(`UPDATE members SET emergency_contact = 'Mum 600' WHERE id = ?`, [memberId]);
+
+    const res = await asMember('put', '/me/profile/completion').send({ ...COMPLETE, emergency_contact: value });
+
+    expect(res.status).toBe(200);
+    expect(res.body.profile_missing_fields).toEqual([]);
+    expect(await rowOf(memberId)).toMatchObject({ phone: '600 111 222', emergency_contact: null });
+  });
+
+  it('keeps the stored Emergency contact when the body does not mention it', async () => {
+    await db.query(`UPDATE members SET emergency_contact = 'Mum 600' WHERE id = ?`, [memberId]);
+    const { emergency_contact: _omitted, ...body } = COMPLETE;
+
+    const res = await asMember('put', '/me/profile/completion').send(body);
+
+    expect(res.status).toBe(200);
+    expect(await rowOf(memberId)).toMatchObject({ phone: '600 111 222', emergency_contact: 'Mum 600' });
+  });
+
+  it.each([['too long', 'x'.repeat(256)], ['not text', 600]])('refuses an Emergency contact that is %s', async (_label, value) => {
+    const res = await asMember('put', '/me/profile/completion').send({ ...COMPLETE, emergency_contact: value });
+
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ code: 'invalid', fields: ['emergency_contact'] });
   });
 
   it('refuses a NIF with the wrong control letter', async () => {

@@ -23,5 +23,21 @@ export function needsProfileCompletion(input: ProfileCompletionGateInput): boole
   return !(section && EXEMPT_SEGMENTS.has(section));
 }
 
+/**
+ * The fields the completion form marks with `*` and refuses to send empty, from
+ * the one list. The API decides them (`api/src/domain/memberProfileCompletion.ts`);
+ * `api/src/test/member-required-fields.unit.test.ts` fails if the two differ (#4710).
+ */
+export const PROFILE_REQUIRED_FIELDS = ['first_name', 'email', 'phone', 'nif_nie_passport', 'gender'] as const;
+
+export function isProfileFieldRequired(key: string): boolean {
+  return (PROFILE_REQUIRED_FIELDS as readonly string[]).includes(key);
+}
+
+/** The required fields the form's values leave blank. A field the form has no value for (Email) is not its to check. */
+export function emptyRequiredProfileFields<K extends string>(values: Record<K, string>): K[] {
+  return (Object.keys(values) as K[]).filter((key) => isProfileFieldRequired(key) && values[key].trim().length === 0);
+}
+
 /** The values the API accepts for Gender, in the order the form offers them. */
 export const PROFILE_GENDER_OPTIONS = ['Man', 'Woman', 'Other'] as const;

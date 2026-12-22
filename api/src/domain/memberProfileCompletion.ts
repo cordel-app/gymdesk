@@ -13,9 +13,9 @@
  *   written here (only staff change a Member's email).
  * - **Password** is not a profile field: Clerk's own sign-up asks for it when
  *   the account is created, and Gymdesk never stores one.
- * - **Emergency contact** is one free-text column (`members.emergency_contact`);
- *   the data model has no separate name / phone, so one non-empty value is the
- *   requirement.
+ * - **Emergency contact** is one free-text column (`members.emergency_contact`)
+ *   and is optional (#4710): the form offers it, an empty value is stored as
+ *   NULL, and a body that does not mention it keeps what is stored.
  * - **NIF/NIE/Passport** is validated by `validateDocumentId()`, the rule staff
  *   forms already use; **Gender** is one of the values the staff dropdown stores.
  * - **Phone** has no format rule anywhere in the product, so only presence and
@@ -29,10 +29,16 @@ export const MEMBER_PROFILE_REQUIRED_FIELDS = [
   'phone',
   'nif_nie_passport',
   'gender',
-  'emergency_contact',
 ] as const;
 
 export type MemberProfileRequiredField = (typeof MEMBER_PROFILE_REQUIRED_FIELDS)[number];
+
+/**
+ * #4710 — what staff must give to create a Member (`POST /members`); far less than
+ * the Member's own list above. The Admin forms mark and check the same fields
+ * (`apps/admin/src/lib/memberRequiredFields.ts`), held equal by a unit test.
+ */
+export const STAFF_MEMBER_REQUIRED_FIELDS = ['first_name', 'email'] as const;
 
 /** The values the staff Gender dropdown stores (`apps/admin/.../memberProfile.ts`). */
 export const MEMBER_GENDER_VALUES = ['Man', 'Woman', 'Other'] as const;
@@ -58,10 +64,12 @@ export interface MemberProfileCompletion {
   phone: string;
   nif_nie_passport: string;
   gender: (typeof MEMBER_GENDER_VALUES)[number];
-  emergency_contact: string;
+  /** `null` clears it; `undefined` (the body does not mention it) keeps what is stored. */
+  emergency_contact: string | null | undefined;
 }
 
-export type MemberProfileCompletionField = 'first_name' | Exclude<MemberProfileRequiredField, 'email'>;
+export type MemberProfileCompletionRequiredField = 'first_name' | Exclude<MemberProfileRequiredField, 'email'>;
+export type MemberProfileCompletionField = MemberProfileCompletionRequiredField | 'emergency_contact';
 
 export type MemberProfileCompletionResult =
   | { ok: true; value: MemberProfileCompletion }
@@ -81,11 +89,11 @@ function trimmedString(value: unknown): string | null {
 
 /**
  * Judges the body of `PUT /me/profile/completion`. Every field the Member fills
- * in is required (Last Name excepted, which may be empty as everywhere else);
+ * in is required except Last Name and Emergency contact, which may be empty;
  * all missing fields are reported together so the form can mark each one.
  */
 export function parseMemberProfileCompletion(body: Record<string, unknown>): MemberProfileCompletionResult {
-  const missing: MemberProfileCompletionField[] = [];
+  const missing: MemberProfileCompletionRequiredField[] = [];
   if (isBlank(body.first_name)) missing.push('first_name');
   const phone = trimmedString(body.phone);
   if (!phone) missing.push('phone');
@@ -93,8 +101,6 @@ export function parseMemberProfileCompletion(body: Record<string, unknown>): Mem
   if (!document) missing.push('nif_nie_passport');
   const gender = trimmedString(body.gender);
   if (!gender) missing.push('gender');
-  const emergency = trimmedString(body.emergency_contact);
-  if (!emergency) missing.push('emergency_contact');
   if (missing.length > 0) {
     return { ok: false, code: 'missing', fields: missing, error: `Required: ${missing.join(', ')}` };
   }
@@ -113,7 +119,12 @@ export function parseMemberProfileCompletion(body: Record<string, unknown>): Mem
   if (!(MEMBER_GENDER_VALUES as readonly string[]).includes(gender!)) {
     return { ok: false, code: 'invalid', fields: ['gender'], error: `gender must be one of ${MEMBER_GENDER_VALUES.join(', ')}` };
   }
-  if (emergency!.length > MEMBER_EMERGENCY_CONTACT_MAX_LENGTH) {
+  const rawEmergency = body.emergency_contact;
+  if (rawEmergency !== undefined && rawEmergency !== null && typeof rawEmergency !== 'string') {
+    return { ok: false, code: 'invalid', fields: ['emergency_contact'], error: 'emergency_contact must be a string' };
+  }
+  const emergency = rawEmergency === undefined ? undefined : trimmedString(rawEmergency);
+  if (emergency && emergency.length > MEMBER_EMERGENCY_CONTACT_MAX_LENGTH) {
     return {
       ok: false, code: 'invalid', fields: ['emergency_contact'],
       error: `emergency_contact must be at most ${MEMBER_EMERGENCY_CONTACT_MAX_LENGTH} characters`,
@@ -127,7 +138,7 @@ export function parseMemberProfileCompletion(body: Record<string, unknown>): Mem
       phone: phone!,
       nif_nie_passport: doc.normalized,
       gender: gender as MemberProfileCompletion['gender'],
-      emergency_contact: emergency!,
+      emergency_contact: emergency,
     },
   };
 }
