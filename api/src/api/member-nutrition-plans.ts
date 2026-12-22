@@ -3,6 +3,8 @@ import { parseStatusListFilter, statusListSql } from '../domain/listStatusFilter
 import { db, Tx } from '../infra/db';
 import { BASE_MEAL_JOIN_SQL, baseMealColumnsSql, listBaseMealsHandler, resolveBaseMealInput } from './base-meal-reference';
 import { goalOptionsHandler, validateNutritionPlanGoal } from './nutrition-plan-goal-catalogue';
+import { mountPlanRequirementRoutes, restrictionRowsSql } from './nutrition-plan-requirements';
+import { parseNutritionFrequency } from '../domain/nutritionFrequency';
 import { goalRowsSql, parseGoalIllustrationInput, validateGoalIllustration } from './nutrition-goal-illustration';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
@@ -343,6 +345,13 @@ memberNutritionPlansRouter.post('/:id/complete', requireModuleWrite('NUTRITION')
 
 /** Copies days, meals, items, restrictions and goals of one plan into another (Duplicate and #1970 drafts). */
 async function copyNutritionPlanContentsTx(tx: Tx, gymId: string, fromId: string | number, toId: string | number) {
+  // #4699: the restrictions' shared frequency is content held on the plan row.
+  await tx.query(
+    `UPDATE member_nutrition_plans dst JOIN member_nutrition_plans src ON src.id = ? AND src.gym_id = dst.gym_id
+        SET dst.restrictions_frequency = src.restrictions_frequency
+      WHERE dst.id = ? AND dst.gym_id = ?`,
+    [fromId, toId, gymId],
+  );
   const { rows: days } = await tx.query(
     'SELECT * FROM member_nutrition_plan_days WHERE member_nutrition_plan_id = ? ORDER BY position ASC',
     [fromId],
@@ -375,7 +384,7 @@ async function copyNutritionPlanContentsTx(tx: Tx, gymId: string, fromId: string
   }
 
   const { rows: restrictions } = await tx.query(
-    'SELECT * FROM member_nutrition_plan_restrictions WHERE member_nutrition_plan_id = ? ORDER BY position ASC',
+    'SELECT * FROM member_nutrition_plan_restrictions WHERE member_nutrition_plan_id = ? ORDER BY position ASC, id ASC',
     [fromId],
   );
   for (const r of restrictions) {
@@ -386,7 +395,7 @@ async function copyNutritionPlanContentsTx(tx: Tx, gymId: string, fromId: string
   }
 
   const { rows: goals } = await tx.query(
-    'SELECT * FROM member_nutrition_plan_goals WHERE member_nutrition_plan_id = ? ORDER BY position ASC',
+    'SELECT * FROM member_nutrition_plan_goals WHERE member_nutrition_plan_id = ? ORDER BY position ASC, id ASC',
     [fromId],
   );
   for (const g of goals) {
@@ -575,7 +584,7 @@ memberNutritionPlansRouter.get('/:id/hierarchy', async (req, res, next) => {
   const { id } = req.params as { id: string };
   try {
     const { rows: planRows } = await db.query(
-      "SELECT id, name, status FROM member_nutrition_plans WHERE id = ? AND gym_id = ? AND status != 'deleted'",
+      "SELECT id, name, status, restrictions_frequency FROM member_nutrition_plans WHERE id = ? AND gym_id = ? AND status != 'deleted'",
       [id, gymId],
     );
     if (planRows.length === 0) return res.status(404).json({ error: 'Member nutrition plan not found' });
@@ -605,11 +614,7 @@ memberNutritionPlansRouter.get('/:id/hierarchy', async (req, res, next) => {
     }));
 
     const { rows: restrictionRows } = await db.query(
-      `SELECT r.*, COALESCE(r.base_nutrition_library_item_id, r.nutrition_library_item_id) AS nutrition_library_item_id, ${localizedNameExpr('nli', getRequestLocale(req))}, (SELECT GROUP_CONCAT(nlc.slug ORDER BY nlc.id SEPARATOR ', ') FROM nutrition_library_item_category_catalogue nlic JOIN nutrition_library_categories nlc ON nlc.id = nlic.category_id WHERE nlic.item_id = nli.id) AS item_category, nli.image_url AS item_image_url
-       FROM member_nutrition_plan_restrictions r
-       JOIN nutrition_library_item_catalogue nli ON nli.id = COALESCE(r.base_nutrition_library_item_id, r.nutrition_library_item_id)
-       WHERE r.member_nutrition_plan_id = ? AND r.gym_id = ?
-       ORDER BY r.position ASC`,
+      restrictionRowsSql('member_nutrition_plan_restrictions', 'r.member_nutrition_plan_id = ? AND r.gym_id = ?', getRequestLocale(req)),
       [id, gymId],
     );
     const { rows: goalRows } = await db.query(
@@ -967,6 +972,17 @@ memberNutritionPlansRouter.delete('/:id/days/:dayId/meals/:mealId/items/:itemId'
 
 /* ── Restrictions ─────────────────────────────────────────────────────────── */
 
+// #4699: editing and ordering the restrictions and the goals, and the restrictions' shared frequency.
+mountPlanRequirementRoutes(memberNutritionPlansRouter, {
+  guard: requireModuleWrite('NUTRITION'),
+  planTable: 'member_nutrition_plans',
+  parentColumn: 'member_nutrition_plan_id',
+  restrictionsTable: 'member_nutrition_plan_restrictions',
+  goalsTable: 'member_nutrition_plan_goals',
+  gymIdOf: (req) => getTenantContext(req).gymId,
+  ensureWritable: async (req, res, id) => (await loadActivePlan(res, id, getTenantContext(req).gymId)) !== null,
+});
+
 memberNutritionPlansRouter.post('/:id/restrictions', requireModuleWrite('NUTRITION'), async (req, res, next) => {
   const { gymId } = getTenantContext(req);
   const { id } = req.params as { id: string };
@@ -987,10 +1003,7 @@ memberNutritionPlansRouter.post('/:id/restrictions', requireModuleWrite('NUTRITI
       [gymId, id, Number(nutrition_library_item_id), Number(nutrition_library_item_id), applies_all_days != null ? Number(applies_all_days) : 1, posRows[0].next_position],
     );
     const { rows } = await db.query(
-      `SELECT r.*, COALESCE(r.base_nutrition_library_item_id, r.nutrition_library_item_id) AS nutrition_library_item_id, ${localizedNameExpr('nli', getRequestLocale(req))}, (SELECT GROUP_CONCAT(nlc.slug ORDER BY nlc.id SEPARATOR ', ') FROM nutrition_library_item_category_catalogue nlic JOIN nutrition_library_categories nlc ON nlc.id = nlic.category_id WHERE nlic.item_id = nli.id) AS item_category
-       FROM member_nutrition_plan_restrictions r
-       JOIN nutrition_library_item_catalogue nli ON nli.id = COALESCE(r.base_nutrition_library_item_id, r.nutrition_library_item_id)
-       WHERE r.id = ?`,
+      restrictionRowsSql('member_nutrition_plan_restrictions', 'r.id = ?', getRequestLocale(req)),
       [insertId],
     );
     res.status(201).json(rows[0]);
@@ -1020,6 +1033,8 @@ memberNutritionPlansRouter.post('/:id/goals', requireModuleWrite('NUTRITION'), a
   const { item_name, quantity, unit, frequency, applies_all_days, nutrition_library_item_id } = req.body;
   if (quantity == null || isNaN(Number(quantity))) return res.status(400).json({ error: 'quantity is required and must be a number' });
   if (!unit?.trim()) return res.status(400).json({ error: 'unit is required' });
+  const goalFrequency = parseNutritionFrequency(frequency);
+  if ('error' in goalFrequency) return res.status(400).json({ error: goalFrequency.error });
   // #932: the food that illustrates the goal, optional.
   const illustration = parseGoalIllustrationInput(nutrition_library_item_id);
   if ('error' in illustration) return res.status(400).json({ error: illustration.error });
@@ -1037,41 +1052,10 @@ memberNutritionPlansRouter.post('/:id/goals', requireModuleWrite('NUTRITION'), a
     );
     const { insertId } = await db.query(
       'INSERT INTO member_nutrition_plan_goals (gym_id, member_nutrition_plan_id, item_name, quantity, unit, frequency, applies_all_days, position, nutrition_library_item_id, base_nutrition_library_item_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT id FROM nutrition_library_items WHERE id = ? AND gym_id IS NOT NULL), (SELECT id FROM base_nutrition_library_items WHERE id = ?))',
-      [gymId, id, item_name, Number(quantity), unit.trim(), frequency?.trim() ?? 'daily', applies_all_days != null ? Number(applies_all_days) : 1, posRows[0].next_position, illustration.id, illustration.id],
+      [gymId, id, item_name, Number(quantity), unit.trim(), goalFrequency.value, applies_all_days != null ? Number(applies_all_days) : 1, posRows[0].next_position, illustration.id, illustration.id],
     );
     const { rows } = await db.query(goalRowsSql('member_nutrition_plan_goals', 'g.id = ?', getRequestLocale(req)), [insertId]);
     res.status(201).json(rows[0]);
-  } catch (err) { next(err); }
-});
-
-// A goal's illustration can be set or cleared after it was created: `null`
-// clears it, an id must be a food the gym may use (#932). Only that field is
-// editable here; a goal's quantity or frequency is still changed by replacing it.
-memberNutritionPlansRouter.put('/:id/goals/:gid', requireModuleWrite('NUTRITION'), async (req, res, next) => {
-  const { gymId } = getTenantContext(req);
-  const { id, gid } = req.params as { id: string; gid: string };
-  const { nutrition_library_item_id } = req.body ?? {};
-  if (nutrition_library_item_id === undefined) {
-    return res.status(400).json({ error: 'nutrition_library_item_id is required (an id, or null to clear)' });
-  }
-  const illustration = parseGoalIllustrationInput(nutrition_library_item_id);
-  if ('error' in illustration) return res.status(400).json({ error: illustration.error });
-  try {
-    const plan = await loadActivePlan(res, id, gymId);
-    if (!plan) return;
-    const illustrationErr = await validateGoalIllustration(gymId, illustration.id);
-    if (illustrationErr) return res.status(400).json({ error: illustrationErr });
-    const { rows: found } = await db.query(
-      'SELECT id FROM member_nutrition_plan_goals WHERE id = ? AND member_nutrition_plan_id = ? AND gym_id = ?',
-      [gid, id, gymId],
-    );
-    if (found.length === 0) return res.status(404).json({ error: 'Goal not found' });
-    await db.query(
-      'UPDATE member_nutrition_plan_goals SET nutrition_library_item_id = (SELECT id FROM nutrition_library_items WHERE id = ? AND gym_id IS NOT NULL), base_nutrition_library_item_id = (SELECT id FROM base_nutrition_library_items WHERE id = ?) WHERE id = ? AND member_nutrition_plan_id = ? AND gym_id = ?',
-      [illustration.id, illustration.id, gid, id, gymId],
-    );
-    const { rows } = await db.query(goalRowsSql('member_nutrition_plan_goals', 'g.id = ?', getRequestLocale(req)), [gid]);
-    res.json(rows[0]);
   } catch (err) { next(err); }
 });
 

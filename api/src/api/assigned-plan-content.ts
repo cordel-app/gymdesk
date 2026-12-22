@@ -42,11 +42,14 @@ export async function loadNutritionPlanContent(exec: Exec, planId: number | stri
     dayTree.push([d.values, mealTree]);
   }
   const { rows: restrictions } = await exec.query('SELECT * FROM member_nutrition_plan_restrictions WHERE member_nutrition_plan_id = ?', [planId]);
+  // #4699: held on the plan row, but it is content: changing it is a new version, not metadata.
+  const { rows: plan } = await exec.query('SELECT restrictions_frequency FROM member_nutrition_plans WHERE id = ?', [planId]);
   const { rows: goals } = await exec.query('SELECT * FROM member_nutrition_plan_goals WHERE member_nutrition_plan_id = ?', [planId]);
   return [
     dayTree,
     canonicalRows(restrictions, NUTRITION_CONTENT_COLUMNS.restrictions).map((r) => r.values),
     canonicalRows(goals, NUTRITION_CONTENT_COLUMNS.goals).map((g) => g.values),
+    plan[0]?.restrictions_frequency ?? null,
   ];
 }
 

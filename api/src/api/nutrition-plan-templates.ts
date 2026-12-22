@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { db, Tx } from '../infra/db';
 import { BASE_MEAL_JOIN_SQL, baseMealColumnsSql, listBaseMealsHandler, resolveBaseMealInput } from './base-meal-reference';
 import { goalOptionsHandler, validateNutritionPlanGoal } from './nutrition-plan-goal-catalogue';
+import { mountPlanRequirementRoutes, restrictionRowsSql } from './nutrition-plan-requirements';
+import { parseNutritionFrequency } from '../domain/nutritionFrequency';
 import { goalRowsSql, parseGoalIllustrationInput, validateGoalIllustration } from './nutrition-goal-illustration';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
@@ -434,7 +436,7 @@ nutritionPlanTemplatesRouter.get('/:id/hierarchy', async (req, res, next) => {
   const { id } = req.params as { id: string };
   try {
     const { rows: tplRows } = await db.query(
-      "SELECT id, name, status, IF(gym_id IS NULL, 'base', 'gym') AS owner_type FROM nutrition_plan_templates WHERE id = ? AND (gym_id = ? OR gym_id IS NULL) AND status != 'deleted'",
+      "SELECT id, name, status, restrictions_frequency, IF(gym_id IS NULL, 'base', 'gym') AS owner_type FROM nutrition_plan_templates WHERE id = ? AND (gym_id = ? OR gym_id IS NULL) AND status != 'deleted'",
       [id, gymId],
     );
     if (tplRows.length === 0) return res.status(404).json({ error: 'Nutrition plan template not found' });
@@ -470,16 +472,8 @@ nutritionPlanTemplatesRouter.get('/:id/hierarchy', async (req, res, next) => {
 
     const { rows: restrictionRows } = await db.query(
       gymIdFilter
-        ? `SELECT r.*, COALESCE(r.base_nutrition_library_item_id, r.nutrition_library_item_id) AS nutrition_library_item_id, ${localizedNameExpr('nli', getRequestLocale(req))}, (SELECT GROUP_CONCAT(nlc.slug ORDER BY nlc.id SEPARATOR ', ') FROM nutrition_library_item_category_catalogue nlic JOIN nutrition_library_categories nlc ON nlc.id = nlic.category_id WHERE nlic.item_id = nli.id) AS item_category, nli.image_url AS item_image_url
-           FROM nutrition_plan_template_restrictions r
-           JOIN nutrition_library_item_catalogue nli ON nli.id = COALESCE(r.base_nutrition_library_item_id, r.nutrition_library_item_id)
-           WHERE r.nutrition_plan_template_id = ? AND r.gym_id = ?
-           ORDER BY r.position ASC`
-        : `SELECT r.*, COALESCE(r.base_nutrition_library_item_id, r.nutrition_library_item_id) AS nutrition_library_item_id, ${localizedNameExpr('nli', getRequestLocale(req))}, (SELECT GROUP_CONCAT(nlc.slug ORDER BY nlc.id SEPARATOR ', ') FROM nutrition_library_item_category_catalogue nlic JOIN nutrition_library_categories nlc ON nlc.id = nlic.category_id WHERE nlic.item_id = nli.id) AS item_category, nli.image_url AS item_image_url
-           FROM nutrition_plan_template_restrictions r
-           JOIN nutrition_library_item_catalogue nli ON nli.id = COALESCE(r.base_nutrition_library_item_id, r.nutrition_library_item_id)
-           WHERE r.nutrition_plan_template_id = ? AND r.gym_id IS NULL
-           ORDER BY r.position ASC`,
+        ? restrictionRowsSql('nutrition_plan_template_restrictions', 'r.nutrition_plan_template_id = ? AND r.gym_id = ?', getRequestLocale(req))
+        : restrictionRowsSql('nutrition_plan_template_restrictions', 'r.nutrition_plan_template_id = ? AND r.gym_id IS NULL', getRequestLocale(req)),
       gymIdFilter ? [id, gymIdFilter] : [id],
     );
 
@@ -1078,17 +1072,28 @@ nutritionPlanTemplatesRouter.delete('/:id/days/:dayId/meals/:mealId/items/:itemI
 
 /* ---- Restrictions ---- */
 
+// #4699: editing and ordering the restrictions and the goals, and the restrictions' shared frequency.
+mountPlanRequirementRoutes(nutritionPlanTemplatesRouter, {
+  guard: requireModuleWrite('NUTRITION'),
+  planTable: 'nutrition_plan_templates',
+  parentColumn: 'nutrition_plan_template_id',
+  restrictionsTable: 'nutrition_plan_template_restrictions',
+  goalsTable: 'nutrition_plan_template_goals',
+  gymIdOf: (req) => getTenantContext(req).gymId,
+  ensureWritable: async (req, res, id) => {
+    if (await templateExists(id, getTenantContext(req).gymId)) return true;
+    res.status(404).json({ error: 'Nutrition plan template not found' });
+    return false;
+  },
+});
+
 nutritionPlanTemplatesRouter.get('/:id/restrictions', async (req, res, next) => {
   const { gymId } = getTenantContext(req);
   const { id } = req.params as { id: string };
   try {
     if (!(await templateExists(id, gymId))) return res.status(404).json({ error: 'Nutrition plan template not found' });
     const { rows } = await db.query(
-      `SELECT r.*, COALESCE(r.base_nutrition_library_item_id, r.nutrition_library_item_id) AS nutrition_library_item_id, ${localizedNameExpr('nli', getRequestLocale(req))}, (SELECT GROUP_CONCAT(nlc.slug ORDER BY nlc.id SEPARATOR ', ') FROM nutrition_library_item_category_catalogue nlic JOIN nutrition_library_categories nlc ON nlc.id = nlic.category_id WHERE nlic.item_id = nli.id) AS item_category, nli.image_url AS item_image_url
-       FROM nutrition_plan_template_restrictions r
-       JOIN nutrition_library_item_catalogue nli ON nli.id = COALESCE(r.base_nutrition_library_item_id, r.nutrition_library_item_id)
-       WHERE r.nutrition_plan_template_id = ? AND r.gym_id = ?
-       ORDER BY r.position ASC`,
+      restrictionRowsSql('nutrition_plan_template_restrictions', 'r.nutrition_plan_template_id = ? AND r.gym_id = ?', getRequestLocale(req)),
       [id, gymId],
     );
     res.json(rows);
@@ -1114,46 +1119,10 @@ nutritionPlanTemplatesRouter.post('/:id/restrictions', requireModuleWrite('NUTRI
       [gymId, id, Number(nutrition_library_item_id), Number(nutrition_library_item_id), applies_all_days != null ? Number(applies_all_days) : 1, posRows[0].next_position],
     );
     const { rows } = await db.query(
-      `SELECT r.*, COALESCE(r.base_nutrition_library_item_id, r.nutrition_library_item_id) AS nutrition_library_item_id, ${localizedNameExpr('nli', getRequestLocale(req))}, (SELECT GROUP_CONCAT(nlc.slug ORDER BY nlc.id SEPARATOR ', ') FROM nutrition_library_item_category_catalogue nlic JOIN nutrition_library_categories nlc ON nlc.id = nlic.category_id WHERE nlic.item_id = nli.id) AS item_category, nli.image_url AS item_image_url
-       FROM nutrition_plan_template_restrictions r
-       JOIN nutrition_library_item_catalogue nli ON nli.id = COALESCE(r.base_nutrition_library_item_id, r.nutrition_library_item_id)
-       WHERE r.id = ?`,
+      restrictionRowsSql('nutrition_plan_template_restrictions', 'r.id = ?', getRequestLocale(req)),
       [insertId],
     );
     res.status(201).json(rows[0]);
-  } catch (err) { next(err); }
-});
-
-nutritionPlanTemplatesRouter.put('/:id/restrictions/:rid', requireModuleWrite('NUTRITION'), async (req, res, next) => {
-  const { gymId } = getTenantContext(req);
-  const { id, rid } = req.params as { id: string; rid: string };
-  const updates: string[] = [];
-  const params: any[] = [];
-  const { nutrition_library_item_id, applies_all_days } = req.body;
-  if (nutrition_library_item_id !== undefined) {
-    if (!(await libraryItemExists(Number(nutrition_library_item_id)))) {
-      return res.status(400).json({ error: 'nutrition_library_item_id is not a valid nutrition library item' });
-    }
-    updates.push('nutrition_library_item_id = (SELECT id FROM nutrition_library_items WHERE id = ? AND gym_id IS NOT NULL)'); params.push(Number(nutrition_library_item_id));
-    updates.push('base_nutrition_library_item_id = (SELECT id FROM base_nutrition_library_items WHERE id = ?)'); params.push(Number(nutrition_library_item_id));
-  }
-  if (applies_all_days !== undefined) { updates.push('applies_all_days = ?'); params.push(Number(applies_all_days)); }
-  if (updates.length === 0) return res.status(400).json({ error: 'No fields to update' });
-  params.push(rid, id, gymId);
-  try {
-    const { rowCount } = await db.query(
-      `UPDATE nutrition_plan_template_restrictions SET ${updates.join(', ')} WHERE id = ? AND nutrition_plan_template_id = ? AND gym_id = ?`,
-      params,
-    );
-    if (rowCount === 0) return res.status(404).json({ error: 'Restriction not found' });
-    const { rows } = await db.query(
-      `SELECT r.*, COALESCE(r.base_nutrition_library_item_id, r.nutrition_library_item_id) AS nutrition_library_item_id, ${localizedNameExpr('nli', getRequestLocale(req))}, (SELECT GROUP_CONCAT(nlc.slug ORDER BY nlc.id SEPARATOR ', ') FROM nutrition_library_item_category_catalogue nlic JOIN nutrition_library_categories nlc ON nlc.id = nlic.category_id WHERE nlic.item_id = nli.id) AS item_category, nli.image_url AS item_image_url
-       FROM nutrition_plan_template_restrictions r
-       JOIN nutrition_library_item_catalogue nli ON nli.id = COALESCE(r.base_nutrition_library_item_id, r.nutrition_library_item_id)
-       WHERE r.id = ?`,
-      [rid],
-    );
-    res.json(rows[0]);
   } catch (err) { next(err); }
 });
 
@@ -1192,6 +1161,8 @@ nutritionPlanTemplatesRouter.post('/:id/goals', requireModuleWrite('NUTRITION'),
   const { item_name, quantity, unit, frequency, applies_all_days, nutrition_library_item_id } = req.body;
   if (quantity == null || isNaN(Number(quantity))) return res.status(400).json({ error: 'quantity is required and must be a number' });
   if (!unit?.trim()) return res.status(400).json({ error: 'unit is required' });
+  const goalFrequency = parseNutritionFrequency(frequency);
+  if ('error' in goalFrequency) return res.status(400).json({ error: goalFrequency.error });
   // #932: the food that illustrates the goal, optional.
   const illustration = parseGoalIllustrationInput(nutrition_library_item_id);
   if ('error' in illustration) return res.status(400).json({ error: illustration.error });
@@ -1207,54 +1178,10 @@ nutritionPlanTemplatesRouter.post('/:id/goals', requireModuleWrite('NUTRITION'),
     );
     const { insertId } = await db.query(
       'INSERT INTO nutrition_plan_template_goals (gym_id, nutrition_plan_template_id, item_name, quantity, unit, frequency, applies_all_days, position, nutrition_library_item_id, base_nutrition_library_item_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT id FROM nutrition_library_items WHERE id = ? AND gym_id IS NOT NULL), (SELECT id FROM base_nutrition_library_items WHERE id = ?))',
-      [gymId, id, item_name, Number(quantity), unit.trim(), frequency?.trim() ?? 'daily', applies_all_days != null ? Number(applies_all_days) : 1, posRows[0].next_position, illustration.id, illustration.id],
+      [gymId, id, item_name, Number(quantity), unit.trim(), goalFrequency.value, applies_all_days != null ? Number(applies_all_days) : 1, posRows[0].next_position, illustration.id, illustration.id],
     );
     const { rows } = await db.query(goalRowsSql('nutrition_plan_template_goals', 'g.id = ?', getRequestLocale(req)), [insertId]);
     res.status(201).json(rows[0]);
-  } catch (err) { next(err); }
-});
-
-nutritionPlanTemplatesRouter.put('/:id/goals/:gid', requireModuleWrite('NUTRITION'), async (req, res, next) => {
-  const { gymId } = getTenantContext(req);
-  const { id, gid } = req.params as { id: string; gid: string };
-  const updates: string[] = [];
-  const params: any[] = [];
-  const { item_name, quantity, unit, frequency, applies_all_days, nutrition_library_item_id } = req.body;
-  if (nutrition_library_item_id !== undefined) {
-    // #932: absent keeps, null clears, an id must be a food the gym may use.
-    const illustration = parseGoalIllustrationInput(nutrition_library_item_id);
-    if ('error' in illustration) return res.status(400).json({ error: illustration.error });
-    const illustrationErr = await validateGoalIllustration(gymId, illustration.id);
-    if (illustrationErr) return res.status(400).json({ error: illustrationErr });
-    updates.push('nutrition_library_item_id = (SELECT id FROM nutrition_library_items WHERE id = ? AND gym_id IS NOT NULL)'); params.push(illustration.id);
-    updates.push('base_nutrition_library_item_id = (SELECT id FROM base_nutrition_library_items WHERE id = ?)'); params.push(illustration.id);
-  }
-  if (item_name !== undefined) {
-    // #4671: the gym's Nutrition Goals catalogue decides, as on create.
-    const goalErr = await validateNutritionPlanGoal(gymId, item_name);
-    if (goalErr) return res.status(400).json({ error: goalErr });
-    updates.push('item_name = ?'); params.push(item_name);
-  }
-  if (quantity !== undefined) {
-    if (isNaN(Number(quantity))) return res.status(400).json({ error: 'quantity must be a number' });
-    updates.push('quantity = ?'); params.push(Number(quantity));
-  }
-  if (unit !== undefined) {
-    if (!unit?.trim()) return res.status(400).json({ error: 'unit cannot be empty' });
-    updates.push('unit = ?'); params.push(unit.trim());
-  }
-  if (frequency !== undefined) { updates.push('frequency = ?'); params.push(frequency?.trim() ?? 'daily'); }
-  if (applies_all_days !== undefined) { updates.push('applies_all_days = ?'); params.push(Number(applies_all_days)); }
-  if (updates.length === 0) return res.status(400).json({ error: 'No fields to update' });
-  params.push(gid, id, gymId);
-  try {
-    const { rowCount } = await db.query(
-      `UPDATE nutrition_plan_template_goals SET ${updates.join(', ')} WHERE id = ? AND nutrition_plan_template_id = ? AND gym_id = ?`,
-      params,
-    );
-    if (rowCount === 0) return res.status(404).json({ error: 'Goal not found' });
-    const { rows } = await db.query(goalRowsSql('nutrition_plan_template_goals', 'g.id = ?', getRequestLocale(req)), [gid]);
-    res.json(rows[0]);
   } catch (err) { next(err); }
 });
 

@@ -93,5 +93,5 @@ export function goalRowsSql(table: 'nutrition_plan_template_goals' | 'member_nut
           LEFT JOIN nutrition_library_item_catalogue nli ON nli.id = COALESCE(g.base_nutrition_library_item_id, g.nutrition_library_item_id)
           ${NUTRITION_GOAL_IMAGE_JOIN_SQL}
           WHERE ${where}
-          ORDER BY g.position ASC`;
+          ORDER BY g.position ASC, g.id ASC`;
 }
