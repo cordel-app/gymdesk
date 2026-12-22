@@ -27,7 +27,7 @@ export function NutritionItemRow({ name, imageUrl = null, detail = null, actions
   name: string;
   imageUrl?: string | null;
   detail?: string | null;
-  /** Rendered under the card's text (mark-done buttons). */
+  /** Rendered under the card's text (a goal's Mark Done, a restriction's own state). */
   actions?: React.ReactNode;
   /** #1787 — draws a theme-coloured cross over the image (dietary restrictions). */
   crossed?: boolean;
@@ -61,7 +61,7 @@ export function NutritionItemRow({ name, imageUrl = null, detail = null, actions
           </svg>
         )}
       </div>
-      <div style={styles.body}>
+      <div style={{ ...styles.body, paddingBottom: actions ? 0 : 12 }}>
         <p style={styles.name}>{name}</p>
         {detail && <p style={styles.detail}>{detail}</p>}
       </div>
@@ -71,7 +71,7 @@ export function NutritionItemRow({ name, imageUrl = null, detail = null, actions
 }
 
 /**
- * #1700 — the grid both sections lay their cards out in: the same constrained
+ * #1700 — the grid the Nutrition Goals lay their cards out in (the restrictions are a carousel since #4702): the same constrained
  * card width as a My Training exercise card (`BlockExerciseCarousel`'s slide,
  * 300px at most), so a card never stretches across the whole section.
  */
@@ -85,12 +85,12 @@ export const nutritionItemGridStyle: React.CSSProperties = {
 
 /** #1700 — the My Training exercise card's frame, image, text and action metrics. */
 const styles: Record<string, React.CSSProperties> = {
-  card:        { padding: 0, overflow: 'hidden', borderRadius: 12, border: `1px solid ${memberTheme.separator}`, background: memberTheme.contentSurface, display: 'flex', flexDirection: 'column', boxSizing: 'border-box', minWidth: 0 },
+  card:        { padding: 0, overflow: 'hidden', borderRadius: 12, border: `1px solid ${memberTheme.separator}`, background: memberTheme.contentSurface, height: '100%', display: 'flex', flexDirection: 'column', boxSizing: 'border-box', minWidth: 0 },
   imageBox:    { aspectRatio: '1 / 1', width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: memberTheme.pageBackground, overflow: 'hidden', position: 'relative' },
   cross:       { position: 'absolute', inset: '12%', width: '76%', height: '76%', pointerEvents: 'none' },
   image:       { width: '100%', height: '100%', objectFit: 'cover', display: 'block' },
   placeholder: { color: memberTheme.textMuted, fontSize: 12, textAlign: 'center', padding: '0 12px' },
-  body:        { padding: '8px 12px 0', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 },
+  body:        { paddingTop: 8, paddingLeft: 12, paddingRight: 12, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 },
   name:        { margin: 0, fontSize: 15, fontWeight: 600, color: memberTheme.text },
   detail:      { margin: 0, fontSize: 12, color: memberTheme.textMuted },
   actions:     { padding: '8px 12px 12px' },

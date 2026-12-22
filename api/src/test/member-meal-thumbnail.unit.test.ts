@@ -75,10 +75,12 @@ describe('My Nutrition meal rows', () => {
   it('group the completion actions so they wrap under the name, aligned right', () => {
     const head = PAGE.indexOf('<div style={styles.mealHead}>');
     const name = PAGE.indexOf('styles.mealName', head);
-    const group = PAGE.indexOf('<div style={styles.mealActions}>', head);
-    const fully = PAGE.indexOf("markMeal(meal, 'done')", head);
-    const partially = PAGE.indexOf("markMeal(meal, 'partial')", head);
-    expect(group).toBeGreaterThan(name);
+    // #4702: the group is written once, in `headerActions`, for a meal and for the Dietary Restrictions.
+    expect(PAGE.indexOf("headerActions('meal', title", head)).toBeGreaterThan(name);
+    const group = PAGE.indexOf('<div style={styles.mealActions}>');
+    const fully = PAGE.indexOf("onMark('done')", group);
+    const partially = PAGE.indexOf("onMark('partial')", group);
+    expect(group).toBeGreaterThan(-1);
     expect(fully).toBeGreaterThan(group);
     expect(partially).toBeGreaterThan(fully);
     expect(PAGE).toMatch(/mealHead:[^\n]*flexWrap: 'wrap'/);
