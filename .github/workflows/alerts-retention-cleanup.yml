@@ -16,6 +16,8 @@ on:
         options: [dev, pro]
         default: dev
 
+permissions: {}
+
 concurrency:
   group: alerts-retention-cleanup-${{ inputs.environment || 'dev' }}
   cancel-in-progress: false

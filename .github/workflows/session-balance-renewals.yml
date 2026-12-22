@@ -33,6 +33,8 @@ on:
         options: [dev, pro]
         default: dev
 
+permissions: {}
+
 concurrency:
   group: session-balance-renewals-${{ inputs.environment || 'dev' }}
   cancel-in-progress: false

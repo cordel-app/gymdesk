@@ -28,6 +28,8 @@ on:
         options: [dev, pro]
         default: dev
 
+permissions: {}
+
 concurrency:
   group: billing-window-maintenance-${{ inputs.environment || 'dev' }}
   cancel-in-progress: false

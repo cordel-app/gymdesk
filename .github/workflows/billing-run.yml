@@ -34,6 +34,8 @@ on:
 # non-zero when the run did not do its job: a red run is the notification, and
 # it reaches whoever GitHub notifies for this environment.
 
+permissions: {}
+
 jobs:
   billing-run:
     name: MIT billing run

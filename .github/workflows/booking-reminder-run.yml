@@ -41,6 +41,8 @@ on:
         options: [dev, pro]
         default: dev
 
+permissions: {}
+
 # A pass that is still running when the next one is due must not race it: the
 # two would read the same candidates before either had written a row, and the
 # member would get the reminder twice. The newer pass waits rather than being

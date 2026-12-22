@@ -454,8 +454,8 @@ There is deliberately no HTTP bootstrap endpoint. The old unauthenticated
       4. Tell every gym with a key (`SELECT id, name FROM gyms WHERE website_api_key_prefix IS
          NOT NULL`) to replace its WordPress endpoint with the one on its Website Integration
          page, and confirm each with the probe.
-- [ ] If a Content-Security-Policy is ever added in front of the **admin** app (only
-      `apps/payment/templates/default.conf.template` sets one today), its `img-src` must allow
+- [ ] If the **admin** app's Content-Security-Policy ever limits images or scripts (today it
+      only sets `frame-ancestors`, `base-uri` and `object-src`), its `img-src` must allow
       `https://img.youtube.com` — workout exercise rows load a YouTube poster from there
       for an exercise whose video is a YouTube link (#720) — plus the R2 endpoint that
       serves uploaded exercise images.
