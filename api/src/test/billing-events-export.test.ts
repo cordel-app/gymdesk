@@ -156,8 +156,8 @@ describe('GET /payments/billing-events/export — #4668', () => {
     const res = await get('/payments/billing-events/export');
     const byId = new Map((res.body.items as any[]).map((r) => [Number(r.id), r]));
     expect(byId.get(kidEvent)).toMatchObject({ member_id: kid, member_name: 'Kid Export', payer_member_id: ana, payer_name: 'Ana Export' });
-    // No recorded payer: the Member pays (`recordedPayerSql()`).
-    expect(byId.get(bobEvent)).toMatchObject({ member_id: bob, payer_member_id: bob, payer_name: 'Bob Export' });
+    // #4669: no recorded payer is reported as none, never as the Member.
+    expect(byId.get(bobEvent)).toMatchObject({ member_id: bob, payer_member_id: null, payer_name: null });
     expect(byId.get(lockerEvent)).toMatchObject({ amount: '20.00', billing_date: '2026-03-10', status: 'paid' });
   });
 

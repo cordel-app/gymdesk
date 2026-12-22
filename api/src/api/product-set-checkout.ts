@@ -5,6 +5,7 @@ import { AttemptMethod } from '../domain/paymentAttemptMethod';
 import { payerCheckoutUrl } from './checkout-url';
 import crypto from 'crypto';
 import { db, Tx } from '../infra/db';
+import { payerForNewEvent } from './payer-resolution';
 
 type Exec = { query: Tx['query'] };
 import { getPaymentProvider } from '../payments';
@@ -427,11 +428,13 @@ export async function ensureInitialEvent(tx: Tx, input: {
       [input.gymId, scheduleId, input.startsAt]);
   }
   const { insertId } = await tx.query(
+    // #4669: the payer is recorded at creation, like every other writer (`payerForNewEvent()`).
     `INSERT INTO billing_events
-       (gym_id, member_id, event_type, name, source, amount, charge_type_id, product_set_id, schedule_id,
+       (gym_id, member_id, payer_member_id, event_type, name, source, amount, charge_type_id, product_set_id, schedule_id,
         period_start, period_end, billing_date, created_by)
-     VALUES (?, ?, 'payment_recorded', ?, 'customer', ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [input.gymId, input.memberId, name, input.charge.amount.toFixed(2), input.chargeTypeId, input.productSetId,
+     VALUES (?, ?, ?, 'payment_recorded', ?, 'customer', ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [input.gymId, input.memberId, await payerForNewEvent(tx, input.gymId, input.memberId),
+      name, input.charge.amount.toFixed(2), input.chargeTypeId, input.productSetId,
       scheduleId, input.startsAt, scheduleId != null ? input.charge.periodEnd ?? null : null,
       input.charge.billingDate ?? input.startsAt, input.actor],
   );
