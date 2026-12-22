@@ -1,10 +1,20 @@
 name: CI
 
+# Not on a push to `main`: branch protection only merges a PR that is up to date
+# with `main` and green, so the merged commit is the very code its PR just tested.
+# The nightly run is the safety net for anything that is not (a test that depends on
+# the date, a changed runner image); run it by hand after fixing a red `main`.
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
+  schedule:
+    - cron: '41 1 * * *'
+  workflow_dispatch:
+
+# A new push to a PR makes its running CI worthless. Only a PR's run is cancelled.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   api:

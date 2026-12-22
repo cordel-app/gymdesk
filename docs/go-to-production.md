@@ -36,10 +36,9 @@ Checked against GitHub on 2026-12-18.
 - [ ] **A `pro` deploy only from a commit whose CI is green.** A `pro` deploy is a manual
       `workflow_dispatch` that rebuilds the images from the commit it is run on (tag `:pro`;
       the admin and members images carry each environment's build-time values, so `pro`
-      never reuses `dev`'s image), and nothing checks that commit's CI. Check `ci.yml` is
-      green on it before dispatching, or make the workflow refuse otherwise. (`dev` deploys on
-      every push to `main` in parallel with `ci.yml`, so a commit that fails its tests still
-      reaches `dev`.)
+      never reuses `dev`'s image), and nothing checks that commit's CI. `ci.yml` runs on the
+      PR and not on the merged commit, so check the PR that produced it is green, or run
+      `ci.yml` on `main` by hand (`gh workflow run ci.yml --ref main`) before dispatching.
 - [ ] **A real payment on the live Monei account** (#3902, §5): charge, webhook, refund, card
       verification and the receipt. Needs an explicit go: it moves real money.
 - [ ] **Scheduled jobs against `pro`** (#3901): dispatch each of the six once by hand and
