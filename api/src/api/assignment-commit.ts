@@ -173,6 +173,22 @@ export function replacementTargets(found: LiveAssignment[], replacesId: number |
   return found;
 }
 
+/**
+ * #4704 — whether the assignment's own Draft already carries every plan in the way, linked unchanged: a
+ * cart *+ Add Membership Plan* opened. Its content is the Add, so there is nothing left to ask.
+ */
+async function draftCarriesAll(tx: Tx, gymId: string, assignmentId: number, found: LiveAssignment[]): Promise<boolean> {
+  const { rows } = await tx.query<{ id: number }>(
+    `SELECT s.anchor_plan_snapshot_id AS id
+       FROM product_sets ps
+       JOIN product_set_plan_snapshots j ON j.product_set_id = ps.id AND j.entitlement_only = 0
+       JOIN plan_snapshots s ON s.id = j.plan_snapshot_id AND s.gym_id = ps.gym_id
+      WHERE ps.gym_id = ? AND ${productSetOfLegacyAssignmentSql('?')} AND ps.status = 'in_cart'`,
+    [gymId, assignmentId]);
+  const carried = new Set(rows.map((r) => Number(r.id)));
+  return found.every((c) => carried.has(Number(c.id)));
+}
+
 /** The owner's own plans that stay live when only `targets` are replaced (they need merging in). */
 function survivingOwnPlans(found: LiveAssignment[], targets: LiveAssignment[], ownerMemberId: number): LiveAssignment[] {
   const gone = new Set(targets.map((t) => Number(t.id)));
@@ -190,11 +206,12 @@ export async function commitAssignment(tx: Tx, input: CommitInput): Promise<Comm
   if (pending.length > 0) return { kind: 'pending_conflict', pendingIds: pending };
 
   const found = await liveConflicts(tx, input.gymId, row);
-  const resolution = input.resolution ?? (Number(row.replace_on_activation) === 1 ? 'replace' : null);
+  let resolution = input.resolution ?? (Number(row.replace_on_activation) === 1 ? 'replace' : null);
   // #2125 stage 20: a Draft raised from one plan's row replaces that plan, not every one in the way.
   const targets = replacementTargets(found, row.replaces_user_membership_id);
   if (found.length > 0 && !resolution && !(row.status === PENDING_PAYMENT_STATUS)) {
-    return { kind: 'conflict', conflicts: targets };
+    if (!(await draftCarriesAll(tx, input.gymId, Number(row.id), targets))) return { kind: 'conflict', conflicts: targets };
+    resolution = 'add';
   }
   // #2125 stage 13: an explicit 'add' beside the owner's own live plan merges the active version
   // into this assignment's Draft, so activating it supersedes the version without ending any
@@ -294,7 +311,9 @@ export async function submitForPayment(tx: Tx, input: Omit<CommitInput, 'fromSta
   if (conflicts.length > 0) {
     // #2125 stage 20: a Draft raised from one plan's row replaces that plan (see `replacementTargets`).
     const targets = replacementTargets(conflicts, row.replaces_user_membership_id);
-    if (!input.resolution) return { kind: 'conflict', conflicts: targets };
+    if (!input.resolution && !(await draftCarriesAll(tx, input.gymId, Number(row.id), targets))) {
+      return { kind: 'conflict', conflicts: targets };
+    }
     // #2125 stage 14: an add merges the active version into the Draft before it is submitted, so the
     // initial charge it writes is the added plan's alone and the payment activates the merged version.
     if (input.resolution === 'add' && addSharesOwnerChain(conflicts, row.member_id)) {

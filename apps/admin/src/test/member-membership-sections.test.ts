@@ -1,3 +1,4 @@
+import { conflictChoiceBody } from '@/lib/activePlanConflict';
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -85,6 +86,17 @@ describe('Member Membership sections (#634)', () => {
 
   it('never sends `confirm` for a plan that is only being added (the server owns the one-plan rule)', () => {
     expect(plansSrc).not.toContain('confirm: true');
+  });
+
+  it('only ever adds: the shared editor sends Add from its first request and draws no Replace (#4704)', () => {
+    expect(plansSrc).toMatch(/<AssignPlanToMembersEditor\s+addOnly\s/);
+    const editor = readFileSync(join(__dirname, '..', 'app', '[locale]', 'plans', 'AssignPlanToMembersEditor.tsx'), 'utf-8');
+    expect(editor).toContain("confirmReplacement: ConflictChoice = addOnly ? 'add' : false");
+    expect(editor).toMatch(/\{!addOnly && \(\s*<ReplacePlanDialog/);
+    expect(conflictChoiceBody('add')).toEqual({ on_conflict: 'add' });
+    // The Plans page keeps its own choice.
+    const plansPage = readFileSync(join(__dirname, '..', 'app', '[locale]', 'plans', 'page.tsx'), 'utf-8');
+    expect(plansPage).not.toContain('addOnly');
   });
 
   it('lists the in-flight versions in the Summary, with no payment action on an awaiting-payment row (#3307 stage 4)', () => {

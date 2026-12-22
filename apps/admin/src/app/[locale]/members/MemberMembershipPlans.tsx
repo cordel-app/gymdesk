@@ -6,12 +6,9 @@
 // the Billing Simulation are siblings of this section, never nested inside a
 // plan (§13).
 //
-// #956 reversed §6/§14: a Member holds zero or one Membership Plan. Since
-// #1325 PR 3b "+ Add Membership Plan" creates a ProductSet version (`POST
-// /product-sets`) and commits it, and the server refuses a Member who is already
-// on a plan with `409 active_plan_exists` — there is no confirmation to send
-// from here. Superseding a specific plan is the explicit "Assign New Plan"
-// action on the plan itself, which stays on the assignment flow for now.
+// #2125/#4704: a Member may hold several Membership Plans, and "+ Add Membership
+// Plan" only ever adds one (`addOnly`): the running plans stay Active and no
+// Replace is offered from here.
 //
 // #1450/#1460: "+ Add Membership Plan" opens the Plans page's own Assign Plan
 // to Member editor (`plans/AssignPlanToMembersEditor`, inline, no modal) with
@@ -163,8 +160,7 @@ export function MemberMembershipPlans({
   const pendingSets = pendingPaymentPlanSets(productSets);
   const addedSets = addedCartPlans(productSets);
   // #2125: a Member may hold several plans — the same plan twice included — so the picker offers
-  // every assignable Plan; whether the new one is added beside the live ones or replaces them is
-  // the Add-or-Replace dialog's question.
+  // every assignable Plan; the new one is always added beside the live ones (#4704).
   const selectable = options;
 
   // #1538 stage 3: `⋮ → Edit` on the running plan. Editing never touches the
@@ -295,8 +291,8 @@ export function MemberMembershipPlans({
 
       {createError && !adding && <p style={{ ...formErrorStyle, margin: '8px 0' }}>{createError}</p>}
 
-      {/* #2125: adding is always possible — a Member may hold several plans. When one is already
-          live, the assignment answers the Add-or-Replace dialog instead of refusing. */}
+      {/* #2125: adding is always possible — a Member may hold several plans. #4704: it only ever
+          adds; the plans already live are kept and no Replace is offered. */}
       {canWrite && !adding && (
         <button onClick={startAdding} style={addBtn}>{t('add_membership_plan')}</button>
       )}
@@ -324,6 +320,7 @@ export function MemberMembershipPlans({
           )}
           {!optionsLoading && selectable.length > 0 && (
             <AssignPlanToMembersEditor
+              addOnly
               planOptions={selectable}
               initialMember={{ id: memberId, name: memberName, email: memberEmail }}
               onCancel={() => setAdding(false)}

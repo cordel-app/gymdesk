@@ -8,8 +8,10 @@ import { addPlanSnapshotToProductSet } from './product-set-configuration';
 import { syncDraftAssignment } from './product-set-projection';
 import { addStaffPlanToDraft, isRefusal, lockDraft, removeStaffPlanFromDraft, syncMandatoryQuantities } from './product-set-draft';
 import { cloneConfiguration } from './product-set-bridge';
+import { ensureRecurringDraft } from './recurring-purchase-draft';
+import { mergeActiveVersionIntoDraft } from './plan-snapshot-add';
 import { ownAssignmentPlanSnapshot, ownAssignmentSnapshot, ownPlanSnapshot, discardDraftSet } from './plan-snapshot-ownership';
-import { planSnapshotOfAssignment, primaryPlanSnapshotId, primaryPlanSnapshotSql } from './plan-snapshot-lines';
+import { planSnapshotInheritedSql, planSnapshotOfAssignment, primaryPlanSnapshotId, primaryPlanSnapshotSql } from './plan-snapshot-lines';
 import { linkCancellingPlans } from './entitlement-plan-links';
 import { productSetCarriedAssignmentsSql, productSetCarriesNoAssignmentSql, productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
 
@@ -130,6 +132,89 @@ export async function createDraftSetForAssignment(tx: Tx, input: DraftSetInput):
 }
 
 /**
+ * #4704 — a Membership Plan assigned with `on_conflict: 'add'` (the Member profile's *+ Add Membership
+ * Plan*) joins a cart that carries what the owner already runs. The payment routes of a cart
+ * (`/product-sets/:id/pay`, `/save-and-pay`, `/activate`) activate the version as it is and supersede the
+ * Active one, so a Draft holding the new plan alone would end the running plans without anyone having
+ * asked for a Replace. The Add is therefore the Draft's own content, not a flag a later step must read.
+ *
+ * With no cart open, the Active version is cloned into one (`ensureRecurringDraft()`, the cart a Product
+ * change opens). An open cart that carries none of the running plans gets them merged in
+ * (`mergeActiveVersionIntoDraft()`), except one a plan of that cart was explicitly raised to replace; a
+ * cart that already carries running plans, or edits one, is left as it is. Call it before
+ * `ownerCartHoldingPlans()`, in the same transaction.
+ */
+export async function carryRunningPlansInCart(tx: Tx, input: {
+  gymId: string; ownerMemberId: number; actor: DraftSetInput['actor'];
+}): Promise<void> {
+  const { rows: active } = await tx.query<{ id: number }>(
+    `SELECT id FROM product_sets WHERE gym_id = ? AND owner_member_id = ? AND status = 'active' FOR UPDATE`,
+    [input.gymId, input.ownerMemberId]);
+  if (!active[0]) return;
+  const { rows: carts } = await tx.query<{ id: number; previous_product_set_id: number | null }>(
+    `SELECT ps.id, ps.previous_product_set_id FROM product_sets ps
+      WHERE ps.gym_id = ? AND ps.owner_member_id = ? AND ${staffProductDraftSql('ps')}
+      ORDER BY ps.id DESC LIMIT 1 FOR UPDATE`,
+    [input.gymId, input.ownerMemberId]);
+  if (!carts[0]) {
+    const opened = await ensureRecurringDraft(tx, {
+      gymId: input.gymId, memberId: input.ownerMemberId, actor: input.actor,
+      today: new Date().toISOString().slice(0, 10), staff: true,
+    });
+    if (opened.kind === 'in_flight') {
+      throw Object.assign(new Error('This member already has a ProductSet version in flight'),
+        { status: 409, code: 'in_flight', productSetId: opened.productSetId });
+    }
+    return;
+  }
+  const cartId = Number(carts[0].id);
+  if (Number(carts[0].previous_product_set_id) !== Number(active[0].id)) return;
+  const { rows: plans } = await tx.query<{ inherited: number; replaces: number | null }>(
+    `SELECT ${planSnapshotInheritedSql('s', 'j.product_set_id')} AS inherited,
+            (SELECT rep.anchor_plan_snapshot_id FROM plan_snapshots rep
+              WHERE rep.id = s.replaces_assignment_id AND rep.gym_id = s.gym_id) AS replaces
+       FROM product_set_plan_snapshots j JOIN plan_snapshots s ON s.id = j.plan_snapshot_id
+      WHERE j.product_set_id = ? AND s.gym_id = ? AND j.entitlement_only = 0`,
+    [cartId, input.gymId]);
+  // No plan at all: a cart of Products, already cloned from the Active version.
+  if (plans.length === 0 || plans.some((p) => Number(p.inherited) === 1)) return;
+  await mergeActiveVersionIntoDraft(tx, input.gymId, Number(active[0].id), cartId, {
+    excludeUserMembershipIds: plans.filter((p) => p.replaces != null).map((p) => Number(p.replaces)),
+  });
+}
+
+/**
+ * #4704 — whether a Draft says nothing its predecessor, the owner's Active version, does not: the same
+ * plans and recurring lines, linked and not copied, no one-time Product, and no running plan marked to be
+ * cancelled or reactivated at its Save & Pay.
+ */
+async function cartOnlyMirrorsActive(tx: Tx, gymId: string, setId: number): Promise<boolean> {
+  const { rows: sets } = await tx.query<{ previous_id: number; owner_member_id: number }>(
+    `SELECT prev.id AS previous_id, ps.owner_member_id
+       FROM product_sets ps JOIN product_sets prev ON prev.id = ps.previous_product_set_id AND prev.gym_id = ps.gym_id
+      WHERE ps.id = ? AND ps.gym_id = ? AND prev.status = 'active'`, [setId, gymId]);
+  if (!sets[0]) return false;
+  const linked = async (table: string, column: string, id: number, where = ''): Promise<string> =>
+    (await tx.query<{ id: number }>(
+      `SELECT ${column} AS id FROM ${table} WHERE product_set_id = ? ${where} ORDER BY ${column}`, [id]))
+      .rows.map((r) => Number(r.id)).join(',');
+  const previousId = Number(sets[0].previous_id);
+  for (const [table, column, where] of [
+    ['product_set_plan_snapshots', 'plan_snapshot_id', 'AND entitlement_only = 0'],
+    ['product_set_periodical_snapshots', 'product_periodical_snapshot_id', ''],
+  ] as const) {
+    if (await linked(table, column, setId, where) !== await linked(table, column, previousId, where)) return false;
+  }
+  if (await linked('product_set_oneoff_snapshots', 'product_oneoff_snapshot_id', setId)) return false;
+  if (await linked('product_set_session_snapshots', 'product_session_snapshot_id', setId)) return false;
+  const { rows: marked } = await tx.query(
+    `SELECT 1 FROM plan_snapshots WHERE gym_id = ? AND member_id = ?
+        AND status IN ('to_be_canceled', 'to_be_reactivated', 'to_be_canceled_immediately') LIMIT 1`,
+    [gymId, Number(sets[0].owner_member_id)]);
+  return marked.length === 0;
+}
+
+/**
  * #4434 — the owner's In Cart Product Set that already holds a Membership Plan (a plan staff assigned,
  * an `⋮ → Edit` Draft, or the running plans a product cart carries), locked. A Membership Plan staff
  * assign then joins that cart as an assignment of its own (`addPlanAssignmentToCart()`) instead of
@@ -222,7 +307,9 @@ export async function deleteLinkedDraftSet(tx: Tx, gymId: string, userMembership
     if (!isRefusal(locked)) {
       const removed = await removeStaffPlanFromDraft(tx, locked, draft.plan_snapshot_id);
       if ('ok' in removed) {
-        await syncDraftAssignment(tx, gymId, draft.id);
+        // #4704: the cart opened only to add this plan beside the running ones goes with it.
+        if (await cartOnlyMirrorsActive(tx, gymId, draft.id)) await discardDraftSet(tx, gymId, draft.id);
+        else await syncDraftAssignment(tx, gymId, draft.id);
         return;
       }
     }

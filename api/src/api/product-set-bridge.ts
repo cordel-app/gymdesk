@@ -106,10 +106,17 @@ async function copyApplications(
  */
 async function writePendingInitialEvent(tx: Tx, gymId: string, setId: number, actor: string | null): Promise<void> {
   const { rows } = await tx.query<any>(
-    'SELECT owner_member_id, starts_at FROM product_sets WHERE id = ? AND gym_id = ?', [setId, gymId]);
+    `SELECT ps.id, ps.owner_member_id, ps.starts_at, ps.previous_product_set_id,
+            EXISTS (SELECT 1 FROM product_set_plan_snapshots pj
+                     WHERE pj.product_set_id = ps.previous_product_set_id
+                       AND pj.plan_snapshot_id = ${primaryPlanSnapshotSql('ps.id', 'ps.gym_id')}) AS continues
+       FROM product_sets ps WHERE ps.id = ? AND ps.gym_id = ?`, [setId, gymId]);
   if (!rows[0]) return;
-  const startsAt = dateOnly(rows[0].starts_at);
-  const charge = await initialCharge(gymId, setId, startsAt, tx);
+  // #4704: a version whose first plan is the running one is dated by that plan's start, which may be
+  // long past; it owes what it adds, from today, exactly as the cart's own Save & Pay asks.
+  const { startsAt, charge } = Number(rows[0].continues) === 1
+    ? await commitCharge(gymId, rows[0], tx)
+    : { startsAt: dateOnly(rows[0].starts_at), charge: await initialCharge(gymId, setId, dateOnly(rows[0].starts_at), tx) };
   if (charge && charge.amount > 0) {
     const { rows: ct } = await tx.query<{ id: number }>("SELECT id FROM charge_types WHERE code = 'membership_fee' LIMIT 1");
     await ensureInitialEvent(tx, {

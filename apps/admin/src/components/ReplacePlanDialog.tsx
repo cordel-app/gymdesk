@@ -7,12 +7,11 @@
  * Stage 1 made the backend the enforcement point: every assignment path refuses
  * an unconfirmed replacement with `409 active_plan_exists` and carries both plan
  * names and the current plan's dates in the body, so this dialog renders the
- * warning without a second read of what it is about to cancel. Four admin
- * entry points raise it — the Member card's `+ Add Membership Plan`, the
- * Member card's `Assign New Plan`, the Memberships page's create modal and the
- * Plans page's Assign modal — and all four render *this* component, because the
- * rule is one rule and the words a gym owner reads about it must not differ per
- * screen.
+ * warning without a second read of what it is about to cancel. Every
+ * admin entry point that may replace a plan (the Plans page's Assign editor, the
+ * Assigned Plan card's Save & Pay) renders *this* component, because the rule is
+ * one rule and the words a gym owner reads about it must not differ per screen.
+ * The Member card's `+ Add Membership Plan` only adds and never raises it (#4704).
  *
  * It is the app's existing confirmation, not a new visual system (the ticket's
  * UI section): `ConfirmDialog` owns the overlay, the modal, the destructive
