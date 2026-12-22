@@ -33,6 +33,10 @@ const pool = mysql.createPool({
   timezone: 'Z',
   flags: ['+FOUND_ROWS'],
   connectionLimit: 10,
+  // The connection has no TLS. Without this, a current mysql2 refuses the full password
+  // exchange MySQL asks for after it restarts, and the API cannot reconnect. It is safe only
+  // while the database is reachable from its private network alone; TLS would replace it.
+  allowPublicKeyRetrieval: true,
 });
 
 /**

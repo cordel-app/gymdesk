@@ -38,6 +38,8 @@ on:
         options: [dev, pro]
         default: dev
 
+permissions: {}
+
 jobs:
   recurring-booking-run:
     name: Rolling 2-month PT booking window
