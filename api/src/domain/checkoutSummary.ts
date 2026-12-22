@@ -190,6 +190,20 @@ export function lineRegularTotal(
   return p ? round2(regular * p.days / p.period_days) : round2(regular);
 }
 
+/**
+ * #4696 — the Base Price of a line that starts in the future, whether or not it is charged now: its
+ * regular price as on any other line (`lineRegularTotal()`). Such a Membership Fee stays one line even
+ * when its first charge is a prorated stretch plus a Pre-paid Duration; its regular price is then the
+ * prepaid periods' alone, so the stretch's share of one period is added.
+ */
+function futureLineRegularTotal(l: ChargeLineLike): number | null {
+  const { prorated, prepaid } = l.fee_split ?? {};
+  if (l.regular_unit_price == null || !prorated || !prepaid) return lineRegularTotal(l);
+  const regular = Number(l.regular_unit_price);
+  const onePeriod = regular / Math.max(1, Number(prepaid.periods) || 1);
+  return round2(regular + round2(onePeriod * prorated.days / prorated.period_days));
+}
+
 export interface InitialPaymentLine {
   name: string | null;
   /** #3763 — the line's kind; a `membership_fee` line is labelled "Membership Fee · <plan>". */
@@ -295,8 +309,8 @@ export interface InitialPaymentLine {
   waive_refusal: WaiveRefusalCode | null;
   /**
    * #4696 — the date a line that starts in the future is first charged on, and that charge (VAT
-   * included); `null` on a line due now. Unless `prepaid` or `waived`, such a line is €0.00 here and
-   * is charged on that date.
+   * included); `null` on a line due now. Unless `prepaid` or `waived`, such a line's `amount` is €0.00
+   * here and it is charged on that date; its `base_price` is always the real one.
    */
   effective_date: string | null;
   scheduled_amount: number | null;
@@ -314,11 +328,11 @@ export interface InitialPaymentTaxRow {
 
 export interface InitialPayment {
   lines: InitialPaymentLine[];
-  /** #2890 / #3282 stage 3 — SUM(base_price), VAT included. */
+  /** #2890 / #3282 stage 3 — SUM(base_price), VAT included; #4696: of the lines charged now. */
   total_before_discounts: number;
   /** #3282 stage 3 — SUM(amount − tax_amount). */
   subtotal_excl_tax: number;
-  /** #3282 stage 3 — SUM(base_price) − SUM(price); a staff waiver is not a discount. */
+  /** #3282 stage 3 — SUM(base_price) − SUM(price) of the same lines; a staff waiver is not a discount. */
   discount_total: number;
   taxes: InitialPaymentTaxRow[];
   tax_total: number;
@@ -398,11 +412,13 @@ export function initialPaymentBreakdown(lines: ChargeLineLike[], amountDue: numb
     // persisted waived line awaiting payment) states its amount.
     const price = l.waived === true && l.price_before_waive != null ? round2(Number(l.price_before_waive)) : amount;
     const { unit } = regularLinePrices(l.regular_unit_price, quantity, amount);
-    // #4696: nothing of a deferred line is charged now, so it has no price, discount or tax here.
+    // #4696: nothing of a deferred line is charged now, so it has no price, discount or tax here, but
+    // its Base Price is still the one its own date will charge from.
     const deferred = l.deferred === true;
-    const regular = deferred ? 0 : lineRegularTotal(l);
-    const lineTotal = regular != null ? regular : amount;
-    const discount = Math.max(0, round2(lineTotal - amount));
+    const future = l.future_date != null;
+    const regular = future ? futureLineRegularTotal(l) : lineRegularTotal(l);
+    const lineTotal = regular ?? (deferred ? round2(Number(l.future_amount ?? 0)) : amount);
+    const discount = deferred ? 0 : Math.max(0, round2(lineTotal - amount));
     const proration = lineProration(l);
     const charged = chargedUnitPrice(price, quantity, proration);
     const rate = l.tax_rate_percent != null ? Number(l.tax_rate_percent) : null;
@@ -415,7 +431,8 @@ export function initialPaymentBreakdown(lines: ChargeLineLike[], amountDue: numb
       name: l.item_name, kind: chargeLineKindOf(l.kind), quantity, unit_price: unit, line_total: lineTotal, discount,
       base_price: lineTotal, price,
       charged_unit_price: charged.unit, charged_unit_breakdown: charged.breakdown,
-      base_price_breakdown: deferred ? null : basePriceBreakdown(l.regular_unit_price, quantity, proration),
+      // A future fee holding both a stretch and a prepayment is no single `quantity × price` formula.
+      base_price_breakdown: future && l.fee_split?.prorated && l.fee_split.prepaid ? null : basePriceBreakdown(l.regular_unit_price, quantity, proration),
       promotion_name: l.promotion_name, treatment_action: l.treatment_action, treatment_value: l.treatment_value,
       tax_rate_percent: rate, tax_amount: tax, amount,
       prepaid_periods: l.prepaid_periods != null && l.prepaid_periods > 0 ? Number(l.prepaid_periods) : null,
@@ -440,11 +457,13 @@ export function initialPaymentBreakdown(lines: ChargeLineLike[], amountDue: numb
   const taxRows = [...taxes.values()]
     .filter((r) => r.rate_percent != null)
     .sort((a, b) => (a.rate_percent ?? 0) - (b.rate_percent ?? 0));
+  // #4696: the totals describe what is charged now, so a deferred line's Base Price is not in them.
+  const charged = out.filter((_, i) => lines[i].deferred !== true);
   return {
     lines: out,
-    total_before_discounts: round2(out.reduce((n, l) => n + l.line_total, 0)),
+    total_before_discounts: round2(charged.reduce((n, l) => n + l.line_total, 0)),
     subtotal_excl_tax: round2(out.reduce((n, l) => n + (l.amount - l.tax_amount), 0)),
-    discount_total: round2(out.reduce((n, l) => n + l.base_price, 0) - out.reduce((n, l) => n + l.price, 0)),
+    discount_total: round2(charged.reduce((n, l) => n + l.base_price, 0) - charged.reduce((n, l) => n + l.price, 0)),
     taxes: taxRows,
     tax_total: round2(out.reduce((n, l) => n + l.tax_amount, 0)),
     total: amountDue,
