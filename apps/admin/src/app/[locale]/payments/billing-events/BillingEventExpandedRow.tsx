@@ -93,7 +93,11 @@ interface BillingEventDetails {
   modified_by: string | null;
   failure_reason: string | null;
   /** #1474: the event's priced components, read-only. */
-  lines?: { id: number; kind: string; source?: string | null; item_name: string; quantity: number; unit_amount: string | null; promotion_name: string | null; amount: string | null; reasons?: LineReasonLike[] }[];
+  lines?: { id: number; kind: string; source?: string | null; item_name: string; quantity: number; unit_amount: string | null; promotion_name: string | null; amount: string | null; reasons?: LineReasonLike[];
+    /** #4696 — collected early by an initial payment: when, how much and on which Billing Event. */
+    prepaid_at?: string | null; prepaid_amount?: string | null; prepaid_by_event_id?: number | null;
+    /** #4696 — on that initial payment's line: the future charge it settles. */
+    covers_as?: 'prepaid' | 'waived' | null; covers_date?: string | null }[];
   can_retry: boolean;
   can_record_manual_payment: boolean;
   /** #787: the event represents money received, so a receipt may be issued for it. */
@@ -395,6 +399,19 @@ export function ExpandedRow({
                               <LineReasonText entry={e} translate={(k, v) => t(`members.${k}`, v as any)} formatAmount={(n) => formatGymAmount(n, gymFmt)} />
                             </span>
                           ))}
+                      {l.prepaid_at && (
+                        <span data-line-prepaid style={{ color: BILLING_EVENTS_MUTED_TEXT, display: 'block', fontSize: 12 }}>
+                          {t('billing_events_page.line_prepaid', {
+                            date: formatGymDate(l.prepaid_at, gymFmt), amount: `${fmtAmount(l.prepaid_amount ?? '0')} ${details.currency ?? ''}`, event: l.prepaid_by_event_id ?? '—',
+                          })}
+                        </span>
+                      )}
+                      {l.covers_as && l.covers_date && (
+                        <span data-line-covers={l.covers_as} style={{ color: BILLING_EVENTS_MUTED_TEXT, display: 'block', fontSize: 12 }}>
+                          {t(l.covers_as === 'prepaid' ? 'billing_events_page.line_covers_prepaid' : 'billing_events_page.line_covers_waived',
+                            { date: formatGymDateOnly(l.covers_date, gymFmt) })}
+                        </span>
+                      )}
                     </td>
                     <td style={cell}>
                       {(() => { const key = lineSourceLabelKey(l.source); return key ? t(`billing_events_page.${key}`) : '—'; })()}

@@ -134,7 +134,9 @@ async function keptChargeDates(tx: Tx, gymId: string, scheduleIds: number[], tod
              OR EXISTS (SELECT 1 FROM billing_event_lines bl WHERE bl.billing_event_id = be.id
                          AND bl.schedule_id IN (${placeholders(scheduleIds.length)})))
         AND NOT (${onScheduleSql('be')} AND be.billing_date > ? AND be.cancelled_at IS NULL
-                 AND NOT EXISTS (SELECT 1 FROM payment_requests pr WHERE pr.billing_event_id = be.id))
+                 AND NOT EXISTS (SELECT 1 FROM payment_requests pr WHERE pr.billing_event_id = be.id)
+                 -- #4696: a line its payer pre-paid is settled in that payer's name; it cannot be regenerated in another's.
+                 AND NOT EXISTS (SELECT 1 FROM billing_event_lines pl WHERE pl.billing_event_id = be.id AND pl.prepaid_by_line_id IS NOT NULL))
       ORDER BY be.billing_date`,
     [gymId, today, ...scheduleIds, ...scheduleIds, today]);
   return rows.map((r) => dateOnly(r.billing_date) as string);

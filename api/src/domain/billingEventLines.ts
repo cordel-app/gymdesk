@@ -79,6 +79,23 @@ export interface BillingEventLineRow {
   schedule_id?: number | null;
   period_start?: string | null;
   period_end?: string | null;
+  /**
+   * #4696 — on an Initial Payment line whose item starts in the future (`domain/futureStart.ts`): the
+   * date it falls due, what it will charge then, and whether staff chose to collect it now. A
+   * `deferred` line owes 0 now and is shown only: it is never written on the initial event. Carried.
+   */
+  future_date?: string | null;
+  future_amount?: number | null;
+  deferred?: boolean;
+  prepaid?: boolean;
+  /** #4696 — the future obligation an initial line settles, and how (persisted, `covers_*`). */
+  covers_as?: 'prepaid' | 'waived' | null;
+  covers_date?: string | null;
+  covers_key?: string | null;
+  /** #4696 — on a scheduled line an initial payment already collected (persisted, `prepaid_*`). */
+  prepaid_by_line_id?: number | null;
+  prepaid_at?: Date | string | null;
+  prepaid_amount?: number | null;
 }
 
 /**

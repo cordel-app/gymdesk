@@ -980,7 +980,9 @@ paymentsRouter.get('/billing-events/:id', async (req, res, next) => {
     // notes; a transaction-level reason (#640) is more specific, so it wins.
     // #1474: the event's priced components, read-only and tenant-scoped.
     const { rows: lineRows } = await db.query<any>(
-      `SELECT id, kind, source, item_name, quantity, regular_unit_price, promotion_name, amount
+      `SELECT id, kind, source, item_name, quantity, regular_unit_price, promotion_name, amount,
+              covers_as, DATE_FORMAT(covers_date, '%Y-%m-%d') AS covers_date, prepaid_at, prepaid_amount,
+              (SELECT p.billing_event_id FROM billing_event_lines p WHERE p.id = billing_event_lines.prepaid_by_line_id) AS prepaid_by_event_id
          FROM billing_event_lines
         WHERE billing_event_id = ? AND gym_id = ?
         ORDER BY id`,
@@ -1059,6 +1061,12 @@ paymentsRouter.get('/billing-events/:id', async (req, res, next) => {
         promotion_name: l.promotion_name,
         amount: l.amount,
         reasons: lineReasonsView(reasonsByLine.get(Number(l.id)) ?? []),
+        // #4696: collected early by an initial payment, and (on that payment's line) the charge it settles.
+        prepaid_at: l.prepaid_at ? new Date(l.prepaid_at).toISOString() : null,
+        prepaid_amount: l.prepaid_amount ?? null,
+        prepaid_by_event_id: l.prepaid_by_event_id != null ? Number(l.prepaid_by_event_id) : null,
+        covers_as: l.covers_as ?? null,
+        covers_date: l.covers_date ?? null,
       })),
       can_retry: actions.retry,
       can_record_manual_payment: actions.payCash,

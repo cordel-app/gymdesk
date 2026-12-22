@@ -178,6 +178,12 @@ export interface InitialPaymentLike {
     waivable?: boolean;
     /** #3284 stage 3 — why the server disabled Waive on this line; `null` when it did not. */
     waive_refusal?: 'nothing_to_waive' | null;
+    /**
+     * #4696 — a line that starts in the future: its first charge date and amount, whether staff chose
+     * to collect it now (`prepaid`) and whether they may. Unless prepaid it is €0.00 in this payment.
+     */
+    effective_date?: string | null; scheduled_amount?: number | null;
+    prepaid?: boolean; prepayable?: boolean;
   }>;
   subtotal_excl_tax: number;
   discount_total: number;
@@ -434,6 +440,27 @@ export function initialPaymentLineAction(
 }
 
 /**
+ * #4696 — the action beside Waive on a line that starts in the future: Pre-pay it now, or undo that
+ * choice. The two never apply together: the server offers no Waive on a pre-paid line.
+ */
+export function initialPaymentPrepayAction(
+  l: Pick<InitialPaymentLike['lines'][number], 'line_key' | 'prepaid' | 'prepayable'>,
+): { kind: 'prepay' | 'revert-prepay'; lineKey: string } | null {
+  if (!l.line_key) return null;
+  if (l.prepaid) return { kind: 'revert-prepay', lineKey: l.line_key };
+  return l.prepayable === true ? { kind: 'prepay', lineKey: l.line_key } : null;
+}
+
+/** #4696 — the note under a line that starts in the future; `null` on a line due now. */
+export function futureStartNoteKey(
+  l: Pick<InitialPaymentLike['lines'][number], 'effective_date' | 'scheduled_amount' | 'prepaid' | 'waived'>,
+): 'checkout_future_prepaid' | 'checkout_future_waived' | 'checkout_future_scheduled' | null {
+  if (!l.effective_date || l.scheduled_amount == null) return null;
+  if (l.prepaid) return 'checkout_future_prepaid';
+  return l.waived ? 'checkout_future_waived' : 'checkout_future_scheduled';
+}
+
+/**
  * #3440 stage 2 — a Waive above this amount (VAT included) is confirmed first; at or below it the
  * waive is sent at once. The confirmation never hides or disables the button, and Revert needs none.
  */
@@ -447,6 +474,10 @@ export function waiveNeedsConfirmation(kind: 'waive' | 'revert', amount: number)
 /** #3284 — the locale key a refused waive request is worded with (`members` namespace, the error line). */
 export const WAIVE_REFUSAL_KEYS: Record<string, string> = {
   nothing_to_waive: 'checkout_waive_unavailable',
+  already_prepaid: 'checkout_choice_changed',
+  already_waived: 'checkout_choice_changed',
+  not_future: 'checkout_choice_changed',
+  nothing_to_prepay: 'checkout_choice_changed',
 };
 
 /** #2890 — a line a benefit or discount takes all the way down to €0.00. */

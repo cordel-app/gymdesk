@@ -27,7 +27,7 @@ import { prepaidBreakdownLabel } from '@/lib/prepaidBreakdown';
 import { lineSourceLabelKey } from '@/lib/billingEventLineSource';
 import type { ContractedItemLike, ImmediateCancellationLike, InitialPaymentLike } from './productsWorkflowView';
 import { LineReasonText } from './LineReasonText';
-import { basePriceFormula, compactInitialPaymentLabel, initialPaymentLineName, contractedMembersText, discountEntries, initialPaymentLineAction, lineReducedToZero, sessionAllowanceNote, splitContracted, waiveNeedsConfirmation } from './productsWorkflowView';
+import { futureStartNoteKey, initialPaymentPrepayAction, basePriceFormula, compactInitialPaymentLabel, initialPaymentLineName, contractedMembersText, discountEntries, initialPaymentLineAction, lineReducedToZero, sessionAllowanceNote, splitContracted, waiveNeedsConfirmation } from './productsWorkflowView';
 import { secondaryBtnSmall } from '@/components/formChrome';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 
@@ -42,10 +42,11 @@ const money = (n: number) => `${n.toFixed(2)} €`;
 /**
  * #3284 stage 2 — the staff per-line Waive / Revert waive. Passed only where an In Cart Initial
  * Payment is editable (the Products tab's Summary); a read-only view passes none and renders no
- * action column. The server re-prices and re-judges every request; this only asks.
+ * action column. The server re-prices and re-judges every request; this only asks. #4696: and the
+ * Pre-pay / Undo pre-pay of a line that starts in the future, beside it.
  */
 export interface InitialPaymentWaiveControl {
-  onAction: (kind: 'waive' | 'revert', lineKey: string) => void;
+  onAction: (kind: 'waive' | 'revert' | 'prepay' | 'revert-prepay', lineKey: string) => void;
   /** The line a request is in flight for; every action is disabled meanwhile. */
   busyKey: string | null;
 }
@@ -117,6 +118,9 @@ export function InitialPaymentSection({ payment, compact = false, waive = null }
         <tbody>
           {payment.lines.map((l, i) => {
             const action = waive ? initialPaymentLineAction(l) : null;
+            const prepay = waive ? initialPaymentPrepayAction(l) : null;
+            const futureNote = futureStartNoteKey(l);
+            const waivedAmount = l.effective_date ? l.scheduled_amount ?? l.amount : l.amount;
             const entries = discountEntries(l);
             // #2883 — a Membership Fee charge that collects a Pre-paid Duration says how many billing
             // periods its amount covers, in the plan's cadence; the quantity stays the number of fees.
@@ -149,6 +153,12 @@ export function InitialPaymentSection({ payment, compact = false, waive = null }
                           })}
                         </span>
                       )}
+                    </span>
+                  )}
+                  {futureNote && (
+                    // #4696 — the line starts later: when it is charged, and how much then.
+                    <span data-future-start={futureNote} style={{ ...cardHintStyle, margin: 0, display: 'block' }}>
+                      {t(futureNote, { date: formatGymDateOnly(l.effective_date!, fmt), amount: money(l.scheduled_amount!) })}
                     </span>
                   )}
                   {prepaid && <span data-prepaid-periods style={{ ...cardHintStyle, margin: 0, display: 'block' }}>{prepaid}</span>}
@@ -207,14 +217,25 @@ export function InitialPaymentSection({ payment, compact = false, waive = null }
                 </td>
                 {waive && (
                   <td style={tdNum}>
+                    {prepay && (
+                      <button
+                        type="button"
+                        data-line-action={prepay.kind}
+                        style={{ ...secondaryBtnSmall, marginRight: action ? 6 : 0 }}
+                        disabled={waive.busyKey != null}
+                        onClick={() => waive.onAction(prepay.kind, prepay.lineKey)}
+                      >
+                        {t(prepay.kind === 'prepay' ? 'checkout_action_prepay' : 'checkout_action_revert_prepay')}
+                      </button>
+                    )}
                     {action && (
                       <button
                         type="button"
                         data-line-action={action.kind}
                         style={secondaryBtnSmall}
                         disabled={waive.busyKey != null}
-                        onClick={() => (waiveNeedsConfirmation(action.kind, l.amount)
-                          ? setConfirming({ lineKey: action.lineKey, name: initialPaymentLineName(l, feeLabel), amount: l.amount })
+                        onClick={() => (waiveNeedsConfirmation(action.kind, waivedAmount)
+                          ? setConfirming({ lineKey: action.lineKey, name: initialPaymentLineName(l, feeLabel), amount: waivedAmount })
                           : waive.onAction(action.kind, action.lineKey))}
                       >
                         {t(action.kind === 'waive' ? 'checkout_action_waive' : 'checkout_action_revert_waive')}

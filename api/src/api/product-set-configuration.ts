@@ -1,3 +1,6 @@
+import { recordPaymentAttempt } from './payment-attempt';
+import { obligationKey } from '../domain/initialPaymentWaiver';
+import { settleObligations, type SettledObligation } from '../domain/futureStart';
 import { freezePlanSnapshotNames } from './plan-snapshot-names';
 import {
   adjustmentInStoredBasis, directAdjustmentPercent, planLineAdjustmentColumnsSql, planLineAdjustmentFromRow, toDirectAdjustment,
@@ -866,22 +869,66 @@ export async function addedPlansFirstCycle(gymId: string, productSetId: number, 
  * cycle that falls after today is also a future obligation the engine projects. Its lines are
  * dropped here, so the period is never charged twice, but only once that initial payment exists
  * (a payment recorded on the version, not cancelled), never on a version that paid nothing up front.
+ * #4696: an initial payment that defers what starts later (`defers_future_start`) covered only the
+ * first cycles due by its own date.
  */
 async function dropPaidFirstCycle(
   tx: Tx, gymId: string, productSetId: number, previousId: number | null, today: string, planned: PlannedEvent[],
 ): Promise<PlannedEvent[]> {
   if (previousId == null) return planned;
-  const { rows: paid } = await tx.query(
-    `SELECT 1 FROM billing_events
+  const { rows: paid } = await tx.query<{ defers_future_start: number; created_on: string }>(
+    `SELECT defers_future_start, DATE_FORMAT(created_at, '%Y-%m-%d') AS created_on FROM billing_events
       WHERE gym_id = ? AND product_set_id = ? AND event_type = 'payment_recorded' AND cancelled_at IS NULL
-      LIMIT 1`, [gymId, productSetId]);
+      ORDER BY id DESC LIMIT 1`, [gymId, productSetId]);
   if (paid.length === 0) return planned;
   const { events } = await addedPlansFirstCycle(gymId, productSetId, today, tx);
-  const covered = new Set(events.flatMap((e) => e.lines.map((l) => `${e.date}|${l.user_membership_id}`)));
+  const paidUntil = Number(paid[0].defers_future_start) === 1 ? String(paid[0].created_on) : null;
+  const covered = new Set(events.filter((e) => paidUntil == null || e.date <= paidUntil).flatMap((e) => e.lines.map((l) => `${e.date}|${l.user_membership_id}`)));
   if (covered.size === 0) return planned;
   return planned
     .map((e) => ({ ...e, lines: e.lines.filter((l) => lineSource(l) !== 'plan' || !covered.has(`${e.date}|${l.user_membership_id}`)) }))
     .filter((e) => e.lines.length > 0);
+}
+
+/**
+ * #4696 — the future obligations an initial payment of this owner settled (pre-paid or waived) that no
+ * scheduled line has recorded yet: only one whose payment was collected, dated by that collection. Read
+ * by owner, not by version, since a later version generates the same obligation again.
+ */
+async function loadSettledObligations(tx: Tx, gymId: string, ownerMemberId: number, from: string): Promise<SettledObligation[]> {
+  const { rows } = await tx.query<any>(
+    `SELECT bl.id, bl.covers_as, DATE_FORMAT(bl.covers_date, '%Y-%m-%d') AS covers_date, bl.covers_key, bl.item_name, bl.amount,
+            (SELECT MIN(COALESCE(pr.completed_at, pr.created_at)) FROM payment_requests pr
+              WHERE pr.billing_event_id = be.id AND pr.status = 'completed'
+                AND COALESCE(pr.transaction_type, 'payment') <> 'refund') AS settled_at
+       FROM billing_event_lines bl
+       JOIN billing_events be ON be.id = bl.billing_event_id
+       JOIN product_sets ps ON ps.id = be.product_set_id
+      WHERE bl.gym_id = ? AND bl.covers_date >= ? AND bl.covers_as IS NOT NULL AND ps.owner_member_id = ?
+        AND NOT EXISTS (SELECT 1 FROM billing_event_lines c WHERE c.prepaid_by_line_id = bl.id)
+      HAVING settled_at IS NOT NULL
+      ORDER BY bl.id`,
+    [gymId, from, ownerMemberId]);
+  return rows.map((r: any) => ({
+    lineId: Number(r.id), as: r.covers_as, date: String(r.covers_date), key: String(r.covers_key),
+    name: String(r.item_name), amount: Number(r.amount), settledAt: r.settled_at,
+  }));
+}
+
+/**
+ * #4696 — a scheduled event whose every line was pre-paid owes nothing, and is settled as it is written
+ * by a completed 0.00 `prepaid` attempt: the billing run never selects it, a replacing version never
+ * deletes it, and its period counts as paid. The money itself is on the initial payment.
+ */
+async function settlePrepaidEvent(tx: Tx, gymId: string, eventId: number, memberId: number, actor: string | null): Promise<void> {
+  const { rows: ct } = await tx.query<{ id: number }>("SELECT id FROM charge_types WHERE code = 'membership_fee' LIMIT 1");
+  const { insertId } = await tx.query(
+    `INSERT INTO payment_requests
+       (gym_id, member_id, amount, currency, charge_type_id, billing_event_id, status, provider,
+        provider_order, source, attempt, method, created_by, created_at, completed_at)
+     VALUES (?, ?, 0, 'EUR', ?, ?, 'completed', 'monei', ?, 'billing_run', 1, 'prepaid', ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())`,
+    [gymId, memberId, ct[0]?.id ?? null, eventId, `PREPAID-${eventId}`, actor]);
+  await recordPaymentAttempt(tx, insertId);
 }
 
 /**
@@ -946,6 +993,8 @@ export interface MaterialiseResult {
  */
 export async function materialiseScheduledEvents(tx: Tx, input: {
   gymId: string; productSetId: number; today: string; cycles?: number;
+  /** #4696 — the version is being activated: generate from its initial payment's own date (see below). */
+  afterPayment?: boolean;
   /** #1182: who caused the obligations to exist; omitted means the system (`System`). */
   actor?: string | null;
   /**
@@ -957,7 +1006,7 @@ export async function materialiseScheduledEvents(tx: Tx, input: {
   /** #4531 — where the touched Billing Events are recorded, by id (`WindowEventOutcomes`). */
   eventOutcomes?: WindowEventOutcomes;
 }): Promise<MaterialiseResult> {
-  const { gymId, productSetId, today } = input;
+  const { gymId, productSetId } = input;
   const outcomes = input.eventOutcomes;
   const cover = (rows: unknown[]) => {
     for (const r of rows) outcomes?.covered.add(Number((r as { id: number }).id));
@@ -973,6 +1022,15 @@ export async function materialiseScheduledEvents(tx: Tx, input: {
     'SELECT owner_member_id, previous_product_set_id FROM product_sets WHERE id = ? AND gym_id = ?',
     [productSetId, gymId]);
   if (!setRows[0]) return result;
+
+  // #4696: an initial payment that deferred what starts later may be collected days after it was
+  // written; what fell due in between was not in it, so the obligations are generated from its date.
+  const { rows: deferring } = await tx.query<{ created_on: string }>(
+    `SELECT DATE_FORMAT(created_at, '%Y-%m-%d') AS created_on FROM billing_events
+      WHERE gym_id = ? AND product_set_id = ? AND event_type = 'payment_recorded' AND cancelled_at IS NULL
+        AND defers_future_start = 1 ORDER BY id DESC LIMIT 1`, [gymId, productSetId]);
+  const today = input.afterPayment === true && deferring[0] && deferring[0].created_on < input.today
+    ? deferring[0].created_on : input.today;
 
   const planned = await dropPaidFirstCycle(tx, gymId, productSetId, setRows[0].previous_product_set_id, today,
     await planScheduledEvents(gymId, productSetId, today, input.cycles, tx, { positiveOnly: true }));
@@ -1010,6 +1068,8 @@ export async function materialiseScheduledEvents(tx: Tx, input: {
         await writeEventLines(tx, gymId, Number(insertId), lines);
         await recordBillingEventCreatedAudit(tx, gymId, Number(insertId));
         outcomes?.created.add(Number(insertId));
+        // #4696: nothing is left to charge only when every line was pre-paid.
+        if (amount <= 0) await settlePrepaidEvent(tx, gymId, Number(insertId), payerMemberId ?? setRows[0].owner_member_id, actor);
       }
     } catch (err) {
       // #4531: one identified event's insert failed; the caller's transaction rolls the set back.
@@ -1022,18 +1082,30 @@ export async function materialiseScheduledEvents(tx: Tx, input: {
 
   // The obligations still owed, per date (scheduled) or as their own event (one-off).
   const byDate = new Map<string, Array<{ scheduleKey: string | null; scheduleId: number; periodEnd: string | null; lines: BillingEventLineRow[] }>>();
+  // #4696: what an initial payment already settled of these obligations, decided over all of them at once.
+  const settled = await loadSettledObligations(tx, gymId, setRows[0].owner_member_id, today);
+  const drawn = settleObligations(planned.flatMap((event) => event.lines.map((l) => ({
+    date: event.date, line: lineFromSimulation(l),
+    key: obligationKey({
+      kind: l.kind, productId: l.product_id, assignedMemberId: l.assigned_member_id ?? null, lineRef: l.line_ref ?? null,
+    }),
+  }))), settled);
+  let next = 0;
   for (const event of planned) {
     const scheduleId = event.scheduleKey ? scheduleIds.get(event.scheduleKey) ?? null : null;
     result.obligations_examined += 1;
-    const lines: BillingEventLineRow[] = event.lines.map((l) => ({
-      ...lineFromSimulation(l),
-      ...(scheduleId != null ? { schedule_id: scheduleId, period_start: event.date, period_end: event.periodEnd } : {}),
-    }));
+    const lines: BillingEventLineRow[] = drawn.slice(next, next += event.lines.length)
+      .filter((l): l is BillingEventLineRow => l != null)
+      .map((l) => ({
+        ...l,
+        ...(scheduleId != null ? { schedule_id: scheduleId, period_start: event.date, period_end: event.periodEnd } : {}),
+      }));
     const amount = linesTotal(lines);
     // #2106: an actual obligation that owes nothing (a free period, a fully
     // discounted cycle) is never persisted. The simulations keep their €0 rows:
     // they do not come through here.
-    if (amount <= 0) { result.zero_value_skipped += 1; continue; }
+    // #4696: one an initial payment collected early is: it records the prepayment.
+    if (amount <= 0 && !lines.some((l) => l.prepaid_by_line_id != null)) { result.zero_value_skipped += 1; continue; }
     if (scheduleId != null) windowDates.add(event.date);
 
     const existing: unknown[] = scheduleId != null
@@ -1248,7 +1320,7 @@ export async function activateWithEvents(tx: Tx, input: {
   }
   const { created } = await materialiseScheduledEvents(tx, {
     gymId: input.gymId, productSetId: input.productSetId, today: input.today, cycles: input.cycles,
-    actor: input.actor,
+    actor: input.actor, afterPayment: true,
   });
   // #4570: an attempted future obligation of what this version cancelled is cancelled, not left to collect.
   if (previousId != null) {

@@ -254,13 +254,14 @@ export async function linkInitialPaymentToSet(tx: Tx, gymId: string, userMembers
       WHERE gym_id = ? AND ${productSetOfLegacyAssignmentSql('?')} AND status = 'active' LIMIT 1`, [gymId, userMembershipId]);
   const set = sets[0];
   if (!set) return;
+  const startsAt = dateOnly(set.starts_at);
   const { rows: ev } = await tx.query<any>(
     `SELECT id FROM billing_events
       WHERE gym_id = ? AND product_set_id = ? AND event_type = 'payment_recorded' AND schedule_id IS NULL
-        AND cancelled_at IS NULL
-      ORDER BY id ASC LIMIT 1 FOR UPDATE`, [gymId, set.id]);
+        -- #4696: a payment that deferred the first period (or pre-paid it by line) covers none of the schedule.
+        AND cancelled_at IS NULL AND NOT (defers_future_start = 1 AND billing_date < ?)
+      ORDER BY id ASC LIMIT 1 FOR UPDATE`, [gymId, set.id, startsAt]);
   if (!ev[0]) return;
-  const startsAt = dateOnly(set.starts_at);
   const { rows: sch } = await tx.query<any>(
     `SELECT id FROM product_set_schedules WHERE ${scheduleOwnerOfSetSql()} AND schedule_key = ?`,
     [set.id, PLAN_SCHEDULE_KEY]);

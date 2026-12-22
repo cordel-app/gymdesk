@@ -8,6 +8,9 @@
  * only an `in_cart`, unexpired set) and the cart's, so it cannot race an edit, Save & Pay, activation
  * or cancellation; a successful change refreshes the cart's expiry (#3274) and writes one audit row
  * on the Product Set.
+ *
+ * #4696 — `…/prepay` and `…/revert-prepay` are the same act for a line that starts in the future: staff
+ * choose to collect it now (`prepayRefusal()`). A line is waived or pre-paid, never both.
  */
 import { db } from '../infra/db';
 import { getTenantContext } from '../infra/tenantContext';
@@ -15,8 +18,11 @@ import { recordAudit } from '../infra/audit';
 import { isRefusal, lockDraft } from './product-set-draft';
 import { purchaseOfSet, refreshSetCart } from './purchases';
 import { commitCharge } from './product-set-checkout';
-import { deleteInitialPaymentWaiver, insertInitialPaymentWaiver, loadInitialPaymentWaivers } from './initial-payment-waivers';
+import {
+  deleteInitialPaymentChoice, insertInitialPaymentChoice, loadInitialPaymentChoices, type InitialPaymentChoice,
+} from './initial-payment-waivers';
 import { waiveRefusal } from '../domain/initialPaymentWaiver';
+import { prepayRefusal } from '../domain/futureStart';
 
 const LINE_KEY_MAX = 120;
 
@@ -24,7 +30,12 @@ type Outcome =
   | { kind: 'ok' }
   | { kind: 'refused'; status: number; body: Record<string, unknown> };
 
-export async function initialPaymentWaiveHandler(req: any, res: any, next: any, waive: boolean) {
+const CHOICE_AUDIT = {
+  waive: { on: 'waive_initial_payment_line', off: 'revert_initial_payment_waive', field: 'waived' },
+  prepay: { on: 'prepay_initial_payment_line', off: 'revert_initial_payment_prepay', field: 'prepaid' },
+} as const;
+
+export async function initialPaymentChoiceHandler(req: any, res: any, next: any, choice: InitialPaymentChoice, apply: boolean) {
   try {
     const { gymId } = getTenantContext(req);
     const id = Number(req.params.id);
@@ -47,27 +58,29 @@ export async function initialPaymentWaiveHandler(req: any, res: any, next: any, 
         'SELECT status FROM purchases WHERE id = ? AND gym_id = ? FOR UPDATE', [purchaseId, gymId]);
       if (cart[0]?.status !== 'in_cart') return { kind: 'refused', status: 409, body: { error: 'not_in_cart', status: cart[0]?.status ?? null } };
 
-      if (waive) {
+      if (apply) {
         const { rows: setRows } = await tx.query<any>('SELECT * FROM product_sets WHERE id = ? AND gym_id = ?', [id, gymId]);
         const { charge } = await commitCharge(gymId, setRows[0], tx, { applyWaivers: false });
-        const waived = await loadInitialPaymentWaivers(tx, gymId, id);
-        const refusal = waiveRefusal(charge?.lines ?? [], lineKey, waived);
+        const waived = await loadInitialPaymentChoices(tx, gymId, id, 'waive');
+        const prepaid = await loadInitialPaymentChoices(tx, gymId, id, 'prepay');
+        const refusal = (choice === 'waive' ? waiveRefusal : prepayRefusal)(charge?.lines ?? [], lineKey, waived, prepaid);
         if (refusal) return { kind: 'refused', status: refusal === 'line_not_found' ? 404 : 409, body: { error: refusal } };
-        await insertInitialPaymentWaiver(tx, gymId, purchaseId, lineKey);
-      } else if (!(await deleteInitialPaymentWaiver(tx, gymId, purchaseId, lineKey))) {
-        return { kind: 'refused', status: 409, body: { error: 'not_waived' } };
+        await insertInitialPaymentChoice(tx, gymId, purchaseId, lineKey, choice);
+      } else if (!(await deleteInitialPaymentChoice(tx, gymId, purchaseId, lineKey, choice))) {
+        return { kind: 'refused', status: 409, body: { error: `not_${CHOICE_AUDIT[choice].field}` } };
       }
       await refreshSetCart(tx, gymId, id);
       return { kind: 'ok' };
     });
     if (out.kind === 'refused') return res.status(out.status).json(out.body);
 
+    const { on, off, field } = CHOICE_AUDIT[choice];
     recordAudit(req, {
-      action: waive ? 'waive_initial_payment_line' : 'revert_initial_payment_waive',
+      action: apply ? on : off,
       entityType: 'product_set', entityId: id,
-      previous: { line_key: lineKey, waived: !waive },
-      next: { line_key: lineKey, waived: waive },
+      previous: { line_key: lineKey, [field]: !apply },
+      next: { line_key: lineKey, [field]: apply },
     });
-    res.json({ product_set_id: id, line_key: lineKey, waived: waive });
+    res.json({ product_set_id: id, line_key: lineKey, [field]: apply });
   } catch (err) { next(err); }
 }
