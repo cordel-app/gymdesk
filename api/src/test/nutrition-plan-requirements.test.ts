@@ -190,6 +190,12 @@ describe.each(SURFACES)('%s', (surface, create) => {
     expect(edited.body).toMatchObject({ id: r1, nutrition_library_item_id: foods[3] });
     expect((await call('delete', `${plan}/restrictions/${r2}`)).status).toBe(204);
 
+    const table = surface === 'assigned plan' ? 'member_nutrition_plans' : 'nutrition_plan_templates';
+    await db.query(`UPDATE ${table} SET modified_by = NULL WHERE id = ?`, [plan.split('/').pop()]);
+    await call('put', `${plan}/restrictions-frequency`, { frequency: '5_per_week' });
+    const { rows } = await db.query(`SELECT modified_by FROM ${table} WHERE id = ?`, [plan.split('/').pop()]);
+    expect(rows[0].modified_by).toBeTruthy();
+
     const now = await tree(plan);
     expect(now.restrictions_frequency).toBe('5_per_week');
     expect(ids(now.restrictions)).toEqual([r1, r3]);

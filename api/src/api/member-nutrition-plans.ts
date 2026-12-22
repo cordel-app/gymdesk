@@ -981,6 +981,7 @@ mountPlanRequirementRoutes(memberNutritionPlansRouter, {
   restrictionsTable: 'member_nutrition_plan_restrictions',
   goalsTable: 'member_nutrition_plan_goals',
   gymIdOf: (req) => getTenantContext(req).gymId,
+  actorOf: (req) => resolveRequestActor(getTenantContext(req)),
   ensureWritable: async (req, res, id) => (await loadActivePlan(res, id, getTenantContext(req).gymId)) !== null,
 });
 

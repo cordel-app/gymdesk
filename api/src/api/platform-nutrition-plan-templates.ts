@@ -603,6 +603,7 @@ mountPlanRequirementRoutes(platformNutritionPlanTemplatesRouter, {
   restrictionsTable: 'nutrition_plan_template_restrictions',
   goalsTable: 'nutrition_plan_template_goals',
   gymIdOf: () => null,
+  actorOf: (req) => resolvePlatformActor((req as any).superadminName),
   ensureWritable: async (_req, res, id) => {
     if (await baseTemplateExists(id)) return true;
     res.status(404).json({ error: 'Template not found' });

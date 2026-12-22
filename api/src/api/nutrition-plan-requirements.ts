@@ -32,6 +32,8 @@ export interface PlanRequirementsScope {
   goalsTable: GoalsTable;
   /** The gym that owns the plan, `null` for a Cordel Base template. */
   gymIdOf: (req: Request) => string | null;
+  /** Who is writing, for the plan row's `modified_by`. */
+  actorOf: (req: Request) => string | null;
   /** True when the plan can be written; otherwise the router's own 403/404/409 has been sent. */
   ensureWritable: (req: Request, res: Response, id: string) => Promise<boolean>;
 }
@@ -57,7 +59,7 @@ const SET_FOOD_SQL = [
 ];
 
 export function mountPlanRequirementRoutes(router: Router, scope: PlanRequirementsScope): void {
-  const { guard, planTable, parentColumn, restrictionsTable, goalsTable, gymIdOf, ensureWritable } = scope;
+  const { guard, planTable, parentColumn, restrictionsTable, goalsTable, gymIdOf, actorOf, ensureWritable } = scope;
 
   router.put('/:id/restrictions-frequency', guard, async (req, res, next) => {
     const { id } = req.params as { id: string };
@@ -68,8 +70,8 @@ export function mountPlanRequirementRoutes(router: Router, scope: PlanRequiremen
     try {
       if (!(await ensureWritable(req, res, id))) return;
       await db.query(
-        `UPDATE ${planTable} SET restrictions_frequency = ? WHERE id = ? AND gym_id <=> ?`,
-        [frequency.value, id, gymIdOf(req)],
+        `UPDATE ${planTable} SET restrictions_frequency = ?, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ? AND gym_id <=> ?`,
+        [frequency.value, actorOf(req), id, gymIdOf(req)],
       );
       res.json({ restrictions_frequency: frequency.value });
     } catch (err) { next(err); }

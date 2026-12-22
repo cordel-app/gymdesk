@@ -1081,6 +1081,7 @@ mountPlanRequirementRoutes(nutritionPlanTemplatesRouter, {
   restrictionsTable: 'nutrition_plan_template_restrictions',
   goalsTable: 'nutrition_plan_template_goals',
   gymIdOf: (req) => getTenantContext(req).gymId,
+  actorOf: (req) => resolveRequestActor(getTenantContext(req)),
   ensureWritable: async (req, res, id) => {
     if (await templateExists(id, getTenantContext(req).gymId)) return true;
     res.status(404).json({ error: 'Nutrition plan template not found' });
