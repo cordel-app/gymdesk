@@ -440,7 +440,11 @@ type BillingEventListQuery = z.infer<typeof billingEventListQuery>;
 type BillingEventRow = {
   id: number | null; type: 'real' | 'virtual';
   member_id: number; member_name: string | null;
-  /** #4668: who pays the event (`recordedPayerSql()`), never conflated with the Member it is for. */
+  /**
+   * #4669: the Member who pays the event (`billing_events.payer_member_id`, the Family Owner in force
+   * when it was written) and that Member's own name. Both null when no payer is recorded — never
+   * filled in from the beneficiary or the actor.
+   */
   payer_member_id: number | null; payer_name: string | null;
   user_membership_id: number | null; plan_name: string | null;
   /** #2940: the event's generated name; null for an event written before it (shown as before). */
@@ -556,8 +560,8 @@ async function loadBillingEventList(req: Request, q: BillingEventListQuery): Pro
     cart_clock_expired: number | boolean | null;
   }>(
     `SELECT be.id, be.member_id, m.name AS member_name,
-            -- #4668: the recorded payer (the Member else), for the export's Payer column.
-            ${recordedPayerSql('be')} AS payer_member_id, pm.name AS payer_name,
+            -- #4669: the recorded payer and the canonical name of its Member row; never the actor.
+            be.payer_member_id, pm.name AS payer_name,
             -- #3442: Pay now's eligibility (a completed attempt is terminal; a cancelled or expired cart blocks).
             (SELECT COUNT(*) FROM payment_requests pr
               WHERE pr.billing_event_id = be.id AND pr.status = 'completed'
@@ -600,7 +604,7 @@ async function loadBillingEventList(req: Request, q: BillingEventListQuery): Pro
               ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS latest_tx
      FROM billing_events be
      LEFT JOIN members m ON m.id = be.member_id
-     LEFT JOIN members pm ON pm.id = ${recordedPayerSql('be')} AND pm.gym_id = be.gym_id
+     LEFT JOIN members pm ON pm.id = be.payer_member_id AND pm.gym_id = be.gym_id
      LEFT JOIN product_sets ps ON ps.id = be.product_set_id
      LEFT JOIN purchases pu ON pu.id = be.purchase_id AND pu.gym_id = be.gym_id
      -- #2125 M6b-16: the assignment's plan and status are its current plan snapshot's.
