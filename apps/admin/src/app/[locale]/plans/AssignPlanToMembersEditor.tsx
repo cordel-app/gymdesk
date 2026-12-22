@@ -11,7 +11,9 @@ import { localizedOptionName, type RequiredProduct } from '../members/purchasedP
 import { planRequiredProductsOf, withoutRequiringPromotions } from '@/lib/planRequiredProducts';
 import {
   cardHintStyle,
-  formControlStyle,
+  compactDateControlStyle,
+  contentSizedSelectStyle,
+  contentSizedSelectWrapperStyle,
   formFieldLabelStyle,
   inlineActionsRowStyle,
   inlineEditorStyle,
@@ -256,23 +258,25 @@ export function AssignPlanToMembersEditor({ plan: fixedPlan, planOptions, initia
       ) : (
         <>
           <label style={formFieldLabelStyle}>{t('members.assign_new_plan_label_plan')}</label>
-          <select
-            value={pickedPlanId ?? ''}
-            onChange={(e) => setPickedPlanId(e.target.value ? parseInt(e.target.value, 10) : null)}
-            disabled={saving}
-            style={{ ...formControlStyle, margin: '6px 0 12px' }}
-          >
-            <option value="">{t('members.assign_new_plan_pick_plan')}</option>
-            {(planOptions ?? []).map((p) => {
-              const notAssignable = p.lifecycle_status != null && p.lifecycle_status !== 'active';
-              const label = localizedOptionName(p);
-              return (
-                <option key={p.id} value={p.id} disabled={notAssignable}>
-                  {notAssignable ? `${label} (${t('status.draft')})` : label}
-                </option>
-              );
-            })}
-          </select>
+          <div style={{ ...contentSizedSelectWrapperStyle, margin: '6px 0 12px' }}>
+            <select
+              value={pickedPlanId ?? ''}
+              onChange={(e) => setPickedPlanId(e.target.value ? parseInt(e.target.value, 10) : null)}
+              disabled={saving}
+              style={contentSizedSelectStyle}
+            >
+              <option value="">{t('members.assign_new_plan_pick_plan')}</option>
+              {(planOptions ?? []).map((p) => {
+                const notAssignable = p.lifecycle_status != null && p.lifecycle_status !== 'active';
+                const label = localizedOptionName(p);
+                return (
+                  <option key={p.id} value={p.id} disabled={notAssignable}>
+                    {notAssignable ? `${label} (${t('status.draft')})` : label}
+                  </option>
+                );
+              })}
+            </select>
+          </div>
         </>
       )}
 
@@ -342,7 +346,7 @@ export function AssignPlanToMembersEditor({ plan: fixedPlan, planOptions, initia
         value={startsAt}
         onChange={(e) => setStartsAt(e.target.value)}
         disabled={saving}
-        style={{ ...formControlStyle, margin: '6px 0 12px' }}
+        style={{ ...compactDateControlStyle, margin: '6px 0 12px' }}
       />
 
       {plan && (
