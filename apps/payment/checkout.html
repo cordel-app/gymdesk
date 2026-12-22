@@ -5,11 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <title>Pago</title>
-  <!-- SRI hash TBD — see SCRIPT-INVENTORY.md. Do not ship to production without a
-       Monei-provided sha384. crossorigin is intentionally omitted until then: it only
-       has an effect paired with integrity, and Monei's CDN doesn't send
-       Access-Control-Allow-Origin — setting it alone makes the browser refuse to run
-       the script at all (blocked by CORS), breaking the card widget entirely. -->
+  <!-- No `integrity` or `crossorigin`, on purpose: the CDN sends no CORS header, so either
+       one makes the browser refuse the script. See SCRIPT-INVENTORY.md. -->
   <script src="https://js.monei.com/v3/monei.js"></script>
   <link rel="stylesheet" href="/css/style.css">
 </head>
