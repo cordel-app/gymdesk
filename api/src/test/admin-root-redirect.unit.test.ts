@@ -57,6 +57,13 @@ describe('#4473 localized Home redirect (pure rule)', () => {
 
 describe('#4473 wiring', () => {
   const middleware = code(read('proxy.ts'));
+
+  it('remembers the language for a year, the language picker included', () => {
+    // next-intl 4 alone writes a session cookie, and only on a full page load.
+    expect(middleware).toMatch(/LOCALE_COOKIE = \{ maxAge: 60 \* 60 \* 24 \* 365 \}/);
+    expect(middleware).toMatch(/localeCookie: LOCALE_COOKIE/);
+    expect(middleware).toMatch(/response\.cookies\.set\('NEXT_LOCALE', locale/);
+  });
   const page = code(read('app', '[locale]', 'page.tsx'));
 
   it('the middleware redirects a bare locale before auth.protect(), on the same host', () => {
