@@ -24,6 +24,13 @@ import {
   type BillingEventHeaderRow,
 } from './BillingEventShared';
 import { billingEventStatusFilterOptions } from './billingEventStatusLabel';
+import {
+  billingEventExportFileName, billingEventExportPath, billingEventExportSheet,
+  type BillingEventExportResponse,
+} from './billingEventExport';
+import { buildXlsxWorkbook, XLSX_MIME } from '@/lib/xlsxWorkbook';
+import { gymSpreadsheetDateFormat, gymSpreadsheetDateTimeFormat } from '@/lib/gymFormat';
+import { secondaryBtnSmall } from '@/components/formChrome';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -112,6 +119,9 @@ export default function BillingEventsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
+  // #4668: Export to Excel — busy while the file is built, and what to tell the user when it is not.
+  const [exporting, setExporting] = useState(false);
+  const [exportNotice, setExportNotice] = useState<'empty' | 'failed' | null>(null);
   // Sync filter and sort state to URL
   function replaceUrl(nextFilters: BillingEventFilters, nextSortState: BillingEventSort) {
     const p = billingEventFiltersToUrl(nextFilters);
@@ -175,6 +185,42 @@ export default function BillingEventsPage() {
 
   useEffect(() => { if (!gymLoading) load(0); }, [gymLoading, load]);
 
+  // #4668: a notice describes the filters it was given for; new filters clear it.
+  useEffect(() => { setExportNotice(null); }, [filters, sortKey, order]);
+
+  /**
+   * #4668: every event the active filters select (not only this page), from the API's
+   * export read, laid out as an .xlsx; nothing is downloaded when nothing matches.
+   */
+  async function exportToExcel() {
+    setExportNotice(null);
+    const path = billingEventExportPath(filters, sort);
+    if (!path) { setExportNotice('empty'); return; }
+    setExporting(true);
+    try {
+      const data = await apiFetch<BillingEventExportResponse>(path);
+      if (data.items.length === 0) { setExportNotice('empty'); return; }
+      const sheet = billingEventExportSheet(data.items, { t: (k) => t(k as any), fmt: gymFmt });
+      const bytes = buildXlsxWorkbook([sheet], {
+        dateFormat: gymSpreadsheetDateFormat(gymFmt),
+        dateTimeFormat: gymSpreadsheetDateTimeFormat(gymFmt),
+      });
+      const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: XLSX_MIME }));
+      const a = document.createElement('a');
+      a.href = url;
+      // The gym-local day, through the gym formatter in its ISO form.
+      a.download = billingEventExportFileName(formatGymDate(new Date(), { ...gymFmt, date_format: 'YYYY-MM-DD' }));
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setExportNotice('failed');
+    } finally {
+      setExporting(false);
+    }
+  }
+
   /** Re-reads only the current page, keeping filters and expansion state. */
   const reloadCurrentPage = useCallback(() => { load(offset); }, [load, offset]);
 
@@ -202,7 +248,25 @@ export default function BillingEventsPage() {
   return (
     <div>
       {modal}
-      <h1 style={{ margin: '0 0 16px' }}>{t('billing_events_page.title')}</h1>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', margin: '0 0 16px' }}>
+        <h1 style={{ margin: 0 }}>{t('billing_events_page.title')}</h1>
+        {/* #4668: the file holds every event the filters below select, across all pages. */}
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+          {exportNotice && (
+            <span role="alert" style={{ color: exportNotice === 'failed' ? 'red' : 'var(--gd-text-muted, #6b7280)', fontSize: 13 }}>
+              {t(exportNotice === 'failed' ? 'billing_events_page.export_failed' : 'billing_events_page.export_empty')}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={exportToExcel}
+            disabled={exporting || !activeGymId}
+            style={{ ...secondaryBtnSmall, opacity: exporting ? 0.5 : 1 }}
+          >
+            {exporting ? t('billing_events_page.export_busy') : t('billing_events_page.export_button')}
+          </button>
+        </span>
+      </div>
 
       {/* Filter bar — #2886: each filter narrows server-side; they combine with AND. */}
       <FilterBar>

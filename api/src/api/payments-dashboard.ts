@@ -18,6 +18,9 @@ import { EVENT_LIST_DATE_SQL } from '../domain/billingEventListFilters';
 import { NON_OBLIGATION_EVENT_TYPES } from '../domain/billingEventStatus';
 import { PROBLEM_BILLING_EVENT_STATUSES } from '../domain/homeDashboard';
 import { MEMBER_DEBT_RANKING_LIMIT, type MemberDebtInputRow, rankMemberDebt } from '../domain/memberDebtRanking';
+import { resolveTimeZone, todayInZone } from '../domain/homeDashboard';
+import { billedInMonth } from '../domain/monthlyBillingChart';
+import { loadTimelineEventInputs } from './payments-timeline';
 
 export const paymentsDashboardRouter = Router();
 
@@ -35,17 +38,27 @@ export interface PaymentsDashboardSummary {
   /** First / last day of the previous calendar month, YYYY-MM-DD (UTC). */
   previous_month_start: string;
   previous_month_end: string;
+  /** #4670: first / last day of the current calendar month in the gym's time zone, YYYY-MM-DD. */
+  current_month_start: string;
+  current_month_end: string;
   /** #4453: Billing Events still `scheduled` whose billing date falls next month. */
   scheduled_next_month: DashboardKpi;
   /** #4453: obligations whose persisted status is `failed` or `overdue`, any date. */
   failed_overdue: DashboardKpi;
   /** #4453: events billed last month and collected — money actually received. */
   successful_previous_month: DashboardKpi;
+  /**
+   * #4670: what the current month bills — the persisted Billing Events the
+   * monthly billing chart places in it (`billedInMonth()`), so the card is that
+   * bar's paid + scheduled part.
+   */
+  billed_current_month: DashboardKpi;
   /** #4453: the Billing Events list statuses each card opens with (`status=`). */
   drilldown_statuses: {
     scheduled_next_month: string[];
     failed_overdue: string[];
     successful_previous_month: string[];
+    billed_current_month: string[];
   };
 }
 
@@ -104,6 +117,8 @@ export const DRILLDOWN_STATUSES = {
   scheduled_next_month: ['scheduled'],
   failed_overdue: [...PROBLEM_BILLING_EVENT_STATUSES],
   successful_previous_month: ['paid', 'partially_refunded', 'refunded'],
+  // #4670: the current-month bar's own drilldown (`monthDrilldownStatuses()` in the admin).
+  billed_current_month: ['scheduled', 'pending', 'failed', 'overdue', 'paid'],
 };
 
 const NON_OBLIGATION_SQL = NON_OBLIGATION_EVENT_TYPES.map((t) => `'${t}'`).join(', ');
@@ -126,6 +141,7 @@ const kpi = (row: { amount: string | number | null; cnt: string | number | null 
  * | Scheduled next month    | `status = 'scheduled'`, billing date in next month       | the event's amount        |
  * | Failed / Overdue        | `status` failed or overdue, any date                     | the event's amount (owed) |
  * | Successful last month   | `status = 'paid'`, list date in last month               | completed payments        |
+ * | Billed this month (#4670)| the monthly billing chart's persisted events of the gym's current month | the event's amount |
  *
  * Every card is an obligation only (never a one-time purchase or a card
  * verification, `NON_OBLIGATION_EVENT_TYPES`); a cancelled event carries status
@@ -171,14 +187,26 @@ paymentsDashboardRouter.get('/summary', async (req, res, next) => {
     );
     const byCard = new Map(rows.map((r) => [r.card, r]));
 
+    // #4670: the current month is the gym's own calendar month (its configured
+    // time zone), counted by the monthly billing chart's rule over the same
+    // Billing Events the chart reads.
+    const { rows: gymRows } = await db.query<{ time_zone: string | null }>(
+      'SELECT time_zone FROM gyms WHERE id = ?', [gymId],
+    );
+    const current = monthWindows(todayInZone(resolveTimeZone(gymRows[0]?.time_zone)));
+    const events = await loadTimelineEventInputs(gymId, { since: current.currentMonthStart });
+
     const summary: PaymentsDashboardSummary = {
       next_month_start: w.nextMonthStart,
       next_month_end: w.nextMonthEnd,
       previous_month_start: w.previousMonthStart,
       previous_month_end: w.previousMonthEnd,
+      current_month_start: current.currentMonthStart,
+      current_month_end: current.currentMonthEnd,
       scheduled_next_month: kpi(byCard.get('scheduled')),
       failed_overdue: kpi(byCard.get('problem')),
       successful_previous_month: kpi(byCard.get('successful')),
+      billed_current_month: billedInMonth(current.today, events),
       drilldown_statuses: DRILLDOWN_STATUSES,
     };
     res.json(summary);

@@ -1660,7 +1660,11 @@
     "refresh_status_error_generic": "No s'ha pogut actualitzar l'estat del pagament. L'últim estat conegut del pagament no ha canviat.",
     "pay_now_method_no_token": "sense targeta desada",
     "pay_now_automated_failed": "La targeta desada ha estat rebutjada. L'esdeveniment de facturació continua pendent de pagament; tria un altre mètode de pagament per cobrar-lo.",
-    "pay_now_automated_pending": "El càrrec a la targeta desada s'està processant. L'esdeveniment de facturació s'actualitzarà quan el proveïdor de pagaments ho confirmi."
+    "pay_now_automated_pending": "El càrrec a la targeta desada s'està processant. L'esdeveniment de facturació s'actualitzarà quan el proveïdor de pagaments ho confirmi.",
+    "export_button": "Exporta a Excel",
+    "export_busy": "Exportant…",
+    "export_empty": "Cap Esdeveniment de Facturació coincideix amb els filtres actuals, així que no hi ha res a exportar.",
+    "export_failed": "No s'ha pogut generar l'exportació. Torna-ho a provar."
   },
   "purchases_page": {
     "title": "Compres",
@@ -6306,6 +6310,7 @@
     "card_scheduled_next_month": "Esdeveniments de facturació programats — mes vinent",
     "card_failed_overdue": "Total d'esdeveniments de facturació fallits / vençuts",
     "card_successful_previous_month": "Esdeveniments de facturació cobrats — mes passat",
+    "card_billed_current_month": "Facturat aquest mes",
     "period_outstanding": "Pendent, qualsevol data",
     "billing_events_count": "{count, plural, =1 {1 esdeveniment de facturació} other {# esdeveniments de facturació}}",
     "member_debt": "Membres amb deute pendent",

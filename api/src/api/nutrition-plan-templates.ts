@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { db, Tx } from '../infra/db';
 import { BASE_MEAL_JOIN_SQL, baseMealColumnsSql, listBaseMealsHandler, resolveBaseMealInput } from './base-meal-reference';
+import { goalOptionsHandler, validateNutritionPlanGoal } from './nutrition-plan-goal-catalogue';
 import { goalRowsSql, parseGoalIllustrationInput, validateGoalIllustration } from './nutrition-goal-illustration';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
@@ -59,11 +60,6 @@ const IMPORTED_COPY_SQL = `(SELECT c.id FROM nutrition_plan_templates c
                                AND (c.cloned_from_id = npt.id OR c.name = npt.name)
                              ORDER BY c.id ASC LIMIT 1)`;
 
-const NUTRITION_GOALS = [
-  'protein', 'water', 'calories', 'carbohydrates', 'fats', 'fiber',
-  'weight_loss', 'weight_gain', 'muscle_gain', 'maintenance',
-  'performance', 'recovery', 'energy',
-] as const;
 
 /* ---- helpers ---- */
 
@@ -156,6 +152,9 @@ async function fetchMealWithItems(mealId: string | number, locale: SupportedLoca
 
 // #3328 stage 2: the Base Meals a meal may be (the picker's list). Before `/:id`.
 nutritionPlanTemplatesRouter.get('/base-meals', listBaseMealsHandler);
+
+// #4671: the Nutrition Goals a goal may name — the gym's catalogue scope. Before `/:id`.
+nutritionPlanTemplatesRouter.get('/goal-options', goalOptionsHandler('gym'));
 
 nutritionPlanTemplatesRouter.get('/component-types', (_req, res) => {
   res.json({ component_types: COMPONENT_TYPES });
@@ -1191,15 +1190,15 @@ nutritionPlanTemplatesRouter.post('/:id/goals', requireModuleWrite('NUTRITION'),
   const { id } = req.params as { id: string };
   if (!(await templateExists(id, gymId))) return res.status(404).json({ error: 'Nutrition plan template not found' });
   const { item_name, quantity, unit, frequency, applies_all_days, nutrition_library_item_id } = req.body;
-  if (!item_name || !(NUTRITION_GOALS as readonly string[]).includes(item_name)) {
-    return res.status(400).json({ error: `item_name must be one of: ${NUTRITION_GOALS.join(', ')}` });
-  }
   if (quantity == null || isNaN(Number(quantity))) return res.status(400).json({ error: 'quantity is required and must be a number' });
   if (!unit?.trim()) return res.status(400).json({ error: 'unit is required' });
   // #932: the food that illustrates the goal, optional.
   const illustration = parseGoalIllustrationInput(nutrition_library_item_id);
   if ('error' in illustration) return res.status(400).json({ error: illustration.error });
   try {
+    // #4671: a goal of the gym's Nutrition Goals catalogue (System or its own).
+    const goalErr = await validateNutritionPlanGoal(gymId, item_name);
+    if (goalErr) return res.status(400).json({ error: goalErr });
     const illustrationErr = await validateGoalIllustration(gymId, illustration.id);
     if (illustrationErr) return res.status(400).json({ error: illustrationErr });
     const { rows: posRows } = await db.query(
@@ -1231,9 +1230,9 @@ nutritionPlanTemplatesRouter.put('/:id/goals/:gid', requireModuleWrite('NUTRITIO
     updates.push('base_nutrition_library_item_id = (SELECT id FROM base_nutrition_library_items WHERE id = ?)'); params.push(illustration.id);
   }
   if (item_name !== undefined) {
-    if (!(NUTRITION_GOALS as readonly string[]).includes(item_name)) {
-      return res.status(400).json({ error: `item_name must be one of: ${NUTRITION_GOALS.join(', ')}` });
-    }
+    // #4671: the gym's Nutrition Goals catalogue decides, as on create.
+    const goalErr = await validateNutritionPlanGoal(gymId, item_name);
+    if (goalErr) return res.status(400).json({ error: goalErr });
     updates.push('item_name = ?'); params.push(item_name);
   }
   if (quantity !== undefined) {

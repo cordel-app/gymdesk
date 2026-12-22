@@ -39,9 +39,17 @@ export function columnLetter(index: number): string {
 /**
  * #3808: how a column's numbers are shown. `eur` is a two-decimal euro amount, `int` a
  * whole count; text cells and blank cells are unaffected. Indexes into `cellXfs` below.
+ * #4668: `date` / `datetime` show a date serial (days since 1899-12-30, see
+ * `gymSpreadsheetDateOnly()` / `gymSpreadsheetDateTime()`) in the workbook's date formats.
  */
-export type XlsxColumnFormat = 'eur' | 'int' | null;
-const FORMAT_STYLE: Record<'eur' | 'int', number> = { eur: 2, int: 3 };
+export type XlsxColumnFormat = 'eur' | 'int' | 'date' | 'datetime' | null;
+const FORMAT_STYLE: Record<Exclude<XlsxColumnFormat, null>, number> = { eur: 2, int: 3, date: 4, datetime: 5 };
+
+/** #4668: the display formats of `date` / `datetime` cells, one pair per workbook. */
+export interface XlsxWorkbookOptions {
+  dateFormat?: string;
+  dateTimeFormat?: string;
+}
 
 function cellXml(value: XlsxCell, ref: string, bold: boolean, format: XlsxColumnFormat = null): string {
   const styleId = bold ? 1 : (format && typeof value === 'number' ? FORMAT_STYLE[format] : 0);
@@ -63,7 +71,9 @@ export function worksheetXml(header: string[], rows: XlsxCell[][], formats: Xlsx
   const cols = header.length
     ? `<cols>${header.map((h, i) => {
       const longest = Math.max(h.length, ...rows.map((row) => String(row[i] ?? '').length));
-      const width = Math.min(60, Math.max(8, longest + 2));
+      // #4668: a date cell's text is its display format, not its serial number.
+      const minWidth = formats[i] === 'datetime' ? 20 : formats[i] === 'date' ? 12 : 8;
+      const width = Math.min(60, Math.max(minWidth, longest + 2));
       return `<col min="${i + 1}" max="${i + 1}" width="${width}" customWidth="1"/>`;
     }).join('')}</cols>`
     : '';
@@ -93,8 +103,10 @@ export function buildXlsx(sheetTitle: string, header: string[], rows: XlsxCell[]
 }
 
 /** #3808: the bytes of a workbook of one or more sheets, in the order given. */
-export function buildXlsxWorkbook(sheets: XlsxSheet[]): Uint8Array {
+export function buildXlsxWorkbook(sheets: XlsxSheet[], options: XlsxWorkbookOptions = {}): Uint8Array {
   const list = sheets.length ? sheets : [{ name: 'Sheet1', header: [], rows: [] }];
+  const dateFormat = xmlEscape(options.dateFormat ?? 'dd/mm/yyyy');
+  const dateTimeFormat = xmlEscape(options.dateTimeFormat ?? 'dd/mm/yyyy hh:mm');
   const files: Record<string, Uint8Array> = {
     '[Content_Types].xml': strToU8(
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -128,15 +140,18 @@ export function buildXlsxWorkbook(sheets: XlsxSheet[]): Uint8Array {
     'xl/styles.xml': strToU8(
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
       + '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-      + '<numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.00\\ &quot;€&quot;"/></numFmts>'
+      + '<numFmts count="3"><numFmt numFmtId="164" formatCode="#,##0.00\\ &quot;€&quot;"/>'
+      + `<numFmt numFmtId="165" formatCode="${dateFormat}"/><numFmt numFmtId="166" formatCode="${dateTimeFormat}"/></numFmts>`
       + '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>'
       + '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>'
       + '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
       + '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-      + '<cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+      + '<cellXfs count="6"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
       + '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
       + '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
-      + '<xf numFmtId="1" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>'
+      + '<xf numFmtId="1" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
+      + '<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
+      + '<xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>'
       + '</styleSheet>',
     ),
   };

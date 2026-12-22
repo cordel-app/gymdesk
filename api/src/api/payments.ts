@@ -399,328 +399,366 @@ function toDateOnly(value: Date | string | null | undefined): string | null {
   return String(value).slice(0, 10);
 }
 
-paymentsRouter.get('/billing-events', async (req, res, next) => {
+/**
+ * #2886 / #4668: the query of the Billing Events list, spelled once for the paged list
+ * (`GET /payments/billing-events`) and its Excel export (`GET /payments/billing-events/export`),
+ * so the export can never narrow differently from the list it was taken from.
+ */
+const billingEventListQuery = z.object({
+  member_id: z.coerce.number().int().positive().optional(),
+  // #4645: the events this Member pays (the Member card's Payments tab): the recorded payer,
+  // `payer_member_id` else the beneficiary (`recordedPayerSql()`), never the beneficiary alone.
+  payer_member_id: z.coerce.number().int().positive().optional(),
+  // #1521: one specific event (the Member card's *View billing event*).
+  id: z.coerce.number().int().positive().optional(),
+  // #2553: every event of one Assigned Membership Plan, across all the
+  // ProductSet versions of its chain (the same predicate as the card's ledger).
+  user_membership_id: z.coerce.number().int().positive().optional(),
+  status: billingEventStatusParam,
+  // #2886: the event's billing date as the list shows it, inclusive.
+  from: isoDateParam,
+  to: isoDateParam,
+  // #2886: Product (partial name), Processed by, Payment method, Amount range.
+  product: z.string().trim().max(255).optional(),
+  processed_by: z.string().trim().max(255).optional(),
+  payment_method: z.string().trim().max(50).optional(),
+  amount_min: z.coerce.number().finite().optional(),
+  amount_max: z.coerce.number().finite().optional(),
+  // #779: `asc` turns the failed filter into a work queue, oldest first.
+  order: z.enum(['asc', 'desc']).default('desc'),
+  // #3638: the column the list is sorted by (`order` is its direction).
+  sort: z.enum(BILLING_EVENT_SORT_KEYS).default(DEFAULT_BILLING_EVENT_SORT),
+});
+type BillingEventListQuery = z.infer<typeof billingEventListQuery>;
+
+// #639: `created_at` is the ledger row's own creation instant (ISO datetime,
+// UTC). `next_payment_date` is when the next payment is scheduled to run for
+// the membership the event belongs to — i.e. its next billing date, derived
+// from the ledger (`loadDerivedBilling()`), the date the nightly run charges on. It is null (rendered as
+// "—") when the event has no membership, or the membership is no longer active,
+// or nothing is scheduled. It is a DATE column, so it carries no time of day.
+type BillingEventRow = {
+  id: number | null; type: 'real' | 'virtual';
+  member_id: number; member_name: string | null;
+  /**
+   * #4669: the Member who pays the event (`billing_events.payer_member_id`, the Family Owner in force
+   * when it was written) and that Member's own name. Both null when no payer is recorded — never
+   * filled in from the beneficiary or the actor.
+   */
+  payer_member_id: number | null; payer_name: string | null;
+  user_membership_id: number | null; plan_name: string | null;
+  /** #2940: the event's generated name; null for an event written before it (shown as before). */
+  name: string | null;
+  /** #3251 stage 3: the cart (`purchases`) whose checkout wrote the event; null otherwise. */
+  purchase_id: number | null;
+  billing_date: string; amount: string | null;
+  /** #4221: the net money collected (`domain/billingEventActualAmount.ts`). */
+  actual_amount: string;
+  event_type: string; status: string | null; currency: string | null;
+  created_at: string | null; next_payment_date: string | null;
+  /** #2565: same value the detail read reports. */
+  normalized_payment_status: string | null;
+  /** #640: whether Retry Payment / Manual payment apply to this row. */
+  payment_actions_available: boolean;
+  /** #1459: the individual actions the row's `⋮` menu offers. */
+  can_retry: boolean;
+  can_pay_cash: boolean;
+  can_pay_card: boolean;
+  can_waive: boolean;
+  /** #3442: Pay now is offered (Failed, Pending payment or Scheduled, not yet paid). */
+  can_pay_now: boolean;
+  /** #3442: why Pay now refuses (the event's cart was cancelled or expired), shown before any method. */
+  pay_now_block: 'cart_cancelled' | 'cart_expired' | null;
+  /** #1459: a first payment settles through `POST /user-memberships/:id/record-payment`. */
+  first_payment: boolean;
+  /** #2480: the latest attempt's payment method snapshot (never the live catalogue). */
+  payment_method_name: string | null;
+  /** #2480: `billing_events.attempt_count`, the authoritative total. */
+  attempt_count: number;
+  cancelled_at: string | null;
+  can_cancel: boolean;
+  can_refund: boolean;
+  /** #4142: the ⋮ menu's Refresh payment status — enabled, disabled (no provider reference) or absent. */
+  refresh_status_action: RefreshStatusAction | null;
+  refunded_amount: string | null;
+  refundable_amount: string | null;
+  refund_state: string | null;
+  /** #3298: the operation chips, the same rule as the member's (#3297). */
+  payment_type: PaymentCoverage | null;
+  refund_type: PaymentCoverage | null;
+  /** #2648 stage 6: the ⋮ menu's Generate Receipt / Generate Complete Invoice. */
+  receipt_number: string | null;
+  can_issue_receipt: boolean;
+  has_full_invoice: boolean;
+  /** #2935: the event's Refund Receipts, one per completed refund, oldest first. */
+  refund_receipts: { id: number; receipt_number: string; payment_request_id: number; issued_at: string | null }[];
+  /** #3605: when the event's latest Payment Transaction was created; null with none. */
+  last_transaction_at: string | null;
+  /** #3605: who took the event's latest action; `actor_is_job` for a run or webhook. */
+  actor: string | null;
+  actor_is_job: boolean;
+};
+
+/**
+ * #4668: every Billing Event the list's filters and sort select, in list order — the list pages
+ * through it and the export takes all of it. The status filter applies here too, because the
+ * shown status is derived in JS (`shownBillingEventStatus()`), not in SQL.
+ */
+async function loadBillingEventList(req: Request, q: BillingEventListQuery): Promise<BillingEventRow[]> {
   const { gymId } = getTenantContext(req);
-  const q = parseQuery(req, res, z.object({
-    member_id: z.coerce.number().int().positive().optional(),
-    // #4645: the events this Member pays (the Member card's Payments tab): the recorded payer,
-    // `payer_member_id` else the beneficiary (`recordedPayerSql()`), never the beneficiary alone.
-    payer_member_id: z.coerce.number().int().positive().optional(),
-    // #1521: one specific event (the Member card's *View billing event*).
-    id: z.coerce.number().int().positive().optional(),
-    // #2553: every event of one Assigned Membership Plan, across all the
-    // ProductSet versions of its chain (the same predicate as the card's ledger).
-    user_membership_id: z.coerce.number().int().positive().optional(),
-    status: billingEventStatusParam,
-    // #2886: the event's billing date as the list shows it, inclusive.
-    from: isoDateParam,
-    to: isoDateParam,
-    // #2886: Product (partial name), Processed by, Payment method, Amount range.
-    product: z.string().trim().max(255).optional(),
-    processed_by: z.string().trim().max(255).optional(),
-    payment_method: z.string().trim().max(50).optional(),
-    amount_min: z.coerce.number().finite().optional(),
-    amount_max: z.coerce.number().finite().optional(),
-    // #779: `asc` turns the failed filter into a work queue, oldest first.
-    order: z.enum(['asc', 'desc']).default('desc'),
-    // #3638: the column the list is sorted by (`order` is its direction).
-    sort: z.enum(BILLING_EVENT_SORT_KEYS).default(DEFAULT_BILLING_EVENT_SORT),
+  // ── Real (past) billing events ──
+  // #3332: a retired `status_changed` row is history and never listed, and a
+  // card verification with no attempt says nothing a Billing Event list needs.
+  const where: string[] = [
+    'be.gym_id = ?',
+    "be.event_type <> 'status_changed'",
+    `NOT (be.event_type = 'card_verification'
+          AND NOT EXISTS (SELECT 1 FROM payment_requests prv WHERE prv.billing_event_id = be.id))`,
+  ];
+  const params: any[] = [gymId];
+  if (q.member_id !== undefined) { where.push('be.member_id = ?'); params.push(q.member_id); }
+  if (q.payer_member_id !== undefined) { where.push(`${recordedPayerSql('be')} = ?`); params.push(q.payer_member_id); }
+  if (q.id !== undefined) { where.push('be.id = ?'); params.push(q.id); }
+  if (q.user_membership_id !== undefined) {
+    where.push(eventsOfAssignmentSql());
+    params.push(...eventsOfAssignmentParams(gymId, q.user_membership_id));
+  }
+  const filter = billingEventListFilterSql({
+    product: q.product, processed_by: q.processed_by, payment_method: q.payment_method,
+    date_from: q.from, date_to: q.to, amount_min: q.amount_min, amount_max: q.amount_max,
+  });
+  where.push(...filter.clauses);
+  params.push(...filter.params);
+  const whereSql = where.join(' AND ');
+
+  const { rows: realRows } = await db.query<{
+    id: number; member_id: number; member_name: string | null;
+    payer_member_id: number | null; payer_name: string | null;
+    user_membership_id: number | null; plan_name: string | null; event_name: string | null;
+    purchase_id: number | null;
+    created_at: Date; amount: string | null; event_type: string;
+    currency: string | null;
+    membership_status: string | null;
+    latest_tx_status: string | null;
+    collected_amount: string | null;
+    actual_amount: string | null;
+    event_billing_date: Date | string | null; overdue: number | boolean;
+    persisted_status: string | null;
+    from_product_set: number | boolean;
+    latest_provider_status: string | null;
+    latest_tx: unknown;
+    cancelled_at: Date | null;
+    expired_at: Date | null;
+    expires_at: Date | null;
+    attempt_count: number | string | null;
+    payment_method_name: string | null;
+    receipt_number: string | null;
+    has_full_invoice: number | boolean;
+    completed_attempts: number | string;
+    be_created_by: string | null; modified_at: Date | null; modified_by: string | null;
+    cart_status: string | null;
+    cart_clock_expired: number | boolean | null;
+  }>(
+    `SELECT be.id, be.member_id, m.name AS member_name,
+            -- #4669: the recorded payer and the canonical name of its Member row; never the actor.
+            be.payer_member_id, pm.name AS payer_name,
+            -- #3442: Pay now's eligibility (a completed attempt is terminal; a cancelled or expired cart blocks).
+            (SELECT COUNT(*) FROM payment_requests pr
+              WHERE pr.billing_event_id = be.id AND pr.status = 'completed'
+                AND COALESCE(pr.transaction_type, 'payment') <> 'refund') AS completed_attempts,
+            pu.status AS cart_status,
+            (pu.id IS NOT NULL AND ${purchaseCartExpiredSql('pu')}) AS cart_clock_expired,
+            be.receipt_number,
+            EXISTS (SELECT 1 FROM invoices i WHERE i.billing_event_id = be.id AND i.gym_id = be.gym_id
+                      AND i.invoice_type = 'full' AND i.related_invoice_id IS NULL AND i.status = 'issued') AS has_full_invoice,
+            ${eventAssignmentSql()} AS user_membership_id,
+            COALESCE(${planNameSql('mp')}, ${planNameSql('mpp')}) AS plan_name,
+            be.name AS event_name, be.purchase_id,
+            be.created_at, be.amount, be.event_type, NULL AS currency,
+            be.created_by AS be_created_by, be.modified_at, be.modified_by,
+            be.billing_date AS event_billing_date, (be.overdue_at IS NOT NULL) AS overdue,
+            be.status AS persisted_status,
+            (be.product_set_id IS NOT NULL) AS from_product_set,
+            be.cancelled_at, be.expired_at, be.expires_at, be.attempt_count,
+            (SELECT pr.payment_method_name FROM payment_requests pr
+              WHERE pr.billing_event_id = be.id AND pr.payment_method_name IS NOT NULL
+              ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS payment_method_name,
+            ps_pa.status AS membership_status,
+            (SELECT pr.status FROM payment_requests pr
+              WHERE pr.billing_event_id = be.id
+              ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS latest_tx_status,
+            -- #3298: the money collected, for the Full / Partial Payment chip (#3297's rule).
+            (SELECT pr.amount FROM payment_requests pr
+              WHERE pr.billing_event_id = be.id AND pr.transaction_type = 'payment' AND pr.status = 'completed'
+              ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS collected_amount,
+            -- #4221: completed payments less completed refunds, waivers excluded.
+            ${actualAmountSql('be')} AS actual_amount,
+            (SELECT pr.provider_status FROM payment_requests pr
+              WHERE pr.billing_event_id = be.id
+              ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS latest_provider_status,
+            -- #4142: the latest Payment Transaction, for the ⋮ menu's Refresh payment status.
+            (SELECT JSON_OBJECT('method', pr.method, 'transaction_type', pr.transaction_type,
+                                'provider_ref', pr.provider_ref)
+               FROM payment_requests pr
+              WHERE pr.billing_event_id = be.id
+              ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS latest_tx
+     FROM billing_events be
+     LEFT JOIN members m ON m.id = be.member_id
+     LEFT JOIN members pm ON pm.id = be.payer_member_id AND pm.gym_id = be.gym_id
+     LEFT JOIN product_sets ps ON ps.id = be.product_set_id
+     LEFT JOIN purchases pu ON pu.id = be.purchase_id AND pu.gym_id = be.gym_id
+     -- #2125 M6b-16: the assignment's plan and status are its current plan snapshot's.
+     LEFT JOIN plan_snapshots ps_pa
+       ON ps_pa.gym_id = be.gym_id AND ${assignmentOfLegacyIdSql(eventAssignmentSql(), 'ps_pa')}
+     LEFT JOIN membership_plans mp ON mp.id = ps_pa.membership_plan_id
+     LEFT JOIN membership_plans mpp ON mpp.id = ps.membership_plan_id
+     WHERE ${whereSql}
+     ORDER BY be.created_at DESC, be.id DESC
+     LIMIT 10000`,
+    params,
+  );
+
+
+  // #1325: the persisted, not-yet-executed events of a ProductSet are
+  // obligations still ahead (`scheduled`), listed with the due date they carry;
+  // every other event keeps the ledger's own creation date.
+  // #1325 PR 3c: the next payment date of the membership an event belongs to
+  // is the ProductSet's next scheduled event, read off the ledger.
+  const derivedByUm = await loadDerivedBilling(
+    gymId, realRows.map((r) => Number(r.user_membership_id)).filter((n) => Number.isInteger(n) && n > 0));
+  const mayRefund = await callerMayRefund(req);
+  const refundsByEvent = await loadRefundSummaries(gymId, realRows.map((r) => Number(r.id)));
+  const refundReceiptsByEvent = await loadRefundReceiptsForEvents(db, gymId, realRows.map((r) => Number(r.id)));
+  const activityByEvent = await loadPaymentActivity(gymId, realRows.map((r) => ({
+    id: Number(r.id), created_at: r.created_at, created_by: r.be_created_by,
+    modified_at: r.modified_at, modified_by: r.modified_by,
+  })));
+  const past: BillingEventRow[] = realRows.map((r) => {
+    const cancelled = r.cancelled_at != null;
+    // #3816 stage 5: the payment actions, Cancel and Pay now read the persisted status.
+    const status = persistedStatusOf(r.persisted_status);
+    const refund = refundsByEvent.get(Number(r.id));
+    return {
+      id: r.id,
+      type: 'real' as const,
+      member_id: r.member_id,
+      member_name: r.member_name,
+      payer_member_id: r.payer_member_id != null ? Number(r.payer_member_id) : null,
+      payer_name: r.payer_name ?? null,
+      user_membership_id: r.user_membership_id,
+      plan_name: r.plan_name,
+      name: r.event_name ?? null,
+      purchase_id: r.purchase_id != null ? Number(r.purchase_id) : null,
+      billing_date: r.event_billing_date != null
+        ? toDateOnly(r.event_billing_date) as string
+        : new Date(r.created_at).toISOString().slice(0, 10),
+      created_at: new Date(r.created_at).toISOString(),
+      next_payment_date: r.membership_status === 'active' ? (derivedByUm.get(Number(r.user_membership_id))?.next_billing_date ?? null) : null,
+      // #3352: the provider's own status alone; a refund is the event's `status`, never this field.
+      normalized_payment_status: normalizePaymentStatus(r.latest_provider_status),
+      amount: r.amount,
+      actual_amount: formatActualAmount(r.actual_amount),
+      event_type: r.event_type,
+      // #3816 stage 3: the status shown is the persisted one (`billing_events.status`).
+      status: shownBillingEventStatus(r.persisted_status, refund?.refund_state),
+      currency: r.currency,
+      payment_method_name: r.payment_method_name ?? null,
+      attempt_count: Number(r.attempt_count ?? 0),
+      cancelled_at: r.cancelled_at ? new Date(r.cancelled_at).toISOString() : null,
+      // #3865: the checkout's 24-hour deadline (NULL: an event that never expires this way).
+      expires_at: r.expires_at ? new Date(r.expires_at).toISOString() : null,
+      can_cancel: canCancelBillingEvent(status),
+      can_refund: mayRefund && isPaymentCollected(r.event_type, r.latest_tx_status) && refund != null && Number(refund.refundable_amount) > 0,
+      refresh_status_action: refreshStatusAction(
+        r.latest_tx == null ? null : (typeof r.latest_tx === 'string' ? JSON.parse(r.latest_tx) : r.latest_tx)),
+      refunded_amount: refund?.refunded_amount ?? null,
+      refundable_amount: refund?.refundable_amount ?? null,
+      refund_state: refund?.refund_state ?? null,
+      payment_type: paymentCoverage(r.collected_amount, r.amount),
+      refund_type: refundCoverage(refund?.refund_state),
+      // #2648 stage 6: the same eligibility the Details read reports (#787).
+      receipt_number: r.receipt_number ?? null,
+      can_issue_receipt: isReceiptableEvent(r.event_type, r.latest_tx_status) && parseFloat(r.amount ?? '0') > 0,
+      has_full_invoice: Number(r.has_full_invoice) === 1,
+      refund_receipts: (refundReceiptsByEvent.get(Number(r.id)) ?? [])
+        .map((rr) => ({
+          id: rr.id, receipt_number: rr.receipt_number, payment_request_id: rr.payment_request_id,
+          issued_at: rr.issued_at ? new Date(rr.issued_at).toISOString() : null,
+        })),
+      last_transaction_at: activityByEvent.get(Number(r.id))?.last_transaction_at ?? null,
+      actor: activityByEvent.get(Number(r.id))?.actor ?? null,
+      actor_is_job: activityByEvent.get(Number(r.id))?.actor_is_job ?? false,
+      // A transaction needs a membership to hang off, and a charge needs an
+      // amount — an event missing either offers no payment action.
+      ...(() => {
+        const a = paymentActionsFor({
+          status,
+          eventType: r.event_type,
+          scheduledAndDue: isDueScheduledObligation(r.persisted_status, toDateOnly(r.event_billing_date)),
+          linked: r.user_membership_id != null || Number(r.from_product_set) === 1,
+          membershipStatus: r.membership_status,
+          hasMembership: r.user_membership_id != null,
+          amount: parseFloat(r.amount ?? '0'),
+        });
+        return {
+          payment_actions_available: a.retry || a.payCash,
+          can_retry: a.retry, can_pay_cash: a.payCash, can_pay_card: a.payCard,
+          can_waive: a.waive, first_payment: a.firstPayment,
+          ...payNowFlags({
+            status, eventType: r.event_type, cancelled,
+            hasCompletedAttempt: Number(r.completed_attempts) > 0,
+            linked: Number(r.from_product_set) === 1, amount: parseFloat(r.amount ?? '0'),
+            cartStatus: r.cart_status, eventExpired: r.expired_at != null,
+            cartClockExpired: Number(r.cart_clock_expired) === 1,
+          }),
+        };
+      })(),
+    };
+  });
+
+  // #1325 PR 3c: nothing is projected here any more — a ProductSet's future
+  // obligations are persisted (`scheduled`) and listed above.
+  const future: BillingEventRow[] = [];
+
+  // #3638: sorted by the requested column (billing date unless one was
+  // clicked), DESC unless `order=asc`, before the status filter and the page.
+  const merged = [...past, ...future].sort(billingEventComparator(q.sort, q.order));
+  return q.status?.length ? merged.filter((r) => q.status!.includes(r.status as any)) : merged;
+}
+
+paymentsRouter.get('/billing-events', async (req, res, next) => {
+  const q = parseQuery(req, res, billingEventListQuery.extend({
     limit: z.coerce.number().int().min(1).max(MAX_LIMIT).default(DEFAULT_LIMIT),
     offset: z.coerce.number().int().min(0).default(0),
   }));
   if (!q) return;
-
   try {
-    // ── Real (past) billing events ──
-    // #3332: a retired `status_changed` row is history and never listed, and a
-    // card verification with no attempt says nothing a Billing Event list needs.
-    const where: string[] = [
-      'be.gym_id = ?',
-      "be.event_type <> 'status_changed'",
-      `NOT (be.event_type = 'card_verification'
-            AND NOT EXISTS (SELECT 1 FROM payment_requests prv WHERE prv.billing_event_id = be.id))`,
-    ];
-    const params: any[] = [gymId];
-    if (q.member_id !== undefined) { where.push('be.member_id = ?'); params.push(q.member_id); }
-    if (q.payer_member_id !== undefined) { where.push(`${recordedPayerSql('be')} = ?`); params.push(q.payer_member_id); }
-    if (q.id !== undefined) { where.push('be.id = ?'); params.push(q.id); }
-    if (q.user_membership_id !== undefined) {
-      where.push(eventsOfAssignmentSql());
-      params.push(...eventsOfAssignmentParams(gymId, q.user_membership_id));
-    }
-    const filter = billingEventListFilterSql({
-      product: q.product, processed_by: q.processed_by, payment_method: q.payment_method,
-      date_from: q.from, date_to: q.to, amount_min: q.amount_min, amount_max: q.amount_max,
-    });
-    where.push(...filter.clauses);
-    params.push(...filter.params);
-    const whereSql = where.join(' AND ');
-
-    const { rows: realRows } = await db.query<{
-      id: number; member_id: number; member_name: string | null;
-      user_membership_id: number | null; plan_name: string | null; event_name: string | null;
-      purchase_id: number | null;
-      created_at: Date; amount: string | null; event_type: string;
-      currency: string | null;
-      membership_status: string | null;
-      latest_tx_status: string | null;
-      collected_amount: string | null;
-      actual_amount: string | null;
-      event_billing_date: Date | string | null; overdue: number | boolean;
-      persisted_status: string | null;
-      from_product_set: number | boolean;
-      latest_provider_status: string | null;
-      latest_tx: unknown;
-      cancelled_at: Date | null;
-      expired_at: Date | null;
-      expires_at: Date | null;
-      attempt_count: number | string | null;
-      payment_method_name: string | null;
-      receipt_number: string | null;
-      has_full_invoice: number | boolean;
-      completed_attempts: number | string;
-      be_created_by: string | null; modified_at: Date | null; modified_by: string | null;
-      cart_status: string | null;
-      cart_clock_expired: number | boolean | null;
-      payer_member_id: number | null; payer_name: string | null;
-    }>(
-      `SELECT be.id, be.member_id, m.name AS member_name,
-              -- #4669: the recorded payer and the canonical name of its Member row; never the actor.
-              be.payer_member_id, pm.name AS payer_name,
-              -- #3442: Pay now's eligibility (a completed attempt is terminal; a cancelled or expired cart blocks).
-              (SELECT COUNT(*) FROM payment_requests pr
-                WHERE pr.billing_event_id = be.id AND pr.status = 'completed'
-                  AND COALESCE(pr.transaction_type, 'payment') <> 'refund') AS completed_attempts,
-              pu.status AS cart_status,
-              (pu.id IS NOT NULL AND ${purchaseCartExpiredSql('pu')}) AS cart_clock_expired,
-              be.receipt_number,
-              EXISTS (SELECT 1 FROM invoices i WHERE i.billing_event_id = be.id AND i.gym_id = be.gym_id
-                        AND i.invoice_type = 'full' AND i.related_invoice_id IS NULL AND i.status = 'issued') AS has_full_invoice,
-              ${eventAssignmentSql()} AS user_membership_id,
-              COALESCE(${planNameSql('mp')}, ${planNameSql('mpp')}) AS plan_name,
-              be.name AS event_name, be.purchase_id,
-              be.created_at, be.amount, be.event_type, NULL AS currency,
-              be.created_by AS be_created_by, be.modified_at, be.modified_by,
-              be.billing_date AS event_billing_date, (be.overdue_at IS NOT NULL) AS overdue,
-              be.status AS persisted_status,
-              (be.product_set_id IS NOT NULL) AS from_product_set,
-              be.cancelled_at, be.expired_at, be.expires_at, be.attempt_count,
-              (SELECT pr.payment_method_name FROM payment_requests pr
-                WHERE pr.billing_event_id = be.id AND pr.payment_method_name IS NOT NULL
-                ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS payment_method_name,
-              ps_pa.status AS membership_status,
-              (SELECT pr.status FROM payment_requests pr
-                WHERE pr.billing_event_id = be.id
-                ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS latest_tx_status,
-              -- #3298: the money collected, for the Full / Partial Payment chip (#3297's rule).
-              (SELECT pr.amount FROM payment_requests pr
-                WHERE pr.billing_event_id = be.id AND pr.transaction_type = 'payment' AND pr.status = 'completed'
-                ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS collected_amount,
-              -- #4221: completed payments less completed refunds, waivers excluded.
-              ${actualAmountSql('be')} AS actual_amount,
-              (SELECT pr.provider_status FROM payment_requests pr
-                WHERE pr.billing_event_id = be.id
-                ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS latest_provider_status,
-              -- #4142: the latest Payment Transaction, for the ⋮ menu's Refresh payment status.
-              (SELECT JSON_OBJECT('method', pr.method, 'transaction_type', pr.transaction_type,
-                                  'provider_ref', pr.provider_ref)
-                 FROM payment_requests pr
-                WHERE pr.billing_event_id = be.id
-                ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS latest_tx
-       FROM billing_events be
-       LEFT JOIN members m ON m.id = be.member_id
-       LEFT JOIN members pm ON pm.id = be.payer_member_id AND pm.gym_id = be.gym_id
-       LEFT JOIN product_sets ps ON ps.id = be.product_set_id
-       LEFT JOIN purchases pu ON pu.id = be.purchase_id AND pu.gym_id = be.gym_id
-       -- #2125 M6b-16: the assignment's plan and status are its current plan snapshot's.
-       LEFT JOIN plan_snapshots ps_pa
-         ON ps_pa.gym_id = be.gym_id AND ${assignmentOfLegacyIdSql(eventAssignmentSql(), 'ps_pa')}
-       LEFT JOIN membership_plans mp ON mp.id = ps_pa.membership_plan_id
-       LEFT JOIN membership_plans mpp ON mpp.id = ps.membership_plan_id
-       WHERE ${whereSql}
-       ORDER BY be.created_at DESC, be.id DESC
-       LIMIT 10000`,
-      params,
-    );
-
-    // #639: `created_at` is the ledger row's own creation instant (ISO datetime,
-    // UTC). `next_payment_date` is when the next payment is scheduled to run for
-    // the membership the event belongs to — i.e. its next billing date, derived
-    // from the ledger (`loadDerivedBilling()`), the date the nightly run charges on. It is null (rendered as
-    // "—") when the event has no membership, or the membership is no longer active,
-    // or nothing is scheduled. It is a DATE column, so it carries no time of day.
-    type BillingEventRow = {
-      id: number | null; type: 'real' | 'virtual';
-      member_id: number; member_name: string | null;
-      user_membership_id: number | null; plan_name: string | null;
-      /** #2940: the event's generated name; null for an event written before it (shown as before). */
-      name: string | null;
-      /** #3251 stage 3: the cart (`purchases`) whose checkout wrote the event; null otherwise. */
-      purchase_id: number | null;
-      billing_date: string; amount: string | null;
-      /** #4221: the net money collected (`domain/billingEventActualAmount.ts`). */
-      actual_amount: string;
-      event_type: string; status: string | null; currency: string | null;
-      created_at: string | null; next_payment_date: string | null;
-      /** #2565: same value the detail read reports. */
-      normalized_payment_status: string | null;
-      /** #640: whether Retry Payment / Manual payment apply to this row. */
-      payment_actions_available: boolean;
-      /** #1459: the individual actions the row's `⋮` menu offers. */
-      can_retry: boolean;
-      can_pay_cash: boolean;
-      can_pay_card: boolean;
-      can_waive: boolean;
-      /** #3442: Pay now is offered (Failed, Pending payment or Scheduled, not yet paid). */
-      can_pay_now: boolean;
-      /** #3442: why Pay now refuses (the event's cart was cancelled or expired), shown before any method. */
-      pay_now_block: 'cart_cancelled' | 'cart_expired' | null;
-      /** #1459: a first payment settles through `POST /user-memberships/:id/record-payment`. */
-      first_payment: boolean;
-      /** #2480: the latest attempt's payment method snapshot (never the live catalogue). */
-      payment_method_name: string | null;
-      /** #2480: `billing_events.attempt_count`, the authoritative total. */
-      attempt_count: number;
-      cancelled_at: string | null;
-      can_cancel: boolean;
-      can_refund: boolean;
-      /** #4142: the ⋮ menu's Refresh payment status — enabled, disabled (no provider reference) or absent. */
-      refresh_status_action: RefreshStatusAction | null;
-      refunded_amount: string | null;
-      refundable_amount: string | null;
-      refund_state: string | null;
-      /** #3298: the operation chips, the same rule as the member's (#3297). */
-      payment_type: PaymentCoverage | null;
-      refund_type: PaymentCoverage | null;
-      /** #2648 stage 6: the ⋮ menu's Generate Receipt / Generate Complete Invoice. */
-      receipt_number: string | null;
-      can_issue_receipt: boolean;
-      has_full_invoice: boolean;
-      /** #2935: the event's Refund Receipts, one per completed refund, oldest first. */
-      refund_receipts: { id: number; receipt_number: string; payment_request_id: number; issued_at: string | null }[];
-      /** #3605: when the event's latest Payment Transaction was created; null with none. */
-      last_transaction_at: string | null;
-      /** #3605: who took the event's latest action; `actor_is_job` for a run or webhook. */
-      actor: string | null;
-      actor_is_job: boolean;
-      /**
-       * #4669: the Member who pays the event (`billing_events.payer_member_id`, the Family Owner
-       * in force when it was written) and that Member's own name. Both null when no payer is
-       * recorded — never filled in from the beneficiary or the actor.
-       */
-      payer_member_id: number | null;
-      payer_name: string | null;
-    };
-
-    // #1325: the persisted, not-yet-executed events of a ProductSet are
-    // obligations still ahead (`scheduled`), listed with the due date they carry;
-    // every other event keeps the ledger's own creation date.
-    // #1325 PR 3c: the next payment date of the membership an event belongs to
-    // is the ProductSet's next scheduled event, read off the ledger.
-    const derivedByUm = await loadDerivedBilling(
-      gymId, realRows.map((r) => Number(r.user_membership_id)).filter((n) => Number.isInteger(n) && n > 0));
-    const mayRefund = await callerMayRefund(req);
-    const refundsByEvent = await loadRefundSummaries(gymId, realRows.map((r) => Number(r.id)));
-    const refundReceiptsByEvent = await loadRefundReceiptsForEvents(db, gymId, realRows.map((r) => Number(r.id)));
-    const activityByEvent = await loadPaymentActivity(gymId, realRows.map((r) => ({
-      id: Number(r.id), created_at: r.created_at, created_by: r.be_created_by,
-      modified_at: r.modified_at, modified_by: r.modified_by,
-    })));
-    const past: BillingEventRow[] = realRows.map((r) => {
-      const cancelled = r.cancelled_at != null;
-      // #3816 stage 5: the payment actions, Cancel and Pay now read the persisted status.
-      const status = persistedStatusOf(r.persisted_status);
-      const refund = refundsByEvent.get(Number(r.id));
-      return {
-        id: r.id,
-        type: 'real' as const,
-        member_id: r.member_id,
-        member_name: r.member_name,
-        user_membership_id: r.user_membership_id,
-        plan_name: r.plan_name,
-        name: r.event_name ?? null,
-        purchase_id: r.purchase_id != null ? Number(r.purchase_id) : null,
-        billing_date: r.event_billing_date != null
-          ? toDateOnly(r.event_billing_date) as string
-          : new Date(r.created_at).toISOString().slice(0, 10),
-        created_at: new Date(r.created_at).toISOString(),
-        next_payment_date: r.membership_status === 'active' ? (derivedByUm.get(Number(r.user_membership_id))?.next_billing_date ?? null) : null,
-        // #3352: the provider's own status alone; a refund is the event's `status`, never this field.
-        normalized_payment_status: normalizePaymentStatus(r.latest_provider_status),
-        amount: r.amount,
-        actual_amount: formatActualAmount(r.actual_amount),
-        event_type: r.event_type,
-        // #3816 stage 3: the status shown is the persisted one (`billing_events.status`).
-        status: shownBillingEventStatus(r.persisted_status, refund?.refund_state),
-        currency: r.currency,
-        payment_method_name: r.payment_method_name ?? null,
-        attempt_count: Number(r.attempt_count ?? 0),
-        cancelled_at: r.cancelled_at ? new Date(r.cancelled_at).toISOString() : null,
-        // #3865: the checkout's 24-hour deadline (NULL: an event that never expires this way).
-        expires_at: r.expires_at ? new Date(r.expires_at).toISOString() : null,
-        can_cancel: canCancelBillingEvent(status),
-        can_refund: mayRefund && isPaymentCollected(r.event_type, r.latest_tx_status) && refund != null && Number(refund.refundable_amount) > 0,
-        refresh_status_action: refreshStatusAction(
-          r.latest_tx == null ? null : (typeof r.latest_tx === 'string' ? JSON.parse(r.latest_tx) : r.latest_tx)),
-        refunded_amount: refund?.refunded_amount ?? null,
-        refundable_amount: refund?.refundable_amount ?? null,
-        refund_state: refund?.refund_state ?? null,
-        payment_type: paymentCoverage(r.collected_amount, r.amount),
-        refund_type: refundCoverage(refund?.refund_state),
-        // #2648 stage 6: the same eligibility the Details read reports (#787).
-        receipt_number: r.receipt_number ?? null,
-        can_issue_receipt: isReceiptableEvent(r.event_type, r.latest_tx_status) && parseFloat(r.amount ?? '0') > 0,
-        has_full_invoice: Number(r.has_full_invoice) === 1,
-        refund_receipts: (refundReceiptsByEvent.get(Number(r.id)) ?? [])
-          .map((rr) => ({
-            id: rr.id, receipt_number: rr.receipt_number, payment_request_id: rr.payment_request_id,
-            issued_at: rr.issued_at ? new Date(rr.issued_at).toISOString() : null,
-          })),
-        last_transaction_at: activityByEvent.get(Number(r.id))?.last_transaction_at ?? null,
-        actor: activityByEvent.get(Number(r.id))?.actor ?? null,
-        actor_is_job: activityByEvent.get(Number(r.id))?.actor_is_job ?? false,
-        payer_member_id: r.payer_member_id != null ? Number(r.payer_member_id) : null,
-        payer_name: r.payer_name ?? null,
-        // A transaction needs a membership to hang off, and a charge needs an
-        // amount — an event missing either offers no payment action.
-        ...(() => {
-          const a = paymentActionsFor({
-            status,
-            eventType: r.event_type,
-            scheduledAndDue: isDueScheduledObligation(r.persisted_status, toDateOnly(r.event_billing_date)),
-            linked: r.user_membership_id != null || Number(r.from_product_set) === 1,
-            membershipStatus: r.membership_status,
-            hasMembership: r.user_membership_id != null,
-            amount: parseFloat(r.amount ?? '0'),
-          });
-          return {
-            payment_actions_available: a.retry || a.payCash,
-            can_retry: a.retry, can_pay_cash: a.payCash, can_pay_card: a.payCard,
-            can_waive: a.waive, first_payment: a.firstPayment,
-            ...payNowFlags({
-              status, eventType: r.event_type, cancelled,
-              hasCompletedAttempt: Number(r.completed_attempts) > 0,
-              linked: Number(r.from_product_set) === 1, amount: parseFloat(r.amount ?? '0'),
-              cartStatus: r.cart_status, eventExpired: r.expired_at != null,
-              cartClockExpired: Number(r.cart_clock_expired) === 1,
-            }),
-          };
-        })(),
-      };
-    });
-
-    // #1325 PR 3c: nothing is projected here any more — a ProductSet's future
-    // obligations are persisted (`scheduled`) and listed above.
-    const future: BillingEventRow[] = [];
-
-    // #3638: sorted by the requested column (billing date unless one was
-    // clicked), DESC unless `order=asc`, before the status filter and the page.
-    const merged = [...past, ...future].sort(billingEventComparator(q.sort, q.order));
-    const all = q.status?.length ? merged.filter((r) => q.status!.includes(r.status as any)) : merged;
-
+    const all = await loadBillingEventList(req, q);
     const total = all.length;
     const items = all.slice(q.offset, q.offset + q.limit);
     res.json({ items, total, limit: q.limit, offset: q.offset });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * GET /payments/billing-events/export — #4668. Every Billing Event the list's filters select,
+ * unpaged and in the list's order, for the page's *Export to Excel*: the same query
+ * (`billingEventListQuery`) read by the same loader as the list, so the file holds exactly
+ * what the list pages through. The admin lays the rows out as an .xlsx (headers and status
+ * labels are its locale's); nothing is decided here that the list does not decide.
+ *
+ * A staff view, like Purchases: PAYMENTS is `R_OWN` for a member, and this names any member
+ * of the gym, so the `member` role is refused. Registered before `/billing-events/:id`.
+ */
+paymentsRouter.get('/billing-events/export', async (req, res, next) => {
+  if (getTenantContext(req).role === 'member') return res.status(403).json({ error: 'Forbidden' });
+  const q = parseQuery(req, res, billingEventListQuery);
+  if (!q) return;
+  try {
+    const items = await loadBillingEventList(req, q);
+    res.json({ items, total: items.length });
   } catch (err) {
     next(err);
   }
