@@ -1,12 +1,14 @@
 import type { Metadata } from 'next';
 import { PRIVACY_LAST_UPDATED, privacyContentFor } from './privacyContent';
 
-export function generateMetadata({ params }: { params: { locale: string } }): Metadata {
-  return { title: `${privacyContentFor(params.locale).title} · Cordel Fitness Pro` };
+export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
+  const { locale } = await params;
+  return { title: `${privacyContentFor(locale).title} · Cordel Fitness Pro` };
 }
 
-export default function PrivacyPage({ params }: { params: { locale: string } }) {
-  const content = privacyContentFor(params.locale);
+export default async function PrivacyPage({ params }: { params: Promise<{ locale: string }> }) {
+  const { locale } = await params;
+  const content = privacyContentFor(locale);
 
   return (
     <main style={{ maxWidth: 760, margin: '0 auto', padding: '48px 20px', lineHeight: 1.6 }}>

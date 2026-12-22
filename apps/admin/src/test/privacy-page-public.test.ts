@@ -10,7 +10,7 @@ import { PRIVACY_DELETE_ACCOUNT_ID, privacyContentFor } from '../app/[locale]/pr
 // by scanning the sources (same approach as theme-logo-r2.test.ts).
 
 const ADMIN_SRC = join(__dirname, '..');
-const middleware = readFileSync(join(ADMIN_SRC, 'middleware.ts'), 'utf8');
+const middleware = readFileSync(join(ADMIN_SRC, 'proxy.ts'), 'utf8');
 const appShell = readFileSync(join(ADMIN_SRC, 'components', 'AppShell.tsx'), 'utf8');
 
 describe('public privacy policy page', () => {

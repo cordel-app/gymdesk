@@ -439,7 +439,7 @@ describe('one viewport tag, with viewport-fit=cover (#1077)', () => {
   const layout = read('app', '[locale]', 'layout.tsx');
 
   it('declares it through the viewport export', () => {
-    expect(layout).toMatch(/export const viewport: Viewport = \{[^}]*viewportFit: 'cover'/s);
+    expect(layout).toMatch(/export const viewport: Viewport = \{[^}]*viewportFit: 'cover'/);
   });
 
   it('keeps no hand-written viewport meta beside it', () => {

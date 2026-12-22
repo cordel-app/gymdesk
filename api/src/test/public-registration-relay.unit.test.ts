@@ -22,7 +22,7 @@ const MODULE_PATH = join(ADMIN, 'lib', 'publicRegistrationRelay.ts');
 
 const ROUTE = readFileSync(ROUTE_PATH, 'utf8');
 const MODULE = readFileSync(MODULE_PATH, 'utf8');
-const MIDDLEWARE = readFileSync(join(ADMIN, 'middleware.ts'), 'utf8');
+const MIDDLEWARE = readFileSync(join(ADMIN, 'proxy.ts'), 'utf8');
 const API_ROUTE = readFileSync(join(__dirname, '..', 'api', 'public-registrations.ts'), 'utf8');
 const INTEGRATION = readFileSync(join(__dirname, '..', 'api', 'website-integration.ts'), 'utf8');
 const DEPLOY = readFileSync(join(ROOT, '.github', 'workflows', 'deploy.yml'), 'utf8');

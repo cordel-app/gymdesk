@@ -4,7 +4,7 @@
  * and the stale dashboard that used to render there are gone.
  *
  * This module is the **decision** half and is pure (no `next/server`), so the
- * rule is assertable without a server; `middleware.ts` applies it.
+ * rule is assertable without a server; `proxy.ts` applies it.
  *
  * - `/` has no locale of its own. next-intl negotiates one (its cookie, then
  *   `Accept-Language`, then the default) and answers with a redirect to the

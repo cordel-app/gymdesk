@@ -30,10 +30,11 @@ export default async function LocaleLayout({
   params,
 }: {
   children: React.ReactNode;
-  params: { locale: string };
+  params: Promise<{ locale: string }>;
 }) {
+  const { locale } = await params;
   const messages = await getMessages();
-  const localization = clerkLocalizations[params.locale as keyof typeof clerkLocalizations] ?? enUS;
+  const localization = clerkLocalizations[locale as keyof typeof clerkLocalizations] ?? enUS;
 
   return (
     <ClerkProvider
@@ -42,7 +43,7 @@ export default async function LocaleLayout({
       // the instance uses development keys. It changes nothing else.
       appearance={{ options: { unsafe_disableDevelopmentModeWarnings: true } }}
     >
-      <html lang={params.locale} suppressHydrationWarning>
+      <html lang={locale} suppressHydrationWarning>
         <head>
           {/* #1299 — replays the last applied theme before first paint. */}
           <script dangerouslySetInnerHTML={{ __html: THEME_SNAPSHOT_SCRIPT }} />

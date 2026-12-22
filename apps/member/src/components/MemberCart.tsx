@@ -587,7 +587,7 @@ export function MemberCart({ refreshKey, onChanged, onPendingCheckout, container
 
   const separate = separateStandaloneCart(view, viewerId, standalone) ? standaloneCard(true) : null;
   const { plans, products } = cartCounts(view, viewerId, standalone);
-  let main: JSX.Element | null;
+  let main: React.JSX.Element | null;
   if (phase == null) {
     main = null;
   } else if (phase === 'standalone') {
@@ -667,7 +667,7 @@ export function MemberCart({ refreshKey, onChanged, onPendingCheckout, container
             </>
           )}
         >
-          <p style={modalBody}>{t('purchases.cancel_body', { name: confirmPurchaseCancel.name })}</p>
+          <p style={modalBody}>{t('purchases.cancel_body', { name: confirmPurchaseCancel.name ?? '' })}</p>
         </MemberDialog>
       )}
 

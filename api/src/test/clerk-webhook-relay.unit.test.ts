@@ -18,7 +18,7 @@ const RELAY_MODULE_PATH = join(ADMIN, 'lib', 'clerkWebhookRelay.ts');
 
 const ROUTE = readFileSync(RELAY_ROUTE_PATH, 'utf8');
 const MODULE = readFileSync(RELAY_MODULE_PATH, 'utf8');
-const MIDDLEWARE = readFileSync(join(ADMIN, 'middleware.ts'), 'utf8');
+const MIDDLEWARE = readFileSync(join(ADMIN, 'proxy.ts'), 'utf8');
 const API_APP = readFileSync(join(__dirname, '..', 'app.ts'), 'utf8');
 const API_WEBHOOKS = readFileSync(join(__dirname, '..', 'api', 'webhooks.ts'), 'utf8');
 
@@ -220,7 +220,7 @@ describe('the middleware lets it through', () => {
   it('still matches API paths at all', () => {
     // A matcher that stopped covering `/api/…` would make the exemption moot
     // and the route unreachable through the middleware's own logic.
-    expect(MIDDLEWARE_CODE).toContain("'/(api|trpc)(.*)'");
+    expect(MIDDLEWARE_CODE).toContain("'/(api(?!/proxy/)|trpc)(.*)'");
   });
 });
 

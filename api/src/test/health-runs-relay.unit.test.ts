@@ -18,7 +18,7 @@ const MODULE_PATH = join(ADMIN, 'lib', 'healthRunsRelay.ts');
 
 const ROUTE = readFileSync(ROUTE_PATH, 'utf8');
 const MODULE = readFileSync(MODULE_PATH, 'utf8');
-const MIDDLEWARE = readFileSync(join(ADMIN, 'middleware.ts'), 'utf8');
+const MIDDLEWARE = readFileSync(join(ADMIN, 'proxy.ts'), 'utf8');
 const API_APP = readFileSync(join(__dirname, '..', 'app.ts'), 'utf8');
 
 /** A source file with its comment lines dropped: a rule about what the code

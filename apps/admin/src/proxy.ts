@@ -19,6 +19,9 @@ import { ADMIN_DEFAULT_LOCALE, ADMIN_LOCALES, localizedHomePath } from '@/lib/ro
 const handleI18nRouting = createIntlMiddleware({
   locales: [...ADMIN_LOCALES],
   defaultLocale: ADMIN_DEFAULT_LOCALE,
+  // next-intl 4 makes `NEXT_LOCALE` a session cookie; a year is what it was before,
+  // and `/` reads it to pick the language.
+  localeCookie: { maxAge: 60 * 60 * 24 * 365 },
 });
 
 const isPublicRoute = createRouteMatcher([
@@ -88,9 +91,11 @@ export default clerkMiddleware(async (auth, req) => {
 });
 
 export const config = {
+  // `/api/proxy/` is left out: Next buffers the body of every request that goes
+  // through this file and silently cuts it at 10 MB, and exercise videos are larger.
   matcher: [
-    '/((?!_next|.*\\..*).*)',
-    '/(api|trpc)(.*)',
+    '/((?!_next|api/proxy/|.*\\..*).*)',
+    '/(api(?!/proxy/)|trpc)(.*)',
     '/__clerk/:path*',
   ],
 };

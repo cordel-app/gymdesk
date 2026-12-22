@@ -32,7 +32,7 @@ export function CartSummary({ review, defaultOpen = false }: { review: MemberSet
   const groups = reviewContractedGroups(review);
   const pendingDeletions = reviewPendingDeletions(review);
   const currency = review.currency ?? 'EUR';
-  const money = (n: number | null | undefined) => (n == null ? '—' : formatPaymentAmount(n, currency, gymFmt));
+  const money = (n: number | null | undefined) => (n == null ? '—' : formatPaymentAmount(n, currency, gymFmt) ?? '—');
   const itemRow = (i: typeof cancelled[number], k: string) => {
     const freqKey = reviewFrequencyKey(i.billing_frequency);
     const price = i.final_price ?? i.regular_price;

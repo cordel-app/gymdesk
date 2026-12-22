@@ -384,7 +384,7 @@ export function GoalLibrarySection({
     onCancel: () => void,
     onSave: () => void,
     saveLabel: string,
-    autoFocusRef?: React.RefObject<HTMLInputElement>,
+    autoFocusRef?: React.RefObject<HTMLInputElement | null>,
     /**
      * The persisted goal this form is editing, or `undefined` while one is being
      * created. The image control needs it: the object key is built from the row's

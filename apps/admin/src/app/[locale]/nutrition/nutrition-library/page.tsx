@@ -361,7 +361,7 @@ export default function NutritionLibraryPage() {
      * control, exactly as Cordel's Base library already does.
      */
     itemId: number | null,
-    autoFocusRef?: React.RefObject<HTMLInputElement>,
+    autoFocusRef?: React.RefObject<HTMLInputElement | null>,
   ) {
     return (
       <div style={{ padding: '16px 20px' }}>

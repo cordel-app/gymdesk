@@ -22,6 +22,9 @@ const nextConfig = {
       },
     ];
   },
+  // `next build` type checks the tests too since Next 16, and some of them import API
+  // code that is not in the Docker image. CI's `tsc` still checks them.
+  typescript: { tsconfigPath: 'tsconfig.build.json' },
   // #1037 stage 4 — `@gymdesk/charts` ships TypeScript source (an internal
   // workspace package), so Next compiles it with the app rather than consuming a
   // build step the repository does not have.
@@ -29,10 +32,8 @@ const nextConfig = {
   env: {
     TENANT: process.env.TENANT ?? '',
   },
-  experimental: {
-    outputFileTracingIncludes: {
-      '/**': ['./locales/**'],
-    },
+  outputFileTracingIncludes: {
+    '/**': ['./locales/**'],
   },
 };
 

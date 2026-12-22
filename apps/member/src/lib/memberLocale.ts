@@ -4,7 +4,7 @@
  *
  * ## One language system (§2, §8)
  *
- * `MEMBER_LOCALES` is the app's own list, and it is **one** list: `middleware.ts`
+ * `MEMBER_LOCALES` is the app's own list, and it is **one** list: `proxy.ts`
  * hands it to next-intl's routing middleware, the My Profile selector offers it,
  * and `preferredLocalePath()` decides against it. The API has the matching
  * allowlist of its own (`SUPPORTED_LOCALES` in `api/src/infra/locale.ts`,

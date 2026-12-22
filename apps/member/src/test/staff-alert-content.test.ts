@@ -18,7 +18,7 @@ const home = readFileSync(join(SRC, 'app', '[locale]', 'page.tsx'), 'utf-8');
 
 function render(node: ReturnType<typeof createElement>): string {
   return renderToStaticMarkup(
-    createElement(NextIntlClientProvider, { locale: 'en', messages: en, timeZone: 'UTC' }, node),
+    createElement(NextIntlClientProvider, { locale: 'en', messages: en, timeZone: 'UTC', children: node }),
   );
 }
 
