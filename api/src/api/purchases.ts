@@ -18,6 +18,7 @@
  * Nothing here creates a cart for a version the bridge makes to edit or retire a running plan, or for
  * a reprice: those are not checkouts (`createDraft(…, { purchase: false })`).
  */
+import { moveInitialPaymentChoices } from './initial-payment-waivers';
 import { beforeCommit, type Tx } from '../infra/db';
 import { SYSTEM_ACTOR } from '../domain/auditActor';
 import { CART_ITEM_STATUS, CartItemStatus, derivePurchaseStatus } from '../domain/purchaseStatus';
@@ -417,9 +418,8 @@ export async function syncPurchase(tx: Conn, gymId: string, purchaseId: number):
       for (const table of STAMPED_TABLES) {
         await tx.query(`UPDATE ${table} SET purchase_id = ? WHERE gym_id = ? AND purchase_id = ?`, [purchaseId, gymId, otherId]);
       }
-      // #3284 stage 2: and so do its staff Initial Payment waivers (a key both carts waived stays once).
-      await tx.query('UPDATE IGNORE initial_payment_waivers SET purchase_id = ? WHERE gym_id = ? AND purchase_id = ?',
-        [purchaseId, gymId, otherId]);
+      // #3284 stage 2 / #4696: and so do its staff Initial Payment waivers and pre-payments.
+      await moveInitialPaymentChoices(tx, gymId, otherId, purchaseId);
       await tx.query('DELETE FROM purchases WHERE id = ?', [otherId]);
     }
   }

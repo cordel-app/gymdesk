@@ -9,7 +9,7 @@ import { cartExpiresAtIso, setCartExpiredSql, setCartExpiresAtSql } from '../dom
 import { paymentDescriptionForEvent, refreshSetCart } from './purchases';
 import { amountChangedBody, isStaleAmount, parseExpectedAmountInput, sameAmount } from '../domain/expectedCheckoutAmount';
 import { commitWaivedInitialPayment, isWaivedToZero } from './waived-initial-payment';
-import { initialPaymentWaiveHandler } from './initial-payment-waive';
+import { initialPaymentChoiceHandler } from './initial-payment-waive';
 import { Router } from 'express';
 import { ensurePaidEventDocumentsLater } from './paid-event-documents';
 import { familyViewOwnerId, refuseUnlessMayAdd } from './family-add-rights';
@@ -896,9 +896,14 @@ async function loadLinesCancellingNow(gymId: string, productSetId: number): Prom
 // #3284 stage 2 — staff waive / revert one Initial Payment line of an In Cart set (Admin only: the
 // Members App's `/me/product-sets` router has no such route).
 productSetsRouter.post('/:id/initial-payment/waive', requireModuleWrite('PAYMENTS'),
-  (req, res, next) => initialPaymentWaiveHandler(req, res, next, true));
+  (req, res, next) => initialPaymentChoiceHandler(req, res, next, 'waive', true));
 productSetsRouter.post('/:id/initial-payment/revert-waive', requireModuleWrite('PAYMENTS'),
-  (req, res, next) => initialPaymentWaiveHandler(req, res, next, false));
+  (req, res, next) => initialPaymentChoiceHandler(req, res, next, 'waive', false));
+// #4696 — staff choose to collect now a line that starts in the future, or undo it.
+productSetsRouter.post('/:id/initial-payment/prepay', requireModuleWrite('PAYMENTS'),
+  (req, res, next) => initialPaymentChoiceHandler(req, res, next, 'prepay', true));
+productSetsRouter.post('/:id/initial-payment/revert-prepay', requireModuleWrite('PAYMENTS'),
+  (req, res, next) => initialPaymentChoiceHandler(req, res, next, 'prepay', false));
 
 productSetsRouter.use('/:id', productSetDraftRouter);
 

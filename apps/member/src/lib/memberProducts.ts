@@ -742,6 +742,11 @@ export interface MemberSetReviewLine {
   } | null;
   /** #3284 — every treatment of the line as the server classified it, in the order applied. */
   reasons?: MemberLineReason[];
+  /** #4696 — a line that starts in the future: its first charge's date and amount; `deferred` when it is not in this payment. */
+  future_date?: string | null;
+  future_amount?: number | null;
+  deferred?: boolean;
+  prepaid?: boolean;
 }
 
 /** #3284 — one treatment of an Initial Payment line, as `lineReasons()` classified it on the server. */
@@ -901,6 +906,8 @@ export function setCommitAction(review: MemberSetReview | null): SetCommitAction
  * when it differs from the amount due, else `null`. Display only; nothing is priced here.
  */
 export function reviewLineStruckPrice(line: MemberSetReviewLine): number | null {
+  // A deferred line is €0.00 because it is not due yet, not because it is reduced.
+  if (line.deferred) return null;
   if (line.regular_unit_price == null) return null;
   const regular = Math.round(Number(line.regular_unit_price) * 100) / 100;
   const amount = Math.round(Number(line.amount) * 100) / 100;

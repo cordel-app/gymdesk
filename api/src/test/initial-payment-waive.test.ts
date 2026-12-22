@@ -15,14 +15,12 @@ vi.mock('../payments', async (importOriginal) => {
 });
 import { productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
 import { db } from '../infra/db';
-import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
+import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request, dueOffCalendarStart } from './helpers';
 import { withMemberPay } from './memberPay';
 
 const uniq = () => `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-const firstOfNextMonth = () => {
-  const d = new Date();
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)).toISOString().slice(0, 10);
-};
+/** Due today: a line that starts later is not part of the Initial Payment (#4696). */
+const dueStart = () => new Date().toISOString().slice(0, 10);
 let gymId: string;
 let otherGymId: string;
 
@@ -65,7 +63,7 @@ async function draftWithPlanAndProduct(productName: string): Promise<number> {
   const { insertId: memberId } = await db.query('INSERT INTO members (gym_id, name, email) VALUES (?, ?, ?)',
     [gymId, 'Waive Member', `waive-${uniq()}@t.com`]);
   const res = await staff('post', `/membership-plans/${planId}/assign`)
-    .send({ starts_at: firstOfNextMonth(), owner_member_id: memberId, beneficiary_member_ids: [memberId] });
+    .send({ starts_at: dueStart(), owner_member_id: memberId, beneficiary_member_ids: [memberId] });
   expect(res.status).toBe(201);
   const { rows } = await db.query<any>(
     `SELECT id FROM product_sets WHERE ${productSetOfLegacyAssignmentSql('?', 'product_sets')} ORDER BY id DESC LIMIT 1`, [res.body.id]);
@@ -200,8 +198,7 @@ describe('Initial Payment per-line waive (#3284 stage 2)', () => {
 // always disabled. A prorated fee with no Pre-paid Duration is waived like any other line.
 describe('Initial Payment waive of a prorated Membership Fee (#3284 stage 3)', () => {
   it('the prorated fee is offered Waive, waived, and persisted at zero by Save & Pay', async () => {
-    const d = new Date();
-    const startsAt = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 10)).toISOString().slice(0, 10);
+    const startsAt = dueOffCalendarStart();
     const { insertId: productId } = await db.query(
       `INSERT INTO products (gym_id, name, type, billing_frequency, status, enrollment_status, currency, amount, tax_behavior)
        VALUES (?, ?, 'fee', 'month', 'active', 'public', 'EUR', '15.00', 'inclusive')`, [gymId, `Locker ${uniq()}`]);
@@ -251,8 +248,7 @@ describe('Initial Payment waive of a prorated Membership Fee (#3284 stage 3)', (
 // Initial Payment lines, the prorated stretch and the prepayment, each waivable on its own.
 describe('Initial Payment split of a prorated fee with a prepayment (#3440 stage 2)', () => {
   it('shows two fee lines that reconcile, waives the prepayment alone and persists both', async () => {
-    const d = new Date();
-    const startsAt = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 10)).toISOString().slice(0, 10);
+    const startsAt = dueOffCalendarStart();
     const { insertId: planId } = await db.query(
       `INSERT INTO membership_plans (gym_id, name, lifecycle_status, enrollment_status, member_limit,
           free_periods, paid_periods, bonus_periods, pay_beforehand_periods)

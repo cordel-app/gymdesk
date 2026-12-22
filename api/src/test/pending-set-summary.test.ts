@@ -18,10 +18,8 @@ import { withMemberPay } from './memberPay';
 import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
 
 const uniq = () => `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-const firstOfNextMonth = () => {
-  const d = new Date();
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)).toISOString().slice(0, 10);
-};
+/** Due today: a line that starts later is not part of the Initial Payment (#4696). */
+const dueStart = () => new Date().toISOString().slice(0, 10);
 let gymId: string;
 let otherGymId: string;
 
@@ -64,7 +62,7 @@ async function draftWithPlanAndProduct(productName: string): Promise<number> {
   const { insertId: memberId } = await db.query('INSERT INTO members (gym_id, name, email) VALUES (?, ?, ?)',
     [gymId, 'Pending Summary Member', `pending-summary-${uniq()}@t.com`]);
   const res = await staff('post', `/membership-plans/${planId}/assign`)
-    .send({ starts_at: firstOfNextMonth(), owner_member_id: memberId, beneficiary_member_ids: [memberId] });
+    .send({ starts_at: dueStart(), owner_member_id: memberId, beneficiary_member_ids: [memberId] });
   expect(res.status).toBe(201);
   const { rows } = await db.query<any>(
     `SELECT id FROM product_sets WHERE ${productSetOfLegacyAssignmentSql('?', 'product_sets')} ORDER BY id DESC LIMIT 1`, [res.body.id]);

@@ -30,7 +30,8 @@ export async function loadPendingInitialPayment(gymId: string, productSetId: num
   const eventId = Number(ev.id);
   const { rows: lineRows } = await db.query<any>(
     `SELECT id, kind, source, item_name, quantity, regular_unit_price, treatment_action, treatment_value, promotion_name,
-            prorated_days, period_days, tax_rate_percent, amount_excl_tax, amount, line_key
+            prorated_days, period_days, tax_rate_percent, amount_excl_tax, amount, line_key,
+            covers_as, DATE_FORMAT(covers_date, '%Y-%m-%d') AS covers_date
        FROM billing_event_lines
       WHERE gym_id = ? AND billing_event_id = ?
       ORDER BY id`,
@@ -55,6 +56,8 @@ export async function loadPendingInitialPayment(gymId: string, productSetId: num
       reasons,
       waived: reasons.some((r) => r.reason_code === INITIAL_PAYMENT_WAIVE_CODE),
       waivable: false,
+      // #4696: a line this payment collects early keeps the date it is for.
+      prepaid: l.covers_as === 'prepaid', future_date: l.covers_date, future_amount: l.covers_as === 'prepaid' ? l.amount : null,
     });
   });
   return { billingEventId: eventId, amount: Math.round(Number(ev.amount) * 100) / 100, lines };

@@ -663,6 +663,8 @@
     "summary_col_product": "Producto",
     "summary_col_amount": "Importe (IVA incl.)",
     "summary_line_quantity": "Cantidad: {quantity}",
+    "summary_future_scheduled": "Empieza el {date}: entonces se cobrarán {amount}",
+    "summary_future_prepaid": "Empieza el {date}: se cobran {amount} ahora",
     "summary_reason_type_benefit": "Beneficio",
     "summary_reason_type_discount": "Promoción",
     "summary_reason_type_manual_adjustment": "Ajuste manual",

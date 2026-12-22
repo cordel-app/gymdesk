@@ -663,6 +663,8 @@
     "summary_col_product": "Product",
     "summary_col_amount": "Amount (incl. VAT)",
     "summary_line_quantity": "Quantity: {quantity}",
+    "summary_future_scheduled": "Starts on {date}: {amount} will be charged then",
+    "summary_future_prepaid": "Starts on {date}: {amount} is collected now",
     "summary_reason_type_benefit": "Benefit",
     "summary_reason_type_discount": "Promotion",
     "summary_reason_type_manual_adjustment": "Manual adjustment",

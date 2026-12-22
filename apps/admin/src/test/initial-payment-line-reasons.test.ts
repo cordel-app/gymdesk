@@ -1,6 +1,6 @@
 // #3284 — the Initial Payment's Benefit / discount cell words every treatment the server classified.
 import { describe, expect, it } from 'vitest';
-import { discountEntries, initialPaymentLineAction, waiveNeedsConfirmation } from '@/app/[locale]/members/productsWorkflowView';
+import { discountEntries, futureStartNoteKey, initialPaymentLineAction, initialPaymentPrepayAction, waiveNeedsConfirmation } from '@/app/[locale]/members/productsWorkflowView';
 
 const base = {
   name: 'Kit', quantity: 1, unit_price: 100, line_total: 100, discount: 28,
@@ -29,6 +29,19 @@ describe('discountEntries (#3284)', () => {
   it('a line with no reasons falls back to its single treatment, untyped; nothing taken off is empty', () => {
     expect(discountEntries(base)).toEqual([{ key: 'checkout_discount_percent', values: { percent: 20 }, typeKey: null, separator: ' ' }]);
     expect(discountEntries({ ...base, discount: 0, reasons: [] })).toEqual([]);
+  });
+});
+
+describe('Pre-pay of a line that starts later (#4696)', () => {
+  it('offers Pre-pay or its undo by the server\'s answer, and words the line by its state', () => {
+    expect(initialPaymentPrepayAction({ line_key: 'a', prepayable: true })).toEqual({ kind: 'prepay', lineKey: 'a' });
+    expect(initialPaymentPrepayAction({ line_key: 'a', prepaid: true, prepayable: false })).toEqual({ kind: 'revert-prepay', lineKey: 'a' });
+    expect(initialPaymentPrepayAction({ line_key: 'a' })).toBeNull();
+    const later = { effective_date: '2027-01-01', scheduled_amount: 960 };
+    expect(futureStartNoteKey(later)).toBe('checkout_future_scheduled');
+    expect(futureStartNoteKey({ ...later, prepaid: true })).toBe('checkout_future_prepaid');
+    expect(futureStartNoteKey({ ...later, waived: true })).toBe('checkout_future_waived');
+    expect(futureStartNoteKey({})).toBeNull();
   });
 });
 

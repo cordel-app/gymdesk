@@ -12,7 +12,7 @@ import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
 import { computeAssignmentBillingEventSimulation, sharedCycleHorizon } from '../domain/assignmentBillingEventSimulation';
 import { emptyBillingEventSimulation, BillingEventLine } from '../domain/billingEventSimulation';
-import { composeDraftSimulation, toBillingEventLine } from '../domain/draftBillingSimulation';
+import { composeDraftSimulation, toBillingEventLine, type DraftSimulationInput } from '../domain/draftBillingSimulation';
 import { commitCharge } from './product-set-checkout';
 import { ProductBenefitCategory } from '../domain/productClassification';
 import { resolveRequestActor } from '../domain/auditActor';
@@ -443,13 +443,13 @@ export async function simulationHandler(req: any, res: any, next: any) {
     const set = rows[0];
     if (!set || (set.status !== 'in_cart' && set.status !== 'pending_payment')) return res.json(await nameSimulatedEvents(db, gymId, base));
 
-    let initial: { date: string; lines: BillingEventLine[]; coveredDates?: string[] } | null = null;
+    let initial: DraftSimulationInput['initial'] = null;
     try {
       const { startsAt, charge } = await commitCharge(gymId, set);
       if (charge && charge.simulationLines.length > 0) {
         initial = {
           date: charge.billingDate ?? startsAt, lines: charge.simulationLines.map(toBillingEventLine),
-          coveredDates: charge.coveredDates,
+          coveredDates: charge.coveredDates, futureSettled: charge.futureSettled,
         };
       }
     } catch { initial = null; }

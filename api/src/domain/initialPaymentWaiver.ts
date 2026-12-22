@@ -66,7 +66,18 @@ export function initialPaymentLineKeys(identities: readonly LineIdentity[]): str
   });
 }
 
-export type WaiveRefusal = 'line_not_found' | 'already_waived' | 'nothing_to_waive';
+/**
+ * #4696 — what a line is on its date whichever version bills it: `baseKey()` without the assignment,
+ * whose id a later version of the same Product Set may not share. The key an initial payment records
+ * for a future obligation it settles (`billing_event_lines.covers_key`).
+ */
+export function obligationKey(i: LineIdentity): string {
+  if (i.lineRef != null) return `ref:${i.lineRef}`;
+  const member = i.assignedMemberId ?? 0;
+  return i.kind === 'membership_fee' ? `fee:${member}` : `item:${i.productId ?? 0}:${member}`;
+}
+
+export type WaiveRefusal = 'line_not_found' | 'already_waived' | 'already_prepaid' | 'nothing_to_waive';
 
 /**
  * Why `key` may not be waived on `lines` (the charge as priced, before any waiver), with the keys
@@ -79,10 +90,13 @@ export type WaiveRefusal = 'line_not_found' | 'already_waived' | 'nothing_to_wai
  * Pre-paid Duration included — its prepayment is a line of its own (`splitPrepaidMembershipFees()`),
  * and waiving it collects no money for those periods; the periods stay the plan's prepaid ones.
  */
-export function waiveRefusal(lines: readonly BillingEventLineRow[], key: string, waived: ReadonlySet<string>): WaiveRefusal | null {
+export function waiveRefusal(lines: readonly BillingEventLineRow[], key: string, waived: ReadonlySet<string>,
+  /** #4696: the lines staff chose to pre-pay; one is never waived too. */
+  prepaid: ReadonlySet<string> = new Set()): WaiveRefusal | null {
   const line = lines.find((l) => l.line_key === key);
   if (!line) return 'line_not_found';
   if (waived.has(key)) return 'already_waived';
+  if (prepaid.has(key)) return 'already_prepaid';
   if (!(Number(line.amount) > 0)) return 'nothing_to_waive';
   return null;
 }

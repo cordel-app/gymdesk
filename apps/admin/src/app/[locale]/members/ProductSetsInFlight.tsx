@@ -54,17 +54,17 @@ export function ProductSetsInFlight({ memberId, productSets, canWrite, review = 
   const inFlight = productSets.filter((p) => p.status === 'in_cart' || p.status === 'pending_payment');
   if (inFlight.length === 0) return null;
 
-  // #3284 stage 2 — Waive / Revert waive one Initial Payment line; the server re-prices, and the
+  // #3284 stage 2 — Waive / Revert waive one Initial Payment line (#4696: or Pre-pay / undo it); the server re-prices, and the
   // page re-reads the configuration (and with it the review) afterwards.
   function waiveControl(setId: number) {
     if (!canWrite) return null;
     return {
       busyKey: waiveBusy,
-      onAction: async (kind: 'waive' | 'revert', lineKey: string) => {
+      onAction: async (kind: 'waive' | 'revert' | 'prepay' | 'revert-prepay', lineKey: string) => {
         setWaiveBusy(lineKey);
         setError(null);
         try {
-          await apiFetch(`/product-sets/${setId}/initial-payment/${kind === 'waive' ? 'waive' : 'revert-waive'}`, {
+          await apiFetch(`/product-sets/${setId}/initial-payment/${kind === 'revert' ? 'revert-waive' : kind}`, {
             method: 'POST', body: JSON.stringify({ line_key: lineKey }),
           });
           onChanged();

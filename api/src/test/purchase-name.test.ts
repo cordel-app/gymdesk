@@ -27,7 +27,7 @@ import { verifyToken } from '@clerk/backend';
 import { db } from '../infra/db';
 import { productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
 import { canonicalPurchaseName } from '../domain/purchaseName';
-import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
+import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request, prepayFutureLines } from './helpers';
 import { withMemberPay } from './memberPay';
 
 let gymId: string;
@@ -313,6 +313,7 @@ describe("the Summary's Initial Payment states each line's source (#3270)", () =
     const add = await staff('post', `/members/${memberId}/product-purchases`).send({ product_id: await product('15.00', 'month') });
     expect(add.status).toBe(201);
     expect(Number(add.body.product_set_id)).toBe(setId);
+    await prepayFutureLines(gymId, setId); // #4696: the plan starts later.
 
     const review = await staff('get', `/product-sets/${setId}/review`);
     expect(review.status).toBe(200);
