@@ -21,7 +21,7 @@ import { primaryPlanSnapshotId, setOwnerIsBeneficiary } from './plan-snapshot-li
 import { beneficiarySelectionError, parseBeneficiaryIds, requiredBeneficiaryCount } from '../domain/planBeneficiaries';
 import { refreshPlanPriceReference, repriceOnVersion } from './assignment-reprice';
 import type { PlanRepriceBlocker } from '../domain/planRepriceBlocker';
-import { addPlanAssignmentToCart, createDraftSetForAssignment, ownerCartHoldingPlans } from './assignment-draft-set';
+import { addPlanAssignmentToCart, carryRunningPlansInCart, createDraftSetForAssignment, ownerCartHoldingPlans } from './assignment-draft-set';
 import { syncMandatoryQuantities } from './product-set-draft';
 import { ensurePlanPromotionRequiredLines } from './plan-promotion-required-lines';
 import { syncDraftAssignment } from './product-set-projection';
@@ -38,7 +38,7 @@ import { applyPromotionToMembership, applyPromotionToProductSet, validatePromoti
 import { resolveDeclinedBenefits, recordDeclinedBenefitsAudit } from './declined-plan-benefits';
 import { computePriceFields, validateTaxRateId } from './products';
 import { selectPlanTaxRates } from '../domain/planTaxRate';
-import { activePlanConflictBody, supersedeStartsAtError } from '../domain/oneActivePlan';
+import { activePlanConflictBody, parseConflictResolution, supersedeStartsAtError } from '../domain/oneActivePlan';
 import { findLiveAssignmentsForMembers, supersedeLiveAssignments } from './one-active-plan';
 import { computePlanExampleTimeline } from '../domain/planExampleTimeline';
 import { resolveRequestActor } from '../domain/auditActor';
@@ -1200,6 +1200,10 @@ membershipPlansRouter.post('/:id/assign', requireRole('admin'), async (req, res,
       // cart as an assignment of its own, an Assigned Plan row like any other, and nothing in the cart
       // is replaced. The selected Promotions are applied onto that plan's own snapshot in this
       // transaction, as the cart's own plan route applies them.
+      // #4704: an Add keeps the running plans, so the cart carries them before the new one joins it.
+      if (parseConflictResolution(req.body) === 'add') {
+        await carryRunningPlansInCart(tx, { gymId, ownerMemberId: ownerId, actor: { name: actorText } });
+      }
       const cartSetId = await ownerCartHoldingPlans(tx, gymId, ownerId);
       if (cartSetId != null) {
         const uniquePromotionIds = [...new Set(promotionIds)];

@@ -57,6 +57,11 @@ interface Props {
   planOptions?: Plan[];
   /** #1450: the Member the workflow was launched from — selected, and the owner. */
   initialMember?: MemberResult;
+  /**
+   * #4704: the workflow only ever adds (the Member card's `+ Add Membership Plan`). Every request says
+   * `on_conflict: 'add'`, so the plan joins the member's active ones, and no Replace is offered.
+   */
+  addOnly?: boolean;
   onCancel: () => void;
   /** `created` is the assignment the API returned (#1692) — used to open its card. */
   onAssigned: (created?: { id: number }) => void;
@@ -100,9 +105,9 @@ function todayISO() {
  * #956 stage 2: this is the one assignment path that assigns a *set* of
  * members, and the server answers all-or-nothing — so the 409 lists every plan
  * Continue cancels and the shared `ReplacePlanDialog` names them all before the
- * resend carries `confirm: true`.
+ * resend carries `confirm: true`. #4704: with `addOnly` none of that applies.
  */
-export function AssignPlanToMembersEditor({ plan: fixedPlan, planOptions, initialMember, onCancel, onAssigned }: Props) {
+export function AssignPlanToMembersEditor({ plan: fixedPlan, planOptions, initialMember, addOnly = false, onCancel, onAssigned }: Props) {
   const t = useTranslations();
   const { apiFetch } = useApiClient();
 
@@ -204,7 +209,7 @@ export function AssignPlanToMembersEditor({ plan: fixedPlan, planOptions, initia
     return t('plans.assign_error_exact_count', { count: selectionIssue.count });
   }
 
-  async function handleSubmit(confirmReplacement: ConflictChoice = false, confirmRequired = false) {
+  async function handleSubmit(confirmReplacement: ConflictChoice = addOnly ? 'add' : false, confirmRequired = false) {
     setError(null);
     if (!plan) { setError(t('members.assign_new_plan_error_no_plan')); return; }
     if (!subject || ownerId === null) { setError(t('plans.assign_error_no_members')); return; }
@@ -383,14 +388,16 @@ export function AssignPlanToMembersEditor({ plan: fixedPlan, planOptions, initia
         </button>
       </div>
 
-      <ReplacePlanDialog
-        conflict={conflict}
-        newPlanName={plan?.name ?? null}
-        busy={saving}
-        onConfirm={() => handleSubmit(true)}
-        onAdd={() => handleSubmit('add')}
-        onCancel={() => setConflict(null)}
-      />
+      {!addOnly && (
+        <ReplacePlanDialog
+          conflict={conflict}
+          newPlanName={plan?.name ?? null}
+          busy={saving}
+          onConfirm={() => handleSubmit(true)}
+          onAdd={() => handleSubmit('add')}
+          onCancel={() => setConflict(null)}
+        />
+      )}
 
       <ConfirmDialog
         open={required != null}
