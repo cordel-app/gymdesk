@@ -265,17 +265,34 @@ Plan Simulation, Save & Pay's initial charge and the persisted obligations agree
 persisted are not rewritten; obligations generated after this change (a new version, the daily
 window top-up) follow the rule.
 
-**An added plan owes its own first cycle, whatever day it starts on (#3441).** The added plan's
+**What starts in the future is owed on its own date (#4696, migration 589).** A plan or recurring
+Product whose first charge falls after today is listed in the Initial Payment at €0.00 (`deferred`,
+with `effective_date` and `scheduled_amount`) and its obligation is generated on that date like any
+other. A cart that owes nothing else is committed by the free activation. Staff may **Pre-pay** a line
+(`POST /product-sets/:id/initial-payment/prepay` · `revert-prepay`, PAYMENTS write, `{ line_key }`): its
+full first charge joins the Initial Payment. The initial event is dated today and its line says what it
+covers (`covers_as`, `covers_date`, `covers_key`). When that payment is **collected**, the activation
+generates the scheduled event with the line marked `prepaid_at` (the collection date),
+`prepaid_amount` and `prepaid_by_line_id`, charging only what is left; an event with nothing left is
+settled by a completed €0.00 `prepaid` attempt, so the nightly run never selects it and no receipt or
+invoice is issued for it (they belong to the initial payment). A failed or cancelled payment marks
+nothing. Waive on such a line gives its first charge up. Example: a €960 plan from 1 January, assigned
+on 22 December → €0.00 today and €960 on 1 January; pre-paid → €960 today and a paid €0.00 event on
+1 January. With nothing collected there may be no stored card on that date: the event then follows the
+nightly run's ordinary rule (*Failed* or *Overdue*, collected by staff).
+
+**An added plan owes its own first cycle (#3441), when it is due (#4696).** The added plan's
 lines are taken from its own start date with a first version's rule (`addedPlansFirstCycle()` in
 `product-set-configuration.ts`, over `firstCycleEvents()`): the events on its start date and, for a
 schedule with nothing on that date, its earliest event already due today. Before #3441 only what
 fell on today was kept, so a plan added beside a running one that started tomorrow or last week
-reviewed as *Nothing is due today* in the Summary and the Save & Pay modal and was charged later by
-the nightly run instead. The added plan's included Products are its own first cycle too, never
+reviewed as *Nothing is due today* and was charged later by the nightly run instead; since #4696
+that is again the rule for one that starts later, unless staff pre-pay it. The added plan's included Products are its own first cycle too, never
 matched against the previous version's lines. A first cycle after today is also a future period
 the engine projects, so once the version has a recorded initial payment (`payment_recorded`, not
 scheduled, not cancelled) `materialiseScheduledEvents()` drops exactly those `(date, assignment)`
-lines (`dropPaidFirstCycle()`), and the period is charged once.
+lines (`dropPaidFirstCycle()`), and the period is charged once — for an initial event that defers
+(`defers_future_start`), only those due by its own date.
 
 **A back-dated plan owes every period elapsed since its start (#3762).** A first version whose
 start date is in the past (staff assign a plan from 16 November on 2 December) charges, in the one
@@ -1141,10 +1158,11 @@ by `ensureSchedule()` and `allocateSchedule()` to every new schedule.
 - **A recurring Product added beside a plan that starts later** (#3167) starts today, on its own:
   the line's `starts_at` is today and the plan keeps its start date. Its first stretch (prorated
   to the next date of the schedule it joins, a whole year for a yearly Product) is due now, so the
-  first version's initial payment carries it beside the plan's first cycle and is dated today; the
+  first version's initial payment carries it, dated today, and the plan's first cycle waits for its
+  own date (#4696); the
   schedule's later dates are scheduled obligations, and the stretch already paid is never
   generated again. Example: plan from 15 Dec, €31/month Product added 22 Nov → €9 for 22–30 Nov
-  plus the plan's first cycle today, €31 on 1 Dec.
+  today, €31 on 1 Dec, the plan's first cycle on 15 Dec.
 - **Existing schedules** are moved by `npm run schedules:realign`
   (`api/src/api/schedule-realignment.ts`, dry run unless `--execute`, one transaction per
   chain, run from the VPS as `node dist/scripts/realign-billing-schedules.js`): each

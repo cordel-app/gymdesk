@@ -906,7 +906,8 @@ export function setCommitAction(review: MemberSetReview | null): SetCommitAction
  * when it differs from the amount due, else `null`. Display only; nothing is priced here.
  */
 export function reviewLineStruckPrice(line: MemberSetReviewLine): number | null {
-  if (line.deferred) return null; // #4696: €0.00 because it is not due yet, not because it is reduced.
+  // A deferred line is €0.00 because it is not due yet, not because it is reduced.
+  if (line.deferred) return null;
   if (line.regular_unit_price == null) return null;
   const regular = Math.round(Number(line.regular_unit_price) * 100) / 100;
   const amount = Math.round(Number(line.amount) * 100) / 100;

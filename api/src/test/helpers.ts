@@ -1287,3 +1287,23 @@ export async function onDate<T>(day: string, fn: () => Promise<T>): Promise<T> {
     vi.useRealTimers();
   }
 }
+
+/**
+ * #4696 — pre-pays every line of a cart that starts in the future, so a fixture whose plan starts later
+ * charges it in the Initial Payment (by default such a line is €0.00 there).
+ */
+export async function prepayFutureLines(gymId: string, setId: number): Promise<void> {
+  const as = (r: any) => r.set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
+  const review = await as(request.get(`/product-sets/${setId}/review`));
+  for (const l of (review.body.initial_payment?.lines ?? []).filter((x: any) => x.prepayable)) {
+    const res = await as(request.post(`/product-sets/${setId}/initial-payment/prepay`)).send({ line_key: l.line_key });
+    if (res.status !== 200) throw new Error(`prepay refused: ${JSON.stringify(res.body)}`);
+  }
+}
+
+/** A start date already due that is off the monthly calendar: today, or yesterday on the 1st. */
+export function dueOffCalendarStart(today: Date = new Date()): string {
+  const d = new Date(today);
+  if (d.getUTCDate() === 1) d.setUTCDate(0);
+  return d.toISOString().slice(0, 10);
+}

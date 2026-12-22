@@ -274,7 +274,9 @@ export async function initialCharge(
     return l.covers_as ? [{ ...f, row: l, as: l.covers_as }] : [];
   });
   const chargeDate = earliestDate(first) ?? (startsInFuture(startsAt, today) ? today : startsAt);
-  const planEvent = first.find((e) => e.scheduleKey === PLAN_SCHEDULE_KEY);
+  // #4696: before the version starts nothing due is the plan's first period, even a Product line billed on
+  // the plan's schedule (it carries its own period, #3508): claiming it would leave the plan uncharged.
+  const planEvent = startsInFuture(startsAt, today) ? undefined : first.find((e) => e.scheduleKey === PLAN_SCHEDULE_KEY);
   return {
     amount: linesTotal(lines), lines,
     // #3606: the forecast's Initial Payment shows the same waivers the review charges.
@@ -521,7 +523,7 @@ export async function ensureInitialEvent(tx: Tx, input: {
     [input.gymId, input.memberId, await payerForNewEvent(tx, input.gymId, input.memberId),
       name, input.charge.amount.toFixed(2), input.chargeTypeId, input.productSetId,
       // #4696: an event paid before the version starts pays for no period of its own.
-      scheduleId, scheduleId == null && billingDate < input.startsAt ? billingDate : input.startsAt,
+      scheduleId, billingDate < input.startsAt ? billingDate : input.startsAt,
       scheduleId != null ? input.charge.periodEnd ?? null : null,
       billingDate, input.actor],
   );

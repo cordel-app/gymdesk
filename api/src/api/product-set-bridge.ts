@@ -3,7 +3,7 @@ import { loadPaidThrough } from './cancellation-entitlement';
 import { syncPlanSnapshot } from './plan-snapshot-sync';
 import { linkRecurringLines } from './recurring-line-writer';
 import { cancellationEndDate, prepaidCoverageEnd } from '../domain/cancellationEntitlement';
-import { Tx } from '../infra/db';
+import { db, Tx } from '../infra/db';
 import { SYSTEM_ACTOR } from '../domain/auditActor';
 import { ASSIGNMENT_CADENCE } from './assigned-plan-snapshot';
 import {
@@ -12,7 +12,7 @@ import {
 } from './product-set-configuration';
 import { PLAN_SCHEDULE_KEY } from '../domain/scheduleAllocation';
 import { DraftRefusal, LockedDraft, isRefusal, lockDraft } from './product-set-draft';
-import { ensureInitialEvent, initialCharge, loadEditLock } from './product-set-checkout';
+import { commitCharge, ensureInitialEvent, initialCharge, loadEditLock } from './product-set-checkout';
 import { createDraft, submitForPayment as submitSetForPayment } from './product-sets';
 import { linkedDraftSetFor } from './assignment-draft-set';
 import { closeAssignment, syncDraftAssignment } from './product-set-projection';
@@ -116,6 +116,21 @@ async function writePendingInitialEvent(tx: Tx, gymId: string, setId: number, ac
       gymId, productSetId: setId, memberId: Number(rows[0].owner_member_id), startsAt, charge, chargeTypeId: ct[0]?.id ?? null, actor,
     });
   }
+}
+
+/**
+ * #4696 — whether an assignment's cart owes nothing now only because everything it charges starts
+ * later: there is no payment to wait for, so it is committed at once.
+ */
+export async function draftOwesOnlyLater(gymId: string, userMembershipId: number): Promise<boolean> {
+  const { rows } = await db.query<any>(
+    `SELECT id, starts_at, previous_product_set_id FROM product_sets ps
+      WHERE gym_id = ? AND ${productSetOfLegacyAssignmentSql('?')} AND status = 'in_cart' ORDER BY id DESC LIMIT 1`,
+    [gymId, userMembershipId]);
+  if (!rows[0]) return false;
+  const { charge } = await commitCharge(gymId, rows[0]);
+  return charge != null && !(charge.amount > 0)
+    && charge.lines.some((l) => l.deferred) && !charge.lines.some((l) => l.waived);
 }
 
 /* ── Commit: an assignment becomes a ProductSet version ──────────────────── */

@@ -19,8 +19,7 @@ import {
   createTestGym,
   createTestMembership,
   request,
-  TEST_AUTH_HEADER,
-} from './helpers';
+  TEST_AUTH_HEADER, proratedToNextFirst } from './helpers';
 
 const MONEI_WEBHOOK_SECRET = 'test-webhook-secret';
 
@@ -289,11 +288,9 @@ describe('the payment activates', () => {
 
   it('POST /:id/record-payment writes the cash payment and activates in one go', async () => {
     const memberId = await createMember();
-    // Starting on the 1st of next month, one whole cycle: a back-dated start would also owe the
-    // periods elapsed since (#3762), and a start mid-month a prorated stretch.
-    const now = new Date();
-    const nextFirst = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString().slice(0, 10);
-    const umId = await assignDraft(memberId, await createPaidPlan(), nextFirst);
+    // Due today, the stretch to the 1st: a later start owes nothing yet (#4696), an earlier one would
+    // also owe the periods elapsed since (#3762).
+    const umId = await assignDraft(memberId, await createPaidPlan(), new Date().toISOString().slice(0, 10));
     await api('post', `/user-memberships/${umId}/save-and-pay`).send({});
     const res = await api('post', `/user-memberships/${umId}/record-payment`).send({ notes: 'cash at the desk' });
     expect(res.status).toBe(200);
@@ -307,11 +304,24 @@ describe('the payment activates', () => {
       [umId],
     );
     expect(rows).toHaveLength(1);
-    expect(Number(rows[0].amount)).toBe(30);
+    expect(Number(rows[0].amount)).toBeCloseTo(proratedToNextFirst(30), 2);
     const { rows: attempts } = await db.query<any>(
       "SELECT method, status, notes FROM payment_requests WHERE billing_event_id = ?", [rows[0].id]);
     expect(attempts).toEqual([expect.objectContaining({ method: 'cash', status: 'completed', notes: 'cash at the desk' })]);
     expect((await api('post', `/user-memberships/${umId}/record-payment`).send({})).status).toBe(400);
+  });
+
+  it('a plan that starts later owes nothing yet: Save & Pay activates it and its first period stays scheduled (#4696)', async () => {
+    const now = new Date();
+    const nextFirst = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString().slice(0, 10);
+    const umId = await assignDraft(await createMember(), await createPaidPlan(), nextFirst);
+    expect((await api('post', `/user-memberships/${umId}/save-and-pay`).send({})).status).toBe(200);
+    expect(await status(umId)).toBe('active');
+    const { rows } = await db.query<any>(
+      `SELECT be.event_type, be.amount, be.status, DATE_FORMAT(be.billing_date, '%Y-%m-%d') AS date FROM billing_events be
+         JOIN product_sets ps ON ps.id = be.product_set_id
+        WHERE ${productSetOfLegacyAssignmentSql('?', 'ps')} ORDER BY be.billing_date LIMIT 1`, [umId]);
+    expect(rows).toEqual([{ event_type: 'charge_created', amount: '30.00', status: 'scheduled', date: nextFirst }]);
   });
 
   it('a payment_recorded event appended through POST /payments activates a pending row too', async () => {
