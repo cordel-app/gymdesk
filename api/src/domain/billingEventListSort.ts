@@ -27,6 +27,8 @@ export const BILLING_EVENT_SORT_KEYS = [
   'status',
   'normalized_payment_status',
   'actor',
+  // #4669: the recorded payer's Member name (the list's *Payer* column).
+  'payer',
 ] as const;
 
 export type BillingEventSortKey = (typeof BILLING_EVENT_SORT_KEYS)[number];
@@ -53,6 +55,8 @@ export interface SortableBillingEventRow {
   normalized_payment_status: string | null;
   actor: string | null;
   actor_is_job: boolean;
+  /** #4669: the recorded payer's Member name; absent or null with none recorded (sorts last). */
+  payer_name?: string | null;
 }
 
 /** The wording a job reads under (`billing_events_page.actor_job`), for ordering only. */
@@ -89,6 +93,7 @@ function sortValue(row: SortableBillingEventRow, key: BillingEventSortKey): Sort
     case 'status': return text(row.status);
     case 'normalized_payment_status': return text(row.normalized_payment_status);
     case 'actor': return row.actor_is_job ? JOB_ACTOR_SORT_VALUE : text(row.actor);
+    case 'payer': return text(row.payer_name);
   }
 }
 

@@ -4,7 +4,7 @@ import { recordPaymentAttempt } from './payment-attempt';
 import { payerCheckoutUrl } from './checkout-url';
 import { db, type Tx } from '../infra/db';
 import { getPaymentProvider } from '../payments';
-import { eventPayerSql, payerMemberSql } from './payer-resolution';
+import { eventPayerSql, payerForNewEvent, payerMemberSql } from './payer-resolution';
 import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL, isCurrentAssignmentSnapshotSql, OWNED_ASSIGNMENT_ROWS_SQL, productSetCarriesNoAssignmentSql } from '../domain/planAssignments';
 import {
   CARD_UPDATE_SOURCE,
@@ -124,12 +124,14 @@ export async function createCardUpdateRequest(
       [input.gymId, input.memberId],
     );
     const { insertId: billingEventId } = await tx.query(
+      // #4669: the payer is recorded at creation, like every other writer (`payerForNewEvent()`).
       `INSERT INTO billing_events
-         (gym_id, product_set_id, member_id, event_type, amount,
+         (gym_id, product_set_id, member_id, payer_member_id, event_type, amount,
           charge_type_id, source, created_by)
-       VALUES (?, ?, ?, 'card_verification', 0, NULL, 'provider', ?)`,
+       VALUES (?, ?, ?, ?, 'card_verification', 0, NULL, 'provider', ?)`,
       [
         input.gymId, setRows[0]?.id ?? null, input.memberId,
+        await payerForNewEvent(tx, input.gymId, input.memberId),
         input.actor,
       ],
     );

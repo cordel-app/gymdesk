@@ -6,9 +6,9 @@
  * from the page's state and lays the rows out as one sheet. It filters, sorts and derives
  * nothing — a value it cannot word is left blank rather than guessed.
  *
- * The columns are the table's, in the table's order and under the table's headers, plus
- * **Payer Member** right after **Member**: who pays the event (`payer_member_id`, else the
- * Member), kept apart from the Member it is for and from the table's actor column.
+ * The columns are the table's, in the table's order and under the table's headers. **Payer** is
+ * the Member recorded as paying the event (#4669), kept apart from the **Member** it is for, and
+ * reads *Not recorded* when the event holds none, as in the table.
  * Dates are real spreadsheet dates in the gym's zone and formats, amounts numbers in euros.
  */
 import {
@@ -18,7 +18,6 @@ import type { XlsxCell, XlsxColumnFormat, XlsxSheet } from '@/lib/xlsxWorkbook';
 import { appendApiFilters, billingEventIdFilter, type BillingEventFilters } from './billingEventFilters';
 import { appendSort, type BillingEventSort } from './billingEventSort';
 import { billingEventStatusLabelKey } from './billingEventStatusLabel';
-import { paymentActorLabel } from './paymentActorLabel';
 
 /** The fields of an exported row (a subset of the list row). */
 export interface BillingEventExportRow {
@@ -37,8 +36,6 @@ export interface BillingEventExportRow {
   event_type: string;
   status: string | null;
   normalized_payment_status?: string | null;
-  actor?: string | null;
-  actor_is_job?: boolean;
 }
 
 export interface BillingEventExportResponse {
@@ -50,7 +47,6 @@ export interface BillingEventExportResponse {
 export const BILLING_EVENT_EXPORT_COLUMNS: ReadonlyArray<{ key: string; labelKey: string; format: XlsxColumnFormat }> = [
   { key: 'id', labelKey: 'billing_events_page.col_id', format: 'int' },
   { key: 'member', labelKey: 'billing_events_page.col_member', format: null },
-  { key: 'payer_member', labelKey: 'billing_events_page.col_payer_member', format: null },
   { key: 'event_name', labelKey: 'billing_events_page.col_event_name', format: null },
   { key: 'payment_method', labelKey: 'billing_events_page.header_method', format: null },
   { key: 'attempts', labelKey: 'billing_events_page.header_attempts', format: 'int' },
@@ -61,7 +57,7 @@ export const BILLING_EVENT_EXPORT_COLUMNS: ReadonlyArray<{ key: string; labelKey
   { key: 'actual_amount', labelKey: 'billing_events_page.col_actual_amount', format: 'eur' },
   { key: 'status', labelKey: 'billing_events_page.col_status', format: null },
   { key: 'normalized_payment_status', labelKey: 'billing_events_page.col_normalized_payment_status', format: null },
-  { key: 'actor', labelKey: 'billing_events_page.col_actor', format: null },
+  { key: 'payer', labelKey: 'billing_events_page.col_actor', format: null },
 ];
 
 /** The normalized payment statuses this app has a label for (`billing_events_page.normalized_*`). */
@@ -108,7 +104,6 @@ export function billingEventExportCells(
   return [
     row.id,
     row.member_name ?? '',
-    row.payer_name ?? '',
     row.name ?? row.plan_name ?? '',
     row.payment_method_name ?? '',
     row.attempt_count ?? 0,
@@ -120,7 +115,7 @@ export function billingEventExportCells(
     amountCell(row.actual_amount),
     labelOrBlank(t, billingEventStatusLabelKey(row)),
     normalizedStatusLabel(row.normalized_payment_status, t),
-    row.actor_is_job || (row.actor && row.actor.trim() !== '') ? paymentActorLabel(row, t) : '',
+    row.payer_name ?? t('billing_events_page.payer_not_recorded'),
   ];
 }
 
