@@ -58,7 +58,7 @@ A file-count alone does not tell the two apart: three PRs today conflicted in do
 
 ## Never merge on a failing check
 
-A squash-merge needs **every** check on the head commit to be `SUCCESS`: one `FAILURE`, `CANCELLED` or still-pending check is a no. #2575 merged with API shard 3 red and put eight PRs behind a broken `main`. `main` is now branch-protected (the five checks `API (shard 1/3)`, `API (shard 2/3)`, `API (shard 3/3)`, `Admin`, `Payment page`, up to date with `main`), so GitHub refuses such a merge; if it answers 405 for that reason, fix the failure or sync, never bypass it with `--admin`.
+A squash-merge needs **every** check on the head commit to be `SUCCESS`: one `FAILURE`, `CANCELLED` or still-pending check is a no. `SKIPPED` is fine on `API`, `Admin` and `Payment page` **only while `CI result` is `SUCCESS`**: CI skips the jobs a change cannot break, and `CI result` is the check that verifies the skip was intended. #2575 merged with API shard 3 red and put eight PRs behind a broken `main`. `main` is now branch-protected (the check `CI result`, up to date with `main`), so GitHub refuses such a merge; if it answers 405 for that reason, fix the failure or sync, never bypass it with `--admin`.
 
 ## A red main is yours to fix
 

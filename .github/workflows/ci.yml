@@ -16,9 +16,56 @@ concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Which jobs run is decided by `.github/scripts/ci-jobs.mjs` from the changed files.
+# `CI result` is the one check branch protection requires: a skipped job reports no
+# usable check of its own, so it is the gate that knows skipped-on-purpose from broken.
 jobs:
+  select:
+    name: Select jobs
+    runs-on: ubuntu-slim
+    outputs:
+      api: ${{ steps.jobs.outputs.api }}
+      admin: ${{ steps.jobs.outputs.admin }}
+      payment: ${{ steps.jobs.outputs.payment }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: jobs
+        run: node .github/scripts/ci-jobs.mjs
+
+  # Always runs, and needs no database: these tests also guard the frontends, the
+  # locales, the docs and the workflows.
+  unit:
+    name: API unit tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check
+        working-directory: api
+        run: npx tsc --noEmit
+
+      # The MOV/WebM → MP4 conversion tests (#4117) run ffmpeg for real.
+      - name: Install ffmpeg
+        run: command -v ffmpeg >/dev/null || (sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg)
+
+      - name: Run unit tests
+        working-directory: api
+        run: npx vitest run .unit.test.ts --fileParallelism
+
   api:
     name: API (shard ${{ matrix.shard }}/3)
+    needs: select
+    if: needs.select.outputs.api == 'true'
     runs-on: ubuntu-24.04
     environment: dev
     # The suite is split in three. Each shard is its own job with its own MySQL
@@ -65,10 +112,6 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Type check
-        working-directory: api
-        run: npx tsc --noEmit
-
       - name: Run migrations
         working-directory: api
         run: npm run db:migrate
@@ -79,10 +122,12 @@ jobs:
 
       - name: Run tests (shard ${{ matrix.shard }}/3)
         working-directory: api
-        run: npx vitest run --shard=${{ matrix.shard }}/3
+        run: npx vitest run --exclude '**/*.unit.test.ts' --shard=${{ matrix.shard }}/3
 
   admin:
     name: Admin
+    needs: select
+    if: needs.select.outputs.admin == 'true'
     runs-on: ubuntu-24.04
     environment: dev
     env:
@@ -113,9 +158,22 @@ jobs:
 
   payment:
     name: Payment page
+    needs: select
+    if: needs.select.outputs.payment == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
 
       - name: Build nginx image
         run: docker build -f apps/payment/Dockerfile -t fitness-pay:ci apps/payment
+
+  result:
+    name: CI result
+    needs: [select, unit, api, admin, payment]
+    if: always()
+    runs-on: ubuntu-slim
+    steps:
+      - uses: actions/checkout@v7
+      - run: node .github/scripts/ci-jobs.mjs gate
+        env:
+          NEEDS: ${{ toJSON(needs) }}
