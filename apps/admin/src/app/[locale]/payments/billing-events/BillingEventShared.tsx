@@ -30,7 +30,6 @@ import {
 import { notifyBillingEventDocumentsChanged } from './documentsChanged';
 import { BillingEventDetailsModal } from './BillingEventDetailsModal';
 import { billingEventStatusLabelKey } from './billingEventStatusLabel';
-import { paymentActorLabel } from './paymentActorLabel';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { linkedCartOf, type LinkedCart } from './linkedCartCancel';
 import { refreshStatusErrorKey, refreshStatusPath } from './paymentStatusRefresh';
@@ -105,6 +104,9 @@ export interface BillingEventsTableRow extends BillingEventHeaderRow {
   /** #3605: who took the event's latest action (`actor_is_job` for a run or webhook). */
   actor?: string | null;
   actor_is_job?: boolean;
+  /** #4669: the recorded payer (a Member of the gym) and that Member's own name; null when none is recorded. */
+  payer_member_id?: number | null;
+  payer_name?: string | null;
 }
 
 // #4259: the table's chrome (and its column count) is the shared list chrome's.
@@ -169,7 +171,8 @@ export function BillingEventsTable<R extends BillingEventsTableRow>({
             {header('actual_amount', 'billing_events_page.col_actual_amount', { textAlign: 'right' })}
             {header('status', 'billing_events_page.col_status')}
             {header('normalized_payment_status', 'billing_events_page.col_normalized_payment_status')}
-            {header('actor', 'billing_events_page.col_actor')}
+            {/* #4669: the Payer column names the Member who pays, never who acted. */}
+            {header('payer', 'billing_events_page.col_actor')}
             <th style={{ ...th, width: 48 }}>{t('billing_events_page.col_actions')}</th>
           </tr>
         </thead>
@@ -228,7 +231,9 @@ export function BillingEventsTable<R extends BillingEventsTableRow>({
                   <td style={td}>
                     <NormalizedPaymentStatusBadge status={row.normalized_payment_status} t={t} />
                   </td>
-                  <td style={td}>{paymentActorLabel(row, t as (k: string) => string)}</td>
+                  <td style={row.payer_name ? td : billingEventsMutedCellStyle}>
+                    {row.payer_name ?? (row.type === 'virtual' ? '—' : t('billing_events_page.payer_not_recorded'))}
+                  </td>
                   <td style={td} onClick={(e) => e.stopPropagation()}>
                     {isExpandable && (() => {
                       // #2836: a row with no applicable action gets no ⋮ at all

@@ -31,7 +31,7 @@ function row(over: Partial<BillingEventExportRow> = {}): BillingEventExportRow {
     payment_method_name: 'Card', attempt_count: 2, billing_date: '2026-03-10',
     last_transaction_at: '2026-03-10T08:15:00.000Z', created_at: '2026-03-01T23:30:00.000Z',
     amount: '45.50', actual_amount: '0.00', event_type: 'payment_recorded', status: 'failed',
-    normalized_payment_status: 'failed', actor: 'Alice', actor_is_job: false,
+    normalized_payment_status: 'failed',
     ...over,
   };
 }
@@ -68,14 +68,14 @@ describe('billingEventExportPath (#4668)', () => {
 });
 
 describe('billingEventExportSheet (#4668)', () => {
-  it('has a translated header per column, Payer Member beside Member', () => {
+  it('has the headers of the table, Member and Payer apart', () => {
     const sheet = billingEventExportSheet([], { t, fmt: DEFAULT_GYM_FORMAT });
     expect(sheet.header).toEqual([
-      'ID', 'Member', 'Payer Member', 'Name', 'Payment method', 'Attempts', 'Due Date',
+      'ID', 'Member', 'Name', 'Payment method', 'Attempts', 'Due Date',
       'Last Payment Transaction', 'Created', 'Amount', 'Actual Amount', 'Status', 'Normalized payment status', 'Payer',
     ]);
     expect(sheet.rows).toEqual([]);
-    expect(sheet.formats).toEqual(['int', null, null, null, null, 'int', 'date', 'datetime', 'datetime', 'eur', 'eur', null, null, null]);
+    expect(sheet.formats).toEqual(['int', null, null, null, 'int', 'date', 'datetime', 'datetime', 'eur', 'eur', null, null, null]);
   });
 
   it('every header key exists in en, es and ca', () => {
@@ -91,32 +91,31 @@ describe('billingEventExportSheet (#4668)', () => {
   it('writes numbers, dates and amounts as values, and keeps the Member and the payer apart', () => {
     const cells = billingEventExportCells(row(), { t, fmt: DEFAULT_GYM_FORMAT });
     expect(cells).toEqual([
-      42, 'Kid Export', 'Ana Export', 'Kids Plan · March', 'Card', 2,
+      42, 'Kid Export', 'Kids Plan · March', 'Card', 2,
       gymSpreadsheetDateOnly('2026-03-10'),
       gymSpreadsheetDateTime('2026-03-10T08:15:00.000Z', DEFAULT_GYM_FORMAT),
       gymSpreadsheetDateTime('2026-03-01T23:30:00.000Z', DEFAULT_GYM_FORMAT),
-      45.5, 0, 'Failed', 'Failed', 'Alice',
+      45.5, 0, 'Failed', 'Failed', 'Ana Export',
     ]);
   });
 
-  it('leaves what it cannot word blank instead of guessing', () => {
+  it('leaves what it cannot word blank, and names no payer when none is recorded', () => {
     const cells = billingEventExportCells(row({
       payer_name: null, name: null, plan_name: null, payment_method_name: null, attempt_count: null,
       last_transaction_at: null, amount: null, actual_amount: null, status: null,
-      normalized_payment_status: 'something_new', actor: null,
+      normalized_payment_status: 'something_new',
     }), { t, fmt: DEFAULT_GYM_FORMAT });
-    expect(cells).toEqual([42, 'Kid Export', '', '', '', 0, gymSpreadsheetDateOnly('2026-03-10'), null,
-      gymSpreadsheetDateTime('2026-03-01T23:30:00.000Z', DEFAULT_GYM_FORMAT), null, null, '', '', '']);
+    expect(cells).toEqual([42, 'Kid Export', '', '', 0, gymSpreadsheetDateOnly('2026-03-10'), null,
+      gymSpreadsheetDateTime('2026-03-01T23:30:00.000Z', DEFAULT_GYM_FORMAT), null, null, '', '', 'Not recorded']);
   });
 
-  it('words a job actor and a waived event as the table does', () => {
-    const cells = billingEventExportCells(row({ actor: null, actor_is_job: true, event_type: 'waived_billing', status: 'paid' }), { t, fmt: DEFAULT_GYM_FORMAT });
-    expect(cells[11]).toBe('Waived');
-    expect(cells[13]).toBe('Job');
+  it('words a waived event as the table does', () => {
+    const cells = billingEventExportCells(row({ event_type: 'waived_billing', status: 'paid' }), { t, fmt: DEFAULT_GYM_FORMAT });
+    expect(cells[10]).toBe('Waived');
   });
 
   it('falls back to the plan name for an event written before names', () => {
-    expect(billingEventExportCells(row({ name: null, plan_name: 'Gold' }), { t, fmt: DEFAULT_GYM_FORMAT })[3]).toBe('Gold');
+    expect(billingEventExportCells(row({ name: null, plan_name: 'Gold' }), { t, fmt: DEFAULT_GYM_FORMAT })[2]).toBe('Gold');
   });
 });
 
@@ -161,10 +160,10 @@ describe('the exported workbook (#4668)', () => {
     const styles = strFromU8(files['xl/styles.xml']);
     expect(strFromU8(files['xl/workbook.xml'])).toContain('name="Billing Events"');
     expect(sheet).toContain('<c r="A2" s="3"><v>42</v></c>');
-    expect(sheet).toContain('<c r="G2" s="4"><v>46091</v></c>');
-    expect(sheet).toMatch(/<c r="H2" s="5"><v>46091\.\d+<\/v><\/c>/);
-    expect(sheet).toContain('<c r="J2" s="2"><v>45.5</v></c>');
-    expect(sheet).toContain('<c r="C2" t="inlineStr"><is><t xml:space="preserve">Ana Export</t></is></c>');
+    expect(sheet).toContain('<c r="F2" s="4"><v>46091</v></c>');
+    expect(sheet).toMatch(/<c r="G2" s="5"><v>46091\.\d+<\/v><\/c>/);
+    expect(sheet).toContain('<c r="I2" s="2"><v>45.5</v></c>');
+    expect(sheet).toContain('<c r="M2" t="inlineStr"><is><t xml:space="preserve">Ana Export</t></is></c>');
     expect(styles).toContain('<numFmt numFmtId="165" formatCode="yyyy-mm-dd"/>');
     expect(styles).toContain('<numFmt numFmtId="166" formatCode="yyyy-mm-dd hh:mm"/>');
     expect(styles).toContain('<cellXfs count="6">');
