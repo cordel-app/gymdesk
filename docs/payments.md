@@ -2046,6 +2046,30 @@ provider)`. `payment_token` + `sequence_id` are the credentials that charge the 
 default was normalised to `UTC_TIMESTAMP()` in the same migration so the pair share one
 clock.
 
+**`payment_token` is stored encrypted** (#4688, migration 588 widens it to `VARCHAR(512)`), so a
+copy of the database alone gives no usable token. The value is `v1:` + base64 of IV, tag and
+ciphertext (AES-256-GCM, `domain/paymentTokenEncryption.ts` over the cipher in
+`domain/credentialEncryption.ts`), under `PAYMENT_TOKENS_ENCRYPTION_KEY` and bound to the row's gym
+and member. `api/src/api/payment-token.ts` is the one place the API encrypts it
+(`storedPaymentToken()`, at settlement) and decrypts it (`readPaymentToken()`, just before a charge).
+
+- *Plain rows keep working.* A value with no `v<n>:` prefix is the token itself. With no key (or
+  one that is not 32 bytes of base64) new tokens are stored plain and the API logs one warning at
+  startup.
+- *Has a saved card* is still `payment_token IS NOT NULL AND payment_token <> ''` in SQL.
+- *A value that cannot be decrypted* (wrong or missing key, altered, unknown version) is an error
+  of that charge: MONEI is not called and no attempt is written. Pay now, the staff cart, Save & Pay
+  and the member's saved card answer `503 payment_token_unreadable`; Retry answers 503. The
+  nightly run counts the event in `failed` (and `tokenUnreadable`) and leaves it as it was, so it
+  never counts as a failed day, pauses nothing and is charged on the next run that can read the card.
+- *Rows stored before the key* are encrypted by `npm run payment-tokens:encrypt` (dry run by
+  default, `-- --execute` to write; `node dist/scripts/encrypt-payment-tokens.js` on a VPS).
+  Repeatable; it prints counts only.
+- *Rolling back:* once one token is encrypted, an API image from before #4688 would send the
+  encrypted value to MONEI. Do not deploy one; migration 588's `down` refuses for the same reason.
+- *Losing the key* means every member enters their card again. There is no rotation yet: the
+  prefix is what will let a later version tell the two keys apart.
+
 **`billing_events`** (migration 008) — the append-only ledger **of the past only**. It has
 no status column: an event's status is its latest linked transaction's, falling back to the
 event type (`deriveBillingEventStatus()`, `api/src/domain/billingEventStatus.ts`).

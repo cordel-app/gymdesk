@@ -124,6 +124,15 @@ names for TLS, the four quadlet units on the `:pro` tag, the runner smoke test, 
       answer 503. Keep a copy in the owner's password manager: losing or changing it makes every
       stored certificate unreadable (the gyms must upload them again). The private bucket
       (`CLOUDFLARE_R2_PRIVATE_*`, #2567) must be configured too.
+- [ ] **Create `PAYMENT_TOKENS_ENCRYPTION_KEY` per environment, then encrypt the stored tokens** (#4688).
+      In `dev` first, then in `pro` with an explicit go: (1) deploy the code and migration 588;
+      (2) create the GitHub **secret** (`openssl rand -base64 32`, a different one per environment),
+      keep a copy in the owner's password manager, and deploy again so the API receives it;
+      (3) from the VPS run `node dist/scripts/encrypt-payment-tokens.js` (a dry run that prints
+      counts), then with `--execute`; (4) check a recurring charge. Until the key exists tokens are
+      stored in plain text and everything works as before. **Losing or changing the key means every
+      member has to enter their card again.** After the key is in use, never deploy an API image from
+      before #4688: it would send the encrypted value to MONEI.
 - [ ] **Set `VERIFACTU_ENVIRONMENT=production` on the `pro` environment** (#2648 stage 3). A GitHub variable forwarded by `deploy.yml`; unset means `test`, so a VERI*FACTU invoice issued on `pro` would print a QR pointing at AEAT's test service (`prewww2.aeat.es`). Leave `dev` unset.
 - [ ] **Declare the VERI*FACTU software and pass AEAT's test service** (#2648 stage 4). Set the GitHub variables `VERIFACTU_SOFTWARE_PRODUCER_NAME`, `VERIFACTU_SOFTWARE_PRODUCER_NIF`, `VERIFACTU_SOFTWARE_NAME`, `VERIFACTU_SOFTWARE_ID` (2 characters) and `VERIFACTU_SOFTWARE_VERSION` on each environment (forwarded by `deploy.yml`); until then nothing is submitted. Before `pro`: on `dev` (`VERIFACTU_ENVIRONMENT` unset = AEAT test), upload a real test certificate in Tax & Compliance, mark the integration `authorized`, issue a simplified, a full and a rectifying invoice, run *VERI\*FACTU Submission* by hand (`verifactu-submission.yml`, or Cordel → Jobs; it is nightly since #4528) and check each record reaches `accepted` in `verifactu_records` (the request and AEAT's answer are in `verifactu_submissions`). The XML was built from the published XSDs and has not yet been sent to AEAT; adjust from what the test service answers. The software producer's declaración responsable is a legal step outside the code.
 - [x] `NODE_ENV=production` in the API container — `deploy.yml` already sets it
