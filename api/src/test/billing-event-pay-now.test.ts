@@ -8,6 +8,7 @@ import {
   TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request,
   ensureTestProductSet, legacyAssignmentQuery, legacyChildQuery, createTestFamily,
 } from './helpers';
+import { encryptStoredCardOf, makeStoredCardUnreadable, withPaymentTokensKey } from './paymentTokenFixture';
 
 const executeRecurring = vi.fn();
 const createPaymentRequest = vi.fn();
@@ -437,5 +438,41 @@ describe('Automated (stored MONEI credentials)', () => {
     const res = await post(f.billingEventId, { method: 'monei' });
     expect(res.status).toBe(201);
     expect(executeRecurring.mock.calls[0][0]).toMatchObject({ paymentToken: 'tok-owner', sequenceId: 'seq-owner' });
+  });
+});
+
+describe('Automated with an encrypted stored token (#4688)', () => {
+  withPaymentTokensKey();
+  async function failedEventWithCard(token: string) {
+    const f = await createEvent('failed');
+    await db.query(
+      `INSERT INTO payment_methods (gym_id, member_id, provider, payment_token, sequence_id) VALUES (?, ?, 'monei', ?, 'seq')`,
+      [gymId, f.memberId, token]);
+    return f;
+  }
+
+  it('sends MONEI the original token and returns neither form of it', async () => {
+    const f = await failedEventWithCard('tok-4688');
+    const stored = await encryptStoredCardOf(f.memberId);
+    executeRecurring.mockResolvedValue({ success: true, providerRef: 'pay-enc', errorCode: null, errorMessage: null, providerStatus: 'SUCCEEDED' });
+    const res = await post(f.billingEventId, { method: 'monei' });
+    expect(res.status).toBe(201);
+    expect(res.body.outcome).toBe('paid');
+    expect(executeRecurring.mock.calls.map((c) => c[0].paymentToken)).toEqual(['tok-4688']);
+    expect(JSON.stringify(res.body)).not.toContain('tok-4688');
+    expect(JSON.stringify(res.body)).not.toContain(stored);
+  });
+
+  it('charges nothing when it cannot be decrypted, and does not say there is no card', async () => {
+    const f = await failedEventWithCard('tok-lost');
+    await makeStoredCardUnreadable(f.memberId);
+    const before = await attempts(f.billingEventId);
+    const state = await get(f.billingEventId);
+    expect(state.body.payment_methods.find((m: any) => m.code === 'monei')).toMatchObject({ available: true });
+    const res = await post(f.billingEventId, { method: 'monei' });
+    expect(res.status).toBe(503);
+    expect(res.body.error).toBe('payment_token_unreadable');
+    expect(executeRecurring).not.toHaveBeenCalled();
+    expect(await attempts(f.billingEventId)).toEqual(before);
   });
 });

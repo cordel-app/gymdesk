@@ -1,7 +1,11 @@
 // #2647 stage 3 — authenticated encryption of compliance credential material.
 //
-// The one place a certificate file and its password are encrypted or decrypted.
-// AES-256-GCM under a 32-byte key from `COMPLIANCE_CREDENTIALS_ENCRYPTION_KEY`
+// `sealBytes()` / `openBytes()` are the API's one cipher (AES-256-GCM, key and additional
+// authenticated data passed in); `domain/paymentTokenEncryption.ts` (#4688) uses them with a
+// key of its own.
+//
+// The rest is the one place a certificate file and its password are encrypted or decrypted,
+// under a 32-byte key from `COMPLIANCE_CREDENTIALS_ENCRYPTION_KEY`
 // (base64), with the owning gym and the object key as additional authenticated
 // data, so an envelope copied onto another gym's row or object does not decrypt.
 //
@@ -33,18 +37,33 @@ export function credentialEncryptionKey(): Buffer | null {
   return parseEncryptionKey(process.env[ENCRYPTION_KEY_ENV]);
 }
 
+/** AES-256-GCM: IV (12) | auth tag (16) | ciphertext. */
+export function sealBytes(key: Buffer, additionalData: Buffer, plain: Buffer): Buffer {
+  const iv = randomBytes(IV_BYTES);
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  cipher.setAAD(additionalData);
+  const ct = Buffer.concat([cipher.update(plain), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), ct]);
+}
+
+/** Reverses `sealBytes()`. Throws when the bytes are too short, altered, or sealed under another key or data. */
+export function openBytes(key: Buffer, additionalData: Buffer, sealed: Buffer): Buffer {
+  if (sealed.length < IV_BYTES + TAG_BYTES + 1) throw new Error('Sealed value too short');
+  const decipher = createDecipheriv('aes-256-gcm', key, sealed.subarray(0, IV_BYTES), { authTagLength: TAG_BYTES });
+  decipher.setAAD(additionalData);
+  decipher.setAuthTag(sealed.subarray(IV_BYTES, IV_BYTES + TAG_BYTES));
+  return Buffer.concat([decipher.update(sealed.subarray(IV_BYTES + TAG_BYTES)), decipher.final()]);
+}
+
 function aad(gymId: string, objectKey: string): Buffer {
   return Buffer.from(`${gymId}\n${objectKey}`, 'utf8');
 }
 
 export function encryptCredentialMaterial(key: Buffer, gymId: string, objectKey: string, m: CredentialMaterial): Buffer {
-  const iv = randomBytes(IV_BYTES);
-  const cipher = createCipheriv('aes-256-gcm', key, iv);
-  cipher.setAAD(aad(gymId, objectKey));
   const plain = Buffer.from(JSON.stringify({ pfx: m.pfx.toString('base64'), passphrase: m.passphrase }), 'utf8');
-  const ct = Buffer.concat([cipher.update(plain), cipher.final()]);
+  const sealed = sealBytes(key, aad(gymId, objectKey), plain);
   plain.fill(0);
-  return Buffer.concat([MAGIC, iv, cipher.getAuthTag(), ct]);
+  return Buffer.concat([MAGIC, sealed]);
 }
 
 /** Throws when the envelope is malformed, was tampered with, or belongs to another gym or object. */
@@ -52,13 +71,7 @@ export function decryptCredentialMaterial(key: Buffer, gymId: string, objectKey:
   if (envelope.length < MAGIC.length + IV_BYTES + TAG_BYTES + 1 || !envelope.subarray(0, 4).equals(MAGIC)) {
     throw new Error('Unrecognised credential envelope');
   }
-  const iv = envelope.subarray(4, 4 + IV_BYTES);
-  const tag = envelope.subarray(4 + IV_BYTES, 4 + IV_BYTES + TAG_BYTES);
-  const ct = envelope.subarray(4 + IV_BYTES + TAG_BYTES);
-  const decipher = createDecipheriv('aes-256-gcm', key, iv);
-  decipher.setAAD(aad(gymId, objectKey));
-  decipher.setAuthTag(tag);
-  const plain = Buffer.concat([decipher.update(ct), decipher.final()]);
+  const plain = openBytes(key, aad(gymId, objectKey), envelope.subarray(MAGIC.length));
   const parsed = JSON.parse(plain.toString('utf8')) as { pfx: string; passphrase: string };
   plain.fill(0);
   return { pfx: Buffer.from(parsed.pfx, 'base64'), passphrase: parsed.passphrase };

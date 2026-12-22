@@ -4,6 +4,7 @@ import { db } from '../infra/db';
 
 let providerBehaviour: 'succeed' | 'fail' | 'throw' | 'http' = 'succeed';
 let providerCalls = 0;
+let lastToken: string | null = null;
 let checkoutCalls = 0;
 vi.mock('../payments', async (importOriginal) => {
   const mod = await importOriginal<typeof import('../payments')>();
@@ -18,6 +19,7 @@ vi.mock('../payments', async (importOriginal) => {
         },
         executeRecurring: async (p: { paymentToken: string; sequenceId: string }) => {
           providerCalls += 1;
+          lastToken = p.paymentToken;
           if (providerBehaviour === 'throw') throw new Error('timeout');
           if (providerBehaviour === 'http') {
             throw new Error(`Monei API error 502: {"message":"upstream failed","paymentToken":"${p.paymentToken}","sequence":"${p.sequenceId}","card":"4242 4242 4242 4242"}`);
@@ -32,6 +34,7 @@ vi.mock('../payments', async (importOriginal) => {
 });
 
 import { withMemberPay } from './memberPay';
+import { encryptStoredCardOf, makeStoredCardUnreadable, withPaymentTokensKey } from './paymentTokenFixture';
 import { cleanupTestGyms, createTestGym, createTestMembership, request, TEST_AUTH_HEADER, proratedToNextFirst } from './helpers';
 
 let gymId: string;
@@ -285,5 +288,33 @@ describe('POST /product-sets/:id/pay (#1664)', () => {
     await createTestMembership(other, 'admin');
     const res = await request.post(`/product-sets/${id}/pay`).set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', other).send({ method: 'cash' });
     expect(res.status).toBe(404);
+  });
+});
+
+describe('Save & Pay with an encrypted stored token (#4688)', () => {
+  withPaymentTokensKey();
+
+  it('sends MONEI the original token', async () => {
+    providerBehaviour = 'succeed';
+    const m = await member(true);
+    await encryptStoredCardOf(m);
+    const id = await draft(m);
+    const res = await auth(request.post(`/product-sets/${id}/pay`)).send({ method: 'monei' });
+    expect(res.status).toBe(201);
+    expect(res.body.outcome).toBe('paid');
+    expect(lastToken).toBe('tok');
+    expect(await statusOf(id)).toBe('active');
+  });
+
+  it('charges nothing and keeps the Draft when it cannot be decrypted', async () => {
+    providerCalls = 0;
+    const m = await member(true);
+    await makeStoredCardUnreadable(m);
+    const id = await draft(m);
+    const res = await auth(request.post(`/product-sets/${id}/pay`)).send({ method: 'monei' });
+    expect(res.status).toBe(503);
+    expect(res.body.error).toBe('payment_token_unreadable');
+    expect(providerCalls).toBe(0);
+    expect(await statusOf(id)).toBe('in_cart');
   });
 });

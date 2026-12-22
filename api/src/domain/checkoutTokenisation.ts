@@ -17,6 +17,7 @@
  */
 import type { PurchaseChannel } from './purchaseChannel';
 
+/** The token is as stored (#4688): it is only asked whether there is one. */
 export interface StoredCredentials {
   payment_token: string | null;
   sequence_id: string | null;

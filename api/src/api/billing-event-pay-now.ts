@@ -47,6 +47,7 @@ import { activateWithEvents } from './product-set-configuration';
 import { syncBillingEventStatuses, syncBillingEventStatusesForRequests } from './billing-event-persisted-status';
 import { billingAuditState, recordPaymentOutcomeAudit } from './billing-event-audit';
 import { recordProviderCallError } from './provider-call-error';
+import { PaymentTokenUnreadable, readPaymentToken } from './payment-token';
 import { classifyProviderStatus, normaliseProviderStatus } from '../domain/providerPaymentStatus';
 import { payNowDefaultMethodCode } from '../domain/billingEventPayNow';
 import type { ExecuteRecurringResult } from '../payments/types';
@@ -186,7 +187,7 @@ async function chargeTypeIdFor(ev: PayNowContext): Promise<number | null> {
   return rows[0]?.id ?? null;
 }
 
-/** #4167: the payer's stored MONEI credentials (both halves), never returned to a client. */
+/** #4167: the payer's stored MONEI credentials (both halves), never returned to a client. The token is as stored (#4688). */
 interface StoredCredentials { payment_token: string; sequence_id: string; provider: string | null }
 
 async function loadPayerCredentials(exec: Pick<Tx, 'query'>, gymId: string, payerMemberId: number): Promise<StoredCredentials | null> {
@@ -261,6 +262,14 @@ export async function payNowAutomated(
     if (!credentials) {
       return { failure: { status: 409, error: 'monei_token_missing', message: 'The payer has no stored MONEI payment token and sequence id; choose another payment method.' } };
     }
+    // #4688: before anything is written, so an unreadable token leaves the event as it was.
+    let paymentToken: string;
+    try {
+      paymentToken = readPaymentToken({ gymId, memberId: payer.payerMemberId }, credentials.payment_token, 'pay now (automated)', log);
+    } catch (err) {
+      if (err instanceof PaymentTokenUnreadable) return { failure: { status: err.status, error: err.code, message: err.message } };
+      throw err;
+    }
     const attempts = await loadAttempts(tx, event.id);
     const unopened = closableBeforeCollecting(pendingView(attempts), new Date());
     const guard = chargeGuard(guardView(attempts, unopened));
@@ -283,13 +292,13 @@ export async function payNowAutomated(
     await recordPaymentAttempt(tx, insertId, null, { methodCode: 'monei' });
     return {
       staged: {
-        event, credentials, orderId, amount, attemptId: Number(insertId), previousStatus: statusOf(event),
+        event, paymentToken, sequenceId: credentials.sequence_id, orderId, amount, attemptId: Number(insertId), previousStatus: statusOf(event),
       },
     };
   });
   if ('failure' in staged && staged.failure) return { failure: staged.failure };
-  const { event, credentials, orderId, amount, attemptId, previousStatus } = (staged as any).staged as {
-    event: PayNowContext; credentials: StoredCredentials; orderId: string; amount: number; attemptId: number;
+  const { event, paymentToken, sequenceId, orderId, amount, attemptId, previousStatus } = (staged as any).staged as {
+    event: PayNowContext; paymentToken: string; sequenceId: string; orderId: string; amount: number; attemptId: number;
     previousStatus: BillingEventStatus | null;
   };
   const base = { billing_event_id: event.id, payment_request_id: attemptId, previous_status: previousStatus, amount: amount.toFixed(2) };
@@ -298,7 +307,7 @@ export async function payNowAutomated(
   try {
     answer = await getPaymentProvider().executeRecurring({
       orderId, amount: toMinorUnits(amount), currency: 'EUR',
-      paymentToken: credentials.payment_token, sequenceId: credentials.sequence_id,
+      paymentToken, sequenceId,
       description: await paymentDescriptionForEvent(db, gymId, event.id, 'Membership fee'),
     });
   } catch (err) {
@@ -306,7 +315,7 @@ export async function payNowAutomated(
     // the attempt stays pending with no provider status (an unknown outcome).
     await recordProviderCallError({
       gymId, paymentRequestId: attemptId, billingEventId: event.id, orderId, err,
-      secrets: [credentials.payment_token, credentials.sequence_id], actor, context: 'pay now (automated)',
+      secrets: [paymentToken, sequenceId], actor, context: 'pay now (automated)',
       ...(log ? { log } : {}),
     });
     return { result: { ...base, outcome: 'pending' } };

@@ -43,6 +43,7 @@ import { getPaymentProvider } from '../payments';
 import { logger } from '../lib/logger';
 import type { ExecuteRecurringResult } from '../payments/types';
 import { recordProviderCallError } from './provider-call-error';
+import { PaymentTokenUnreadable, readPaymentToken } from './payment-token';
 import { toMinorUnits } from '../payments/money';
 import { withPurposeParam } from '../domain/storedCards';
 import {
@@ -304,7 +305,14 @@ export async function startCartCheckout(input: {
         WHERE gym_id = ? AND member_id = ? AND payment_token IS NOT NULL AND sequence_id IS NOT NULL
         ORDER BY COALESCE(updated_at, created_at) DESC, id DESC LIMIT 1`, [gymId, payer.payerMemberId ?? memberId]);
     if (!pm[0]) throw new CartCheckoutRefused(409, 'monei_token_missing', 'This member does not have a Monei payment token.');
-    token = pm[0];
+    // #4688: read before anything is written.
+    try {
+      const owner = { gymId, memberId: payer.payerMemberId ?? memberId };
+      token = { ...pm[0], payment_token: readPaymentToken(owner, pm[0].payment_token, 'cart checkout') };
+    } catch (err) {
+      if (err instanceof PaymentTokenUnreadable) throw new CartCheckoutRefused(err.status, err.code, err.message);
+      throw err;
+    }
   }
   // Only the Members App flow opens a hosted page; the others call no provider before the rows exist.
   const result = flow === 'members_app' && !free && !handOff

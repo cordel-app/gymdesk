@@ -27,6 +27,7 @@ import { resolveRequestActor } from '../domain/auditActor';
 import { resolvePayerFor } from './payer-resolution';
 import { settleFromProviderLookup } from './payment-settlement';
 import { recordProviderCallError } from './provider-call-error';
+import { PaymentTokenUnreadable, readPaymentToken } from './payment-token';
 
 /** What the member is shown of their saved method: never the token. */
 export interface SavedMethodView {
@@ -35,6 +36,7 @@ export interface SavedMethodView {
   last4: string | null;
 }
 
+/** `payment_token` as stored: `readPaymentToken()` turns it into the token to charge. */
 interface StoredMethod { payment_token: string; sequence_id: string; card_brand: string | null; card_last4: string | null }
 
 /**
@@ -88,6 +90,8 @@ export async function payWithSavedMethod(input: {
   const log = input.log ?? logger;
   const method = await loadStoredMethod(gymId, memberId);
   if (!method) throw new SavedMethodRefused(409, 'saved_method_unavailable', 'No saved payment method can be used');
+  // #4688: read before the page token is spent, so an unreadable card leaves the hosted link usable.
+  const paymentToken = readPaymentToken({ gymId, memberId }, method.payment_token, 'saved method payment', log);
 
   const attempt = await db.transaction(async (tx) => {
     const { rows } = await tx.query<any>(
@@ -117,14 +121,14 @@ export async function payWithSavedMethod(input: {
   const provider = getPaymentProvider();
   let redirectUrl: string | null;
   try {
-    const answer = await provider.confirmWithSavedMethod({ providerRef: attempt.providerRef, paymentToken: method.payment_token });
+    const answer = await provider.confirmWithSavedMethod({ providerRef: attempt.providerRef, paymentToken });
     redirectUrl = answer.redirectUrl;
   } catch (err) {
     // The provider refused or never answered: nothing is known to be collected, the attempt stays
     // pending and the member can pay the same payment through the hosted checkout.
     await recordProviderCallError({
       gymId, paymentRequestId: attempt.id, billingEventId: attempt.billingEventId, orderId: attempt.providerOrder, err,
-      secrets: [method.payment_token, method.sequence_id], actor: input.actor, context: 'saved method payment', log,
+      secrets: [paymentToken, method.sequence_id], actor: input.actor, context: 'saved method payment', log,
     });
     return { outcome: 'error' };
   }
@@ -163,9 +167,12 @@ export function savedMethodChoice(resolveMember: (req: Request) => Promise<numbe
     try {
       const ctx = getTenantContext(req);
       const memberId = await resolveMember(req);
-      if (!(await loadStoredMethod(ctx.gymId, memberId))) {
+      const method = await loadStoredMethod(ctx.gymId, memberId);
+      if (!method) {
         return res.status(409).json({ error: 'saved_method_unavailable', message: 'No saved payment method can be used' });
       }
+      // #4688: a card that cannot be read is refused here too, before the route writes anything.
+      readPaymentToken({ gymId: ctx.gymId, memberId }, method.payment_token, 'saved method payment', (req as any).log);
       const sendJson = res.json.bind(res);
       res.json = ((body: any) => {
         const pageToken = res.statusCode < 300 ? pageTokenOfCheckoutUrl(body?.checkoutUrl ?? body?.checkout_url) : null;
@@ -173,13 +180,14 @@ export function savedMethodChoice(resolveMember: (req: Request) => Promise<numbe
         payWithSavedMethod({ gymId: ctx.gymId, memberId, pageToken, actor: resolveRequestActor(ctx), log: (req as any).log })
           .then((out) => { res.status(200); sendJson(out); })
           .catch((err) => {
-            if (err instanceof SavedMethodRefused) { res.status(err.status); sendJson({ error: err.code, message: err.message }); return; }
+            if (err instanceof SavedMethodRefused || err instanceof PaymentTokenUnreadable) { res.status(err.status); sendJson({ error: err.code, message: err.message }); return; }
             next(err);
           });
         return res;
       }) as Response['json'];
       next();
     } catch (err: any) {
+      if (err instanceof PaymentTokenUnreadable) return res.status(err.status).json({ error: err.code, message: err.message });
       if (err?.status) return res.status(err.status).json({ error: err.message });
       next(err);
     }

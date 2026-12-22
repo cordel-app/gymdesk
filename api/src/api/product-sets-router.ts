@@ -48,6 +48,7 @@ import { chargeGuard, EarlierAttempt } from '../domain/chargeGuard';
 import { classifyProviderStatus, normaliseProviderStatus } from '../domain/providerPaymentStatus';
 import { loadPaymentMethodOptions } from './payment-method-options';
 import { recordProviderCallError } from './provider-call-error';
+import { PaymentTokenUnreadable, readPaymentToken } from './payment-token';
 import { getPaymentProvider } from '../payments';
 import type { ExecuteRecurringResult } from '../payments/types';
 import { toMinorUnits } from '../payments/money';
@@ -433,7 +434,13 @@ productSetsRouter.post('/:id/pay', requireModuleWrite('PAYMENTS'), async (req, r
           WHERE gym_id = ? AND member_id = ? AND payment_token IS NOT NULL AND sequence_id IS NOT NULL
           ORDER BY COALESCE(updated_at, created_at) DESC, id DESC LIMIT 1`, [gymId, memberId]);
       if (!pm[0]) return res.status(409).json({ error: 'monei_token_missing', message: 'This member does not have a Monei payment token.' });
-      token = pm[0];
+      // #4688: read before anything is written.
+      try {
+        token = { ...pm[0], payment_token: readPaymentToken({ gymId, memberId }, pm[0].payment_token, 'save-and-pay', req.log) };
+      } catch (err) {
+        if (err instanceof PaymentTokenUnreadable) return res.status(err.status).json({ error: err.code, message: err.message });
+        throw err;
+      }
     }
 
     const orderId = `PS-${String(gymId).slice(0, 8)}-${set.id}-${crypto.randomUUID().slice(0, 8)}`;
