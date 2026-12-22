@@ -10,7 +10,8 @@ import { isBillingRunSelectable } from './billingEventPersistedStatus';
  * which branch `executeDueScheduledEvents()` takes. The order is the run's own:
  * still due → charge guard → Overdue (#3566) → one attempt per day → at most
  * `maxFailedDays` failed days (#785) → a zero amount is waived → no stored card
- * marks Failed (#3597) → charge.
+ * marks Failed (#3597) → a card that cannot be decrypted is an error that changes
+ * nothing (#4688) → charge.
  */
 
 export interface DecisionEvent {
@@ -30,6 +31,8 @@ export interface DecisionAttempt extends EarlierAttempt {
 export interface DecisionPayer {
   payment_token: string | null;
   sequence_id: string | null;
+  /** #4688: whether the stored token can be decrypted. */
+  token_readable: boolean;
   default_payment_method: string | null;
 }
 
@@ -46,6 +49,7 @@ export type BillingRunDecision =
   | { kind: 'overdue' }
   | { kind: 'waive' }
   | { kind: 'no_token' }
+  | { kind: 'token_unreadable' }
   | { kind: 'charge' };
 
 export function decideDueEvent(
@@ -69,6 +73,7 @@ export function decideDueEvent(
   if (!payer.payment_token || !payer.sequence_id) {
     return ev.event_type === 'failed_billing' ? { kind: 'skip', reason: 'already_failed_no_card' } : { kind: 'no_token' };
   }
+  if (!payer.token_readable) return { kind: 'token_unreadable' };
   return { kind: 'charge' };
 }
 

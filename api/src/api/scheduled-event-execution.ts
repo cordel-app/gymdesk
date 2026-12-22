@@ -9,6 +9,8 @@ import { getPaymentProvider } from '../payments';
 import { toMinorUnits } from '../payments/money';
 import { classifyProviderStatus, normaliseProviderStatus } from '../domain/providerPaymentStatus';
 import { recordProviderCallError } from './provider-call-error';
+import { logUnreadablePaymentToken, tryReadPaymentToken } from './payment-token';
+import type { TokenReading } from '../domain/paymentTokenEncryption';
 import { issueReceiptNumber } from '../domain/receiptNumbers';
 import { recordStatusChange } from './billing-events';
 import { eventPayerSql } from './payer-resolution';
@@ -16,7 +18,7 @@ import { writeAssignmentLifecycle } from './assignment-lifecycle-writer';
 import {
   BILLING_RUN_OBLIGATION_TYPES, BILLING_RUN_SELECTABLE_STATUSES, billingRunSelectionSql, persistedBillingEventStatusSql,
 } from '../domain/billingEventPersistedStatus';
-import { decideDueEvent, type BillingRunDecision, type DecisionAttempt } from '../domain/billingRunDecision';
+import { decideDueEvent, type BillingRunDecision, type DecisionAttempt, type DecisionPayer } from '../domain/billingRunDecision';
 import { syncBillingEventStatuses, syncDueObligationStatuses } from './billing-event-persisted-status';
 
 /**
@@ -93,6 +95,11 @@ export interface ExecutionSummary {
    * holds no stored card — nothing attempted, no payment row.
    */
   noToken: number;
+  /**
+   * #4688: of `failed`, the due events whose payer's stored card could not be decrypted —
+   * nothing attempted and the event left as it was, so a later run charges it.
+   */
+  tokenUnreadable: number;
 }
 
 export interface DueEvent {
@@ -105,6 +112,7 @@ export interface DueEvent {
   amount: string | number;
   /** #3727: the event's name, sent as the provider's payment description. */
   name: string | null;
+  /** As stored (#4688): `readEventToken()` gives the token to charge. */
   payment_token: string | null;
   sequence_id: string | null;
   provider: string | null;
@@ -122,7 +130,7 @@ export interface DueEvent {
  */
 export type ExecutedEventOutcome =
   | { kind: 'skip'; decision: Extract<BillingRunDecision, { kind: 'skip' }> }
-  | { kind: 'overdue' | 'waived' | 'no_token' }
+  | { kind: 'overdue' | 'waived' | 'no_token' | 'token_unreadable' }
   | {
     kind: 'succeeded' | 'failed' | 'unknown';
     providerStatus: string | null;
@@ -154,6 +162,19 @@ async function loadDueEvents(where: string, params: unknown[], gymId: string | n
     gymId ? [...params, gymId] : params,
   );
   return rows;
+}
+
+/** #4688: the payer's token, or why it cannot be read; null with no stored card. */
+function readEventToken(event: DueEvent): TokenReading | null {
+  if (!event.payment_token) return null;
+  return tryReadPaymentToken({ gymId: event.gym_id, memberId: Number(event.payer_member_id) }, event.payment_token);
+}
+
+function decisionPayer(event: DueEvent, reading: TokenReading | null): DecisionPayer {
+  return {
+    payment_token: event.payment_token, sequence_id: event.sequence_id,
+    token_readable: reading?.ok ?? false, default_payment_method: event.payer_default_payment_method,
+  };
 }
 
 type Outcome = 'succeeded' | 'failed' | 'waived' | 'skipped' | 'unknown';
@@ -239,7 +260,7 @@ export async function executeDueScheduledEvents(opts: {
   log?: { info: (o: object, m: string) => void; warn: (o: object, m: string) => void; error: (o: object, m: string) => void };
 }): Promise<ExecutionSummary> {
   const summary: ExecutionSummary = {
-    processed: 0, succeeded: 0, failed: 0, waived: 0, skipped: 0, paused: 0, receiptsIssued: 0, overdue: 0, noToken: 0,
+    processed: 0, succeeded: 0, failed: 0, waived: 0, skipped: 0, paused: 0, receiptsIssued: 0, overdue: 0, noToken: 0, tokenUnreadable: 0,
   };
   const log = opts.log;
   const feeTypeId = await chargeTypeId();
@@ -257,11 +278,12 @@ export async function executeDueScheduledEvents(opts: {
     let attemptId = 0;
     let orderId = '';
     let amount = Number(event.amount);
+    const reading = readEventToken(event);
 
     // Phase 1 — decide (`decideDueEvent()`, the one rule a Sandbox asks too), and
     // write the attempt row before any provider call.
     let skipDecision: Extract<BillingRunDecision, { kind: 'skip' }> | null = null;
-    const decided = await db.transaction(async (tx): Promise<'go' | 'waived' | 'skip' | 'overdue' | 'no_token'> => {
+    const decided = await db.transaction(async (tx): Promise<'go' | 'waived' | 'skip' | 'overdue' | 'no_token' | 'token_unreadable'> => {
       await tx.query('SELECT id FROM billing_events WHERE id = ? FOR UPDATE', [event.id]);
       // #3816 stage 2: decided on the status as it stands under the lock.
       await syncBillingEventStatuses(tx, [event.id]);
@@ -273,7 +295,7 @@ export async function executeDueScheduledEvents(opts: {
       const decision = decideDueEvent(
         ev ? { status: ev.status, event_type: ev.event_type, amount, overdue_at: ev.overdue_at } : null,
         attempts.map(toDecisionAttempt),
-        { payment_token: event.payment_token, sequence_id: event.sequence_id, default_payment_method: event.payer_default_payment_method },
+        decisionPayer(event, reading),
         MAX_FAILED_DAYS,
       );
       if (decision.kind === 'skip') {
@@ -284,6 +306,9 @@ export async function executeDueScheduledEvents(opts: {
         }
         return 'skip';
       }
+      // #4688: an error of this charge, not a decline and not a missing card: no attempt is
+      // written and the event keeps its status, so it is charged once the key is right again.
+      if (decision.kind === 'token_unreadable') return 'token_unreadable';
       // #3566: a payer whose Default Payment Method is not Automated (#3497) is
       // collected by staff or a payment link: the due event is marked Overdue and
       // nothing is attempted — no payment row, so both payment status fields stay
@@ -370,6 +395,15 @@ export async function executeDueScheduledEvents(opts: {
       continue;
     }
 
+    if (decided === 'token_unreadable' || !reading?.ok) {
+      summary.failed += 1; summary.tokenUnreadable += 1;
+      logUnreadablePaymentToken({ gymId: event.gym_id, memberId: Number(event.payer_member_id) },
+        reading && !reading.ok ? reading.reason : 'decrypt_failed', `scheduled events: event ${event.id}`, log);
+      await opts.onEvent?.(event, amount, { kind: 'token_unreadable' });
+      continue;
+    }
+    const paymentToken = reading.token;
+
     let providerStatus: string | null = null;
     let providerMessage: string | null = null;
     let paused = false;
@@ -380,7 +414,7 @@ export async function executeDueScheduledEvents(opts: {
         orderId,
         amount: toMinorUnits(amount),
         currency: 'EUR',
-        paymentToken: event.payment_token as string,
+        paymentToken,
         sequenceId: event.sequence_id as string,
         // #3727: the charge carries its Billing Event's name as MONEI's description.
         ...(event.name ? { description: event.name } : {}),
@@ -426,7 +460,7 @@ export async function executeDueScheduledEvents(opts: {
       // recorded on the attempt as every other token charge does (#4126).
       const failure = await recordProviderCallError({
         gymId: event.gym_id, paymentRequestId: attemptId, billingEventId: event.id, orderId, err,
-        secrets: [event.payment_token, event.sequence_id], actor: SYSTEM_ACTOR, context: 'scheduled events',
+        secrets: [paymentToken, event.sequence_id], actor: SYSTEM_ACTOR, context: 'scheduled events',
         ...(log ? { log } : {}),
       });
       outcome = 'unknown';
@@ -491,7 +525,7 @@ export async function simulateDueScheduledEvents(opts: {
     const decision = decideDueEvent(
       ev ? { status: ev.status, event_type: ev.event_type, amount, overdue_at: ev.overdue_at } : null,
       attempts.map(toDecisionAttempt),
-      { payment_token: event.payment_token, sequence_id: event.sequence_id, default_payment_method: event.payer_default_payment_method },
+      decisionPayer(event, readEventToken(event)),
       MAX_FAILED_DAYS,
     );
     out.push({ event, amount, decision });

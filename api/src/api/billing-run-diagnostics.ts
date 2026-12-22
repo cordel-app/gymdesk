@@ -69,6 +69,9 @@ export function debugReportRow(event: DueEvent, amount: number, outcome: Execute
     case 'no_token':
       return { ...base, process_status: 'failed',
         internal_message: 'Marked Failed: the payer has no stored card, nothing attempted' };
+    case 'token_unreadable':
+      return { ...base, process_status: 'failed',
+        internal_message: 'Not charged: the stored card cannot be decrypted; the Billing Event is unchanged' };
     case 'succeeded':
       return { ...base, process_status: 'processed', provider_status: outcome.providerStatus,
         provider_message: outcome.providerMessage, internal_message: `Charged ${euros(amount)} to the stored card` };
@@ -115,6 +118,11 @@ export async function diagnoseBillingRun(
           result.failed += 1;
           await report.add({ ...base, process_status: 'failed',
             internal_message: 'Would mark Failed: the payer has no stored card' });
+          break;
+        case 'token_unreadable':
+          result.failed += 1;
+          await report.add({ ...base, process_status: 'failed',
+            internal_message: 'Would not charge: the stored card cannot be decrypted' });
           break;
         case 'charge':
           result.would_charge += 1;

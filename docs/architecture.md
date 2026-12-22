@@ -475,6 +475,10 @@ A receipt is a *factura simplificada* PDF, numbered from a gapless per-gym, per-
 
 `GET /members` derives `payment_status` from the latest transaction of **any** membership covering the member (joined through the coverage, `ASSIGNMENT_BENEFICIARIES` since #2125 M6a dropped the `user_membership_members` view), not only from transactions raised against them personally: a two-person or family Membership bills once, against its owner, so every covered member has to follow that charge's outcome.
 
+### Stored payment tokens are encrypted (#4688, migration 588)
+
+`payment_methods.payment_token` is encrypted by the application under `PAYMENT_TOKENS_ENCRYPTION_KEY`, a GitHub environment secret of its own that reaches the API through `deploy.yml` (separate from `COMPLIANCE_CREDENTIALS_ENCRYPTION_KEY`, so either can be rotated alone). `api/payment-token.ts` is the one place it is written and read; the format, the failure behaviour and the operator script are in `docs/payments.md` (*Data model*).
+
 ### Stored card replacement (#788, migration 195)
 
 A member's card lives in `payment_methods` (one row per member and gym, `payment_token` + `sequence_id` from Monei). Until #788 nothing wrote that row after the first customer-initiated payment's webhook: a member whose card expired had no way to replace it except the **Start payment** button on My Membership, which raises a full membership fee — so updating a card cost a whole fee, and only worked on a cycle that happened to owe one.

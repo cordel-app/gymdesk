@@ -49,6 +49,7 @@ import {
   ensureTestProductSet, legacyAssignmentQuery, legacyChildQuery,
 } from './helpers';
 import { TEST_PURCHASES } from './productSnapshotReads';
+import { encryptStoredCardOf, makeStoredCardUnreadable, withPaymentTokensKey } from './paymentTokenFixture';
 
 const TOKEN = 'tok_secret_4124';
 const SEQUENCE = 'seq_secret_4124';
@@ -348,5 +349,32 @@ describe('Pay with the saved method on a Billing Event staff sent to the Members
     expect(confirmCalls).toEqual([{ providerRef: rows[0].provider_ref, paymentToken: TOKEN }]);
     const { rows: ev } = await db.query<any>('SELECT status FROM billing_events WHERE id = ?', [f.eventId]);
     expect(ev[0].status).toBe('paid');
+  });
+});
+
+describe('an encrypted saved method (#4688)', () => {
+  withPaymentTokensKey();
+
+  it('is offered and confirms the payment with the original token', async () => {
+    const m = await member();
+    await encryptStoredCardOf(m.id);
+    expect((await asMember(m.clerk, 'get', '/me/payment-method')).body.usable_for_payment).toBe(true);
+    const { cartId } = await handedOffPurchase(m.id, ['18.00']);
+    const res = await asMember(m.clerk, 'post', `/me/purchase-history/${cartId}/pay`).send({ payment_choice: 'saved' });
+    expect(res.body).toEqual({ outcome: 'paid' });
+    expect(confirmCalls.map((c) => c.paymentToken)).toEqual([TOKEN]);
+  });
+
+  it('charges and writes nothing when it cannot be decrypted, and hosted checkout still pays', async () => {
+    const m = await member();
+    await makeStoredCardUnreadable(m.id);
+    const { cartId } = await handedOffPurchase(m.id, ['19.00']);
+    const res = await asMember(m.clerk, 'post', `/me/purchase-history/${cartId}/pay`).send({ payment_choice: 'saved' });
+    expect(res.status).toBe(503);
+    expect(res.body.error).toBe('payment_token_unreadable');
+    expect(confirmCalls).toEqual([]);
+    expect(await requestsOf(m.id)).toEqual([]);
+    const hosted = await asMember(m.clerk, 'post', `/me/purchase-history/${cartId}/pay`);
+    expect(hosted.body.checkoutUrl).toContain('token=');
   });
 });

@@ -8,6 +8,7 @@ import { PRODUCT_PURCHASE_SOURCE } from '../domain/memberProductPurchase';
 import { recordedPayer } from '../domain/payerResolution';
 import { hasRecurringCredentials } from '../domain/checkoutTokenisation';
 import { loadStoredCredentials } from './checkout-tokenisation';
+import { storedPaymentToken } from './payment-token';
 import { db, type Tx } from '../infra/db';
 import { getPaymentProvider } from '../payments';
 import type { WebhookPayload } from '../payments/types';
@@ -114,6 +115,9 @@ async function closeSiblingAttempts(
 
 /** #2123: the card belongs to whoever pays — the Family Owner for a family obligation. */
 async function storeCard(tx: Tx, pr: RequestRow, payload: WebhookPayload): Promise<void> {
+  const payer = recordedPayer(pr);
+  const token = payload.paymentToken == null ? null
+    : storedPaymentToken({ gymId: pr.gym_id, memberId: Number(payer) }, payload.paymentToken);
   await tx.query(
     `INSERT INTO payment_methods
        (gym_id, member_id, provider, payment_token, sequence_id, card_last4, card_brand, updated_at)
@@ -124,7 +128,7 @@ async function storeCard(tx: Tx, pr: RequestRow, payload: WebhookPayload): Promi
        card_last4    = VALUES(card_last4),
        card_brand    = VALUES(card_brand),
        updated_at    = UTC_TIMESTAMP()`,
-    [pr.gym_id, recordedPayer(pr), payload.paymentToken, payload.sequenceId, payload.cardLast4, payload.cardBrand],
+    [pr.gym_id, payer, token, payload.sequenceId, payload.cardLast4, payload.cardBrand],
   );
 }
 
