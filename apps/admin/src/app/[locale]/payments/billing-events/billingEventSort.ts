@@ -22,6 +22,7 @@ export const BILLING_EVENT_SORT_KEYS = [
   'status',
   'normalized_payment_status',
   'actor',
+  'payer',
 ] as const;
 
 export type BillingEventSortKey = (typeof BILLING_EVENT_SORT_KEYS)[number];

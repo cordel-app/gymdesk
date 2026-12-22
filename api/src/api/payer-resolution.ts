@@ -28,7 +28,7 @@ export function eventPayerSql(alias: string): string {
  * #4645: SQL scalar — the recorded payer of a stored Billing Event (or payment request) row
  * `alias`: `payer_member_id`, else the beneficiary. The SQL spelling of `recordedPayer()`;
  * a row written before migration 345 has no payer and reads as "the beneficiary paid".
- * Read-only: nothing backfills the column.
+ * Read-only: only migration 587 (#4669) ever filled the column, and only where the payer was certain.
  */
 export function recordedPayerSql(alias: string): string {
   return `COALESCE(${alias}.payer_member_id, ${alias}.member_id)`;
