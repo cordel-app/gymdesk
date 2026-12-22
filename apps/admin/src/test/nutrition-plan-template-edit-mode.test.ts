@@ -22,9 +22,12 @@ describe('Nutrition Plan Template edit mode (#3482)', () => {
     expect(page).toContain('/edit-session`, { method: \'DELETE\' }');
   });
 
-  it('does not push Add Meal to the far edge of the day', () => {
-    const block = tree.slice(tree.indexOf("tree_select_meal_type')}\n                onChange={(id) => setAddMealType"), tree.indexOf("tree_add_meal')}"));
-    expect(tree).toContain("flex: '0 1 320px'");
-    expect(block).not.toContain('flex: 1');
+  it('does not push the Add buttons to the far edge: one shared row beside the picker (#4699)', () => {
+    const picker = readFileSync(join(__dirname, '..', 'components', 'CataloguePicker.tsx'), 'utf-8');
+    expect(picker).toContain("flex: '0 1 320px'");
+    expect(tree.match(/<CatalogueAddRow/g)).toHaveLength(3);
+    for (const key of ['tree_add_meal', 'tree_add_restriction', 'tree_add_goal']) {
+      expect(tree).toContain(`label={t('nutrition_plan_templates.${key}')}`);
+    }
   });
 });

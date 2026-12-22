@@ -216,7 +216,7 @@ describe('My Nutrition locales (#932)', () => {
 
   it.each(LOCALE_CODES)('%s translates the frequencies the goal editor offers', (code) => {
     const nutrition = JSON.parse(readRaw(join(LOCALES_DIR, `${code}.json`))).nutrition;
-    for (const frequency of ['daily', 'weekly']) {
+    for (const frequency of ['daily', '6_per_week', '5_per_week', '4_per_week', '3_per_week', '2_per_week', '1_per_week']) {
       expect(nutrition.goal_frequency?.[frequency], `${code}.json is missing nutrition.goal_frequency.${frequency}`).toBeTruthy();
     }
   });

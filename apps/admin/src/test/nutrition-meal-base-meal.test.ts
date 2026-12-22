@@ -29,6 +29,7 @@ describe('nutrition-plan meals come from Base Meals (#3328 stage 2)', () => {
 
 describe('meal pickers show each Base Meal with its thumbnail (#3328 stage 4)', () => {
   const mealImage = readFileSync(join(__dirname, '..', 'components', 'meals', 'MealImage.tsx'), 'utf-8');
+  const picker = readFileSync(join(__dirname, '..', 'components', 'CataloguePicker.tsx'), 'utf-8');
 
   it('chooses a meal through the shared MealPicker, never a name-only <select>', () => {
     expect(tree.match(/<MealPicker\b/g)?.length).toBe(2);
@@ -36,7 +37,8 @@ describe('meal pickers show each Base Meal with its thumbnail (#3328 stage 4)', 
   });
 
   it('the picker is the app\'s searchable tree picker with the meal avatar left of the name', () => {
-    expect(mealImage).toContain('<ExerciseCombobox');
-    expect(mealImage).toMatch(/renderLeading=\{\(opt\) => \(\s*<MemberAvatar/);
+    expect(mealImage).toContain('<CataloguePicker');
+    expect(picker).toContain('<ExerciseCombobox');
+    expect(picker).toMatch(/renderLeading=\{\(opt\) => \(\s*<MemberAvatar/);
   });
 });

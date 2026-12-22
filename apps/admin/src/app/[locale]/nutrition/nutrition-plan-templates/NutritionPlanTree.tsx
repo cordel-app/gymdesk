@@ -19,11 +19,14 @@ import { weekdayChipStyle, weekdaySelectStyle } from '@/components/workoutChrome
 import { NUTRITION_WEEKDAYS, nutritionWeekdayLabelKey } from './nutritionWeekday';
 import { cardSurfaceStyle, primaryBtnStyle, primaryBtnSmall } from '@/components/ui';
 import {
-  cardBackgroundColor, errorTextColor, inputControlColors, mutedTextColor, secondaryBtnSmall, separatorColor,
+  cardBackgroundColor, errorTextColor, inputControlColors, mutedTextColor, separatorColor,
 } from '@/components/formChrome';
 import { createLatestWinsSaver, type LatestWinsSaver } from '@/lib/latestWinsSave';
 import { FoodThumbnail } from '@/components/nutritionLibrary/FoodThumbnail';
 import { FoodDetailsModal, type FoodDetailsRow } from '@/components/nutritionLibrary/FoodDetailsModal';
+import { CatalogueAddRow, CataloguePicker, type CatalogueOption } from '@/components/CataloguePicker';
+import { DEFAULT_NUTRITION_FREQUENCY, NUTRITION_FREQUENCIES, nutritionFrequencyLabel } from '@/lib/nutritionFrequency';
+import { planGoalDetail } from '@/lib/nutritionPlanGoal';
 import { MealPicker, MealThumbnail, type MealImageTarget } from '@/components/meals/MealImage';
 import { NutritionGoalThumbnail, type NutritionGoalImageTarget } from '@/components/goalLibrary/NutritionGoalImage';
 
@@ -35,7 +38,7 @@ import { NutritionGoalThumbnail, type NutritionGoalImageTarget } from '@/compone
  * ever since. Reading the dropped scalar here is what made the Food Type selector
  * render `nutrition_plan_templates.tree_component_type_undefined` (#812).
  */
-interface LibraryItem { id: number; name: string; categories: string[]; quality_slugs: string[] }
+interface LibraryItem { id: number; name: string; categories: string[]; quality_slugs: string[]; image_url: string | null; modified_at: string | null }
 
 interface LibraryQuality { id: number; slug: string }
 interface LibraryCategory { id: number; slug: string }
@@ -44,6 +47,8 @@ interface LibraryItemRow {
   name: string;
   /** `name` resolved into the viewer's locale (#643); absent on older payloads. */
   display_name?: string;
+  image_url?: string | null;
+  modified_at?: string | null;
   categories?: LibraryCategory[];
   qualities?: LibraryQuality[];
   quality_slugs?: string[];
@@ -72,6 +77,8 @@ function normalizeLibraryItems(data: LibraryListResponse | LibraryItemRow[] | un
       : Array.isArray(item.qualities)
         ? item.qualities.map((q) => q.slug)
         : [],
+    image_url: item.image_url ?? null,
+    modified_at: item.modified_at ?? null,
   }));
 }
 
@@ -164,7 +171,7 @@ export interface HierRestriction {
 }
 export interface HierGoal {
   id: number; position: number;
-  item_name: string; quantity: number; unit: string;
+  item_name: string; quantity: number | string | null; unit: string | null;
   frequency: string; applies_all_days: number;
   /** #932: the Nutrition Library food that illustrates the goal, if staff picked one. */
   nutrition_library_item_id?: number | null;
@@ -195,6 +202,8 @@ export function goalImageTarget(g: HierGoal, label: string): NutritionGoalImageT
 export interface Hierarchy {
   id: number; name: string; status: string;
   days: HierDay[] | null;
+  /** #4699: the one frequency every restriction of the plan shares; absent on an older API. */
+  restrictions_frequency?: string;
   restrictions: HierRestriction[];
   goals: HierGoal[];
 }
@@ -235,7 +244,7 @@ function mealLabel(meal: HierMeal): string {
  * template, System + the gym's own for a gym template or an assigned plan).
  * There is no list in this file: the catalogue is the only source.
  */
-interface GoalOption { slug: string; name: string; is_system: boolean }
+interface GoalOption { slug: string; name: string; is_system: boolean; image_url?: string | null; image_thumbnail_url?: string | null }
 
 
 /* ---- Quality badge colors ---- */
@@ -414,6 +423,7 @@ export function NutritionPlanTree({
         templateId={templateId}
         apiBase={apiBase}
         restrictions={hierarchy.restrictions ?? []}
+        frequency={hierarchy.restrictions_frequency ?? DEFAULT_NUTRITION_FREQUENCY}
         canWrite={canWrite}
         libraryItems={libraryItems}
         onChanged={onChanged}
@@ -606,21 +616,19 @@ function DayRow({
         </DndContext>
 
         {canWrite && (
-          // #3482: Add Meal sits beside the meal being chosen, on the left — never
-          // pushed to the far edge of the day by a full-width picker.
-          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginTop: 8 }}>
-            <div style={{ flex: '0 1 320px', minWidth: 0 }}>
+          <CatalogueAddRow
+            label={t('nutrition_plan_templates.tree_add_meal')}
+            adding={addingMeal}
+            onAdd={addMeal}
+            picker={(
               <MealPicker
                 value={addMealType ? Number(addMealType) : null}
                 meals={baseMeals}
                 placeholder={t('nutrition_plan_templates.tree_select_meal_type')}
                 onChange={(id) => setAddMealType(String(id))}
               />
-            </div>
-            <button onClick={addMeal} disabled={addingMeal} style={primaryBtnSmall()}>
-              {t('nutrition_plan_templates.tree_add_meal')}
-            </button>
-          </div>
+            )}
+          />
         )}
       </div>
 
@@ -1328,14 +1336,124 @@ function draftFromItem(item: MealItem, foods: LibraryItem[], componentTypes: str
   };
 }
 
+/* ---- Entries of the restrictions and the goals (#4699) ---- */
+
+/**
+ * A list whose entries are ordered by dragging. The order is held locally, so an entry lands
+ * where it was dropped before the server answers, and the refetch settles it either way.
+ */
+function SortableEntries<T extends { id: number }>({ entries, reorderUrl, canWrite, onChanged, children }: {
+  entries: T[];
+  reorderUrl: string;
+  canWrite: boolean;
+  onChanged: () => Promise<void> | void;
+  children: (entry: T) => React.ReactNode;
+}) {
+  const t = useTranslations();
+  const { apiFetch } = useApiClient();
+  const { toast } = useToast();
+  const [ordered, setOrdered] = useState<T[]>(entries);
+  useEffect(() => { setOrdered(entries); }, [entries]);
+  const sensors = useSensors(
+    useSensor(PointerSensor),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+
+  async function onDragEnd({ active, over }: DragEndEvent) {
+    if (!over || active.id === over.id) return;
+    const from = ordered.findIndex((e) => e.id === active.id);
+    const to = ordered.findIndex((e) => e.id === over.id);
+    if (from < 0 || to < 0) return;
+    const reordered = arrayMove(ordered, from, to);
+    setOrdered(reordered);
+    try {
+      await apiFetch(reorderUrl, { method: 'PUT', body: JSON.stringify({ order: reordered.map((e) => e.id) }) });
+    } catch (err: any) {
+      toast(err.message ?? t('nutrition_plan_templates.error_generic'));
+    }
+    await onChanged();
+  }
+
+  return (
+    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+      <SortableContext items={ordered.map((e) => e.id)} strategy={verticalListSortingStrategy}>
+        {ordered.map((entry) => (
+          <SortableItem key={entry.id} id={entry.id} enabled={canWrite}>{children(entry)}</SortableItem>
+        ))}
+      </SortableContext>
+    </DndContext>
+  );
+}
+
+/** One restriction or goal: its row, and in Edit mode the editor it expands to, as a meal does (#2661). */
+function EntryCard({ identity, summary, canWrite, status, removeLabel, onRemove, children }: {
+  /** The entry's thumbnail and name. */
+  identity: React.ReactNode;
+  summary: string;
+  canWrite: boolean;
+  status: React.ReactNode;
+  removeLabel: string;
+  onRemove: () => void;
+  /** The editor. */
+  children: React.ReactNode;
+}) {
+  const t = useTranslations();
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <div style={entryCardStyle}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '6px 12px' }}>
+        {canWrite && <ItemDragHandle />}
+        {canWrite && (
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-label={t('nutrition_plan_templates.tree_edit_entry')}
+            onClick={() => setExpanded((e) => !e)}
+            style={entryToggleStyle}
+          >{expanded ? '▼' : '▶'}</button>
+        )}
+        {identity}
+        <span style={{ fontSize: 12.5, color: mutedTextColor }}>{summary}</span>
+        <span style={{ flex: 1 }} />
+        {canWrite && status}
+        {canWrite && <button type="button" onClick={onRemove} aria-label={removeLabel} style={{ ...removeBtnStyle, marginLeft: 0 }}>×</button>}
+      </div>
+      {canWrite && expanded && (
+        <div style={{ borderTop: `1px solid ${separatorColor}`, padding: '10px 12px 12px' }}>{children}</div>
+      )}
+    </div>
+  );
+}
+
+/** The seven weekly frequencies: a goal's own, or the one the restrictions share. */
+function FrequencySelect({ value, onChange, disabled }: { value: string; onChange: (value: string) => void; disabled?: boolean }) {
+  const t = useTranslations();
+  return (
+    <select
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      disabled={disabled}
+      aria-label={t('nutrition_plan_templates.tree_goal_frequency')}
+      style={microSelect}
+    >
+      {NUTRITION_FREQUENCIES.map((f) => (
+        <option key={f} value={f}>{nutritionFrequencyLabel(t, f)}</option>
+      ))}
+    </select>
+  );
+}
+
 /* ---- RestrictionsSection ---- */
 
+const foodOption = (food: LibraryItem): CatalogueOption => ({ id: food.id, name: food.name, imageUrl: food.image_url, stamp: food.modified_at });
+
 function RestrictionsSection({
-  templateId, apiBase, restrictions, canWrite, libraryItems, onChanged,
+  templateId, apiBase, restrictions, frequency, canWrite, libraryItems, onChanged,
 }: {
   templateId: number;
   apiBase: string;
   restrictions: HierRestriction[];
+  frequency: string;
   canWrite: boolean;
   libraryItems: LibraryItem[];
   onChanged: () => Promise<void> | void;
@@ -1347,8 +1465,20 @@ function RestrictionsSection({
   const [addItemId, setAddItemId] = useState('');
   const [adding, setAdding] = useState(false);
   const [removingId, setRemovingId] = useState<number | null>(null);
+  const [savingFrequency, setSavingFrequency] = useState(false);
 
   const base = `${apiBase}/${templateId}/restrictions`;
+  const options = (Array.isArray(libraryItems) ? libraryItems : []).map(foodOption);
+
+  async function changeFrequency(value: string) {
+    setSavingFrequency(true);
+    try {
+      await apiFetch(`${apiBase}/${templateId}/restrictions-frequency`, { method: 'PUT', body: JSON.stringify({ frequency: value }) });
+      await onChanged();
+    } catch (err: any) {
+      toast(err.message ?? t('nutrition_plan_templates.error_generic'));
+    } finally { setSavingFrequency(false); }
+  }
 
   async function addRestriction() {
     if (!addItemId) { toast(t('nutrition_plan_templates.tree_pick_restriction_item')); return; }
@@ -1356,7 +1486,7 @@ function RestrictionsSection({
     try {
       await apiFetch(base, {
         method: 'POST',
-        body: JSON.stringify({ nutrition_library_item_id: parseInt(addItemId, 10), applies_all_days: 1 }),
+        body: JSON.stringify({ nutrition_library_item_id: parseInt(addItemId, 10) }),
       });
       setAddItemId('');
       await onChanged();
@@ -1379,33 +1509,41 @@ function RestrictionsSection({
 
   return (
     <div style={sectionStyle}>
-      <h3 style={sectionHeaderStyle}>{t('nutrition_plan_templates.tree_section_restrictions')}</h3>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
+        <h3 style={{ ...sectionHeaderStyle, margin: 0 }}>{t('nutrition_plan_templates.tree_section_restrictions')}</h3>
+        {canWrite
+          ? <FrequencySelect value={frequency} onChange={changeFrequency} disabled={savingFrequency} />
+          : restrictions.length > 0 && <span style={{ fontSize: 12.5, color: mutedTextColor }}>{nutritionFrequencyLabel(t, frequency)}</span>}
+      </div>
       {restrictions.length === 0 && (
         <p style={{ color: mutedTextColor, fontSize: 13, margin: '0 0 8px' }}>{t('nutrition_plan_templates.tree_no_restrictions')}</p>
       )}
-      {restrictions.map((r) => (
-        <div key={r.id} style={{ ...tagRowStyle, display: 'flex', alignItems: 'center', gap: 8 }}>
-          <FoodLink id={r.nutrition_library_item_id} name={r.item_name} imageUrl={r.item_image_url} nameStyle={{ fontSize: 13.5, fontWeight: 500 }} />
-          <span style={{ fontSize: 11.5, color: mutedTextColor, marginLeft: 6 }}>{r.item_category}</span>
-          {canWrite && (
-            <button onClick={() => setRemovingId(r.id)} style={removeBtnStyle}>×</button>
-          )}
-        </div>
-      ))}
+      <SortableEntries entries={restrictions} reorderUrl={`${base}/reorder`} canWrite={canWrite} onChanged={onChanged}>
+        {(r) => (
+          <RestrictionEntry
+            restriction={r}
+            url={`${base}/${r.id}`}
+            options={options}
+            canWrite={canWrite}
+            onChanged={onChanged}
+            onRemove={() => setRemovingId(r.id)}
+          />
+        )}
+      </SortableEntries>
       {canWrite && (
-        <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 8 }}>
-          <select value={addItemId} onChange={(e) => setAddItemId(e.target.value)} style={selectStyle}>
-            <option value="">{t('nutrition_plan_templates.tree_pick_restriction_item')}</option>
-            {/* #813 — the name and nothing else: this picker chooses a food to
-              * forbid, so the food's own type is noise after it. */}
-            {(Array.isArray(libraryItems) ? libraryItems : []).map((o) => (
-              <option key={o.id} value={o.id}>{o.name}</option>
-            ))}
-          </select>
-          <button onClick={addRestriction} disabled={adding} style={primaryBtnSmall()}>
-            {t('nutrition_plan_templates.tree_add_restriction')}
-          </button>
-        </div>
+        <CatalogueAddRow
+          label={t('nutrition_plan_templates.tree_add_restriction')}
+          adding={adding}
+          onAdd={addRestriction}
+          picker={(
+            <CataloguePicker
+              value={addItemId ? Number(addItemId) : null}
+              options={options}
+              placeholder={t('nutrition_plan_templates.tree_pick_restriction_item')}
+              onChange={(id) => setAddItemId(String(id))}
+            />
+          )}
+        />
       )}
       <ConfirmDialog
         open={removingId !== null}
@@ -1419,10 +1557,58 @@ function RestrictionsSection({
   );
 }
 
+/** A restriction: the food it forbids, changed in place so the entry keeps its id. */
+function RestrictionEntry({ restriction, url, options, canWrite, onChanged, onRemove }: {
+  restriction: HierRestriction;
+  url: string;
+  options: CatalogueOption[];
+  canWrite: boolean;
+  onChanged: () => Promise<void> | void;
+  onRemove: () => void;
+}) {
+  const t = useTranslations();
+  const { apiFetch } = useApiClient();
+  const { toast } = useToast();
+  const [foodId, setFoodId] = useState(restriction.nutrition_library_item_id);
+  const save = useAutosave<number>(
+    (id) => apiFetch(url, { method: 'PUT', body: JSON.stringify({ nutrition_library_item_id: id }) }),
+    onChanged,
+    (err) => toast(err?.message ?? t('nutrition_plan_templates.error_generic')),
+  );
+  useEffect(() => {
+    if (!save.dirty) setFoodId(restriction.nutrition_library_item_id);
+  }, [restriction]);
+
+  return (
+    <EntryCard
+      identity={<FoodLink id={restriction.nutrition_library_item_id} name={restriction.item_name} imageUrl={restriction.item_image_url} nameStyle={{ fontSize: 13.5, fontWeight: 500 }} />}
+      summary={restriction.item_category}
+      canWrite={canWrite}
+      status={<AutosaveStatus state={save.state} onRetry={save.retry} t={t} />}
+      removeLabel={t('nutrition_plan_templates.tree_remove_restriction')}
+      onRemove={onRemove}
+    >
+      <CataloguePicker
+        value={foodId}
+        options={options}
+        // A food the library no longer offers still reads.
+        current={{ id: restriction.nutrition_library_item_id, name: restriction.item_name, imageUrl: restriction.item_image_url ?? null }}
+        placeholder={t('nutrition_plan_templates.tree_pick_restriction_item')}
+        onChange={(id) => { setFoodId(id); save.persist(id); }}
+      />
+    </EntryCard>
+  );
+}
+
 /* ---- GoalsSection ---- */
 
-const emptyGoalForm = { item_name: '', quantity: '', unit: '', frequency: 'daily' };
-type GoalForm = typeof emptyGoalForm;
+/** The picker works on numeric ids and a goal is named by its slug, so an option's id is its place in the list. */
+const goalOptionId = (options: GoalOption[], slug: string): number | null => {
+  const index = options.findIndex((o) => o.slug === slug);
+  return index < 0 ? null : index + 1;
+};
+const goalCatalogueOptions = (options: GoalOption[]): CatalogueOption[] =>
+  options.map((o, i) => ({ id: i + 1, name: o.name, imageUrl: o.image_thumbnail_url ?? o.image_url ?? null }));
 
 function GoalsSection({
   templateId, apiBase, goals, canWrite, onChanged,
@@ -1437,8 +1623,7 @@ function GoalsSection({
   const { apiFetch } = useApiClient();
   const { toast } = useToast();
 
-  const [addForm, setAddForm] = useState<GoalForm>(emptyGoalForm);
-  const [addOpen, setAddOpen] = useState(false);
+  const [addSlug, setAddSlug] = useState('');
   const [adding, setAdding] = useState(false);
   const [removingId, setRemovingId] = useState<number | null>(null);
 
@@ -1453,28 +1638,16 @@ function GoalsSection({
       .catch(() => setGoalOptions([]));
   }, [apiFetch, apiBase, canWrite]);
 
-  const goalLabel = (g: HierGoal) => g.goal_name
-    || t(`nutrition_plan_templates.tree_goal_name_${g.item_name}`, { defaultValue: g.item_name });
-
   async function addGoal() {
-    if (!addForm.item_name || !addForm.quantity || !addForm.unit.trim()) {
-      toast(t('nutrition_plan_templates.tree_goal_required'));
-      return;
-    }
+    if (!addSlug) { toast(t('nutrition_plan_templates.tree_goal_required')); return; }
     setAdding(true);
     try {
+      // #4698: the name is all a goal needs; the rest is set on its own card once added.
       await apiFetch(base, {
         method: 'POST',
-        body: JSON.stringify({
-          item_name: addForm.item_name,
-          quantity: parseFloat(addForm.quantity),
-          unit: addForm.unit.trim(),
-          frequency: addForm.frequency,
-          applies_all_days: 1,
-        }),
+        body: JSON.stringify({ item_name: addSlug, frequency: DEFAULT_NUTRITION_FREQUENCY }),
       });
-      setAddForm(emptyGoalForm);
-      setAddOpen(false);
+      setAddSlug('');
       await onChanged();
     } catch (err: any) {
       toast(err.message ?? t('nutrition_plan_templates.error_generic'));
@@ -1499,88 +1672,32 @@ function GoalsSection({
       {goals.length === 0 && (
         <p style={{ color: mutedTextColor, fontSize: 13, margin: '0 0 8px' }}>{t('nutrition_plan_templates.tree_no_goals')}</p>
       )}
-      {goals.map((g) => (
-        <div key={g.id} style={tagRowStyle}>
-          <NutritionGoalThumbnail
-            goal={goalImageTarget(g, goalLabel(g))}
-            size={TREE_AVATAR_SIZE}
+      <SortableEntries entries={goals} reorderUrl={`${base}/reorder`} canWrite={canWrite} onChanged={onChanged}>
+        {(g) => (
+          <GoalEntry
+            goal={g}
+            url={`${base}/${g.id}`}
+            goalOptions={goalOptions}
+            canWrite={canWrite}
+            onChanged={onChanged}
+            onRemove={() => setRemovingId(g.id)}
           />
-          <span style={{ fontSize: 13.5, fontWeight: 500, marginLeft: 8 }}>
-            {goalLabel(g)}
-          </span>
-          <span style={{ fontSize: 12.5, color: mutedTextColor, marginLeft: 8 }}>{g.quantity} {g.unit} · {g.frequency}</span>
-          {canWrite && (
-            <button onClick={() => setRemovingId(g.id)} style={removeBtnStyle}>×</button>
+        )}
+      </SortableEntries>
+      {canWrite && (
+        <CatalogueAddRow
+          label={t('nutrition_plan_templates.tree_add_goal')}
+          adding={adding}
+          onAdd={addGoal}
+          picker={(
+            <CataloguePicker
+              value={goalOptionId(goalOptions, addSlug)}
+              options={goalCatalogueOptions(goalOptions)}
+              placeholder={t('nutrition_plan_templates.tree_pick_goal')}
+              onChange={(id) => setAddSlug(goalOptions[id - 1].slug)}
+            />
           )}
-        </div>
-      ))}
-      {canWrite && !addOpen && (
-        <button onClick={() => setAddOpen(true)} style={{ ...primaryBtnSmall(), marginTop: 8 }}>
-          {t('nutrition_plan_templates.tree_add_goal')}
-        </button>
-      )}
-      {canWrite && addOpen && (
-        <div style={{ marginTop: 8, background: cardBackgroundColor, border: `1px solid ${separatorColor}`, borderRadius: 6, padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: 8 }}>
-            <div>
-              <span style={microLabel}>{t('nutrition_plan_templates.tree_goal_item_name')}</span>
-              <select
-                autoFocus
-                value={addForm.item_name}
-                onChange={(e) => setAddForm({ ...addForm, item_name: e.target.value })}
-                style={{ ...selectStyle, width: '100%', boxSizing: 'border-box' as const }}
-              >
-                <option value="">—</option>
-                {goalOptions.map((g) => (
-                  <option key={g.slug} value={g.slug}>{g.name}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <span style={microLabel}>{t('nutrition_plan_templates.tree_goal_quantity')}</span>
-              <input
-                type="number"
-                min="0"
-                step="0.1"
-                value={addForm.quantity}
-                onChange={(e) => setAddForm({ ...addForm, quantity: e.target.value })}
-                style={{ ...selectStyle, width: '100%', boxSizing: 'border-box' as const }}
-              />
-            </div>
-            <div>
-              <span style={microLabel}>{t('nutrition_plan_templates.tree_goal_unit')}</span>
-              <input
-                value={addForm.unit}
-                onChange={(e) => setAddForm({ ...addForm, unit: e.target.value })}
-                placeholder="g, ml, kcal…"
-                style={{ ...selectStyle, width: '100%', boxSizing: 'border-box' as const }}
-              />
-            </div>
-          </div>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            <div>
-              <span style={microLabel}>{t('nutrition_plan_templates.tree_goal_frequency')}</span>
-              <select
-                value={addForm.frequency}
-                onChange={(e) => setAddForm({ ...addForm, frequency: e.target.value })}
-                style={microSelect}
-              >
-                <option value="daily">{t('nutrition_plan_templates.tree_goal_frequency_daily')}</option>
-                <option value="weekly">{t('nutrition_plan_templates.tree_goal_frequency_weekly')}</option>
-              </select>
-            </div>
-            <span style={{ flex: 1 }} />
-            <button
-              onClick={() => { setAddForm(emptyGoalForm); setAddOpen(false); }}
-              style={secondaryBtnSmall}
-            >
-              {t('nutrition_plan_templates.cancel')}
-            </button>
-            <button onClick={addGoal} disabled={adding} style={primaryBtnSmall()}>
-              {adding ? t('nutrition_plan_templates.saving') : t('nutrition_plan_templates.tree_add_goal')}
-            </button>
-          </div>
-        </div>
+        />
       )}
       <ConfirmDialog
         open={removingId !== null}
@@ -1594,11 +1711,130 @@ function GoalsSection({
   );
 }
 
+/** One goal's editable fields, as the inputs hold them. */
+interface GoalDraft { slug: string; qty: string; unit: string; frequency: string }
+
+const goalDraft = (g: HierGoal): GoalDraft => ({
+  slug: g.item_name,
+  qty: g.quantity != null ? String(Number(g.quantity)) : '',
+  unit: g.unit ?? '',
+  frequency: g.frequency,
+});
+
+function GoalEntry({ goal, url, goalOptions, canWrite, onChanged, onRemove }: {
+  goal: HierGoal;
+  url: string;
+  goalOptions: GoalOption[];
+  canWrite: boolean;
+  onChanged: () => Promise<void> | void;
+  onRemove: () => void;
+}) {
+  const t = useTranslations();
+  const { apiFetch } = useApiClient();
+  const { toast } = useToast();
+  const [draft, setDraft] = useState<GoalDraft>(() => goalDraft(goal));
+  const save = useAutosave<GoalDraft>(
+    (d) => apiFetch(url, {
+      method: 'PUT',
+      body: JSON.stringify({
+        // Sent only when changed: a value older than the catalogue (#4671) is readable, not re-writable.
+        item_name: d.slug !== goal.item_name ? d.slug : undefined,
+        quantity: d.qty ? parseFloat(d.qty) : null,
+        unit: d.unit.trim() || null,
+        frequency: d.frequency,
+      }),
+    }),
+    onChanged,
+    (err) => toast(err?.message ?? t('nutrition_plan_templates.error_generic')),
+  );
+  useEffect(() => {
+    if (!save.dirty) setDraft(goalDraft(goal)); // a refetch never overwrites an edit not yet acknowledged
+  }, [goal]);
+
+  const label = goal.goal_name
+    || t(`nutrition_plan_templates.tree_goal_name_${goal.item_name}`, { defaultValue: goal.item_name });
+
+  function persist(next: GoalDraft) {
+    setDraft(next);
+    save.persist(next);
+  }
+
+  function commitText() {
+    const stored = goalDraft(goal);
+    if (draft.qty === stored.qty && draft.unit === stored.unit && !save.dirty) return;
+    save.persist(draft);
+  }
+
+  const image = goalImageTarget(goal, label);
+  return (
+    <EntryCard
+      identity={(
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <NutritionGoalThumbnail goal={image} size={TREE_AVATAR_SIZE} />
+          <span style={{ fontSize: 13.5, fontWeight: 500 }}>{label}</span>
+        </span>
+      )}
+      summary={planGoalDetail({
+        quantity: goal.quantity != null ? Number(goal.quantity) : null,
+        unit: goal.unit,
+        frequency: nutritionFrequencyLabel(t, goal.frequency),
+      })}
+      canWrite={canWrite}
+      status={<AutosaveStatus state={save.state} onRetry={save.retry} t={t} />}
+      removeLabel={t('nutrition_plan_templates.tree_remove_goal')}
+      onRemove={onRemove}
+    >
+      <div style={ITEM_ROW_STYLE}>
+        <div style={{ flex: '0 1 240px', minWidth: 0 }}>
+          <span style={microLabel}>{t('nutrition_plan_templates.tree_goal_item_name')}</span>
+          <CataloguePicker
+            value={goalOptionId(goalOptions, draft.slug) ?? 0}
+            options={goalCatalogueOptions(goalOptions)}
+            // Id 0: a stored goal the catalogue does not offer still reads.
+            current={goalOptionId(goalOptions, draft.slug) === null
+              ? { id: 0, name: label, imageUrl: image.image_thumbnail_url ?? image.image_url } : null}
+            placeholder={t('nutrition_plan_templates.tree_pick_goal')}
+            onChange={(id) => persist({ ...draft, slug: id === 0 ? goal.item_name : goalOptions[id - 1].slug })}
+          />
+        </div>
+        <div style={ITEM_QTY_COL}>
+          <span style={microLabel}>{t('nutrition_plan_templates.tree_goal_quantity')}</span>
+          <input
+            type="number" min="0" step="0.1"
+            aria-label={t('nutrition_plan_templates.tree_goal_quantity')}
+            value={draft.qty}
+            onChange={(e) => { setDraft({ ...draft, qty: e.target.value }); save.markDirty(); }}
+            onBlur={commitText}
+            onKeyDown={(e) => { if (e.key === 'Enter') commitText(); }}
+            style={{ ...microSelect, width: '100%', boxSizing: 'border-box' as const }}
+          />
+        </div>
+        <div style={ITEM_UNIT_COL}>
+          <span style={microLabel}>{t('nutrition_plan_templates.tree_goal_unit')}</span>
+          <input
+            aria-label={t('nutrition_plan_templates.tree_goal_unit')}
+            value={draft.unit}
+            onChange={(e) => { setDraft({ ...draft, unit: e.target.value }); save.markDirty(); }}
+            onBlur={commitText}
+            onKeyDown={(e) => { if (e.key === 'Enter') commitText(); }}
+            style={{ ...microSelect, width: '100%', boxSizing: 'border-box' as const }}
+          />
+        </div>
+        <div>
+          <span style={microLabel}>{t('nutrition_plan_templates.tree_goal_frequency')}</span>
+          <FrequencySelect value={draft.frequency} onChange={(frequency) => persist({ ...draft, frequency })} />
+        </div>
+      </div>
+    </EntryCard>
+  );
+}
+
 const selectStyle: React.CSSProperties = { ...inputControlColors, padding: '7px 10px', fontSize: 14 };
 const microLabel: React.CSSProperties = { display: 'block', fontSize: 11, fontWeight: 600, color: mutedTextColor, textTransform: 'uppercase', letterSpacing: 0.3, marginBottom: 3 };
 const microSelect: React.CSSProperties = { ...inputControlColors, padding: '5px 8px', fontSize: 13 };
 const sectionStyle: React.CSSProperties = { marginTop: 20, borderTop: `1px solid ${separatorColor}`, paddingTop: 14 };
 const sectionHeaderStyle: React.CSSProperties = { margin: '0 0 10px', fontSize: 13.5, fontWeight: 600, color: mutedTextColor, textTransform: 'uppercase', letterSpacing: 0.5 };
-const tagRowStyle: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 6, padding: '5px 0', borderBottom: `1px solid ${separatorColor}` };
+const entryCardStyle: React.CSSProperties = { background: cardBackgroundColor, border: `1px solid ${separatorColor}`, borderRadius: 6, marginBottom: 6 };
+const entryToggleStyle: React.CSSProperties = { background: 'none', border: 'none', padding: '4px 2px', cursor: 'pointer', color: mutedTextColor, fontSize: 11, lineHeight: 1 };
 const removeBtnStyle: React.CSSProperties = { background: 'none', border: 'none', cursor: 'pointer', color: mutedTextColor, fontSize: 18, padding: '0 4px', marginLeft: 'auto', lineHeight: 1, fontWeight: 300 };
 const retryLinkStyle: React.CSSProperties = { background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'inherit', textDecoration: 'underline', fontSize: 'inherit' };

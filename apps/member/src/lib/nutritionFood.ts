@@ -118,8 +118,17 @@ export function goalLabel(t: (key: any, values?: any) => string, itemName: strin
 }
 
 /**
- * "1 l · daily" — the goal's value and how often it applies (§2). `frequency`
- * is free text with a `daily` default on the API side, so an unknown value is
+ * "3 days a week" (#4699): how often a goal applies, or the plan's Dietary Restrictions as a
+ * whole, which share one frequency. `null` when the API sends none.
+ */
+export function frequencyLabel(t: (key: any, values?: any) => string, frequency: string | null | undefined): string | null {
+  const value = frequency?.trim();
+  return value ? translatedLabel(t, `nutrition.goal_frequency.${value}`, humanizeSlug(value)) : null;
+}
+
+/**
+ * "1 l · Every day" — the goal's value and how often it applies (§2). A
+ * `frequency` no locale file knows yet is
  * humanised rather than dropped, and a goal with neither value nor frequency
  * yields `null` so the row omits the line instead of rendering an empty one.
  */
@@ -127,11 +136,8 @@ export function goalDetail(
   t: (key: any, values?: any) => string,
   goal: Pick<NutritionGoalItem, 'quantity' | 'unit' | 'frequency'>,
 ): string | null {
-  const parts = [formatQuantity(goal.quantity, goal.unit)];
-  const frequency = goal.frequency?.trim();
-  if (frequency) {
-    parts.push(translatedLabel(t, `nutrition.goal_frequency.${frequency}`, humanizeSlug(frequency)));
-  }
+  const parts: (string | null)[] = [formatQuantity(goal.quantity, goal.unit)];
+  parts.push(frequencyLabel(t, goal.frequency));
   const line = parts.filter(Boolean).join(' · ');
   return line || null;
 }
