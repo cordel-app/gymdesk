@@ -33,6 +33,13 @@ export const MEMBER_PROFILE_REQUIRED_FIELDS = [
 
 export type MemberProfileRequiredField = (typeof MEMBER_PROFILE_REQUIRED_FIELDS)[number];
 
+/**
+ * #4710 — what staff must give to create a Member (`POST /members`); far less than
+ * the Member's own list above. The Admin forms mark and check the same fields
+ * (`apps/admin/src/lib/memberRequiredFields.ts`), held equal by a unit test.
+ */
+export const STAFF_MEMBER_REQUIRED_FIELDS = ['first_name', 'email'] as const;
+
 /** The values the staff Gender dropdown stores (`apps/admin/.../memberProfile.ts`). */
 export const MEMBER_GENDER_VALUES = ['Man', 'Woman', 'Other'] as const;
 

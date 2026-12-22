@@ -10,7 +10,7 @@ import {
   request,
   snapshotTestAssignment,
 } from './helpers';
-import { MEMBER_REQUIRED_FIELDS } from '../../../apps/admin/src/lib/memberRequiredFields';
+import { STAFF_MEMBER_REQUIRED_FIELDS } from '../domain/memberProfileCompletion';
 import { testAssignmentWrite } from './assignmentFixture';
 
 afterAll(async () => {
@@ -1343,9 +1343,9 @@ describe('POST /members — full profile in one step (#4026)', () => {
   });
 });
 
-// #4710: the Add and Edit forms mark and check the fields of `MEMBER_REQUIRED_FIELDS`;
-// here the API says which ones it really refuses to go without.
-describe('Member required fields match the Admin forms (#4710)', () => {
+// #4710: the Admin forms mark and check `STAFF_MEMBER_REQUIRED_FIELDS` (held equal in
+// member-required-fields.unit.test.ts); here the API shows it enforces exactly those.
+describe('Member fields staff must fill in (#4710)', () => {
   let gymId: string;
   const full = () => ({
     first_name: 'Rita', last_name: 'Pons', email: `required-${Date.now()}-${Math.random()}@test.com`, phone: '600111222',
@@ -1368,7 +1368,7 @@ describe('Member required fields match the Admin forms (#4710)', () => {
       if (res.status === 400) refused.push(field);
       else expect(res.status, field).toBe(201);
     }
-    expect(refused.sort()).toEqual([...MEMBER_REQUIRED_FIELDS].sort());
+    expect(refused.sort()).toEqual([...STAFF_MEMBER_REQUIRED_FIELDS].sort());
   });
 
   it('PUT refuses exactly the listed fields it writes (never the Email) and clears an Emergency contact', async () => {
@@ -1382,6 +1382,6 @@ describe('Member required fields match the Admin forms (#4710)', () => {
       else expect(res.status, field).toBe(200);
       if (field === 'emergency_contact') expect(res.body.emergency_contact).toBeNull();
     }
-    expect(refused).toEqual(MEMBER_REQUIRED_FIELDS.filter((f) => f !== 'email'));
+    expect(refused).toEqual(STAFF_MEMBER_REQUIRED_FIELDS.filter((f) => f !== 'email'));
   });
 });

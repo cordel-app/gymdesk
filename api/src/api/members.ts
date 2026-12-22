@@ -14,6 +14,7 @@ import { createClerkClient } from '@clerk/backend';
 import { db } from '../infra/db';
 import { activeCenterState } from '../infra/centerContext';
 import { parseMemberCreationLocation } from '../domain/memberLocation';
+import { STAFF_MEMBER_REQUIRED_FIELDS } from '../domain/memberProfileCompletion';
 import { getTenantContext, requireRole, requireModuleWrite, requireFeatureWrite } from '../infra/tenantContext';
 import { requireFeatureEnabled } from '../infra/featureFlags';
 import { recordNotifications } from '../infra/notifications';
@@ -421,7 +422,7 @@ membersRouter.post('/', requireModuleWrite('MEMBERS'), async (req, res, next) =>
   const parsedName = parseMemberNameInput(req.body ?? {});
   if (parsedName.kind === 'error') return res.status(400).json({ error: parsedName.error });
   if (parsedName.kind === 'absent' || !email) {
-    return res.status(400).json({ error: 'first_name and email are required' });
+    return res.status(400).json({ error: `${STAFF_MEMBER_REQUIRED_FIELDS.join(' and ')} are required` });
   }
   const nameColumns = memberNameColumns(parsedName.value);
   // #4026: the Add form carries the whole Profile, Welcomed included; absent is not welcomed.

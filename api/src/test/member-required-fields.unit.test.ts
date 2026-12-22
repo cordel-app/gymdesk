@@ -1,8 +1,8 @@
 // #4710: the fields a Member form marks with `*` are the ones validation enforces.
 import { describe, expect, it } from 'vitest';
-import { MEMBER_PROFILE_REQUIRED_FIELDS, parseMemberProfileCompletion } from '../domain/memberProfileCompletion';
+import { MEMBER_PROFILE_REQUIRED_FIELDS, parseMemberProfileCompletion, STAFF_MEMBER_REQUIRED_FIELDS } from '../domain/memberProfileCompletion';
 import { emptyRequiredProfileFields, PROFILE_REQUIRED_FIELDS } from '../../../apps/member/src/lib/profileCompletion';
-import { isMemberFieldRequired, missingMemberFields, requiredLabel } from '../../../apps/admin/src/lib/memberRequiredFields';
+import { isMemberFieldRequired, MEMBER_REQUIRED_FIELDS, missingMemberFields, requiredLabel } from '../../../apps/admin/src/lib/memberRequiredFields';
 
 describe('Members App completion form', () => {
   it('requires exactly what the API requires', () => {
@@ -19,6 +19,10 @@ describe('Members App completion form', () => {
 });
 
 describe('Admin Member forms', () => {
+  it('require exactly what the API requires', () => {
+    expect(MEMBER_REQUIRED_FIELDS).toEqual(STAFF_MEMBER_REQUIRED_FIELDS);
+  });
+
   it('marks a label only when its field is required', () => {
     expect(requiredLabel('First Name', isMemberFieldRequired('first_name'))).toBe('First Name *');
     expect(requiredLabel('Emergency contact', isMemberFieldRequired('emergency_contact'))).toBe('Emergency contact');
