@@ -3,7 +3,7 @@
 //
 // In the API suite because CI runs `npm test` in `api/` only (#1009's reason).
 // The rule is the admin's pure `lib/rootRedirect.ts`, asserted directly; the
-// wiring in `middleware.ts` and the route's fallback are pinned by scanning.
+// wiring in `proxy.ts` and the route's fallback are pinned by scanning.
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -56,7 +56,14 @@ describe('#4473 localized Home redirect (pure rule)', () => {
 });
 
 describe('#4473 wiring', () => {
-  const middleware = code(read('middleware.ts'));
+  const middleware = code(read('proxy.ts'));
+
+  it('remembers the language for a year, the language picker included', () => {
+    // next-intl 4 alone writes a session cookie, and only on a full page load.
+    expect(middleware).toMatch(/LOCALE_COOKIE = \{ maxAge: 60 \* 60 \* 24 \* 365 \}/);
+    expect(middleware).toMatch(/localeCookie: LOCALE_COOKIE/);
+    expect(middleware).toMatch(/response\.cookies\.set\('NEXT_LOCALE', locale/);
+  });
   const page = code(read('app', '[locale]', 'page.tsx'));
 
   it('the middleware redirects a bare locale before auth.protect(), on the same host', () => {
@@ -79,7 +86,7 @@ describe('#4473 wiring', () => {
   });
 
   it('the locale root renders no form: it only redirects to Home', () => {
-    expect(page).toMatch(/localizedHomePath\(`\/\$\{params\.locale\}`\)/);
+    expect(page).toMatch(/localizedHomePath\(`\/\$\{locale\}`\)/);
     expect(page).toMatch(/redirect\(home\)/);
     expect(page).not.toMatch(/<button|<form|sign-in/);
   });

@@ -76,11 +76,12 @@ export default async function LocaleLayout({
   params,
 }: {
   children: React.ReactNode;
-  params: { locale: string };
+  params: Promise<{ locale: string }>;
 }) {
+  const { locale } = await params;
   const messages = await getMessages();
   const localization =
-    clerkLocalizations[params.locale as keyof typeof clerkLocalizations] ?? enUS;
+    clerkLocalizations[locale as keyof typeof clerkLocalizations] ?? enUS;
 
   return (
     <ClerkProvider
@@ -89,7 +90,7 @@ export default async function LocaleLayout({
       // the instance uses development keys. It changes nothing else.
       appearance={{ options: { unsafe_disableDevelopmentModeWarnings: true } }}
     >
-      <html lang={params.locale}>
+      <html lang={locale}>
         <head>
           <meta name="apple-mobile-web-app-capable" content="yes" />
           <link rel="manifest" href="/manifest.json" />

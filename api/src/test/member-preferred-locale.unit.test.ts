@@ -81,7 +81,7 @@ describe('the Members App side of the preference', () => {
     const lib = memberFile('lib/memberLocale.ts');
     expect(lib).toMatch(/export const MEMBER_LOCALES = \['en', 'es', 'ca'\] as const;/);
 
-    const middleware = memberFile('middleware.ts');
+    const middleware = memberFile('proxy.ts');
     expect(middleware).toContain('MEMBER_LOCALES');
     // A second list is what §2's "do not create a second language/locale
     // system" forbids, and it is what this file used to hold.

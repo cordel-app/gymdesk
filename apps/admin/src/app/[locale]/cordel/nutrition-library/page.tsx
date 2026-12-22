@@ -397,7 +397,7 @@ export default function CordelNutritionLibraryPage() {
     onCancel: () => void,
     onSave: () => void,
     saveLabel: string,
-    autoFocusRef?: React.RefObject<HTMLInputElement>,
+    autoFocusRef?: React.RefObject<HTMLInputElement | null>,
     /**
      * The food being edited, or null while creating one. The Media section needs
      * it: `POST /platform/nutrition-library/:id/image` uploads against an existing

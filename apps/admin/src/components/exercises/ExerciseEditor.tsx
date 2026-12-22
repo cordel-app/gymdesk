@@ -104,7 +104,7 @@ export interface ExerciseEditorProps {
   /** The Media section's controls — `<ExerciseGenderMedia>`, built by the page. */
   media: React.ReactNode;
   /** Focused when the form opens. */
-  nameRef?: React.RefObject<HTMLInputElement>;
+  nameRef?: React.RefObject<HTMLInputElement | null>;
   /** Defaults to `save` in `create` mode and `save_changes` in `edit` mode. */
   saveLabel?: string;
   onCancel: () => void;

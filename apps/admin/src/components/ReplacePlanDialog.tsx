@@ -68,10 +68,10 @@ export function ReplacePlanDialog({ conflict, newPlanName, busy, onConfirm, onAd
   return (
     <ConfirmDialog
       open
-      message={t(titleKey as never, { count })}
+      message={t(titleKey, { count })}
       details={(
         <div>
-          <p style={bodyStyle}>{t(bodyKey as never, { count })}</p>
+          <p style={bodyStyle}>{t(bodyKey, { count })}</p>
 
           <div style={pairStyle}>
             <span style={labelStyle}>{many ? t('replace_plan_current_many') : t('replace_plan_current')}</span>

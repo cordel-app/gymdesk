@@ -41,7 +41,7 @@ const MANIFEST = read(MOBILE, 'android/app/src/main/AndroidManifest.xml');
 const ENTITLEMENTS = read(MOBILE, 'ios/App/App/App.entitlements');
 const STRINGS = read(MOBILE, 'android/app/src/main/res/values/strings.xml');
 const NEXT_CONFIG = read(MEMBER, 'next.config.js');
-const MIDDLEWARE = read(MEMBER, 'src/middleware.ts');
+const MIDDLEWARE = read(MEMBER, 'src/proxy.ts');
 const PROFILE = JSON.parse(read(MOBILE, 'profiles/cordel-fitness.json')) as { serverUrl: string };
 
 describe('the Members App serves both association files (#1076)', () => {

@@ -16,9 +16,14 @@ import { isPublicRegistrationRelayPath } from '@/lib/publicRegistrationRelay';
 // #4473: the site root and a bare `/{locale}` go straight to that locale's Home.
 import { ADMIN_DEFAULT_LOCALE, ADMIN_LOCALES, localizedHomePath } from '@/lib/rootRedirect';
 
+// next-intl 4 makes `NEXT_LOCALE` a session cookie; a year is what it was before,
+// and `/` reads it to pick the language.
+const LOCALE_COOKIE = { maxAge: 60 * 60 * 24 * 365 };
+
 const handleI18nRouting = createIntlMiddleware({
   locales: [...ADMIN_LOCALES],
   defaultLocale: ADMIN_DEFAULT_LOCALE,
+  localeCookie: LOCALE_COOKIE,
 });
 
 const isPublicRoute = createRouteMatcher([
@@ -84,13 +89,21 @@ export default clerkMiddleware(async (auth, req) => {
       response.headers.set('location', target.toString());
     }
   }
+  // next-intl 4 only stores the language on a full page load, and the header's
+  // language picker changes it with a client navigation.
+  const locale = req.nextUrl.pathname.split('/')[1];
+  if ((ADMIN_LOCALES as readonly string[]).includes(locale) && req.cookies.get('NEXT_LOCALE')?.value !== locale) {
+    response.cookies.set('NEXT_LOCALE', locale, { ...LOCALE_COOKIE, sameSite: 'lax' });
+  }
   return response;
 });
 
 export const config = {
+  // `/api/proxy/` is left out: Next buffers the body of every request that goes
+  // through this file and silently cuts it at 10 MB, and exercise videos are larger.
   matcher: [
-    '/((?!_next|.*\\..*).*)',
-    '/(api|trpc)(.*)',
+    '/((?!_next|api/proxy/|.*\\..*).*)',
+    '/(api(?!/proxy/)|trpc)(.*)',
     '/__clerk/:path*',
   ],
 };

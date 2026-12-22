@@ -80,7 +80,7 @@ describe('the payment return URLs carry no locale (#1081)', () => {
 });
 
 describe('the Members App middleware is what localizes the return (#1081)', () => {
-  const middleware = withoutComments(read(join(MEMBER_SRC, 'middleware.ts')));
+  const middleware = withoutComments(read(join(MEMBER_SRC, 'proxy.ts')));
 
   it('leaves next-intl locale detection on', () => {
     // Detection is what reads the cookie and `Accept-Language`; switched off,
@@ -88,6 +88,13 @@ describe('the Members App middleware is what localizes the return (#1081)', () =
     // `/es` defect comes back one layer down.
     expect(middleware).not.toMatch(/localeDetection\s*:\s*false/);
     expect(middleware).toMatch(/createIntlMiddleware\(/);
+  });
+
+  it('remembers the language for a year, client navigations included', () => {
+    // next-intl 4 alone writes a session cookie, and only on a full page load.
+    expect(middleware).toMatch(/LOCALE_COOKIE = \{ maxAge: 60 \* 60 \* 24 \* 365 \}/);
+    expect(middleware).toMatch(/localeCookie: LOCALE_COOKIE/);
+    expect(middleware).toMatch(/response\.cookies\.set\('NEXT_LOCALE', locale/);
   });
 
   it('routes off the one declared language list', () => {

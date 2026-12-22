@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation';
 
-export default function MealsPage({ params }: { params: { locale: string } }) {
-  redirect(`/${params.locale}/nutrition/nutrition-library`);
+export default async function MealsPage({ params }: { params: Promise<{ locale: string }> }) {
+  const { locale } = await params;
+  redirect(`/${locale}/nutrition/nutrition-library`);
 }

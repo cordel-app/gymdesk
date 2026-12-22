@@ -6,6 +6,10 @@ const withNextIntl = createNextIntlPlugin('./src/i18n.ts');
 const nextConfig = {
   output: 'standalone',
   poweredByHeader: false,
+  // `next dev` would write its own instructions for coding agents to an AGENTS.md here.
+  // This repository's are in CLAUDE.md.
+  agentRules: false,
+  experimental: { agentUpgrade: false, agentFeedback: false },
   // The same list is in both apps' configs. No HSTS preload and no full
   // Content-Security-Policy: see docs/constraints/platform.md.
   async headers() {
@@ -22,6 +26,9 @@ const nextConfig = {
       },
     ];
   },
+  // `next build` type checks the tests too since Next 16, and some of them import API
+  // code that is not in the Docker image. CI's `tsc` still checks them.
+  typescript: { tsconfigPath: 'tsconfig.build.json' },
   // #1037 stage 4 — `@gymdesk/charts` ships TypeScript source (an internal
   // workspace package), so Next compiles it with the app rather than consuming a
   // build step the repository does not have.
@@ -29,10 +36,8 @@ const nextConfig = {
   env: {
     TENANT: process.env.TENANT ?? '',
   },
-  experimental: {
-    outputFileTracingIncludes: {
-      '/**': ['./locales/**'],
-    },
+  outputFileTracingIncludes: {
+    '/**': ['./locales/**'],
   },
 };
 

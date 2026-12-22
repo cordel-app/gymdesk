@@ -8,4 +8,7 @@ import { fileURLToPath } from 'node:url';
 export default defineConfig({
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   esbuild: { jsx: 'automatic' },
+  // next-intl is ESM and imports `next/server` without an extension, which only
+  // resolves when Vite, not Node, loads it.
+  test: { server: { deps: { inline: ['next-intl'] } } },
 });

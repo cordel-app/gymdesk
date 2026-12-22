@@ -1,7 +1,7 @@
 // Public privacy policy, linked from the Google OAuth consent screen
 // ("Cordel Fitness Pro"). Google refuses to publish an External OAuth app
 // without a reachable privacy policy URL on an authorized domain, so this page
-// must stay public (see isPublicRoute in src/middleware.ts).
+// must stay public (see isPublicRoute in src/proxy.ts).
 
 export const PRIVACY_CONTACT_EMAIL = 'privacy@cordel.tech';
 export const PRIVACY_LAST_UPDATED = '2026-12-19';
