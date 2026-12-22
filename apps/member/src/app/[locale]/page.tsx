@@ -36,7 +36,7 @@ import { RETRY_PAYMENT_PARAM } from '@/lib/paymentReturn';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { useEventFormatSettings } from '@/lib/useEventFormatSettings';
 import { eventDayKey } from '@/lib/deviceTimeZone';
-import { goalDetail, goalLabel, mealTitle, type NutritionGoalItem, type NutritionRestrictionItem } from '@/lib/nutritionFood';
+import { frequencyLabel, goalDetail, goalLabel, mealTitle, type NutritionGoalItem, type NutritionRestrictionItem } from '@/lib/nutritionFood';
 import { MealThumbnail } from '@/components/MealThumbnail';
 import { AlertSenderIcon, type AlertSender } from '@/components/AlertSenderIcon';
 import { AlertTitleLine, AlertTypeLabel } from '@/components/StaffAlertContent';
@@ -105,7 +105,7 @@ interface MealItem { id: number; item_name: string; component_type: string; quan
 interface Meal extends MealImageFields { id: number; items: MealItem[]; meal_name: string }
 interface NutritionDay { id: number; weekday: number; meals: Meal[] }
 type NutritionGoal = NutritionGoalItem;
-interface NutritionPlan { id: number; name: string; days: NutritionDay[]; goals: NutritionGoal[]; restrictions?: NutritionRestrictionItem[] }
+interface NutritionPlan { id: number; name: string; days: NutritionDay[]; goals: NutritionGoal[]; restrictions?: NutritionRestrictionItem[]; restrictions_frequency?: string | null }
 
 const ALL_DAYS_WEEKDAY = 7;
 /** #3490 — the Home summary's circles are small, beside a compact text row. */
@@ -568,7 +568,7 @@ export default function HomePage() {
               <div style={styles.summaryGroup}>
                 <p style={styles.mealName}>{t('home.goals')}</p>
                 <div style={styles.summaryItems}>
-                  {/* The same slug translation and the same "1 l · daily"
+                  {/* The same slug translation and the same "1 l · Every day"
                       wording as My Nutrition (#932): the stored value is
                       `weight_loss`, not a label. */}
                   {nutritionPlan!.goals.map((g) => {
@@ -586,7 +586,7 @@ export default function HomePage() {
             )}
             {(nutritionPlan!.restrictions ?? []).length > 0 && (
               <div style={styles.summaryGroup}>
-                <p style={styles.mealName}>{t('nutrition.restrictions')}</p>
+                <p style={styles.mealName}>{[t('nutrition.restrictions'), frequencyLabel(t, nutritionPlan!.restrictions_frequency)].filter(Boolean).join(' · ')}</p>
                 <div style={styles.summaryItems}>
                   {nutritionPlan!.restrictions!.map((r) => (
                     <div key={r.id} style={styles.summaryItem}>

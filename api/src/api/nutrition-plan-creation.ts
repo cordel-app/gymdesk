@@ -99,9 +99,9 @@ export async function createNutritionPlanTx(tx: Tx, args: CreateNutritionPlanArg
 
     const { insertId: newPlanId } = await tx.query(
       `INSERT INTO member_nutrition_plans
-        (gym_id, member_id, template_id, name, description, member_notes, start_date, status, created_by, modified_at, modified_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, UTC_TIMESTAMP(), ?)`,
-      [gymId, memberId, templateId, planName, planDescription, planMemberNotes, startDate, actor, actor],
+        (gym_id, member_id, template_id, name, description, member_notes, start_date, restrictions_frequency, status, created_by, modified_at, modified_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, UTC_TIMESTAMP(), ?)`,
+      [gymId, memberId, templateId, planName, planDescription, planMemberNotes, startDate, template.restrictions_frequency, actor, actor],
     );
     planId = newPlanId;
     // #4014 stage 2: the plan takes every language of the template's name,
@@ -145,7 +145,7 @@ export async function createNutritionPlanTx(tx: Tx, args: CreateNutritionPlanArg
     }
 
     const { rows: restrictions } = await tx.query(
-      'SELECT * FROM nutrition_plan_template_restrictions WHERE nutrition_plan_template_id = ? ORDER BY position ASC',
+      'SELECT * FROM nutrition_plan_template_restrictions WHERE nutrition_plan_template_id = ? ORDER BY position ASC, id ASC',
       [templateId],
     );
     for (const r of restrictions) {
@@ -156,7 +156,7 @@ export async function createNutritionPlanTx(tx: Tx, args: CreateNutritionPlanArg
     }
 
     const { rows: goals } = await tx.query(
-      'SELECT * FROM nutrition_plan_template_goals WHERE nutrition_plan_template_id = ? ORDER BY position ASC',
+      'SELECT * FROM nutrition_plan_template_goals WHERE nutrition_plan_template_id = ? ORDER BY position ASC, id ASC',
       [templateId],
     );
     for (const g of goals) {

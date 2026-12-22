@@ -56,6 +56,8 @@ export async function readPlanContentAsTemplateTx(tx: Tx, planId: number | strin
     'SELECT * FROM member_nutrition_plan_restrictions WHERE member_nutrition_plan_id = ? ORDER BY position ASC, id ASC',
     [planId],
   );
+  const { rows: plan } = await tx.query('SELECT restrictions_frequency FROM member_nutrition_plans WHERE id = ?', [planId]);
+  content.restrictions_frequency = plan[0]?.restrictions_frequency ?? null;
   content.restrictions = restrictions.map((r: any) => ({
     food_id: foodId(r), applies_all_days: r.applies_all_days, position: r.position,
   }));
