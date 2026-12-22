@@ -1091,8 +1091,13 @@
       "energy": "Energía"
     },
     "goal_frequency": {
-      "daily": "diario",
-      "weekly": "semanal"
+      "daily": "Cada día",
+      "6_per_week": "6 días a la semana",
+      "5_per_week": "5 días a la semana",
+      "4_per_week": "4 días a la semana",
+      "3_per_week": "3 días a la semana",
+      "2_per_week": "2 días a la semana",
+      "1_per_week": "1 día a la semana"
     },
     "progress_day": "Hoy",
     "progress_week": "Esta semana",

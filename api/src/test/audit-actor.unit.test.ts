@@ -171,6 +171,8 @@ describe('gate: audited tables', () => {
     { file: 'api/plan-line-split-committed.ts', table: 'professional_service_consumptions', why: '#2657 stage 4: the operator split of a committed Session line re-points a spend onto the member line it now belongs to (source_reference_id only); the spend itself is not edited' },
     { file: 'api/assignment-lifecycle-writer.ts', table: 'user_memberships', why: '#2125 M6b-51c-3: the one writer of an assignment builds its SET list and names modified_by whenever the change carries an actor (every business caller passes one); only the projection\'s date mirror passes none, as it did before' },
     { file: 'api/member-training-plans.ts', table: 'member_training_plans', why: 'PATCH status/start_date/end_date transition; the status_change audit row records the actor' },
+    { file: 'api/member-nutrition-plans.ts', table: 'member_nutrition_plans', why: '#4699: copies restrictions_frequency onto the duplicate or version Draft created in the same transaction, which already carries created_by' },
+    { file: 'api/nutrition-plan-template-copy.ts', table: 'nutrition_plan_templates', why: '#4699: restrictions_frequency written with the copied content onto the template created in the same transaction, or restored by an edit session Cancel, which its discard_edits audit row records' },
   ];
 
   it('every business UPDATE of a registered table names modified_by or deleted_by', () => {

@@ -23,6 +23,7 @@ import {
   NutritionFoodItem,
   NutritionGoalItem,
   NutritionRestrictionItem,
+  frequencyLabel,
   goalDetail,
   goalLabel,
   mealTitle,
@@ -45,6 +46,8 @@ interface NutritionPlan {
   days: NutritionDay[];
   goals: NutritionGoalItem[];
   restrictions: NutritionRestrictionItem[];
+  /** #4699: the one frequency every restriction of the plan shares; older API builds omit it. */
+  restrictions_frequency?: string | null;
 }
 
 const ALL_DAYS_WEEKDAY = 7;
@@ -217,6 +220,7 @@ export default function NutritionPage() {
   const shown = dayPlan === undefined ? plan : dayPlan;
   const goals = shown?.goals ?? [];
   const restrictions = shown?.restrictions ?? [];
+  const restrictionsFrequency = frequencyLabel(t, shown?.restrictions_frequency);
 
   // The plan's day numbering is Monday-based (0=Mon … 6=Sun), unlike training's.
   // #1874: another week shows its own dates and results.
@@ -386,7 +390,7 @@ export default function NutritionPage() {
           </section>
           {/* #932 §2 — the goal's name is a slug (`weight_loss`), translated
               before it is shown, and its value and frequency read as
-              "1 l · daily". Both sections render through the same row, so they
+              "1 l · Every day". Both sections render through the same row, so they
               cannot drift apart (§4), and each says so in words when it is
               empty rather than disappearing (§5). */}
           <section style={styles.section}>
@@ -410,6 +414,7 @@ export default function NutritionPage() {
 
           <section style={styles.section}>
             <h2 style={styles.h2}>{t('nutrition.restrictions')}</h2>
+            {restrictions.length > 0 && restrictionsFrequency && <p style={styles.sectionFrequency}>{restrictionsFrequency}</p>}
             <div style={styles.card}>
               {restrictions.length === 0 ? (
                 <p style={styles.sectionEmpty}>{t('nutrition.restrictions_empty')}</p>
@@ -463,6 +468,7 @@ const styles: Record<string, React.CSSProperties> = {
   mealTitleCol: { flex: '1 1 9rem', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 },
   mealName:   { margin: 0, minWidth: 0, fontSize: 22, fontWeight: 700, lineHeight: 1.2, color: memberTheme.title2, fontFamily: memberTheme.title2Font, overflowWrap: 'anywhere' },
   mealNotes:  { fontSize: 13, lineHeight: 1.45, color: memberTheme.textMuted, fontStyle: 'italic' },
+  sectionFrequency: { color: memberTheme.textMuted, fontSize: 13, margin: '-4px 0 10px' },
   sectionEmpty: { color: memberTheme.textMuted, fontSize: 13, margin: '14px 0' },
   emptyCard:  { ...sectionCardStyle, padding: '40px 24px', textAlign: 'center' },
   hint:       { color: memberTheme.textMuted, fontSize: 14, textAlign: 'center', margin: '20px 0' },

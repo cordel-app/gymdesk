@@ -1891,7 +1891,7 @@ meRouter.get('/nutrition-plan', requireRole('member'), requireFeatureEnabled('nu
     const { rows: planRows } = await db.query(
       // #3491: `member_notes` is the plan header's text under the name on My Nutrition.
       // #4014 stage 3: the three texts' translations, localized below for the member.
-      `SELECT id, name, description, member_notes, start_date, end_date,
+      `SELECT id, name, description, member_notes, start_date, end_date, restrictions_frequency,
               ${memberNutritionPlanTextColumns('mnp', getRequestLocale(req))}
        FROM member_nutrition_plans mnp
        WHERE gym_id = ? AND member_id = ? AND ${planEffectiveOnSql('mnp')}
@@ -1955,7 +1955,7 @@ meRouter.get('/nutrition-plan', requireRole('member'), requireFeatureEnabled('nu
        FROM member_nutrition_plan_restrictions r
        JOIN nutrition_library_item_catalogue nli ON nli.id = COALESCE(r.base_nutrition_library_item_id, r.nutrition_library_item_id)
        WHERE r.member_nutrition_plan_id = ? AND r.gym_id = ?
-       ORDER BY r.position ASC`,
+       ORDER BY r.position ASC, r.id ASC`,
       [plan.id, gymId],
     );
 
@@ -1972,7 +1972,7 @@ meRouter.get('/nutrition-plan', requireRole('member'), requireFeatureEnabled('nu
        LEFT JOIN nutrition_library_item_catalogue nli ON nli.id = COALESCE(g.base_nutrition_library_item_id, g.nutrition_library_item_id)
        ${NUTRITION_GOAL_IMAGE_JOIN_SQL}
        WHERE g.member_nutrition_plan_id = ? AND g.gym_id = ?
-       ORDER BY g.position ASC`,
+       ORDER BY g.position ASC, g.id ASC`,
       [plan.id, gymId],
     );
 

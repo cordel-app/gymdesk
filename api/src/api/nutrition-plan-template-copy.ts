@@ -1,4 +1,5 @@
 import { Tx } from '../infra/db';
+import { storedNutritionFrequency } from '../domain/nutritionFrequency';
 
 /**
  * A Nutrition Plan Template's content — days → meals → meal items,
@@ -24,6 +25,8 @@ export interface TemplateContent {
       }>;
     }>;
   }>;
+  /** #4699: the one frequency the restrictions share; absent in a checkpoint taken before it existed. */
+  restrictions_frequency?: string | null;
   restrictions: Array<{ food_id: number | null; applies_all_days: number; position: number }>;
   goals: Array<{
     item_name: string;
@@ -78,6 +81,8 @@ export async function readTemplateContentTx(tx: Tx, templateId: number | string)
     'SELECT * FROM nutrition_plan_template_restrictions WHERE nutrition_plan_template_id = ? ORDER BY position ASC, id ASC',
     [templateId],
   );
+  const { rows: template } = await tx.query('SELECT restrictions_frequency FROM nutrition_plan_templates WHERE id = ?', [templateId]);
+  content.restrictions_frequency = template[0]?.restrictions_frequency ?? null;
   content.restrictions = restrictions.map((r: any) => ({
     food_id: foodId(r), applies_all_days: r.applies_all_days, position: r.position,
   }));
@@ -123,6 +128,10 @@ export async function writeTemplateContentTx(tx: Tx, content: TemplateContent, t
     }
   }
 
+  await tx.query(
+    'UPDATE nutrition_plan_templates SET restrictions_frequency = ? WHERE id = ? AND gym_id = ?',
+    [storedNutritionFrequency(content.restrictions_frequency), templateId, gymId],
+  );
   for (const r of content.restrictions) {
     await tx.query(
       'INSERT INTO nutrition_plan_template_restrictions (gym_id, nutrition_plan_template_id, nutrition_library_item_id, base_nutrition_library_item_id, applies_all_days, position) VALUES (?, ?, (SELECT id FROM nutrition_library_items WHERE id = ? AND gym_id IS NOT NULL), (SELECT id FROM base_nutrition_library_items WHERE id = ?), ?, ?)',
@@ -133,7 +142,7 @@ export async function writeTemplateContentTx(tx: Tx, content: TemplateContent, t
   for (const g of content.goals) {
     await tx.query(
       'INSERT INTO nutrition_plan_template_goals (gym_id, nutrition_plan_template_id, item_name, quantity, unit, frequency, applies_all_days, position, nutrition_library_item_id, base_nutrition_library_item_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT id FROM nutrition_library_items WHERE id = ? AND gym_id IS NOT NULL), (SELECT id FROM base_nutrition_library_items WHERE id = ?))',
-      [gymId, templateId, g.item_name, g.quantity, g.unit, g.frequency, g.applies_all_days, g.position, g.food_id, g.food_id],
+      [gymId, templateId, g.item_name, g.quantity, g.unit, storedNutritionFrequency(g.frequency), g.applies_all_days, g.position, g.food_id, g.food_id],
     );
   }
 }

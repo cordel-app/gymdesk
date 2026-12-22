@@ -49,6 +49,9 @@ export interface NutritionPlanGoalOption {
   name: string;
   /** `true` for a System (Base) goal, `false` for the gym's own. */
   is_system: boolean;
+  /** #4699: the catalogue goal's own image, for the selector's thumbnail. */
+  image_url: string | null;
+  image_thumbnail_url: string | null;
 }
 
 /**
@@ -58,8 +61,8 @@ export interface NutritionPlanGoalOption {
  */
 export async function listNutritionPlanGoalOptions(gymId: string | null, locale: SupportedLocale): Promise<NutritionPlanGoalOption[]> {
   const { where, params } = scopeSql(gymId);
-  const { rows } = await db.query<{ slug: string; name: string; gym_id: number | null }>(
-    `SELECT c.entity_slug AS slug, ${localizedGoalColumn('name', 'c', locale, 'nutrition')} AS name, c.gym_id
+  const { rows } = await db.query<{ slug: string; name: string; gym_id: number | null; image_url: string | null; image_thumbnail_url: string | null }>(
+    `SELECT c.entity_slug AS slug, ${localizedGoalColumn('name', 'c', locale, 'nutrition')} AS name, c.gym_id, c.image_url, c.image_thumbnail_url
        FROM nutrition_goal_catalogue c
       WHERE ${where}
       ORDER BY (c.gym_id IS NULL) DESC, c.name ASC, c.id ASC`,
@@ -71,7 +74,7 @@ export async function listNutritionPlanGoalOptions(gymId: string | null, locale:
     const key = row.slug.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
-    options.push({ slug: row.slug, name: row.name, is_system: row.gym_id === null });
+    options.push({ slug: row.slug, name: row.name, is_system: row.gym_id === null, image_url: row.image_url, image_thumbnail_url: row.image_thumbnail_url });
   }
   return options.sort((a, b) => a.name.localeCompare(b.name, locale));
 }

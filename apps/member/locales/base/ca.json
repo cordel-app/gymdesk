@@ -1091,8 +1091,13 @@
       "energy": "Energia"
     },
     "goal_frequency": {
-      "daily": "diari",
-      "weekly": "setmanal"
+      "daily": "Cada dia",
+      "6_per_week": "6 dies a la setmana",
+      "5_per_week": "5 dies a la setmana",
+      "4_per_week": "4 dies a la setmana",
+      "3_per_week": "3 dies a la setmana",
+      "2_per_week": "2 dies a la setmana",
+      "1_per_week": "1 dia a la setmana"
     },
     "progress_day": "Avui",
     "progress_week": "Aquesta setmana",

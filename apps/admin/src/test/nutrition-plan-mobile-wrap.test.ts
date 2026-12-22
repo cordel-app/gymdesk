@@ -13,8 +13,9 @@ describe('nutrition plan tree is responsive', () => {
     expect(src).toContain("gap: 8, flexWrap: 'wrap', padding: '9px 12px'");
     expect(src).toContain("const ITEM_ROW_STYLE: React.CSSProperties = { display: 'flex', gap: 6, flexWrap: 'wrap', minWidth: 0");
   });
-  it('goal form grid is fluid', () => {
-    expect(src).toContain('repeat(auto-fit, minmax(110px, 1fr))');
+  it('goal editor wraps with the shared row style', () => {
+    const goal = src.slice(src.indexOf('function GoalEntry('));
+    expect(goal).toContain('<div style={ITEM_ROW_STYLE}>');
     expect(src).not.toContain("'2fr 1fr 1fr'");
   });
 });
