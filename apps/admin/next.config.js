@@ -6,6 +6,10 @@ const withNextIntl = createNextIntlPlugin('./src/i18n.ts');
 const nextConfig = {
   output: 'standalone',
   poweredByHeader: false,
+  // `next dev` would write its own instructions for coding agents to an AGENTS.md here.
+  // This repository's are in CLAUDE.md.
+  agentRules: false,
+  experimental: { agentUpgrade: false, agentFeedback: false },
   // The same list is in both apps' configs. No HSTS preload and no full
   // Content-Security-Policy: see docs/constraints/platform.md.
   async headers() {
