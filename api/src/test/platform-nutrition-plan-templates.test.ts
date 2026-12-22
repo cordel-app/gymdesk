@@ -129,6 +129,22 @@ describe('Base template goal options and validation (#4671)', () => {
     expect((await post('energy')).status).toBe(400);
     expect((await post(gymSlug)).status).toBe(400);
   });
+
+  // #4698: the Base template router takes the same optional quantity and unit.
+  it('accepts a goal without quantity or unit, and still requires its name', async () => {
+    const post = (body: object) => request.post(`/platform/nutrition-plan-templates/${tplId}/goals`).set(auth).send(body);
+    const nameOnly = await post({ item_name: 'fasting' });
+    expect(nameOnly.status).toBe(201);
+    expect(nameOnly.body).toMatchObject({ quantity: null, unit: null });
+    const quantityOnly = await post({ item_name: 'fasting', quantity: 3 });
+    expect(quantityOnly.status).toBe(201);
+    expect(Number(quantityOnly.body.quantity)).toBe(3);
+    expect(quantityOnly.body.unit).toBeNull();
+    const unitOnly = await post({ item_name: 'fasting', unit: 'h' });
+    expect(unitOnly.status).toBe(201);
+    expect(unitOnly.body).toMatchObject({ quantity: null, unit: 'h' });
+    expect((await post({ quantity: 1, unit: 'g' })).status).toBe(400);
+  });
 });
 
 // ---------------------------------------------------------------------------

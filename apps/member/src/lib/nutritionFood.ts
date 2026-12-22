@@ -127,7 +127,8 @@ export function goalDetail(
   t: (key: any, values?: any) => string,
   goal: Pick<NutritionGoalItem, 'quantity' | 'unit' | 'frequency'>,
 ): string | null {
-  const parts = [formatQuantity(goal.quantity, goal.unit)];
+  // #4698: quantity and unit are optional independently, so a unit can stand alone.
+  const parts = [formatQuantity(goal.quantity, goal.unit) ?? goal.unit?.trim()];
   const frequency = goal.frequency?.trim();
   if (frequency) {
     parts.push(translatedLabel(t, `nutrition.goal_frequency.${frequency}`, humanizeSlug(frequency)));
