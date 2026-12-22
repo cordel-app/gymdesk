@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
 import { MEMBERS_APP_FEATURE_DEFAULTS } from '../domain/membersAppFeatures';
-import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
+import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request, eventually } from './helpers';
 
 let gymId: string;
 let otherGymId: string;
@@ -84,12 +84,18 @@ describe('PUT /system/gym-settings/members-app-features', () => {
   });
 
   it('writes an audit row against the gym', async () => {
-    const { rows } = await db.query<any>(
-      `SELECT new_values FROM audit_logs WHERE gym_id = ? AND entity_type = 'gym' ORDER BY id DESC LIMIT 1`,
-      [gymId],
-    );
-    const next = typeof rows[0].new_values === 'string' ? JSON.parse(rows[0].new_values) : rows[0].new_values;
-    expect(next.members_app_features).toEqual({ showPayments: false });
+    // recordAudit() writes after the response, so the previous test's three rows land
+    // late and in any order: wait for the last change's row, not for the newest one.
+    const saved = await eventually(async () => {
+      const { rows } = await db.query<any>(
+        `SELECT new_values FROM audit_logs WHERE gym_id = ? AND entity_type = 'gym'`,
+        [gymId],
+      );
+      return rows.map((r: any) =>
+        (typeof r.new_values === 'string' ? JSON.parse(r.new_values) : r.new_values).members_app_features);
+    }, (maps) => maps.length >= 3);
+    expect(saved).toHaveLength(3);
+    expect(saved).toContainEqual({ showPayments: false });
   });
 });
 
