@@ -23,3 +23,18 @@ export function completionActions(kind: NutritionItemKind, level: CompletionLeve
     showPartiallyDone: open && !partial && kind !== 'goal',
   };
 }
+
+// #4702: the Dietary Restrictions are completed as one section, while each keeps its own level.
+// The section is as complete as its least complete restriction, so an untouched one leaves both actions open.
+export function sectionLevel(levels: CompletionLevel[]): CompletionLevel {
+  if (levels.length === 0 || levels.includes(undefined)) return undefined;
+  return levels.includes('partial') ? 'partial' : 'done';
+}
+
+// The items a section action still has to log: a level is only ever raised, never lowered.
+export function itemsToMark<T extends { id: number }>(items: T[], levelOf: (id: number) => CompletionLevel, target: 'partial' | 'done'): T[] {
+  return items.filter((item) => {
+    const level = levelOf(item.id);
+    return level !== 'done' && level !== target;
+  });
+}
