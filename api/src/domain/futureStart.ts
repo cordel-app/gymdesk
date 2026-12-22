@@ -78,7 +78,8 @@ export interface SettledObligation {
  * applied, in order: `null` for a waived line; a prepaid one keeps its place with its prepayment
  * recorded and charges the difference, if any (never less than 0). Each settlement is used once,
  * matched on the date and the line's identity, by name first: two plans of one member starting together
- * are told apart, while a renamed plan still finds its prepayment.
+ * are told apart, while a renamed plan still finds its prepayment. A waiver is matched by name only: it
+ * gave up one plan's charge, never that of another taking its place on the same date.
  */
 export function settleObligations(
   lines: ReadonlyArray<{ date: string; key: string; line: BillingEventLineRow }>, settled: readonly SettledObligation[],
@@ -89,7 +90,7 @@ export function settleObligations(
     lines.forEach((l, i) => {
       if (match.has(i)) return;
       const hit = settled.find((s) => !used.has(s.lineId) && s.date === l.date && s.key === l.key
-        && (!byName || s.name === l.line.item_name));
+        && (s.name === l.line.item_name || (!byName && s.as === 'prepaid')));
       if (hit) { match.set(i, hit); used.add(hit.lineId); }
     });
   }

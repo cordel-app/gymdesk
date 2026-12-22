@@ -15,6 +15,9 @@
  * - `payment_requests.method` gains `prepaid`: the 0.00 completed attempt that settles a scheduled event
  *   whose every line was prepaid.
  *
+ * Rolling back forgets a prepayment whose scheduled event does not exist yet, so it would be charged
+ * again: list the unconsumed `covers_as = 'prepaid'` lines first.
+ *
  * Cost: the CHECKs and foreign keys rebuild `billing_event_lines` and `payment_requests`
  * (ALGORITHM=COPY, LOCK=SHARED), as 247/271/474 did.
  */
@@ -67,9 +70,10 @@ exports.up = async (knex) => {
   if (!(await constraintExists(knex, 'billing_event_lines', 'bel_prepaid_by_fk'))) {
     await knex.raw(`ALTER TABLE billing_event_lines
       ADD KEY bel_covers_idx (gym_id, covers_date),
-      ADD KEY bel_prepaid_by_idx (prepaid_by_line_id),
+      ADD UNIQUE KEY bel_prepaid_by_idx (prepaid_by_line_id),
       ADD CONSTRAINT bel_prepaid_by_fk FOREIGN KEY (prepaid_by_line_id) REFERENCES billing_event_lines (id) ON DELETE SET NULL,
-      ADD CONSTRAINT chk_bel_covers_as CHECK (covers_as IS NULL OR covers_as IN ('prepaid','waived'))`);
+      ADD CONSTRAINT chk_bel_covers_as CHECK (covers_as IS NULL
+        OR (covers_as IN ('prepaid','waived') AND covers_date IS NOT NULL AND covers_key IS NOT NULL))`);
   }
   if (!(await knex.schema.hasColumn('billing_events', 'defers_future_start'))) {
     await knex.raw('ALTER TABLE billing_events ADD COLUMN defers_future_start TINYINT(1) NOT NULL DEFAULT 0, ALGORITHM=INSTANT');
@@ -87,7 +91,13 @@ exports.down = async (knex) => {
   if (await constraintExists(knex, 'billing_event_lines', 'bel_prepaid_by_fk')) {
     await knex.raw(`ALTER TABLE billing_event_lines
       DROP FOREIGN KEY bel_prepaid_by_fk, DROP CHECK chk_bel_covers_as`);
-    await knex.raw('ALTER TABLE billing_event_lines DROP KEY bel_covers_idx, DROP KEY bel_prepaid_by_idx');
+  }
+  // Guarded one by one, so a rollback cut short leaves nothing the next `up` would trip over.
+  for (const key of ['bel_covers_idx', 'bel_prepaid_by_idx']) {
+    const [[row]] = await knex.raw(
+      `SELECT COUNT(*) AS cnt FROM information_schema.STATISTICS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'billing_event_lines' AND INDEX_NAME = ?`, [key]);
+    if (row.cnt > 0) await knex.raw(`ALTER TABLE billing_event_lines DROP KEY ${key}`);
   }
   const present = [];
   for (const [name] of LINE_COLUMNS) {

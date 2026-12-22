@@ -313,6 +313,21 @@ describe('Pre-pay', () => {
   });
 });
 
+describe('a refunded prepayment', () => {
+  it('no longer counts when the obligation is generated again', async () => {
+    const included = await product('15.00');
+    const { setId } = await cart(START, { included });
+    await choose(setId, 'prepay', feeOf(await review(setId)).line_key);
+    const paid = await post(`/product-sets/${setId}/pay`, { method: 'cash' });
+    const refund = await post(`/payments/billing-events/${paid.body.billing_event_id}/refund`, { kind: 'full' });
+    expect(refund.status).toBe(201);
+    // As a replacing version does: the unattempted event goes and its obligation is generated again.
+    await db.query('DELETE FROM billing_events WHERE id = ?', [(await scheduled(setId))[0].id]);
+    await db.transaction((tx) => materialiseScheduledEvents(tx, { gymId, productSetId: setId, today: TODAY }));
+    expect((await scheduled(setId))[0]).toMatchObject({ date: START, amount: 55 });
+  });
+});
+
 describe('Waive on a future line', () => {
   it('gives the obligation up: nothing is collected and that date is not charged', async () => {
     const { setId } = await cart();

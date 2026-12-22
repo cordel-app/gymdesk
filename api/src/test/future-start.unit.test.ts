@@ -25,6 +25,10 @@ describe('settleObligations', () => {
     expect(settleObligations([due('Gold', 35)], [paid({})])[0]).toMatchObject({ amount: 0, prepaid_amount: 35 });
   });
 
+  it('a waiver never gives up the charge of another plan starting on the same date', () => {
+    expect(settleObligations([due('Silver', 30)], [paid({ as: 'waived', amount: 0 })])[0]).toMatchObject({ amount: 30 });
+  });
+
   it('drops a waived line', () => {
     expect(settleObligations([due('Gold', 40)], [paid({ as: 'waived', amount: 0 })])).toEqual([null]);
   });

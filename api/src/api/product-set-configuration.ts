@@ -893,11 +893,14 @@ async function dropPaidFirstCycle(
 /**
  * #4696 — the future obligations an initial payment of this owner settled (pre-paid or waived) that no
  * scheduled line has recorded yet: only one whose payment was collected, dated by that collection. Read
- * by owner, not by version, since a later version generates the same obligation again.
+ * by owner, not by version, since a later version generates the same obligation again. What was refunded of
+ * the line is no longer collected, so it is owed again.
  */
 async function loadSettledObligations(tx: Tx, gymId: string, ownerMemberId: number, from: string): Promise<SettledObligation[]> {
   const { rows } = await tx.query<any>(
-    `SELECT bl.id, bl.covers_as, DATE_FORMAT(bl.covers_date, '%Y-%m-%d') AS covers_date, bl.covers_key, bl.item_name, bl.amount,
+    `SELECT bl.id, bl.covers_as, DATE_FORMAT(bl.covers_date, '%Y-%m-%d') AS covers_date, bl.covers_key, bl.item_name,
+            bl.amount - COALESCE((SELECT SUM(rl.amount) FROM payment_refund_lines rl JOIN payment_requests r ON r.id = rl.payment_request_id
+                                   WHERE rl.billing_event_line_id = bl.id AND r.status = 'completed'), 0) AS kept,
             (SELECT MIN(COALESCE(pr.completed_at, pr.created_at)) FROM payment_requests pr
               WHERE pr.billing_event_id = be.id AND pr.status = 'completed'
                 AND COALESCE(pr.transaction_type, 'payment') <> 'refund') AS settled_at
@@ -906,12 +909,16 @@ async function loadSettledObligations(tx: Tx, gymId: string, ownerMemberId: numb
        JOIN product_sets ps ON ps.id = be.product_set_id
       WHERE bl.gym_id = ? AND bl.covers_date >= ? AND bl.covers_as IS NOT NULL AND ps.owner_member_id = ?
         AND NOT EXISTS (SELECT 1 FROM billing_event_lines c WHERE c.prepaid_by_line_id = bl.id)
-      HAVING settled_at IS NOT NULL
+        -- A full refund names no line: once everything collected was given back, nothing is pre-paid.
+        AND (be.amount = 0 OR be.amount > (SELECT COALESCE(SUM(r.amount), 0) FROM payment_requests r
+                                             JOIN payment_requests o ON o.id = r.refund_of_payment_request_id
+                                            WHERE o.billing_event_id = be.id AND r.transaction_type = 'refund' AND r.status = 'completed'))
+      HAVING settled_at IS NOT NULL AND (bl.covers_as = 'waived' OR kept > 0)
       ORDER BY bl.id`,
     [gymId, from, ownerMemberId]);
   return rows.map((r: any) => ({
     lineId: Number(r.id), as: r.covers_as, date: String(r.covers_date), key: String(r.covers_key),
-    name: String(r.item_name), amount: Number(r.amount), settledAt: r.settled_at,
+    name: String(r.item_name), amount: Number(r.kept), settledAt: r.settled_at,
   }));
 }
 
