@@ -1,0 +1,30 @@
+{
+  "url": "https://js.monei.com/v3/monei.js",
+  "reviewed": "2026-12-22",
+  "sha384": "LGfbHWGCXABvY0K1yubNLxe60dJpDoR1FTStOmljW2/slZA4tnAzNocp7NtFvWx7",
+  "bytes": 94488,
+  "hosts": [
+    "https://api.monei-dev.com",
+    "https://api.monei.com",
+    "https://api.thumbmarkjs.com",
+    "https://bizum-button.local",
+    "https://bizum-button.monei-dev-tunnel.com",
+    "https://bizum.local",
+    "https://bizum.monei-dev-tunnel.com",
+    "https://card-input.local",
+    "https://card-input.monei-dev-tunnel.com",
+    "https://collect.thumbmarkjs.com",
+    "https://experimental.thumbmarkjs.com",
+    "https://js.monei.com",
+    "https://payment-modal.local",
+    "https://payment-modal.monei-dev-tunnel.com",
+    "https://payment-page.local",
+    "https://payment-page.monei-dev-tunnel.com",
+    "https://payment-request.local",
+    "https://payment-request.monei-dev-tunnel.com",
+    "https://paypal.local",
+    "https://paypal.monei-dev-tunnel.com",
+    "https://secure.monei-dev.com",
+    "https://secure.monei.com"
+  ]
+}
