@@ -16,6 +16,7 @@ import {
 } from '@/components/formChrome';
 import type { CenterOption } from '@/context/CenterContext';
 import { validateDocumentId } from '@/lib/documentId';
+import { isMemberFieldRequired, requiredLabel } from '@/lib/memberRequiredFields';
 import {
   MEMBER_GENDER_OPTIONS,
   memberGenderLabelKey,
@@ -26,6 +27,7 @@ import {
 } from './memberProfile';
 import { MemberProfileLayout, NewMemberValue, newMemberChipStyle, profileInlineFieldLabelStyle } from './MemberProfileLayout';
 import { MemberImageField } from '@/components/MemberImageField';
+import { defaultCenterRequired } from './memberLocation';
 import { defaultPaymentMethodLabel, type DefaultPaymentMethodOption } from './defaultPaymentMethod';
 
 // #797: the field set itself lives in memberProfile.ts, shared with the
@@ -128,7 +130,7 @@ export function MemberEditForm({
               />
             ),
           }}
-          fieldLabel={(field) => t(field.editLabelKey)}
+          fieldLabel={(field) => requiredLabel(t(field.editLabelKey), isMemberFieldRequired(field.key))}
           renderField={renderField}
           renderCalculated={() => (
             <>
@@ -157,7 +159,7 @@ export function MemberEditForm({
               ? { defaultLabel: t('default_center'), default: <p style={formValueStyle}>{tCommon('location_online')}</p> }
               : showCenters
               ? {
-                  defaultLabel: t('default_center'),
+                  defaultLabel: requiredLabel(t('default_center'), defaultCenterRequired('physical', showCenters)),
                   default: (
                     <select
                       style={formControlStyle}

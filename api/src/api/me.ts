@@ -856,7 +856,7 @@ meRouter.patch('/profile', requireRole('member'), async (req: Request, res: Resp
 
 /**
  * #4451 stage 4: the Member completes their own profile — First / Last Name,
- * Phone, NIF/NIE/Passport, Gender and Emergency contact, every one required
+ * Phone, NIF/NIE/Passport and Gender, plus the optional Emergency contact (#4710)
  * (`domain/memberProfileCompletion.ts` judges the body; Email is their Clerk
  * identity and Password is Clerk's, so neither is written here). The answer is
  * `GET /me/profile`'s shape, whose `profile_missing_fields` is then empty. A name
@@ -881,12 +881,14 @@ meRouter.put('/profile/completion', requireRole('member'), async (req: Request, 
       `UPDATE members SET
           name = ?, first_name = ?, last_name = ?,
           ${nameChanged ? `${MARK_CLERK_NAME_SYNC_PENDING_SQL},` : ''}
-          phone = ?, nif_nie_passport = ?, gender = ?, emergency_contact = ?,
+          phone = ?, nif_nie_passport = ?, gender = ?,
+          emergency_contact = IF(?, ?, emergency_contact),
           modified_at = UTC_TIMESTAMP(), modified_by = ?
        WHERE gym_id = ? AND id = ? AND deleted_at IS NULL`,
       [
         nameColumns.name, nameColumns.first_name, nameColumns.last_name,
-        value.phone, value.nif_nie_passport, value.gender, value.emergency_contact,
+        value.phone, value.nif_nie_passport, value.gender,
+        value.emergency_contact !== undefined ? 1 : 0, value.emergency_contact ?? null,
         resolveRequestActor(ctx),
         gymId, memberId,
       ],

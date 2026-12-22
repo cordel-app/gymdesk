@@ -41,9 +41,9 @@ export interface MemberProfileFieldSpec {
   /** How the field reads when it is not being edited, inside the `members` namespace. */
   labelKey: string;
   /**
-   * How the same field is labelled in the Edit form. It is not always `labelKey`:
-   * the form marks required fields (`label_first_name` is "First Name *"), which would be
-   * nonsense next to a value you cannot change.
+   * How the same field is labelled in the Edit form. Neither label carries a
+   * required marker: the forms add it from `lib/memberRequiredFields.ts` (#4710),
+   * the list they validate with.
    */
   editLabelKey: string;
   /** How the value reads: a date-only column, or free text that may wrap. */
@@ -263,8 +263,3 @@ export const MEMBER_ADD_NAME_FIELDS: readonly MemberEditableFieldSpec[] =
 /** #4026 — the Add Member form's fields after the name and Email, in the Profile's order. */
 export const MEMBER_ADD_PROFILE_FIELDS: readonly MemberEditableFieldSpec[] =
   MEMBER_EDITABLE_PROFILE_FIELDS.filter((f) => !MEMBER_NAME_FIELD_KEYS.includes(f.key));
-
-/** #4451 — the one name field a Member must have; Save is refused without it. */
-export function memberFirstNameMissing(form: Pick<MemberEditFormValues, 'first_name'>): boolean {
-  return form.first_name.trim().length === 0;
-}

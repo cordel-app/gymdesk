@@ -38,7 +38,6 @@ import {
   emptyMemberEditForm,
   MEMBER_ADD_NAME_FIELDS,
   MEMBER_ADD_PROFILE_FIELDS,
-  memberFirstNameMissing,
   toMemberEditFormValues,
   toMemberProfileBody,
   type MemberEditFormValues,
@@ -54,7 +53,8 @@ import { useImpersonation } from '@/context/ImpersonationContext';
 import { Tabs } from '@/components/Tabs';
 import { validateDocumentId } from '@/lib/documentId';
 import { EventLocationRadios } from '@/components/EventLocationRadios';
-import { defaultCenterForLocation, isOnlineMember, memberCreationLocationBody, missingDefaultCenter, type MemberLocationType } from './memberLocation';
+import { isMemberFieldRequired, missingMemberFields, requiredLabel } from '@/lib/memberRequiredFields';
+import { defaultCenterForLocation, defaultCenterRequired, isOnlineMember, memberCreationLocationBody, missingDefaultCenter, type MemberLocationType } from './memberLocation';
 import { innerCardStyle, inlineActionsRowStyle, formControlStyle, cardMutedTextStyle, secondaryBtnStyle } from '@/components/formChrome';
 import { profileGridStyle, profileFieldLabelStyle, PROFILE_ROW_GAP } from './MemberProfileLayout';
 import { INVITATION_ACTION_LABEL_KEYS, initialInvitationState, invitationMenu, type InvitationActionId } from './membersAppInvitation';
@@ -480,7 +480,7 @@ export default function MembersPage() {
   }
 
   async function handleAdd() {
-    if (memberFirstNameMissing(form) || !form.email.trim()) {
+    if (missingMemberFields(form).length > 0) {
       setError(t('members.error_required'));
       return;
     }
@@ -603,10 +603,10 @@ export default function MembersPage() {
    * Cancel there leaves the editor and every other unsaved edit as they were.
    */
   async function saveEdit(confirmed = false) {
-    if (memberFirstNameMissing(editForm)) { setEditError(t('members.error_first_name_required')); return; }
+    if (missingMemberFields(editForm).length > 0) { setEditError(t('members.error_first_name_required')); return; }
     const editedIsOnline = isOnlineMember(members.find((x) => x.id === editingId));
-    if (showCenters && !editedIsOnline) {
-      if (editDefaultCenterId == null) { setEditError(t('members.error_no_default_center')); return; }
+    if (missingDefaultCenter(editedIsOnline ? 'online' : 'physical', showCenters, editDefaultCenterId)) {
+      setEditError(t('members.error_no_default_center')); return;
     }
     if (!validateDocumentId(editForm.nif_nie_passport).valid) {
       setEditError(t('members.error_document_invalid'));
@@ -1087,7 +1087,7 @@ export default function MembersPage() {
               {/* #4451: First Name and Last Name, with the Edit form's own controls. */}
               {MEMBER_ADD_NAME_FIELDS.map((field) => (
                 <div key={field.key}>
-                  <label style={profileFieldLabelStyle}>{t(`members.${field.editLabelKey}`)}</label>
+                  <label style={profileFieldLabelStyle}>{requiredLabel(t(`members.${field.editLabelKey}`), isMemberFieldRequired(field.key))}</label>
                   <MemberProfileFieldControl
                     field={field}
                     form={form}
@@ -1096,13 +1096,13 @@ export default function MembersPage() {
                 </div>
               ))}
               <div>
-                <label style={profileFieldLabelStyle}>{t('members.label_email')}</label>
+                <label style={profileFieldLabelStyle}>{requiredLabel(t('members.label_email'), isMemberFieldRequired('email'))}</label>
                 <input style={formControlStyle} type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder={t('members.placeholder_email')} />
               </div>
               {/* #4026: every other Profile field, with the Edit form's own controls. */}
               {MEMBER_ADD_PROFILE_FIELDS.map((field) => (
                 <div key={field.key} style={field.kind === 'multiline' ? { gridColumn: '1 / -1' } : undefined}>
-                  <label style={profileFieldLabelStyle}>{t(`members.${field.editLabelKey}`)}</label>
+                  <label style={profileFieldLabelStyle}>{requiredLabel(t(`members.${field.editLabelKey}`), isMemberFieldRequired(field.key))}</label>
                   <MemberProfileFieldControl
                     field={field}
                     form={form}
@@ -1130,7 +1130,7 @@ export default function MembersPage() {
               </div>
               {showCenters && (
                 <div>
-                  <label style={profileFieldLabelStyle}>{t('members.default_center')}</label>
+                  <label style={profileFieldLabelStyle}>{requiredLabel(t('members.default_center'), defaultCenterRequired(addLocation, showCenters))}</label>
                   <select
                     style={formControlStyle}
                     value={defaultCenterId ?? ''}

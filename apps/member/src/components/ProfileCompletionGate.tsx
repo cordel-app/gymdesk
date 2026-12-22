@@ -6,13 +6,11 @@ import { usePathname } from 'next/navigation';
 import { useApp, type MemberProfile } from '@/context/AppContext';
 import { useImpersonation } from '@/context/ImpersonationContext';
 import { useApiClient } from '@/lib/apiClient';
-import { needsProfileCompletion, PROFILE_GENDER_OPTIONS } from '@/lib/profileCompletion';
+import { emptyRequiredProfileFields, isProfileFieldRequired, needsProfileCompletion, PROFILE_GENDER_OPTIONS } from '@/lib/profileCompletion';
 import { inputStyle, memberTheme, primaryButtonStyle, sectionCardStyle } from '@/lib/memberChrome';
 
 type FieldKey = 'first_name' | 'last_name' | 'phone' | 'nif_nie_passport' | 'gender' | 'emergency_contact';
 type Values = Record<FieldKey, string>;
-
-const REQUIRED: readonly FieldKey[] = ['first_name', 'phone', 'nif_nie_passport', 'gender', 'emergency_contact'];
 
 function initialValues(member: MemberProfile): Values {
   return {
@@ -60,7 +58,7 @@ function ProfileCompletionForm({ member }: { member: MemberProfile }) {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    const empty = REQUIRED.filter((key) => values[key].trim().length === 0);
+    const empty = emptyRequiredProfileFields(values);
     if (empty.length > 0) {
       setFieldErrors(Object.fromEntries(empty.map((key) => [key, t('required')])));
       return;
@@ -87,7 +85,7 @@ function ProfileCompletionForm({ member }: { member: MemberProfile }) {
     }
   }
 
-  const label = (key: FieldKey, text: string) => `${text}${REQUIRED.includes(key) ? ' *' : ''}`;
+  const label = (key: FieldKey | 'email', text: string) => `${text}${isProfileFieldRequired(key) ? ' *' : ''}`;
 
   return (
     <main style={styles.container}>
@@ -99,7 +97,7 @@ function ProfileCompletionForm({ member }: { member: MemberProfile }) {
         <TextField id="last_name" label={label('last_name', t('last_name'))} value={values.last_name} onChange={set('last_name')} error={fieldErrors.last_name} autoComplete="family-name" />
 
         <div style={styles.row}>
-          <p style={styles.label}>{`${t('email')} *`}</p>
+          <p style={styles.label}>{label('email', t('email'))}</p>
           <p style={styles.value}>{member.email}</p>
           <p style={styles.note}>{tProfile('email_readonly')}</p>
         </div>
