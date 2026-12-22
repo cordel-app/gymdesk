@@ -48,8 +48,8 @@ async function createTemplate(): Promise<string> {
   return `/nutrition-plan-templates/${res.body.id}`;
 }
 
-async function assign(template: string, startDate = '2099-01-01'): Promise<string> {
-  const res = await call('post', `${template}/assign`, { confirm: true, member_id: memberId, start_date: startDate });
+async function assign(template: string, startDate = '2099-01-01', member = memberId): Promise<string> {
+  const res = await call('post', `${template}/assign`, { confirm: true, member_id: member, start_date: startDate });
   expect(res.status).toBe(201);
   return `/member-nutrition-plans/${res.body.id}`;
 }
@@ -105,7 +105,12 @@ afterAll(async () => {
 
 const SURFACES: [string, () => Promise<string>][] = [
   ['gym template', createTemplate],
-  ['assigned plan', async () => assign(await createTemplate())],
+  // A member of its own each time: assigning a second plan completes the member's first.
+  ['assigned plan', async () => {
+    const { insertId } = await db.query(
+      "INSERT INTO members (gym_id, name, email) VALUES (?, 'NPR Assignee', ?)", [gymId, `npr-${Math.random()}@test.com`]);
+    return assign(await createTemplate(), '2099-01-01', insertId);
+  }],
   ['Base template', createBaseTemplate],
 ];
 

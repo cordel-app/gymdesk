@@ -437,6 +437,17 @@ describe('GET /me/nutrition-plan — dietary restrictions', () => {
     expect(plan.goals[0].unit).toBe('g');
   });
 
+  // #4698: a goal such as Fasting has no quantity and no unit; the member reads neither.
+  it('returns a goal without quantity or unit as null, never 0 or an empty string', async () => {
+    const { insertId } = await db.query(
+      `INSERT INTO member_nutrition_plan_goals (gym_id, member_nutrition_plan_id, item_name, quantity, unit, frequency, position)
+       VALUES (?, ?, 'fasting', NULL, NULL, 'daily', 2)`,
+      [restrictionsGymId, planId],
+    );
+    const plan = await fetchPlan();
+    expect(plan.goals.find((g: any) => g.id === insertId)).toMatchObject({ item_name: 'fasting', quantity: null, unit: null });
+  });
+
   it('returns an empty array for a plan with no restrictions, never omits the key', async () => {
     const emptyClerkId = `no-restrictions-clerk-${Date.now()}`;
     const emptyGymId = await createTestGym('No Restrictions Gym');

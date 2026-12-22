@@ -67,6 +67,8 @@ describe('goal labels (#932 §2)', () => {
   it('omits the half it has no value for rather than rendering an empty one', () => {
     expect(goalDetail(t, { quantity: '2.00', unit: 'portions', frequency: null })).toBe('2 portions');
     expect(goalDetail(t, { quantity: null, unit: null, frequency: 'daily' })).toBe('daily');
+    expect(goalDetail(t, { quantity: '3.00', unit: null, frequency: 'daily' })).toBe('3 · daily');
+    expect(goalDetail(t, { quantity: null, unit: 'portions', frequency: 'daily' })).toBe('portions · daily');
     expect(goalDetail(t, { quantity: null, unit: null, frequency: null })).toBeNull();
     expect(goalDetail(t, { quantity: null, unit: null, frequency: '  ' })).toBeNull();
   });

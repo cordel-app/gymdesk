@@ -136,8 +136,9 @@ export function goalDetail(
   t: (key: any, values?: any) => string,
   goal: Pick<NutritionGoalItem, 'quantity' | 'unit' | 'frequency'>,
 ): string | null {
-  const parts: (string | null)[] = [formatQuantity(goal.quantity, goal.unit)];
-  parts.push(frequencyLabel(t, goal.frequency));
+  // #4698: quantity and unit are optional independently, so a unit can stand alone.
+  const amount = formatQuantity(goal.quantity, goal.unit) ?? goal.unit?.trim();
+  const parts = [amount, frequencyLabel(t, goal.frequency)];
   const line = parts.filter(Boolean).join(' · ');
   return line || null;
 }

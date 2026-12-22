@@ -844,15 +844,6 @@ describe('goals', () => {
       .send({ item_name: 'sugar', quantity: 50, unit: 'g' });
     expect(res.status).toBe(400);
   });
-
-  it('returns 400 when quantity is missing', async () => {
-    const res = await request
-      .post(`/nutrition-plan-templates/${tplId}/goals`)
-      .set('Authorization', TEST_AUTH_HEADER)
-      .set('x-gym-id', gymId)
-      .send({ item_name: 'calories', unit: 'kcal' });
-    expect(res.status).toBe(400);
-  });
 });
 
 // ---------------------------------------------------------------------------

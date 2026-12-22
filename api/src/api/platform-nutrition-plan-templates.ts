@@ -6,6 +6,7 @@ import { BASE_MEAL_JOIN_SQL, baseMealColumnsSql, listBaseMealsHandler, resolveBa
 import { goalOptionsHandler, validateNutritionPlanGoal } from './nutrition-plan-goal-catalogue';
 import { mountPlanRequirementRoutes, restrictionRowsSql } from './nutrition-plan-requirements';
 import { parseNutritionFrequency } from '../domain/nutritionFrequency';
+import { parseGoalQuantity, parseGoalUnit } from '../domain/nutritionPlanGoalAmount';
 import { goalRowsSql, parseGoalIllustrationInput, validateGoalIllustration } from './nutrition-goal-illustration';
 import { requireSuperadmin } from '../infra/tenantContext';
 import { resolvePlatformActor } from '../domain/auditActor';
@@ -676,8 +677,11 @@ platformNutritionPlanTemplatesRouter.post('/:id/goals', requireSuperadmin, async
   const { id } = req.params as { id: string };
   if (!(await baseTemplateExists(id))) return res.status(404).json({ error: 'Template not found' });
   const { item_name, quantity, unit, frequency, applies_all_days, nutrition_library_item_id } = req.body;
-  if (quantity == null || isNaN(Number(quantity))) return res.status(400).json({ error: 'quantity is required and must be a number' });
-  if (!unit?.trim()) return res.status(400).json({ error: 'unit is required' });
+  // #4698: both optional, independently.
+  const goalQuantity = parseGoalQuantity(quantity);
+  if ('error' in goalQuantity) return res.status(400).json({ error: goalQuantity.error });
+  const goalUnit = parseGoalUnit(unit);
+  if ('error' in goalUnit) return res.status(400).json({ error: goalUnit.error });
   const goalFrequency = parseNutritionFrequency(frequency);
   if ('error' in goalFrequency) return res.status(400).json({ error: goalFrequency.error });
   // #932: a Base template's goal may only be illustrated by a System food —
@@ -696,7 +700,7 @@ platformNutritionPlanTemplatesRouter.post('/:id/goals', requireSuperadmin, async
     );
     const { insertId } = await db.query(
       'INSERT INTO nutrition_plan_template_goals (gym_id, nutrition_plan_template_id, item_name, quantity, unit, frequency, applies_all_days, position, nutrition_library_item_id, base_nutrition_library_item_id) VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, (SELECT id FROM nutrition_library_items WHERE id = ? AND gym_id IS NOT NULL), (SELECT id FROM base_nutrition_library_items WHERE id = ?))',
-      [id, item_name, Number(quantity), unit.trim(), goalFrequency.value, applies_all_days != null ? Number(applies_all_days) : 1, posRows[0].next_position, illustration.id, illustration.id],
+      [id, item_name, goalQuantity.value, goalUnit.value, goalFrequency.value, applies_all_days != null ? Number(applies_all_days) : 1, posRows[0].next_position, illustration.id, illustration.id],
     );
     const { rows } = await db.query(goalRowsSql('nutrition_plan_template_goals', 'g.id = ?', getRequestLocale(req)), [insertId]);
     res.status(201).json(rows[0]);
