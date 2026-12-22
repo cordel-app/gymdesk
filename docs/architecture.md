@@ -1563,7 +1563,7 @@ CI (`ci.yml`) runs migrations against a **throwaway MySQL 8.4 service container*
 
 | Workflow | Purpose |
 |----------|---------|
-| `ci.yml` | API tests + admin typecheck/build + `apps/payment` Docker smoke build |
+| `ci.yml` | API unit tests and typecheck (always); API integration tests in three shards, admin typecheck/build and `apps/payment` Docker smoke build, each only when the PR can break it (`.github/scripts/ci-jobs.mjs` decides from the changed files). `CI result` is the one required check. Runs on every PR, nightly on `main` (01:41 UTC) and by hand; **not** on a push to `main`, because a PR merges only when up to date and green, so the merged commit was already tested |
 | `codeql.yml` | CodeQL analysis (`security-and-quality`) on push to `main`, on every PR, and weekly — see *Code scanning* below |
 | `deploy.yml` | Build/push `fitness-api`, run migrations on the VPS, restart |
 | `deploy-admin.yml` | Build/push/restart `fitness-admin` |
