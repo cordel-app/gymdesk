@@ -7,11 +7,11 @@ import { StatusToggle } from '@/components/StatusToggle';
 import { cardSurfaceStyle, primaryBtnSmall } from '@/components/ui';
 import { LIST_GRID_ROW_CLASS } from '@/components/listChrome';
 import {
-  inlineActionsRowStyle, secondaryBtnSmall, inputControlColors, formControlStyle, formFieldLabelStyle,
+  inlineActionsRowStyle, secondaryBtnSmall, formControlStyle, formFieldLabelStyle,
   cardSectionLabelStyle, mutedTextColor, separatorColor, errorTextColor,
 } from '@/components/formChrome';
 import { TrainingPlanTree, type Hierarchy, type TrainingPlanTreeEndpoints } from './TrainingPlanTree';
-import { NUM_DAYS_OPTIONS, type TemplateForm, type TemplateStatus } from './trainingPlanTemplateList';
+import type { TemplateForm, TemplateStatus } from './trainingPlanTemplateList';
 import { WorkoutTemplateTextFields } from '../workout-templates/WorkoutTemplateTextFields';
 import { MemberNotesField } from '@/components/MemberNotesField';
 import type { WorkoutTemplateLocales } from '../workout-templates/workoutTemplateTranslations';
@@ -139,11 +139,6 @@ export function TemplateCard({
               multilineDescription
               wideDescription
             />
-            <NumDaysField
-              value={editForm.num_days}
-              label={t('label_num_days')}
-              onChange={(n) => onEditFormChange({ ...editForm, num_days: n })}
-            />
             <MemberNotesField
               texts={editForm}
               onChange={(next) => onEditFormChange({ ...editForm, ...next })}
@@ -224,11 +219,6 @@ export function InlineNewTemplateCard({
             nameRef={nameRef}
             onKeyDown={(e) => { if (e.key === 'Enter') onSave(); if (e.key === 'Escape') onCancel(); }}
           />
-          <NumDaysField
-            value={form.num_days}
-            label={t('label_num_days')}
-            onChange={(n) => onChange({ ...form, num_days: n })}
-          />
         </div>
         {error && <p style={errorStyle}>{error}</p>}
         <div style={inlineActionsRowStyle}>
@@ -252,18 +242,6 @@ export function SectionHeader({ title }: { title: string }) {
   );
 }
 
-/** #3334: the template's number of days — a choice of 0..7, so an out-of-range value cannot be entered. */
-export function NumDaysField({ value, label, onChange }: { value: number; label: string; onChange: (n: number) => void }) {
-  return (
-    <div>
-      <label style={inlineLabelStyle}>{label}</label>
-      <select value={value} onChange={(e) => onChange(Number(e.target.value))} style={{ ...inlineSelectStyle, width: 'auto' }}>
-        {NUM_DAYS_OPTIONS.map((n) => <option key={n} value={n}>{n}</option>)}
-      </select>
-    </div>
-  );
-}
-
 /* ---- Styles ---- */
 
 export const cardStyle = (editing: boolean): React.CSSProperties => ({
@@ -280,11 +258,6 @@ export const headerRowStyle: React.CSSProperties = {
 // fields take the Theme's Inputs section and secondary text colour.
 export const inlineLabelStyle: React.CSSProperties = formFieldLabelStyle;
 export const inlineInputStyle: React.CSSProperties = formControlStyle;
-export const inlineSelectStyle: React.CSSProperties = {
-  ...inputControlColors,
-  width: '100%', padding: '8px 10px',
-  fontSize: 14, boxSizing: 'border-box',
-};
 export const errorStyle: React.CSSProperties = {
   color: errorTextColor, fontSize: 13, margin: '4px 0 0',
 };

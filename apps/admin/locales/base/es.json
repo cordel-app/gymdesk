@@ -3604,7 +3604,6 @@
     "resync_up_to_date": "Ya está al día con la plantilla del sistema.",
     "resync_base_gone": "La plantilla del sistema de origen ya no existe.",
     "resync_name_taken": "Otra plantilla de este gimnasio ya usa el nombre del sistema.",
-    "error_num_days": "Los días deben ser un número entero entre 0 y 7.",
     "create": "Crear",
     "created": "Plantilla creada.",
     "updated": "Plantilla actualizada.",

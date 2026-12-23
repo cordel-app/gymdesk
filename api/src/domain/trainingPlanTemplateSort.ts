@@ -1,9 +1,11 @@
 import type { ListSortSpec } from './listSort';
+import { TEMPLATE_DAY_COUNT_SQL } from './trainingPlanTemplateDays';
 
 /**
  * #3697: the sortable columns of the two Training Plan Template lists (a gym's
  * own and Cordel's Base one), keyed by the column the header sorts. `days` is
- * numeric and `created_at` a DATETIME, so both order by value. `source` is the
+ * the count read from the workouts (#4728) and `created_at` a DATETIME, so both
+ * order by value. `source` is the
  * derived System/Custom split (`templateSource()`: a copy of a System template
  * has `cloned_from_id`), offered on the gym list only — every Base row is a
  * System template, so sorting by it there would only pretend to do something.
@@ -11,7 +13,7 @@ import type { ListSortSpec } from './listSort';
 const COMMON = {
   name: 'tpt.name',
   description: 'tpt.description',
-  days: 'tpt.num_days',
+  days: TEMPLATE_DAY_COUNT_SQL,
   created_at: 'tpt.created_at',
   created_by: 'tpt.created_by',
   status: 'tpt.status',

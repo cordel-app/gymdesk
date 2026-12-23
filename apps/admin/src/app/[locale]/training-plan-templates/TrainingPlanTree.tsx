@@ -33,6 +33,8 @@ export interface HierWorkout {
 }
 export interface Hierarchy {
   id: number; name: string; status: string; workouts: HierWorkout[] | null;
+  /** #4728: the days the workouts cover, counted by the API; a template's tree only. */
+  num_days?: number;
 }
 
 interface WorkoutTemplateOption { id: number; name: string; display_name?: string | null }

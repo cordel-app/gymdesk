@@ -5,7 +5,7 @@ import { requireSuperadmin } from '../infra/tenantContext';
 import { resolvePlatformActor } from '../domain/auditActor';
 import { recordAudit } from '../infra/audit';
 import { insertAndFetch } from '../infra/db-helpers';
-import { parseNumDaysInput } from '../domain/trainingPlanTemplateDays';
+import { TEMPLATE_DAY_COUNT_SQL } from '../domain/trainingPlanTemplateDays';
 import { memberNotesSetParams, parseMemberNotesInput } from '../domain/nutritionPlanMemberNotes';
 import { parseListSort } from '../domain/listSort';
 import { BASE_TRAINING_PLAN_TEMPLATE_SORT } from '../domain/trainingPlanTemplateSort';
@@ -45,6 +45,7 @@ async function readListRow(id: number | string, locale: SupportedLocale) {
   const { rows } = await db.query(
     `SELECT tpt.*,
             (SELECT COUNT(*) FROM training_plan_template_workouts WHERE training_plan_template_id = tpt.id) AS workout_count,
+            ${TEMPLATE_DAY_COUNT_SQL} AS num_days,
             ${trainingPlanTemplateTextColumns('tpt', locale)}
        FROM training_plan_templates tpt WHERE tpt.id = ?`,
     [id],
@@ -82,6 +83,7 @@ platformTrainingPlanTemplatesRouter.get('/', requireSuperadmin, async (req, res,
     const { rows } = await db.query(
       `SELECT tpt.*,
               (SELECT COUNT(*) FROM training_plan_template_workouts WHERE training_plan_template_id = tpt.id) AS workout_count,
+              ${TEMPLATE_DAY_COUNT_SQL} AS num_days,
               ${trainingPlanTemplateTextColumns('tpt', getRequestLocale(req))}
        FROM training_plan_templates tpt
        WHERE ${whereSql}
@@ -96,7 +98,7 @@ platformTrainingPlanTemplatesRouter.get('/:id', requireSuperadmin, async (req, r
   const { id } = req.params as { id: string };
   try {
     const { rows } = await db.query(
-      `SELECT tpt.*, ${trainingPlanTemplateTextColumns('tpt', getRequestLocale(req))},
+      `SELECT tpt.*, ${TEMPLATE_DAY_COUNT_SQL} AS num_days, ${trainingPlanTemplateTextColumns('tpt', getRequestLocale(req))},
         (SELECT JSON_ARRAYAGG(item) FROM (
           SELECT JSON_OBJECT(
               'id', j.id, 'position', j.position, 'scheduled_weekday', j.scheduled_weekday, 'numbered_day', j.numbered_day,
@@ -119,8 +121,6 @@ platformTrainingPlanTemplatesRouter.post('/', requireSuperadmin, async (req, res
   const { name, description, status } = req.body;
   if (!name?.trim()) return res.status(400).json({ error: 'name is required' });
   if (status && !STATUSES.includes(status)) return res.status(400).json({ error: `status must be one of: ${STATUSES.join(', ')}` });
-  const numDays = parseNumDaysInput(req.body);
-  if (numDays.kind === 'error') return res.status(400).json({ error: numDays.error });
   const texts = parseTrainingPlanTemplateTranslations(req.body);
   if (texts.error) return res.status(400).json({ error: texts.error });
   const memberNotes = parseMemberNotesInput(req.body);
@@ -128,9 +128,9 @@ platformTrainingPlanTemplatesRouter.post('/', requireSuperadmin, async (req, res
   try {
     const newId = await db.transaction(async (tx) => {
       const { insertId } = await tx.query(
-        'INSERT INTO training_plan_templates (gym_id, name, description, member_notes, num_days, status, created_by, modified_at, modified_by) VALUES (NULL, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?)',
+        'INSERT INTO training_plan_templates (gym_id, name, description, member_notes, status, created_by, modified_at, modified_by) VALUES (NULL, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?)',
         [name.trim(), description ?? null, memberNotes.kind === 'value' ? memberNotes.value : null,
-          numDays.kind === 'value' ? numDays.value : 0, status ?? 'active', actor, actor],
+          status ?? 'active', actor, actor],
       );
       await writeTrainingPlanTemplateTranslations(tx, insertId, texts);
       return insertId;
@@ -146,8 +146,6 @@ platformTrainingPlanTemplatesRouter.put('/:id', requireSuperadmin, async (req, r
   const { id } = req.params as { id: string };
   const { name, description, status } = req.body;
   if (status && !STATUSES.includes(status)) return res.status(400).json({ error: `status must be one of: ${STATUSES.join(', ')}` });
-  const numDays = parseNumDaysInput(req.body);
-  if (numDays.kind === 'error') return res.status(400).json({ error: numDays.error });
   const texts = parseTrainingPlanTemplateTranslations(req.body);
   if (texts.error) return res.status(400).json({ error: texts.error });
   const memberNotes = parseMemberNotesInput(req.body);
@@ -158,12 +156,11 @@ platformTrainingPlanTemplatesRouter.put('/:id', requireSuperadmin, async (req, r
       `UPDATE training_plan_templates SET
         name = COALESCE(?, name), description = IF(?, ?, description), status = COALESCE(?, status),
         member_notes = IF(?, ?, member_notes),
-        num_days = IF(?, ?, num_days),
         modified_at = UTC_TIMESTAMP(), modified_by = ?
        WHERE id = ? AND gym_id IS NULL AND status != 'deleted'`,
       [name?.trim() ?? null, 'description' in req.body ? 1 : 0, description ?? null, status ?? null,
         ...memberNotesSetParams(memberNotes),
-        numDays.kind === 'value' ? 1 : 0, numDays.kind === 'value' ? numDays.value : 0, actor, id],
+        actor, id],
       );
       if ((n ?? 0) > 0) await writeTrainingPlanTemplateTranslations(tx, id, texts);
       return n ?? 0;

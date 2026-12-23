@@ -145,14 +145,14 @@ export async function cascadeImportTrainingPlanTemplates(
     let gymTptId: number;
     if (tpt.action === 'create') {
       const { rows } = await tx.query(
-        'SELECT name, description, member_notes, num_days FROM training_plan_templates WHERE id = ? AND gym_id IS NULL', [tpt.id],
+        'SELECT name, description, member_notes FROM training_plan_templates WHERE id = ? AND gym_id IS NULL', [tpt.id],
       );
       const base = rows[0];
       const { insertId } = await tx.query(
         `INSERT INTO training_plan_templates
-           (gym_id, name, description, member_notes, num_days, status, created_by, modified_at, modified_by, cloned_from_id)
-         VALUES (?, ?, ?, ?, ?, 'active', ?, UTC_TIMESTAMP(), ?, ?)`,
-        [gymId, base.name, base.description ?? null, base.member_notes ?? null, base.num_days ?? 0, actor, actor, tpt.id],
+           (gym_id, name, description, member_notes, status, created_by, modified_at, modified_by, cloned_from_id)
+         VALUES (?, ?, ?, ?, 'active', ?, UTC_TIMESTAMP(), ?, ?)`,
+        [gymId, base.name, base.description ?? null, base.member_notes ?? null, actor, actor, tpt.id],
       );
       gymTptId = Number(insertId);
       await copyTemplateWorkoutsTx(tx, gymId, tpt.id, gymTptId);

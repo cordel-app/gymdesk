@@ -1,34 +1,22 @@
 /**
  * #3334 stage 2: what the two Training Plan Template lists (a gym's own and
- * Cordel's Base one) share — the column declaration, the `num_days` choices,
- * the Source a row reads as, and the form → payload step. Pure (no React, no
+ * Cordel's Base one) share — the column declaration, the Source a row reads
+ * as, and the form → payload step. Pure (no React, no
  * `t()`), so both pages and the test assert one answer.
  *
- * `num_days` is an integer 0..7 (`chk_tpt_num_days`, `parseNumDaysInput()` on
- * the API, which stays the authority); the form offers exactly those values so
- * an out-of-range number cannot be typed.
+ * `num_days` is read-only: the API counts it from the template's workouts (#4728),
+ * so no form holds it and no payload sends it.
  */
 import { EMPTY_TEXTS, textsFromRow, textsPayload, type WorkoutTemplateTexts } from '../workout-templates/workoutTemplateTranslations';
 import {
   EMPTY_MEMBER_NOTES, memberNotesFromRow, memberNotesPayload,
   type MemberNotesTexts, type MemberNotesTranslations,
 } from '@/lib/memberNotesTranslations';
-export const NUM_DAYS_MIN = 0;
-export const NUM_DAYS_MAX = 7;
-export const NUM_DAYS_OPTIONS: readonly number[] = Array.from(
-  { length: NUM_DAYS_MAX - NUM_DAYS_MIN + 1 },
-  (_, i) => NUM_DAYS_MIN + i,
-);
 
-/** True for an integer the API accepts. */
-export function isValidNumDays(value: unknown): value is number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= NUM_DAYS_MIN && value <= NUM_DAYS_MAX;
-}
-
-/** A stored value read for display or to seed a form; anything unusable reads as 0. */
+/** The API's derived day count (0..7, #4728) read for display; anything unusable reads as 0. */
 export function toNumDays(value: unknown): number {
   const n = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
-  return isValidNumDays(n) ? n : 0;
+  return typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 7 ? n : 0;
 }
 
 export type TemplateSource = 'system' | 'custom';
@@ -57,13 +45,12 @@ export type TemplateStatus = 'active' | 'inactive' | 'draft';
  */
 export interface TemplateForm extends WorkoutTemplateTexts, MemberNotesTexts {
   status: TemplateStatus;
-  num_days: number;
 }
 
-export const EMPTY_TEMPLATE_FORM: TemplateForm = { ...EMPTY_TEXTS, ...EMPTY_MEMBER_NOTES, status: 'active', num_days: 0 };
+export const EMPTY_TEMPLATE_FORM: TemplateForm = { ...EMPTY_TEXTS, ...EMPTY_MEMBER_NOTES, status: 'active' };
 
 export function templateFormFromRow(row: {
-  name: string; description: string | null; status: string; num_days?: unknown;
+  name: string; description: string | null; status: string;
   translations?: Record<string, string> | null;
   description_translations?: Record<string, { description?: string | null }> | null;
   /** #4011 stage 2. */
@@ -72,7 +59,7 @@ export function templateFormFromRow(row: {
 }): TemplateForm {
   const status = (['active', 'inactive', 'draft'] as const).includes(row.status as TemplateStatus)
     ? row.status as TemplateStatus : 'active';
-  return { ...textsFromRow(row), ...memberNotesFromRow(row), status, num_days: toNumDays(row.num_days) };
+  return { ...textsFromRow(row), ...memberNotesFromRow(row), status };
 }
 
 /**
@@ -81,11 +68,10 @@ export function templateFormFromRow(row: {
  * a save never clears a translation it did not show.
  */
 export function templatePayload(form: TemplateForm):
-  | { ok: true; body: ReturnType<typeof textsPayload> & ReturnType<typeof memberNotesPayload> & { status: TemplateStatus; num_days: number } }
-  | { ok: false; errorKey: 'error_required' | 'error_num_days' } {
+  | { ok: true; body: ReturnType<typeof textsPayload> & ReturnType<typeof memberNotesPayload> & { status: TemplateStatus } }
+  | { ok: false; errorKey: 'error_required' } {
   if (!form.name.trim()) return { ok: false, errorKey: 'error_required' };
-  if (!isValidNumDays(form.num_days)) return { ok: false, errorKey: 'error_num_days' };
-  return { ok: true, body: { ...textsPayload(form), ...memberNotesPayload(form), status: form.status, num_days: form.num_days } };
+  return { ok: true, body: { ...textsPayload(form), ...memberNotesPayload(form), status: form.status } };
 }
 
 /**

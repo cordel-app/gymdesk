@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import {
-  NUM_DAYS_OPTIONS, canResyncWithSystem, isValidNumDays, templateFormFromRow,
+  canResyncWithSystem, templateFormFromRow,
   templatePayload, templateSource, toNumDays,
 } from '../app/[locale]/training-plan-templates/trainingPlanTemplateList';
 
 // #3334 stage 2 — both Training Plan Template lists wear the Exercises listing:
 // Import System Training Plan Templates, Resync, the shared Source chip, a Days
-// column (num_days 0..7) and the Cards/List toggle.
+// column and the Cards/List toggle. #4728: Days is counted by the API, never entered.
 
 const APP = join(__dirname, '..', 'app', '[locale]');
 const gymPage = readFileSync(join(APP, 'training-plan-templates', 'page.tsx'), 'utf-8');
@@ -18,10 +18,12 @@ const editorRow = readFileSync(join(APP, 'training-plan-templates', 'TemplateEdi
 const modal = readFileSync(join(APP, 'training-plan-templates', 'ImportTrainingPlanTemplatesModal.tsx'), 'utf-8');
 
 describe('num_days', () => {
-  it('offers exactly the integers 0..7 and accepts nothing else', () => {
-    expect(NUM_DAYS_OPTIONS).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
-    for (const ok of [0, 3, 7]) expect(isValidNumDays(ok)).toBe(true);
-    for (const bad of [-1, 8, 3.5, '3', null, undefined, NaN]) expect(isValidNumDays(bad)).toBe(false);
+  it('is not a field of the create or edit form both lists share (#4728)', () => {
+    expect(editorRow).not.toContain('label_num_days');
+    expect(editorRow).not.toContain('NumDaysField');
+    const form = templateFormFromRow({ name: 'A', description: null, status: 'active', num_days: 4 } as Parameters<typeof templateFormFromRow>[0]);
+    const out = templatePayload(form);
+    expect(out.ok && 'num_days' in out.body).toBe(false);
   });
 
   it('reads a stored value (mysql2 may answer a string) and falls back to 0', () => {
@@ -33,36 +35,35 @@ describe('num_days', () => {
 
 describe('templatePayload', () => {
   const T = { translations: {}, description_translations: {}, member_notes: '', member_notes_translations: {} };
-  it('trims, nulls an empty description and sends num_days and both translation maps', () => {
-    expect(templatePayload({ ...T, name: '  Strength ', description: ' ', status: 'active', num_days: 4 }))
+  it('trims, nulls an empty description and sends both translation maps', () => {
+    expect(templatePayload({ ...T, name: '  Strength ', description: ' ', status: 'active' }))
       .toEqual({ ok: true, body: {
         name: 'Strength', description: null, translations: {}, description_translations: {},
-        member_notes: null, member_notes_translations: {}, status: 'active', num_days: 4,
+        member_notes: null, member_notes_translations: {}, status: 'active',
       } });
   });
 
-  it('refuses a blank name and an out-of-range day count', () => {
-    expect(templatePayload({ ...T, name: ' ', description: '', status: 'active', num_days: 1 })).toEqual({ ok: false, errorKey: 'error_required' });
-    expect(templatePayload({ ...T, name: 'X', description: '', status: 'active', num_days: 8 })).toEqual({ ok: false, errorKey: 'error_num_days' });
+  it('refuses a blank name', () => {
+    expect(templatePayload({ ...T, name: ' ', description: '', status: 'active' })).toEqual({ ok: false, errorKey: 'error_required' });
   });
 
   it('seeds the edit form from a row, its translations included (#4011)', () => {
-    expect(templateFormFromRow({ name: 'A', description: null, status: 'draft', num_days: '4' }))
-      .toEqual({ ...T, name: 'A', description: '', status: 'draft', num_days: 4 });
+    expect(templateFormFromRow({ name: 'A', description: null, status: 'draft' }))
+      .toEqual({ ...T, name: 'A', description: '', status: 'draft' });
     const form = templateFormFromRow({
-      name: 'A', description: 'd', status: 'active', num_days: 1,
+      name: 'A', description: 'd', status: 'active',
       translations: { es: 'A es' }, description_translations: { ca: { description: 'd ca' } },
     });
     expect(templatePayload(form)).toEqual({ ok: true, body: {
       name: 'A', description: 'd', translations: { es: 'A es' },
       description_translations: { ca: { description: 'd ca' } },
-      member_notes: null, member_notes_translations: {}, status: 'active', num_days: 1,
+      member_notes: null, member_notes_translations: {}, status: 'active',
     } });
   });
 
   it('carries the member notes and their translations (#4011 stage 2)', () => {
     const form = templateFormFromRow({
-      name: 'A', description: null, status: 'active', num_days: 0,
+      name: 'A', description: null, status: 'active',
       member_notes: ' Warm up ', member_notes_translations: { es: { member_notes: ' Calienta ' } },
     });
     expect(form.member_notes).toBe(' Warm up ');

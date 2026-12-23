@@ -9,14 +9,24 @@ import {
 
 let gymId: string;
 let systemTemplateId: number;
+let workoutId: number;
 
+/** A template with one workout on each of `numDays` numbered days (#4728: Days is counted from them). */
 async function create(name: string, numDays: number, description: string | null = null): Promise<number> {
   const res = await request
     .post('/training-plan-templates')
     .set('Authorization', TEST_AUTH_HEADER)
     .set('x-gym-id', gymId)
-    .send({ name, description, status: 'active', num_days: numDays })
+    .send({ name, description, status: 'active' })
     .expect(201);
+  for (let day = 1; day <= numDays; day++) {
+    await request
+      .post(`/training-plan-templates/${res.body.id}/workouts`)
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId)
+      .send({ workout_template_id: workoutId, numbered_day: day })
+      .expect(201);
+  }
   return res.body.id;
 }
 
@@ -33,12 +43,13 @@ const names = (res: { body: { items: Array<{ name: string }> } }) => res.body.it
 beforeAll(async () => {
   gymId = await createTestGym('TPT Sort Gym');
   await createTestMembership(gymId);
+  workoutId = (await db.query("INSERT INTO workout_templates (gym_id, name) VALUES (?, 'TPT Sort Workout')", [gymId])).insertId;
   await create('Bravo', 7, 'b');
   await create('Alpha', 2, 'c');
   const charlie = await create('Charlie', 3, 'a');
   // A copy of a System template reads as Source = System.
   const sys = await db.query(
-    "INSERT INTO training_plan_templates (gym_id, name, status, num_days, created_by) VALUES (NULL, 'TPT Sort System', 'active', 1, 'System')",
+    "INSERT INTO training_plan_templates (gym_id, name, status, created_by) VALUES (NULL, 'TPT Sort System', 'active', 'System')",
   );
   systemTemplateId = sys.insertId;
   await db.query('UPDATE training_plan_templates SET cloned_from_id = ? WHERE id = ?', [systemTemplateId, charlie]);

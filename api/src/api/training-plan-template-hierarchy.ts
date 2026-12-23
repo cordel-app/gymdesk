@@ -1,5 +1,6 @@
 import { effectiveImageUrlSql, effectiveImageThumbnailUrlSql, exerciseGenderImagePairsSql, effectiveVideoPosterSql, effectiveVideoUrlSql } from '../domain/effectiveExerciseImage';
 import { localizedExerciseNameSql } from '../domain/exerciseTranslations';
+import { TEMPLATE_DAY_COUNT_SQL } from '../domain/trainingPlanTemplateDays';
 import { db } from '../infra/db';
 import type { SupportedLocale } from '../infra/locale';
 
@@ -19,7 +20,7 @@ export const BASE_HIERARCHY_SCOPE: HierarchyScope = { sql: 'tpt.gym_id IS NULL',
 
 export async function loadTemplateHierarchy(id: string, scope: HierarchyScope, locale: SupportedLocale): Promise<unknown | null> {
   const { rows } = await db.query(
-      `SELECT tpt.id, tpt.name, tpt.status,
+      `SELECT tpt.id, tpt.name, tpt.status, ${TEMPLATE_DAY_COUNT_SQL} AS num_days,
         (SELECT JSON_ARRAYAGG(item) FROM (
           SELECT JSON_OBJECT(
               'id', j.id, 'position', j.position, 'scheduled_weekday', j.scheduled_weekday, 'numbered_day', j.numbered_day,
