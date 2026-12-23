@@ -101,6 +101,15 @@ describe('#4712 — a Product card states its own next payment', () => {
     expect(productNextPayment(f, { product_id: 9, line_ref: 72 })).toBeNull();
   });
 
+  it("takes the server's scheduled Billing Event over a forecast date that was pre-paid", () => {
+    const f = tagForecastAssignment(result([
+      { date: '2027-01-01', lines: [line('membership_fee', null, 40), productLine({ line_ref: 71 })] },
+    ] as any), 7) as BillingEventForecast;
+    const next_payment = { date: '2027-02-01', amount: 45 };
+    expect(planNextPayment(f, 7, next_payment)).toEqual({ date: '2027-02-01', total: 45 });
+    expect(productNextPayment(f, { product_id: 9, line_ref: 71, next_payment })).toEqual({ date: '2027-02-01', total: 45 });
+  });
+
   it("reads the server's scheduled Billing Event when the member holds no plan to forecast", () => {
     const none = { ...result([]), available: false } as BillingEventForecast;
     expect(productNextPayment(none, { product_id: 9, next_payment: { date: '2027-01-01', amount: 12.5 } }))
