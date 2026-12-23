@@ -969,7 +969,8 @@ So the contract is: **`result_value` is one optional, untyped free-text value**
 (varchar(60)) the member typed for the block — `21:04`, `7 rounds + 3` — and an
 empty input is `null`. Do not give it a type column, a derived type, a coerced
 legacy value, or a per-block "takes no result" flag. Typed, per-set results are
-the exercise instance's, in `exercise_logs` + `exercise_log_sets`.
+the exercise instance's, in `exercise_logs` + `exercise_log_sets`, where one set
+row stands for `set_count` identical sets (#4720).
 
 `cleanupTestGyms()` deletes `workout_block_logs` **before** `members`:
 `workout_block_id` is `ON DELETE RESTRICT` while deleting a member cascades

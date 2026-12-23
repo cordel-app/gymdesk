@@ -28,7 +28,7 @@ exerciseLogsRouter.get('/', requireModuleWrite('TRAINING'), async (req, res, nex
     let sql = `
       SELECT el.*, COALESCE(el.base_exercise_id, el.exercise_id) AS exercise_id, ${localizedExerciseNameExpr('e', getRequestLocale(req))},
         (SELECT JSON_ARRAYAGG(item) FROM (
-          SELECT JSON_OBJECT('id', s.id, 'set_number', s.set_number, 'weight', s.weight, 'reps', s.reps, 'rpe', s.rpe) AS item
+          SELECT JSON_OBJECT('id', s.id, 'set_number', s.set_number, 'set_count', s.set_count, 'weight', s.weight, 'reps', s.reps, 'rpe', s.rpe) AS item
           FROM exercise_log_sets s WHERE s.exercise_log_id = el.id ORDER BY s.set_number
         ) t) AS sets
       FROM exercise_logs el JOIN exercise_catalogue e ON e.id = COALESCE(el.base_exercise_id, el.exercise_id)

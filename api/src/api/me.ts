@@ -12,6 +12,7 @@ import { BASE_MEAL_JOIN_SQL, baseMealColumnsSql } from './base-meal-reference';
 import { RUNNING_ASSIGNMENT_STATUSES_SQL } from '../domain/assignmentStatus';
 import { splitPastBookingAttendees, type PastBookingAttendees } from '../domain/pastBookingAttendees';
 import { familyWalletOf } from './family-wallet';
+import { numberSets, setCountError } from '../domain/exerciseSetCount';
 import { CANCELLED_PLAN_SET_SQL } from './cancelled-plan-sets';
 import { PRIVATE_EVENT_CODE, memberCanSeeOccurrenceSql, privateOccurrenceSql } from '../domain/privateEventVisibility';
 import { isFamilyViewer, parseViewerInput } from '../domain/familyViewer';
@@ -2249,6 +2250,8 @@ meRouter.post('/exercise-logs', requireRole('member'), requireFeatureEnabled('tr
     return res.status(400).json({ error: 'logged_date and exactly one of workout_exercise_id or standalone_exercise_id are required' });
   }
   if (sets != null && !Array.isArray(sets)) return res.status(400).json({ error: 'sets must be an array' });
+  const badSetCount = setCountError(sets);
+  if (badSetCount) return res.status(400).json({ error: badSetCount });
   try {
     const memberId = await resolveMemberId(gymId, ctx);
     let exerciseId: number;
@@ -2288,18 +2291,18 @@ meRouter.post('/exercise-logs', requireRole('member'), requireFeatureEnabled('tr
          duration_seconds ?? null, Boolean(skipped)],
       );
       if (Array.isArray(sets)) {
-        // Sets continue the numbering of the exercise's earlier sets that day.
+        // Sets continue the numbering of the exercise's earlier sets that day; a row may hold several (#4720).
         const { rows: prior } = await tx.query(
-          `SELECT COUNT(*) AS n FROM exercise_log_sets s JOIN exercise_logs l ON l.id = s.exercise_log_id
+          `SELECT COALESCE(SUM(s.set_count), 0) AS n FROM exercise_log_sets s JOIN exercise_logs l ON l.id = s.exercise_log_id
            WHERE l.gym_id = ? AND l.member_id = ? AND COALESCE(l.base_exercise_id, l.exercise_id) = ? AND l.logged_date = ? AND l.id <> ?`,
           [gymId, memberId, exerciseId, logged_date, insertId],
         );
-        const offset = Number(prior[0]?.n ?? 0);
+        const numbered = numberSets(sets, Number(prior[0]?.n ?? 0));
         for (let i = 0; i < sets.length; i++) {
           const s = sets[i];
           await tx.query(
-            'INSERT INTO exercise_log_sets (gym_id, exercise_log_id, set_number, weight, reps, rpe) VALUES (?, ?, ?, ?, ?, ?)',
-            [gymId, insertId, s.set_number ?? offset + i + 1, s.weight ?? null, s.reps ?? null, s.rpe ?? null],
+            'INSERT INTO exercise_log_sets (gym_id, exercise_log_id, set_number, set_count, weight, reps, rpe) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [gymId, insertId, numbered[i].set_number, numbered[i].set_count, s.weight ?? null, s.reps ?? null, s.rpe ?? null],
           );
         }
       }
@@ -2307,7 +2310,7 @@ meRouter.post('/exercise-logs', requireRole('member'), requireFeatureEnabled('tr
     });
     const { rows } = await db.query(
       `SELECT el.*, COALESCE(el.base_exercise_id, el.exercise_id) AS exercise_id, (SELECT JSON_ARRAYAGG(item) FROM (
-                       SELECT JSON_OBJECT('id', s.id, 'set_number', s.set_number, 'weight', s.weight, 'reps', s.reps, 'rpe', s.rpe) AS item
+                       SELECT JSON_OBJECT('id', s.id, 'set_number', s.set_number, 'set_count', s.set_count, 'weight', s.weight, 'reps', s.reps, 'rpe', s.rpe) AS item
                        FROM exercise_log_sets s WHERE s.exercise_log_id = el.id ORDER BY s.set_number
                      ) t) AS sets
        FROM exercise_logs el WHERE el.id = ?`,
@@ -2326,6 +2329,8 @@ meRouter.put('/exercise-logs/:id', requireRole('member'), requireFeatureEnabled(
   const { gymId } = ctx;
   const { notes, duration_seconds, skipped, sets } = req.body;
   if (sets != null && !Array.isArray(sets)) return res.status(400).json({ error: 'sets must be an array' });
+  const badSetCount = setCountError(sets);
+  if (badSetCount) return res.status(400).json({ error: badSetCount });
   try {
     const memberId = await resolveMemberId(gymId, ctx);
     await db.transaction(async (tx) => {
@@ -2340,18 +2345,19 @@ meRouter.put('/exercise-logs/:id', requireRole('member'), requireFeatureEnabled(
       if (rowCount === 0) throw Object.assign(new Error('Log not found'), { status: 404 });
       if (Array.isArray(sets)) {
         await tx.query('DELETE FROM exercise_log_sets WHERE exercise_log_id = ? AND gym_id = ?', [req.params.id, gymId]);
+        const numbered = numberSets(sets);
         for (let i = 0; i < sets.length; i++) {
           const s = sets[i];
           await tx.query(
-            'INSERT INTO exercise_log_sets (gym_id, exercise_log_id, set_number, weight, reps, rpe) VALUES (?, ?, ?, ?, ?, ?)',
-            [gymId, req.params.id, s.set_number ?? i + 1, s.weight ?? null, s.reps ?? null, s.rpe ?? null],
+            'INSERT INTO exercise_log_sets (gym_id, exercise_log_id, set_number, set_count, weight, reps, rpe) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [gymId, req.params.id, numbered[i].set_number, numbered[i].set_count, s.weight ?? null, s.reps ?? null, s.rpe ?? null],
           );
         }
       }
     });
     const { rows } = await db.query(
       `SELECT el.*, COALESCE(el.base_exercise_id, el.exercise_id) AS exercise_id, (SELECT JSON_ARRAYAGG(item) FROM (
-                       SELECT JSON_OBJECT('id', s.id, 'set_number', s.set_number, 'weight', s.weight, 'reps', s.reps, 'rpe', s.rpe) AS item
+                       SELECT JSON_OBJECT('id', s.id, 'set_number', s.set_number, 'set_count', s.set_count, 'weight', s.weight, 'reps', s.reps, 'rpe', s.rpe) AS item
                        FROM exercise_log_sets s WHERE s.exercise_log_id = el.id ORDER BY s.set_number
                      ) t) AS sets
        FROM exercise_logs el WHERE el.id = ?`,
@@ -2375,7 +2381,7 @@ meRouter.get('/exercise-logs', requireRole('member'), requireFeatureEnabled('tra
     // #967: the member reads an exercise's name in their own language.
     let sql = `SELECT el.*, COALESCE(el.base_exercise_id, el.exercise_id) AS exercise_id, ${localizedExerciseNameExpr('e', getRequestLocale(req))},
                       (SELECT JSON_ARRAYAGG(item) FROM (
-                         SELECT JSON_OBJECT('id', s.id, 'set_number', s.set_number, 'weight', s.weight, 'reps', s.reps, 'rpe', s.rpe) AS item
+                         SELECT JSON_OBJECT('id', s.id, 'set_number', s.set_number, 'set_count', s.set_count, 'weight', s.weight, 'reps', s.reps, 'rpe', s.rpe) AS item
                          FROM exercise_log_sets s WHERE s.exercise_log_id = el.id ORDER BY s.set_number
                        ) t) AS sets
                FROM exercise_logs el JOIN exercise_catalogue e ON e.id = COALESCE(el.base_exercise_id, el.exercise_id)

@@ -108,7 +108,7 @@ async function exerciseDetail(gymId: string, memberId: number, exerciseId: numbe
   const logs = logRows.map(toLog);
   // Readings carry the full set rows (id + rpe) so the edit form can address them.
   const { rows: setRows } = await db.query(
-    `SELECT s.id, s.exercise_log_id, s.set_number, s.weight, s.reps, s.rpe
+    `SELECT s.id, s.exercise_log_id, s.set_number, s.set_count, s.weight, s.reps, s.rpe
      FROM exercise_log_sets s WHERE s.gym_id = ? AND s.exercise_log_id IN (${logRows.map(() => '?').join(',')})
      ORDER BY s.set_number`,
     [gymId, ...logRows.map((r: any) => r.id)],
@@ -122,6 +122,7 @@ async function exerciseDetail(gymId: string, memberId: number, exerciseId: numbe
     sets: setRows.filter((s: any) => Number(s.exercise_log_id) === Number(r.id)).map((s: any) => ({
       id: Number(s.id),
       set_number: Number(s.set_number),
+      set_count: Number(s.set_count),
       weight: s.weight === null ? null : Number(s.weight),
       reps: s.reps === null ? null : Number(s.reps),
       rpe: s.rpe === null ? null : Number(s.rpe),
@@ -266,7 +267,7 @@ memberProgressRouter.post('/exercises/:exerciseId/readings', requireModuleWrite(
         logId = Number(ins.insertId);
       }
       const { rows: next } = await tx.query(
-        `SELECT COALESCE(MAX(s.set_number), 0) + 1 AS n FROM exercise_log_sets s JOIN exercise_logs l ON l.id = s.exercise_log_id
+        `SELECT COALESCE(MAX(s.set_number + s.set_count), 1) AS n FROM exercise_log_sets s JOIN exercise_logs l ON l.id = s.exercise_log_id
          WHERE l.gym_id = ? AND l.member_id = ? AND COALESCE(l.base_exercise_id, l.exercise_id) = ? AND l.logged_date = ?`,
         [gymId, member.id, exerciseId, date],
       );

@@ -3,7 +3,8 @@
 import type { ChartPoint, ChartSeries } from '@gymdesk/charts';
 import { DEFAULT_GYM_FORMAT, formatGymDayMonth, formatGymNumber, type GymFormatSettings } from '@/lib/gymFormat';
 
-export interface ProgressSet { id?: number; set_number: number; weight: number | null; reps: number | null; rpe?: number | null }
+/** `set_count`: how many identical sets the entry stands for (#4720); absent is one. */
+export interface ProgressSet { id?: number; set_number: number; set_count?: number; weight: number | null; reps: number | null; rpe?: number | null }
 
 export interface ProgressSummary {
   exercise_id: number;
@@ -37,7 +38,7 @@ export interface ProgressReading {
   notes: string | null;
   duration_seconds: number | null;
   skipped: boolean;
-  sets: Required<Pick<ProgressSet, 'id' | 'set_number' | 'weight' | 'reps'>>[];
+  sets: (Required<Pick<ProgressSet, 'id' | 'set_number' | 'weight' | 'reps'>> & Pick<ProgressSet, 'set_count'>)[];
 }
 
 export interface ProgressDetail extends ProgressSummary {
@@ -134,12 +135,18 @@ export function dayFlagLines(
     const nums = values.filter((v): v is number => v !== null);
     return nums.length > 0 ? Math.max(...nums) : null;
   };
-  const lines = [formatGymDayMonth(date, gym), labels.sets(sets.length)];
+  const lines = [formatGymDayMonth(date, gym), labels.sets(sets.reduce((n, s) => n + (s.set_count ?? 1), 0))];
   const w = max(sets.map((s) => s.weight));
   const r = max(sets.map((s) => s.reps));
   if (w !== null) lines.push(labels.maxWeight(formatValue(w, units.kg, gym)));
   if (r !== null) lines.push(labels.maxReps(formatValue(r, units.reps, gym)));
   return lines;
+}
+
+/** The set numbers an entry covers in its day: `4`, or `1–3` for three identical sets (#4720). */
+export function setRange(s: Pick<ProgressSet, 'set_number' | 'set_count'>): string {
+  const count = s.set_count ?? 1;
+  return count > 1 ? `${s.set_number}–${s.set_number + count - 1}` : String(s.set_number);
 }
 
 export interface ReadingDraft {

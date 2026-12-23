@@ -17,7 +17,7 @@ import { SAFE_IMAGE_SRC } from '@/lib/exerciseImageUpload';
 import { ProgressExerciseDetailsModal } from './ProgressExerciseDetailsModal';
 import { ExerciseInfoModal } from '@/components/exercises/ExerciseInfoModal';
 import {
-  addReadingFieldsOf, addReadingPayload, combinedChartSeries, dayFlagLines, focusChartSeries, toggleFocus, draftFromReading, formatValue, groupReadingsByDate, metricLabelKey, progressChartPoints, readingChartX, readingFieldsOf, readingPayload, resultUnitKey,
+  addReadingFieldsOf, addReadingPayload, combinedChartSeries, dayFlagLines, focusChartSeries, toggleFocus, draftFromReading, formatValue, groupReadingsByDate, metricLabelKey, progressChartPoints, readingChartX, readingFieldsOf, readingPayload, resultUnitKey, setRange,
   type AddReadingDraft, type ProgressDetail, type ProgressReading, type ProgressSummary, type ReadingDraft,
 } from './progressView';
 
@@ -239,7 +239,7 @@ function ExerciseDetail({ base, item, canWrite, onChanged }: {
 
   const input = { ...formControlStyle, width: 90 };
   const cell: React.CSSProperties = { padding: '2px 12px 2px 0', fontSize: 13 };
-  const rowGrid: React.CSSProperties = { display: 'grid', gridTemplateColumns: '36px 56px 90px minmax(0, 1fr) auto', alignItems: 'center' };
+  const rowGrid: React.CSSProperties = { display: 'grid', gridTemplateColumns: '48px 56px 90px minmax(0, 1fr) auto', alignItems: 'center' };
 
   function renderReading(r: ProgressReading, divider: boolean) {
     const editing = editingId === r.id && draft;
@@ -260,7 +260,7 @@ function ExerciseDetail({ base, item, canWrite, onChanged }: {
         <div key={r.id} style={{ ...wrap, display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
           {(fields.includes('weight') || fields.includes('repetitions')) && draft.sets.map((s, i) => (
             <span key={s.id} style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-              <span>{t('members.progress_set', { n: r.sets[i].set_number })}</span>
+              <span>{t('members.progress_set', { n: setRange(r.sets[i]) })}</span>
               {fields.includes('weight') && (
                 <input aria-label={t('members.progress_weight')} placeholder={t('members.progress_weight')} style={input} value={s.weight} inputMode="decimal"
                   onChange={(e) => setDraft({ ...draft, sets: draft.sets.map((x) => (x.id === s.id ? { ...x, weight: e.target.value } : x)) })} />
@@ -302,7 +302,7 @@ function ExerciseDetail({ base, item, canWrite, onChanged }: {
           </div>
         ) : rows.map((s, i) => (
           <div key={s.id} style={rowGrid}>
-            <span style={cell}>{s.set_number}</span>
+            <span style={{ ...cell, whiteSpace: 'nowrap' }}>{setRange(s)}</span>
             <span style={cell}>{formatValue(s.reps, null, gym)}</span>
             <span style={cell}>{formatValue(s.weight, t('members.progress_unit_kg'), gym)}</span>
             {i === 0 ? extra : <span />}

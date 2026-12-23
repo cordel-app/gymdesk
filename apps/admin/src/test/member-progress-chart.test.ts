@@ -35,6 +35,11 @@ describe('dayFlagLines', () => {
     const lines = dayFlagLines('2026-10-01', [reading('2026-10-01', [[9, 6], [6, 3], [6, 2]]), reading('2026-10-02', [[20, 100]])], labels);
     expect(lines.slice(1)).toEqual(['Sets: 3', 'Max Weight: 6 kg', 'Max Repetitions: 9 reps']);
   });
+  it('counts a grouped entry as the sets it stands for (#4720)', () => {
+    const day = reading('2026-10-01', [[10, 50], [8, 60]]);
+    const grouped = { ...day, sets: day.sets.map((s, i) => (i === 0 ? { ...s, set_count: 3 } : s)) };
+    expect(dayFlagLines('2026-10-01', [grouped], labels)[1]).toBe('Sets: 4');
+  });
   it('is empty for a day without sets', () => {
     expect(dayFlagLines('2026-10-01', [], labels)).toEqual([]);
   });

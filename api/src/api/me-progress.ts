@@ -48,6 +48,7 @@ export function toLog(r: any): ProgressLog {
     skipped: Boolean(r.skipped),
     sets: sets.map((s) => ({
       set_number: Number(s.set_number),
+      set_count: Number(s.set_count ?? 1),
       weight: s.weight === null || s.weight === undefined ? null : Number(s.weight),
       reps: s.reps === null || s.reps === undefined ? null : Number(s.reps),
     })),
@@ -55,7 +56,7 @@ export function toLog(r: any): ProgressLog {
 }
 
 export const LOG_SELECT = `COALESCE(el.base_exercise_id, el.exercise_id) AS exercise_id, el.logged_date, el.duration_seconds, el.skipped,
-  (SELECT JSON_ARRAYAGG(JSON_OBJECT('set_number', s.set_number, 'weight', s.weight, 'reps', s.reps))
+  (SELECT JSON_ARRAYAGG(JSON_OBJECT('set_number', s.set_number, 'set_count', s.set_count, 'weight', s.weight, 'reps', s.reps))
      FROM exercise_log_sets s WHERE s.exercise_log_id = el.id AND s.gym_id = el.gym_id) AS sets`;
 
 export const allowedTypesSql = `(SELECT JSON_ARRAYAGG(JSON_OBJECT('id', rt.id, 'slug', rt.slug, 'name', rt.name))

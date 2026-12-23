@@ -10,6 +10,11 @@ import { MemberProgress } from '@/components/MemberProgress';
 import { ExerciseCardSummary } from '@/components/ExerciseCardSummary';
 import { TrainingSummaryCards } from '@/components/TrainingSummaryCards';
 import { TrainingStatusLegend, DAY_STATUS_COLOR } from '@/components/TrainingStatusLegend';
+import { ExerciseEntryInput } from '@/components/ExerciseEntryInput';
+import {
+  ENTRY_FIELDS, SERIES_MAX, emptyEntry, entrySet, entryValues, seriesValid, setsIn, type EntryDraft, type LoggedEntry,
+} from '@/lib/exerciseLogEntry';
+import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { BlockExerciseCarousel } from '@/components/BlockExerciseCarousel';
 import { StandaloneExercises } from '@/components/StandaloneExercises';
 import { WorkoutThumbnail } from '@/components/WorkoutThumbnail';
@@ -90,7 +95,7 @@ interface TrainingPlan {
 
 interface ExerciseLog {
   id: number; logged_date: string;
-  sets: { id: number; set_number: number; weight: number | null; reps: number | null; rpe: number | null }[] | null;
+  sets: (LoggedEntry & { id: number })[] | null;
 }
 
 /** #1297: how many existing logs the inline table shows under the entry row. */
@@ -146,7 +151,8 @@ export default function TrainingPage() {
   const [detailsExercise, setDetailsExercise] = useState<BlockExercise | null>(null);
   const [videoExercise, setVideoExercise] = useState<BlockExercise | null>(null);
   const [logs, setLogs] = useState<Record<number, ExerciseLog[]>>({});
-  const [draft, setDraft] = useState<{ weight: string; reps: string }>({ weight: '', reps: '' });
+  const gym = useGymFormatSettings();
+  const [draft, setDraft] = useState<EntryDraft>(emptyEntry);
   const [savingLog, setSavingLog] = useState(false);
   const [allBlockLogs, setAllBlockLogs] = useState<DayBlockLog[]>([]);
   const [pending, setPending] = useState(false);
@@ -225,14 +231,16 @@ export default function TrainingPage() {
   function openExercise(we: BlockExercise) {
     if (expandedExercise === we.id) { setExpandedExercise(null); return; }
     setExpandedExercise(we.id);
-    setDraft({ weight: '', reps: '' });
+    setDraft(emptyEntry());
     loadLogs(we);
   }
 
   // #1297: no Save button — the entry row is persisted as soon as focus leaves
-  // it with the required input (reps) filled in.
+  // it with the required input (reps) filled in. One entry is one record: Series is its
+  // set count (#4720).
   async function commitDraft(we: BlockExercise) {
-    if (savingLog || !draft.reps) return;
+    const set = entrySet(draft);
+    if (savingLog || !set) return;
     setSavingLog(true);
     try {
       await apiFetch('/me/exercise-logs', {
@@ -240,13 +248,10 @@ export default function TrainingPage() {
         body: JSON.stringify({
           workout_exercise_id: we.id,
           logged_date: selectedDate,
-          sets: [{
-            weight: draft.weight ? parseFloat(draft.weight) : null,
-            reps: parseInt(draft.reps, 10),
-          }],
+          sets: [set],
         }),
       });
-      setDraft({ weight: '', reps: '' });
+      setDraft(emptyEntry());
       await loadLogs(we);
       // #4719: a recorded exercise fixes the day's numbered workout.
       if (numbered.plans.length > 0) await loadProgress(requestedDate.current);
@@ -478,26 +483,27 @@ export default function TrainingPage() {
                               <th style={styles.logTh}>{t('training.log_date')}</th>
                               <th style={styles.logTh}>{t('training.weight')}</th>
                               <th style={styles.logTh}>{t('training.reps')}</th>
+                              <th style={styles.logTh}>{t('training.series_count')}</th>
                               <th style={styles.logTh} />
                             </tr>
                           </thead>
                           <tbody>
                             <tr onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) commitDraft(we); }}>
                               <td style={styles.logTd}>{t('training.new_entry')}</td>
-                              <td style={styles.logTd}>
-                                <input type="number" min="0" step="0.5" aria-label={t('training.weight')} value={draft.weight}
-                                       onChange={(e) => setDraft({ ...draft, weight: e.target.value })} style={styles.miniInput} />
-                              </td>
-                              <td style={styles.logTd}>
-                                <input type="number" min="0" aria-label={t('training.reps')} value={draft.reps}
-                                       onChange={(e) => setDraft({ ...draft, reps: e.target.value })}
-                                       onKeyDown={(e) => { if (e.key === 'Enter') commitDraft(we); }} style={styles.miniInput} />
-                              </td>
+                              {ENTRY_FIELDS.map(([field, key]) => (
+                                <td key={field} style={styles.logTd}>
+                                  <ExerciseEntryInput field={field} label={t(`training.${key}`)} draft={draft}
+                                                      onChange={setDraft} onEnter={() => commitDraft(we)} />
+                                </td>
+                              ))}
                               <td style={styles.logTd}>
                                 <button type="button" aria-label={t('training.add_log')} onClick={() => commitDraft(we)}
-                                        disabled={savingLog || !draft.reps} style={styles.addSetBtn}>+</button>
+                                        disabled={savingLog || !entrySet(draft)} style={styles.addSetBtn}>+</button>
                               </td>
                             </tr>
+                            {!seriesValid(draft.series) && (
+                              <tr><td colSpan={5} role="alert" style={{ ...styles.logTd, color: memberTheme.statusError }}>{t('training.series_invalid', { max: SERIES_MAX })}</td></tr>
+                            )}
                             {(logs[we.id] ?? []).map((log) => {
                               const sets = log.sets ?? [];
                               const isToday = String(log.logged_date).slice(0, 10) === today;
@@ -507,9 +513,9 @@ export default function TrainingPage() {
                                     {String(log.logged_date).slice(0, 10)}
                                     {isToday && <span style={styles.newChip}>{t('training.new_chip')}</span>}
                                   </td>
-                                  <td style={styles.logTd}>{sets.map((s) => s.weight ?? '—').join(' / ') || '—'}</td>
-                                  <td style={styles.logTd}>{sets.map((s) => s.reps ?? '—').join(' / ') || '—'}</td>
-                                  <td style={styles.logTd} />
+                                  <td colSpan={4} style={styles.logTd}>
+                                    {sets.map((s) => t('training.sets_entry', { count: setsIn(s), values: entryValues(s, { kg: t('progress.unit_kg'), reps: t('progress.unit_reps') }, gym) })).join(' · ') || '—'}
+                                  </td>
                                 </tr>
                               );
                             })}

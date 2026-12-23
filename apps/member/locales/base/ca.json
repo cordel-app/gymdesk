@@ -77,6 +77,9 @@
     "series": "Sèrie",
     "weight": "Pes",
     "reps": "Reps",
+    "series_count": "Sèries",
+    "series_invalid": "Les sèries han de ser un nombre enter de l’1 al {max}.",
+    "sets_entry": "{count, plural, one {# sèrie} other {# sèries}} × {values}",
     "log": "Registrar",
     "logged": "Sèrie registrada.",
     "history": "Sèries recents",
@@ -1303,6 +1306,7 @@
     "weight": "Pes",
     "unit_kg": "kg",
     "unit_reps": "reps",
+    "sets_count": "{count, plural, one {# sèrie} other {# sèries}}",
     "unit_seconds": "s",
     "summary": "{days, plural, one {# dia} other {# dies}}"
   },

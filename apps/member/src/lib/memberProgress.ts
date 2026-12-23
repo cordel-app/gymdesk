@@ -7,7 +7,8 @@
 import type { ChartPoint } from '@gymdesk/charts';
 import { DEFAULT_GYM_FORMAT, formatGymDayMonth, formatGymNumber, type GymFormatSettings } from './gymFormat';
 
-export interface ProgressSet { set_number: number; weight: number | null; reps: number | null }
+/** `set_count`: how many identical sets the entry stands for (#4720). */
+export interface ProgressSet { set_number: number; set_count?: number; weight: number | null; reps: number | null }
 
 export interface ProgressSummary {
   exercise_id: number;
