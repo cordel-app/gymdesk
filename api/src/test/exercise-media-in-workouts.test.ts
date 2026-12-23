@@ -3,6 +3,7 @@ import { db } from '../infra/db';
 import {
   request, TEST_AUTH_HEADER, createTestGym, createTestMembership, cleanupTestGyms,
 } from './helpers';
+import { gymToday } from '../domain/workoutProgress';
 
 /**
  * #720 — every endpoint that returns a workout exercise also returns the media
@@ -117,7 +118,7 @@ describe('training plan exercises (#720)', () => {
 
   beforeAll(async () => {
     const plan = await auth(request.post('/training-plans'))
-      .send({ member_id: memberId, name: 'Media Plan', start_date: new Date().toISOString().slice(0, 10) });
+      .send({ member_id: memberId, name: 'Media Plan', start_date: gymToday(new Date(), 'Europe/Madrid') });
     planId = plan.body.id;
 
     const workout = await auth(request.post(`/members/${memberId}/training-plans/${planId}/workouts`))
