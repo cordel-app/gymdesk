@@ -241,16 +241,19 @@ describe('gym-level workout-templates: base resource visibility', () => {
     baseWorkoutTemplateIds.push(baseTemplateId);
   });
 
-  it('GET /workout-templates includes the base template in items', async () => {
+  it('GET /workout-templates leaves the base template to GET /base (#4729)', async () => {
     const res = await request
       .get('/workout-templates')
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId);
     expect(res.status).toBe(200);
-    const items = res.body.items ?? res.body;
-    const found = items.find((t: any) => t.id === baseTemplateId);
-    expect(found).toBeDefined();
-    expect(found.gym_id).toBeNull();
+    expect(res.body.map((t: any) => t.id)).not.toContain(baseTemplateId);
+    const base = await request
+      .get('/workout-templates/base')
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId);
+    expect(base.status).toBe(200);
+    expect(base.body.map((t: any) => t.id)).toContain(baseTemplateId);
   });
 
   it('GET /workout-templates/:id returns 200 for a base template', async () => {

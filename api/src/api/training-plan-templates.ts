@@ -18,6 +18,7 @@ import {
 } from '../domain/trainingPlanTemplateTranslations';
 import { resolveRequestActor } from '../domain/auditActor';
 import { memberNotesSetParams, parseMemberNotesInput } from '../domain/nutritionPlanMemberNotes';
+import { assignableWorkoutTemplateScope } from '../domain/assignableWorkoutTemplate';
 import { TEMPLATE_DAY_COUNT_SQL, templateResyncChanges, templateSource } from '../domain/trainingPlanTemplateDays';
 import { CascadeImportError, cascadeImportTrainingPlanTemplates, copyTemplateWorkoutsTx, planCascadingImport } from './training-plan-template-cascade';
 import { parseListSort } from '../domain/listSort';
@@ -67,6 +68,14 @@ async function templateExists(id: string, gymId: string): Promise<boolean> {
   );
   return rows.length > 0;
 }
+
+/** #4729: a Base template's workouts are shared by every gym, so only Cordel's router changes them. */
+async function isBaseTemplate(id: string): Promise<boolean> {
+  const { rows } = await db.query('SELECT gym_id FROM training_plan_templates WHERE id = ?', [id]);
+  return rows.length > 0 && rows[0].gym_id === null;
+}
+
+const BASE_TEMPLATE_ERROR = 'Base training plan templates can only be modified by Cordel administrators.';
 
 /* ---- TrainingPlanTemplate ---- */
 
@@ -321,10 +330,7 @@ trainingPlanTemplatesRouter.put('/:id', requireModuleWrite('TRAINING'), async (r
   const { gymId } = ctx;
   const actor = resolveRequestActor(ctx);
   const { id } = req.params as { id: string };
-  const { rows: ownerCheck } = await db.query('SELECT gym_id FROM training_plan_templates WHERE id = ?', [id]);
-  if (ownerCheck.length > 0 && ownerCheck[0].gym_id === null) {
-    return res.status(403).json({ error: 'Base training plan templates can only be modified by Cordel administrators.' });
-  }
+  if (await isBaseTemplate(id)) return res.status(403).json({ error: BASE_TEMPLATE_ERROR });
   const { name, description, status } = req.body;
   if (status && !STATUSES.includes(status)) return res.status(400).json({ error: `status must be one of: ${STATUSES.join(', ')}` });
   const texts = parseTrainingPlanTemplateTranslations(req.body);
@@ -360,10 +366,7 @@ trainingPlanTemplatesRouter.delete('/:id', requireModuleWrite('TRAINING'), async
   const { gymId } = ctx;
   const actor = resolveRequestActor(ctx);
   const { id } = req.params as { id: string };
-  const { rows: ownerCheck } = await db.query('SELECT gym_id FROM training_plan_templates WHERE id = ?', [id]);
-  if (ownerCheck.length > 0 && ownerCheck[0].gym_id === null) {
-    return res.status(403).json({ error: 'Base training plan templates can only be modified by Cordel administrators.' });
-  }
+  if (await isBaseTemplate(id)) return res.status(403).json({ error: BASE_TEMPLATE_ERROR });
   const { rowCount } = await db.query(
     "UPDATE training_plan_templates SET status = 'deleted', deleted_at = UTC_TIMESTAMP(), deleted_by = ? WHERE id = ? AND gym_id = ? AND status != 'deleted'",
     [actor, id, gymId],
@@ -564,6 +567,7 @@ trainingPlanTemplatesRouter.post('/:id/workouts', requireModuleWrite('TRAINING')
   const { gymId } = getTenantContext(req);
   const { id } = req.params as { id: string };
   if (!(await templateExists(id, gymId))) return res.status(404).json({ error: 'Training plan template not found' });
+  if (await isBaseTemplate(id)) return res.status(403).json({ error: BASE_TEMPLATE_ERROR });
   const workoutTemplateId = Number(req.body.workout_template_id);
   if (!Number.isInteger(workoutTemplateId) || workoutTemplateId <= 0) {
     return res.status(400).json({ error: 'workout_template_id is required' });
@@ -571,12 +575,13 @@ trainingPlanTemplatesRouter.post('/:id/workouts', requireModuleWrite('TRAINING')
   const dayInput = parseWorkoutDayInput(req.body);
   if (dayInput.kind === 'error') return res.status(400).json({ error: dayInput.error });
   const day = workoutDayOrAllDays(dayInput);
+  const assignable = assignableWorkoutTemplateScope('wt', gymId);
   try {
     const { rows: wtRows } = await db.query(
-      'SELECT 1 FROM workout_templates WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
-      [workoutTemplateId, gymId],
+      `SELECT 1 FROM workout_templates wt WHERE wt.id = ? AND ${assignable.sql}`,
+      [workoutTemplateId, ...assignable.params],
     );
-    if (wtRows.length === 0) return res.status(400).json({ error: 'workout_template_id does not belong to this gym' });
+    if (wtRows.length === 0) return res.status(400).json({ error: 'workout_template_id is not an active workout template of this gym' });
 
     const { rows: posRows } = await db.query(
       'SELECT COALESCE(MAX(position), 0) + 1 AS next_position FROM training_plan_template_workouts WHERE training_plan_template_id = ?',
@@ -601,6 +606,7 @@ trainingPlanTemplatesRouter.put('/:id/workouts/reorder', requireModuleWrite('TRA
   const { gymId } = getTenantContext(req);
   const { id } = req.params as { id: string };
   if (!(await templateExists(id, gymId))) return res.status(404).json({ error: 'Training plan template not found' });
+  if (await isBaseTemplate(id)) return res.status(403).json({ error: BASE_TEMPLATE_ERROR });
   const order = req.body.order;
   if (!Array.isArray(order) || order.length === 0) return res.status(400).json({ error: 'order must be a non-empty array of junction-row ids' });
   try {
