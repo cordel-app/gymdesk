@@ -98,7 +98,7 @@ meStandaloneExercisesRouter.get('/', async (req: Request, res: Response, next: N
               (SELECT ${MUSCLE_SLUG_SQL} FROM exercise_muscles em WHERE em.exercise_id = e.id AND em.role = 'principal' ORDER BY em.id LIMIT 1) AS primary_muscle,
               (SELECT JSON_ARRAYAGG(item) FROM (
                  SELECT JSON_OBJECT('id', l.id, 'sets', (
-                          SELECT JSON_ARRAYAGG(JSON_OBJECT('id', ls.id, 'set_number', ls.set_number, 'weight', ls.weight, 'reps', ls.reps))
+                          SELECT JSON_ARRAYAGG(JSON_OBJECT('id', ls.id, 'set_number', ls.set_number, 'set_count', ls.set_count, 'weight', ls.weight, 'reps', ls.reps))
                           FROM exercise_log_sets ls WHERE ls.exercise_log_id = l.id)) AS item
                  FROM exercise_logs l WHERE l.standalone_exercise_id = s.id ORDER BY l.id
                ) t) AS logs

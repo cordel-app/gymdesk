@@ -9,6 +9,11 @@ import { ExerciseCardSummary } from '@/components/ExerciseCardSummary';
 import { ExerciseDetailsDialog } from '@/components/ExerciseDetailsDialog';
 import { ExerciseVideoViewer } from '@/components/ExerciseMediaViewer';
 import { exerciseVideoPosterUrl } from '@/lib/exerciseMedia';
+import { ExerciseEntryInput } from '@/components/ExerciseEntryInput';
+import {
+  ENTRY_FIELDS, SERIES_MAX, emptyEntry, entrySet, entryValues, seriesValid, setsIn, type EntryDraft, type LoggedEntry,
+} from '@/lib/exerciseLogEntry';
+import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { BlockExerciseCarousel } from '@/components/BlockExerciseCarousel';
 import {
   inputStyle, memberTheme, noticeStyle, primaryButtonStyle, secondaryButtonStyle,
@@ -17,7 +22,7 @@ import {
 interface CatalogueExercise {
   id: number; name: string; image_thumbnail_url: string | null; primary_muscle: string | null;
 }
-interface LoggedSet { id: number; set_number: number; weight: number | string | null; reps: number | null }
+type LoggedSet = LoggedEntry & { id: number };
 interface StandaloneExercise {
   id: number; exercise_id: number; exercise_name: string; image_url?: string | null; image_thumbnail_url: string | null; primary_muscle: string | null;
   exercise_video_url?: string | null; exercise_video_thumbnail_url?: string | null;
@@ -30,12 +35,14 @@ interface StandaloneExercise {
 /**
  * #1916 — the **Add Exercise** section at the bottom of My Training: extra
  * exercises a member adds to the selected day without touching their plan, and
- * Register (weight × reps per set) through the ordinary exercise-log model.
+ * Register (one record of weight × reps × series, #4720) through the ordinary exercise-log model.
  * It decides nothing about eligibility: the API validates the exercise and the
  * day, and a duplicate answers 409.
  */
 export function StandaloneExercises({ date }: { date: string }) {
   const t = useTranslations('training');
+  const tAll = useTranslations();
+  const gym = useGymFormatSettings();
   const { apiFetch } = useApiClient();
   const muscleName = useMuscleName();
   const muscleLabel = (slug: string | null) => (slug ? muscleName(slug) : null);
@@ -45,7 +52,7 @@ export function StandaloneExercises({ date }: { date: string }) {
   const [catalogue, setCatalogue] = useState<CatalogueExercise[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [open, setOpen] = useState<number | null>(null);
-  const [draft, setDraft] = useState({ weight: '', reps: '' });
+  const [draft, setDraft] = useState<EntryDraft>(emptyEntry);
   const [saving, setSaving] = useState(false);
   const [detailsItem, setDetailsItem] = useState<StandaloneExercise | null>(null);
   const [videoItem, setVideoItem] = useState<StandaloneExercise | null>(null);
@@ -80,7 +87,8 @@ export function StandaloneExercises({ date }: { date: string }) {
   }
 
   async function register(item: StandaloneExercise) {
-    if (saving || !draft.reps) return;
+    const set = entrySet(draft);
+    if (saving || !set) return;
     setSaving(true);
     try {
       await apiFetch('/me/exercise-logs', {
@@ -88,10 +96,10 @@ export function StandaloneExercises({ date }: { date: string }) {
         body: JSON.stringify({
           standalone_exercise_id: item.id,
           logged_date: date,
-          sets: [{ weight: draft.weight ? parseFloat(draft.weight) : null, reps: parseInt(draft.reps, 10) }],
+          sets: [set],
         }),
       });
-      setDraft({ weight: '', reps: '' });
+      setDraft(emptyEntry());
       await load();
     } catch (err: any) { setMessage(err.message ?? null); }
     finally { setSaving(false); }
@@ -129,7 +137,7 @@ export function StandaloneExercises({ date }: { date: string }) {
             {muscleLabel(item.primary_muscle) && <div style={styles.meta}>{muscleLabel(item.primary_muscle)}</div>}
             {item.logs.flatMap((l) => l.sets ?? []).length > 0 && (
               <div style={styles.meta}>
-                {item.logs.flatMap((l) => l.sets ?? []).map((s) => `${s.weight ?? '—'} × ${s.reps ?? '—'}`).join(' · ')}
+                {item.logs.flatMap((l) => l.sets ?? []).map((s) => t('sets_entry', { count: setsIn(s), values: entryValues(s, { kg: tAll('progress.unit_kg'), reps: tAll('progress.unit_reps') }, gym) })).join(' · ')}
               </div>
             )}
             {item.logs.length === 0 && (
@@ -137,19 +145,21 @@ export function StandaloneExercises({ date }: { date: string }) {
             )}
           </ExerciseCardSummary>
           <button type="button" aria-expanded={open === item.id}
-                  onClick={(e) => { e.stopPropagation(); setOpen(open === item.id ? null : item.id); setDraft({ weight: '', reps: '' }); }}
+                  onClick={(e) => { e.stopPropagation(); setOpen(open === item.id ? null : item.id); setDraft(emptyEntry()); }}
                   style={styles.registerBtn}>
             {t('register')}
           </button>
           {open === item.id && (
             <div style={styles.entry} onClick={(e) => e.stopPropagation()}>
-              <input type="number" min="0" step="0.5" aria-label={t('weight')} placeholder={t('weight')} value={draft.weight}
-                     onChange={(e) => setDraft({ ...draft, weight: e.target.value })} style={styles.miniInput} />
-              <input type="number" min="0" aria-label={t('reps')} placeholder={t('reps')} value={draft.reps}
-                     onChange={(e) => setDraft({ ...draft, reps: e.target.value })}
-                     onKeyDown={(e) => { if (e.key === 'Enter') register(item); }} style={styles.miniInput} />
+              {ENTRY_FIELDS.map(([field, key]) => (
+                <label key={field} style={styles.entryField}>
+                  {t(key)}
+                  <ExerciseEntryInput field={field} label={t(key)} draft={draft} onChange={setDraft} onEnter={() => register(item)} />
+                </label>
+              ))}
               <button type="button" aria-label={t('add_log')} onClick={() => register(item)}
-                      disabled={saving || !draft.reps} style={styles.addBtn}>+</button>
+                      disabled={saving || !entrySet(draft)} style={styles.addBtn}>+</button>
+              {!seriesValid(draft.series) && <span role="alert" style={styles.entryError}>{t('series_invalid', { max: SERIES_MAX })}</span>}
             </div>
           )}
         </div>
@@ -203,8 +213,9 @@ const styles: Record<string, React.CSSProperties> = {
   chip: { marginLeft: 6, fontSize: 10, fontWeight: 600, borderRadius: 999, padding: '1px 6px', color: memberTheme.title2, background: `color-mix(in srgb, ${memberTheme.title2} 12%, ${memberTheme.surface})` },
   linkBtn: { ...secondaryButtonStyle, alignSelf: 'flex-start', marginTop: 6, padding: '6px 10px', borderRadius: 6, fontSize: 12 },
   registerBtn: { ...primaryButtonStyle, display: 'block', boxSizing: 'border-box', margin: '8px 12px 12px', width: 'calc(100% - 24px)', padding: '10px 14px', borderRadius: 8, fontSize: 14, fontWeight: 600 },
-  entry: { display: 'flex', gap: 8, alignItems: 'center', margin: '0 12px 12px' },
-  miniInput: { ...inputStyle, width: 80, minWidth: 0, boxSizing: 'border-box', padding: '6px 8px', borderRadius: 4, fontSize: 14 },
+  entry: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'flex-end', margin: '0 12px 12px' },
+  entryField: { display: 'flex', flexDirection: 'column', gap: 2, fontSize: 11, fontWeight: 600, color: memberTheme.textMuted },
+  entryError: { flexBasis: '100%', fontSize: 12, color: memberTheme.statusError },
   addBtn: { ...secondaryButtonStyle, padding: '8px 14px', borderRadius: 6, fontSize: 13, fontWeight: 600 },
   addExerciseBtn: { ...primaryButtonStyle, display: 'inline-block', width: 'auto', marginTop: 16, boxSizing: 'border-box', padding: '10px 18px', borderRadius: 8, fontSize: 14, fontWeight: 600 },
   closeBtn: { ...secondaryButtonStyle, padding: '8px 14px', borderRadius: 6, fontSize: 13, fontWeight: 600 },

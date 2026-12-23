@@ -21,7 +21,8 @@
  *   between visits.
  */
 
-export interface ProgressSet { set_number: number; weight: number | null; reps: number | null }
+/** #4720: one stored row, standing for `set_count` identical sets (absent = one, as every older row). */
+export interface ProgressSet { set_number: number; set_count?: number; weight: number | null; reps: number | null }
 
 export interface ProgressLog {
   logged_date: string;
@@ -107,10 +108,15 @@ export function progressDays(logs: ProgressLog[], resultType: AllowedResultType 
   return [...byDate.keys()].sort().map((date) => {
     const dayLogs = byDate.get(date)!;
     // A registration is its own log, so every one was stored as Set 1: the
-    // number is the set's position among that exercise's sets of the day.
-    const sets = dayLogs.flatMap((l) => l.sets).map((s, i) => ({
-      set_number: i + 1, weight: num(s.weight), reps: num(s.reps),
-    }));
+    // number is the set's position among that exercise's sets of the day. A row
+    // of several sets (#4720) stays one entry and occupies that many positions.
+    let next = 1;
+    const sets = dayLogs.flatMap((l) => l.sets).map((s) => {
+      const set_count = s.set_count ?? 1;
+      const set_number = next;
+      next += set_count;
+      return { set_number, set_count, weight: num(s.weight), reps: num(s.reps) };
+    });
     return {
       logged_date: date,
       max_weight: maxOf(sets.map((s) => s.weight)),

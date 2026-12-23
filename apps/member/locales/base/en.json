@@ -77,6 +77,9 @@
     "series": "Set",
     "weight": "Weight",
     "reps": "Reps",
+    "series_count": "Series",
+    "series_invalid": "Series must be a whole number from 1 to {max}.",
+    "sets_entry": "{count, plural, one {# set} other {# sets}} × {values}",
     "log": "Log",
     "logged": "Set logged.",
     "history": "Recent sets",
@@ -1303,6 +1306,7 @@
     "weight": "Weight",
     "unit_kg": "kg",
     "unit_reps": "reps",
+    "sets_count": "{count, plural, one {# set} other {# sets}}",
     "unit_seconds": "s",
     "summary": "{days, plural, one {# day} other {# days}}"
   },

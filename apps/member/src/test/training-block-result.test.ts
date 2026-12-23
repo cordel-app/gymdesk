@@ -57,7 +57,7 @@ describe('My Training block result (#1009)', () => {
     // #154 moved the result type to the exercise instance; that is where a
     // weight/reps/rpe row is logged, and this ticket does not touch it.
     expect(page).toContain("'/me/exercise-logs'");
-    expect(page).toContain('set_number');
+    expect(page).toContain('sets: [set],');
   });
 
   it('has the one placeholder key in every locale, and none of the retired eight', () => {

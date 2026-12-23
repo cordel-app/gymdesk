@@ -5,6 +5,7 @@ import { type CSSProperties, useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { LineChart } from '@gymdesk/charts';
 import { useApiClient } from '@/lib/apiClient';
+import { setRange, setsIn } from '@/lib/exerciseLogEntry';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { useMuscleName } from '@/lib/useMuscleNames';
 import { formatGymDayMonth } from '@/lib/gymFormat';
@@ -207,7 +208,10 @@ function ExerciseDetail({ item }: { item: ProgressSummary }) {
             (day.sets.length ? day.sets : [null]).map((s, i) => (
               <tr key={`${day.logged_date}-${i}`}>
                 <td style={styles.td}>{i === 0 ? formatGymDayMonth(day.logged_date, gym) : ''}</td>
-                <td style={styles.td}>{s ? s.set_number : '—'}</td>
+                <td style={styles.td}>
+                  {s ? setRange(s) : '—'}
+                  {s && setsIn(s) > 1 && <span style={{ color: memberTheme.textMuted }}> ({t('progress.sets_count', { count: setsIn(s) })})</span>}
+                </td>
                 <td style={styles.td}>{s ? formatSetValue(s.reps, gym) : '—'}</td>
                 <td style={styles.td}>{s ? formatSetValue(s.weight, gym) : '—'}</td>
               </tr>
