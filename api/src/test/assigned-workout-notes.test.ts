@@ -41,7 +41,7 @@ describe('PUT /members/:memberId/training-plans/:planId/workouts/:workoutId note
     );
     memberId = m;
     const { insertId: p } = await db.query(
-      `INSERT INTO training_plans (gym_id, member_id, name, status, start_date) VALUES (?, ?, 'Notes Plan', 'active', CURRENT_DATE)`,
+      `INSERT INTO member_training_plans (gym_id, member_id, name, status, start_date) VALUES (?, ?, 'Notes Plan', 'active', CURRENT_DATE)`,
       [gymId, memberId],
     );
     planId = p;

@@ -33,13 +33,9 @@ async function createExercise(gid: string, name: string, imageUrl: string | null
 /** An active plan with one workout, one block and the given exercises, in order. */
 async function createActivePlan(gid: string, mid: number, exerciseIds: number[]): Promise<number> {
   const { insertId: planId } = await db.query(
-    `INSERT INTO training_plans (gym_id, member_id, name, status, start_date)
+    `INSERT INTO member_training_plans (gym_id, member_id, name, status, start_date)
      VALUES (?, ?, 'Media Plan', 'active', CURRENT_DATE)`,
     [gid, mid],
-  );
-  await db.query(
-    `INSERT INTO member_training_plans (gym_id, member_id, training_plan_id, status) VALUES (?, ?, ?, 'active')`,
-    [gid, mid, planId],
   );
   const { insertId: workoutId } = await db.query(
     `INSERT INTO workouts (gym_id, training_plan_id, name, position, scheduled_weekday) VALUES (?, ?, 'Day 1', 1, 1)`,
@@ -153,7 +149,7 @@ describe('GET /me/training-plans exercise media (#723)', () => {
     const { rows: blockRows } = await db.query<{ id: number }>(
       `SELECT b.id FROM workout_blocks b
        JOIN workouts w ON w.id = b.workout_id
-       JOIN training_plans tp ON tp.id = w.training_plan_id
+       JOIN member_training_plans tp ON tp.id = w.training_plan_id
        WHERE tp.gym_id = ? AND tp.member_id = ? LIMIT 1`,
       [gymId, memberId],
     );

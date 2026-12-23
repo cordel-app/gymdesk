@@ -67,7 +67,7 @@ describe('Assigned Training Plan texts in every language (#4011 stage 3)', () =>
   it('assigning a template copies its name, description and Member Notes with every translation', async () => {
     const res = await call('post', `/members/${memberId}/member-training-plans`).send({ template_id: tptId });
     expect(res.status).toBe(201);
-    planId = res.body.training_plan_id;
+    planId = res.body.id;
 
     const es = await readPlan(planId, 'es');
     expect(es.name).toBe('Strength');
@@ -134,7 +134,7 @@ describe('Assigned Training Plan texts in every language (#4011 stage 3)', () =>
 
   it('a version Draft carries them, and a metadata-only Activate writes them back onto the plan', async () => {
     // Make the plan's start before today so Edit opens a version Draft (#3409).
-    await db.query("UPDATE training_plans SET start_date = DATE_SUB(CURRENT_DATE(), INTERVAL 7 DAY) WHERE id = ?", [planId]);
+    await db.query("UPDATE member_training_plans SET start_date = DATE_SUB(CURRENT_DATE(), INTERVAL 7 DAY) WHERE id = ?", [planId]);
     const draft = await call('post', `/members/${memberId}/training-plans/${planId}/edit-draft`, 'es');
     expect([200, 201]).toContain(draft.status);
     const draftId = draft.body.id;
@@ -173,7 +173,7 @@ describe('Assigned Training Plan texts in every language (#4011 stage 3)', () =>
     const res = await call('post', `/members/${memberId}/member-training-plans`)
       .send({ template_id: tptId, name: 'My own plan', confirm: true });
     expect(res.status).toBe(201);
-    const es = await readPlan(res.body.training_plan_id, 'es');
+    const es = await readPlan(res.body.id, 'es');
     expect(es.display_name).toBe('My own plan');
     expect(es.translations).toEqual({});
     // The fields it did not override keep the template's languages.

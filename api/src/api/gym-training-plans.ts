@@ -19,33 +19,19 @@ import { trainingPlanTextColumns } from '../domain/trainingPlanTranslations';
  *
  * Creation enforces the existing-active-plans rule server-side: if the member
  * already has Active plans and the client didn't say what to do, respond 409
- * so the UI can prompt keep-vs-expire; 'expire' closes those plans
- * (status = expired, end_date = the new plan's start date) and their
- * assignment-history rows in the same transaction that creates the new plan.
+ * so the UI can prompt keep-vs-expire; 'expire' completes those plans (they end the day
+ * before the new one starts) in the same transaction that creates the new plan.
  */
 
 export const gymTrainingPlansRouter = Router();
 
-// Every status the list can show: a plan's (a Draft has no assignment yet) and an assignment's.
 const LIST_STATUSES = ['draft', 'active', 'expired', 'completed', 'cancelled'];
 
-/**
- * #4725: the list shows, searches, filters and sorts by the assignment row's own name and
- * status. A plan is one row, so it is read with its latest assignment. Only a plan that was
- * never assigned (a Draft: activation writes the assignment) is listed by its own values;
- * an assignment whose name is null keeps it null.
- */
-const LATEST_ASSIGNMENT_JOIN = `
-      LEFT JOIN member_training_plans mtp ON mtp.id = (
-        SELECT MAX(x.id) FROM member_training_plans x WHERE x.training_plan_id = tp.id AND x.gym_id = tp.gym_id)`;
-const LISTED_NAME = 'IF(mtp.id IS NULL, tp.name, mtp.name)';
-const LISTED_STATUS = 'IF(mtp.id IS NULL, tp.status, mtp.status)';
-
 const SORT_COLUMNS: Record<string, string> = {
-  name: LISTED_NAME,
+  name: 'tp.name',
   member: 'm.name',
   template: 'tpt.name',
-  status: LISTED_STATUS,
+  status: 'tp.status',
   start_date: 'tp.start_date',
   end_date: 'tp.end_date',
   created_by: 'tp.created_by',
@@ -92,8 +78,8 @@ gymTrainingPlansRouter.get('/', async (req, res, next) => {
   try {
     const where: string[] = ['tp.gym_id = ?', "tp.status != 'deleted'"];
     const params: any[] = [gymId];
-    if (statuses) { where.push(statusListSql(LISTED_STATUS, statuses)); params.push(...statuses); }
-    if (name) { where.push(`${LISTED_NAME} LIKE ?`); params.push(`%${name}%`); }
+    if (statuses) { where.push(statusListSql('tp.status', statuses)); params.push(...statuses); }
+    if (name) { where.push('tp.name LIKE ?'); params.push(`%${name}%`); }
     if (memberId !== null) { where.push('tp.member_id = ?'); params.push(memberId); }
     if (createdBy !== null) { where.push('tp.created_by = ?'); params.push(createdBy); }
     if (templateId === 'custom') where.push('tp.template_id IS NULL');
@@ -109,15 +95,14 @@ gymTrainingPlansRouter.get('/', async (req, res, next) => {
     const whereSql = where.join(' AND ');
 
     const fromSql = `
-      FROM training_plans tp
+      FROM member_training_plans tp
       JOIN members m ON m.id = tp.member_id
-      LEFT JOIN training_plan_templates tpt ON tpt.id = tp.template_id${LATEST_ASSIGNMENT_JOIN}`;
+      LEFT JOIN training_plan_templates tpt ON tpt.id = tp.template_id`;
 
     const { rows: countRows } = await db.query(`SELECT COUNT(*) AS total ${fromSql} WHERE ${whereSql}`, params);
     const { rows } = await db.query(
       `SELECT tp.id, tp.name, tp.description, tp.member_notes, tp.status, tp.start_date, tp.end_date,
               ${trainingPlanTextColumns('tp', getRequestLocale(req))},
-              mtp.id AS member_training_plan_id, mtp.name AS member_training_plan_name, mtp.status AS member_training_plan_status,
               tp.member_id, m.name AS member_name, tp.draft_of_plan_id,
               tp.template_id, tpt.name AS template_name,
               tp.created_by, tp.created_at, tp.modified_at, tp.modified_by,
@@ -140,7 +125,7 @@ gymTrainingPlansRouter.get('/created-by-options', async (req, res, next) => {
   try {
     const { rows } = await db.query(
       `SELECT DISTINCT tp.created_by AS name
-       FROM training_plans tp
+       FROM member_training_plans tp
        WHERE tp.gym_id = ? AND tp.status != 'deleted' AND tp.created_by IS NOT NULL
        ORDER BY tp.created_by ASC`,
       [gymId],
@@ -173,7 +158,7 @@ gymTrainingPlansRouter.get('/:id', async (req, res, next) => {
     const plan = rows[0];
     const { rows: nameRows } = await db.query(
       `SELECT m.name AS member_name, tpt.name AS template_name
-       FROM training_plans tp
+       FROM member_training_plans tp
        JOIN members m ON m.id = tp.member_id
        LEFT JOIN training_plan_templates tpt ON tpt.id = tp.template_id
        WHERE tp.id = ?`,
@@ -236,7 +221,7 @@ gymTrainingPlansRouter.post('/', requireModuleWrite('TRAINING'), async (req, res
     }
     const { rows } = await db.query(
       `SELECT tp.*, ${trainingPlanTextColumns('tp', getRequestLocale(req))}, m.name AS member_name, tpt.name AS template_name
-       FROM training_plans tp
+       FROM member_training_plans tp
        JOIN members m ON m.id = tp.member_id
        LEFT JOIN training_plan_templates tpt ON tpt.id = tp.template_id
        WHERE tp.id = ?`,

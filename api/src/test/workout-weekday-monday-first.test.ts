@@ -43,15 +43,11 @@ beforeAll(async () => {
     [gymId, email, TEST_USER_ID],
   );
   memberId = (await db.query<{ id: number }>('SELECT id FROM members WHERE clerk_user_id = ?', [TEST_USER_ID])).rows[0].id;
-  await db.query("UPDATE training_plans SET status = 'completed' WHERE member_id = ?", [memberId]);
+  await db.query("UPDATE member_training_plans SET status = 'completed' WHERE member_id = ?", [memberId]);
   ({ insertId: planId } = await db.query(
-    `INSERT INTO training_plans (gym_id, member_id, name, status, start_date) VALUES (?, ?, 'Week Plan', 'active', '2026-11-01')`,
+    `INSERT INTO member_training_plans (gym_id, member_id, name, status, start_date) VALUES (?, ?, 'Week Plan', 'active', '2026-11-01')`,
     [gymId, memberId],
   ));
-  await db.query(
-    `INSERT INTO member_training_plans (gym_id, member_id, training_plan_id, status) VALUES (?, ?, ?, 'active')`,
-    [gymId, memberId, planId],
-  );
 });
 
 afterAll(async () => {

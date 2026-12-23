@@ -749,7 +749,7 @@ export async function cleanupTestGyms() {
   // every one of its FKs (gym, member, activity type, professional service,
   // center) is ON DELETE CASCADE, so the members delete below clears it.
   // #1009: `workout_block_logs.workout_block_id` is ON DELETE RESTRICT (migration
-  // 042), and deleting a member cascades `training_plans` -> `workouts` ->
+  // 042), and deleting a member cascades `member_training_plans` -> `workouts` ->
   // `workout_blocks`. MySQL does not order the cascades a single DELETE fans out
   // into, so the block can go while its log still points at it — which fails the
   // members delete below rather than the gyms one. The log's own `member_id` and

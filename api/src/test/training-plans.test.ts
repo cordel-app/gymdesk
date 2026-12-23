@@ -58,7 +58,7 @@ describe('POST /training-plans (gym-level)', () => {
     expect(res.body.current_plan.name).toBe('Plan A');
 
     const { rows } = await db.query(
-      `SELECT name, status FROM training_plans WHERE member_id = ? AND gym_id = ?`, [memberId, gymId]);
+      `SELECT name, status FROM member_training_plans WHERE member_id = ? AND gym_id = ?`, [memberId, gymId]);
     expect(rows).toEqual([{ name: 'Plan A', status: 'active' }]);
   });
 
@@ -84,22 +84,17 @@ describe('POST /training-plans (gym-level)', () => {
     expect(res.body.status).toBe('active');
 
     const { rows } = await db.query(
-      `SELECT status, end_date FROM training_plans WHERE member_id = ? AND gym_id = ? AND name = 'Old Plan'`,
+      `SELECT status, end_date FROM member_training_plans WHERE member_id = ? AND gym_id = ? AND name = 'Old Plan'`,
       [memberB, gymId],
     );
     expect(rows[0].status).toBe('completed');
     expect(rows[0].end_date).not.toBeNull();
 
     const { rows: activeRows } = await db.query(
-      `SELECT id FROM training_plans WHERE member_id = ? AND gym_id = ? AND status = 'active'`,
+      `SELECT id FROM member_training_plans WHERE member_id = ? AND gym_id = ? AND status = 'active'`,
       [memberB, gymId],
     );
     expect(activeRows.length).toBe(1);
-    const { rows: mtp } = await db.query(
-      `SELECT status FROM member_training_plans WHERE member_id = ? AND gym_id = ? AND status = 'active'`,
-      [memberB, gymId],
-    );
-    expect(mtp.length).toBe(1);
   });
 
   it('applies the same rule to the per-member assignment route (#2573)', async () => {
@@ -112,7 +107,7 @@ describe('POST /training-plans (gym-level)', () => {
     expect(refused.body.code).toBe('active_plan_exists');
     expect((await post({ name: 'Second', confirm: true })).status).toBe(201);
     const { rows } = await db.query(
-      `SELECT id FROM training_plans WHERE member_id = ? AND gym_id = ? AND status = 'active'`, [memberC, gymId]);
+      `SELECT id FROM member_training_plans WHERE member_id = ? AND gym_id = ? AND status = 'active'`, [memberC, gymId]);
     expect(rows.length).toBe(1);
   });
 });
@@ -124,7 +119,7 @@ describe('Assigned Training Plan Draft lifecycle (#3477)', () => {
 
   async function insertPlan(name: string, status: string, startDate = TODAY): Promise<number> {
     const { insertId } = await db.query(
-      `INSERT INTO training_plans (gym_id, member_id, name, status, start_date, created_by) VALUES (?, ?, ?, ?, ?, 'test')`,
+      `INSERT INTO member_training_plans (gym_id, member_id, name, status, start_date, created_by) VALUES (?, ?, ?, ?, ?, 'test')`,
       [gymId, memberId, name, status, startDate],
     );
     return insertId;
@@ -146,7 +141,7 @@ describe('Assigned Training Plan Draft lifecycle (#3477)', () => {
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId);
   const statusOf = async (id: number) =>
-    (await db.query('SELECT status, start_date, end_date FROM training_plans WHERE id = ?', [id])).rows[0];
+    (await db.query('SELECT status, start_date, end_date FROM member_training_plans WHERE id = ?', [id])).rows[0];
 
   beforeAll(async () => {
     gymId = await createTestGym('Draft Lifecycle Gym');
@@ -180,7 +175,7 @@ describe('Assigned Training Plan Draft lifecycle (#3477)', () => {
   it('activates a draft, completing the member\'s active plan (no overlap)', async () => {
     const memberB = await createMember(gymId);
     const ins = async (name: string, status: string) => (await db.query(
-      `INSERT INTO training_plans (gym_id, member_id, name, status, start_date, created_by)
+      `INSERT INTO member_training_plans (gym_id, member_id, name, status, start_date, created_by)
        VALUES (?, ?, ?, ?, DATE_SUB(CURRENT_DATE(), INTERVAL 10 DAY), 'test')`, [gymId, memberB, name, status])).insertId;
     const current = await ins('Current', 'active');
     const draft = await ins('Next', 'draft');
@@ -196,18 +191,15 @@ describe('Assigned Training Plan Draft lifecycle (#3477)', () => {
     expect(res.body.status).toBe('active');
     expect(res.body.previous_plan_id).toBe(current);
     const { rows } = await db.query(
-      "SELECT id FROM training_plans WHERE member_id = ? AND gym_id = ? AND status = 'active'", [memberB, gymId]);
+      "SELECT id FROM member_training_plans WHERE member_id = ? AND gym_id = ? AND status = 'active'", [memberB, gymId]);
     expect(rows.map((r: any) => r.id)).toEqual([draft]);
     expect((await statusOf(current)).status).toBe('completed');
-    const { rows: mtp } = await db.query(
-      "SELECT training_plan_id FROM member_training_plans WHERE member_id = ? AND gym_id = ? AND status = 'active'", [memberB, gymId]);
-    expect(mtp.map((r: any) => r.training_plan_id)).toEqual([draft]);
   });
 
   it('activates a draft from today when the member has no active plan', async () => {
     const memberC = await createMember(gymId);
     const { insertId: draft } = await db.query(
-      `INSERT INTO training_plans (gym_id, member_id, name, status, start_date, created_by)
+      `INSERT INTO member_training_plans (gym_id, member_id, name, status, start_date, created_by)
        VALUES (?, ?, 'Solo', 'draft', DATE_SUB(CURRENT_DATE(), INTERVAL 5 DAY), 'test')`, [gymId, memberC]);
     const p = await request.get(`/members/${memberC}/training-plans/${draft}/activation`)
       .set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);

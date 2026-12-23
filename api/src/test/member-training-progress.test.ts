@@ -15,14 +15,10 @@ const yesterday = day(-1);
 // A workout's weekday: 0=Monday … 6=Sunday (#4662).
 const weekdayOf = (d: string) => DateTime.fromISO(d, { zone: 'UTC' }).weekday - 1;
 
-async function plan(status: string, start: string, end: string | null, mtpStatus = status === 'draft' ? 'active' : status): Promise<number> {
+async function plan(status: string, start: string, end: string | null): Promise<number> {
   const { insertId } = await db.query(
-    `INSERT INTO training_plans (gym_id, member_id, name, status, start_date, end_date) VALUES (?, ?, 'Plan', ?, ?, ?)`,
+    `INSERT INTO member_training_plans (gym_id, member_id, name, status, start_date, end_date) VALUES (?, ?, 'Plan', ?, ?, ?)`,
     [gymId, memberId, status, start, end],
-  );
-  await db.query(
-    `INSERT INTO member_training_plans (gym_id, member_id, training_plan_id, status) VALUES (?, ?, ?, ?)`,
-    [gymId, memberId, insertId, mtpStatus],
   );
   return insertId;
 }

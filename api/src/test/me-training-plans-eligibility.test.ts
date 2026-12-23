@@ -1,7 +1,6 @@
 // Regression test for #1631 — My Training showed workouts of plans that the
-// admin panel no longer shows as Active. Staff change `training_plans.status`
-// (edit, complete, expire) without touching the `member_training_plans`
-// assignment row, so the member endpoint must honour the plan's own status.
+// admin panel no longer shows as Active. Since #4734 the plan and its assignment
+// are one row, and its status is the only one there is.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
 import {
@@ -11,17 +10,11 @@ import {
 let gymId: string;
 let memberId: number;
 
-async function createPlan(name: string, planStatus: string, assignmentStatuses: string[]): Promise<number> {
+async function createPlan(name: string, status: string): Promise<number> {
   const { insertId: planId } = await db.query(
-    `INSERT INTO training_plans (gym_id, member_id, name, status, start_date) VALUES (?, ?, ?, ?, CURRENT_DATE)`,
-    [gymId, memberId, name, planStatus],
+    `INSERT INTO member_training_plans (gym_id, member_id, name, status, start_date) VALUES (?, ?, ?, ?, CURRENT_DATE)`,
+    [gymId, memberId, name, status],
   );
-  for (const s of assignmentStatuses) {
-    await db.query(
-      `INSERT INTO member_training_plans (gym_id, member_id, training_plan_id, status) VALUES (?, ?, ?, ?)`,
-      [gymId, memberId, planId, s],
-    );
-  }
   await db.query(
     `INSERT INTO workouts (gym_id, training_plan_id, name, position, scheduled_weekday) VALUES (?, ?, ?, 1, 1)`,
     [gymId, planId, `Workout of ${name}`],
@@ -42,14 +35,8 @@ beforeAll(async () => {
   const { rows } = await db.query<{ id: number }>('SELECT id FROM members WHERE clerk_user_id = ?', [TEST_USER_ID]);
   memberId = rows[0].id;
 
-  await createPlan('Current', 'active', ['active']);
-  // Completed / expired in the admin, assignment row still 'active'.
-  await createPlan('Completed', 'completed', ['active']);
-  await createPlan('Expired', 'expired', ['active']);
-  // Plan active but its assignment ended.
-  await createPlan('Ended assignment', 'active', ['completed']);
-  // Two active assignment rows for one plan must not duplicate it.
-  await createPlan('Doubled', 'active', ['active', 'active']);
+  await createPlan('Current', 'active');
+  for (const status of ['draft', 'completed', 'expired', 'cancelled', 'deleted']) await createPlan(`Is ${status}`, status);
 });
 
 afterAll(async () => {
@@ -58,18 +45,18 @@ afterAll(async () => {
 });
 
 describe('GET /me/training-plans eligibility (#1631)', () => {
-  it('returns only active plans with an active assignment, each once', async () => {
+  it('returns only the active plan, once', async () => {
     const res = await asMember(request.get('/me/training-plans')).expect(200);
     const names = res.body.map((p: any) => p.name).sort();
-    expect(names).toEqual(['Current', 'Doubled']);
+    expect(names).toEqual(['Current']);
   });
 });
 
 describe('GET /me/training-plans date range (#1967)', () => {
   it('hides a plan before its start_date and after its end_date', async () => {
     const mk = async (name: string, start: string | null, end: string | null) => {
-      const id = await createPlan(name, 'active', ['active']);
-      await db.query('UPDATE training_plans SET start_date = ?, end_date = ? WHERE id = ?', [start, end, id]);
+      const id = await createPlan(name, 'active');
+      await db.query('UPDATE member_training_plans SET start_date = ?, end_date = ? WHERE id = ?', [start, end, id]);
     };
     await mk('Future range', '2099-01-01', null);
     await mk('Past range', '2000-01-01', '2000-12-31');
@@ -89,17 +76,21 @@ describe('GET /me/training-plans?date= historical view (#1967)', () => {
 
   it('shows the plan that applied on a past date, including one since completed', async () => {
     const mk = async (name: string, status: string, start: string, end: string | null) => {
-      const id = await createPlan(name, status, ['active']);
-      await db.query('UPDATE training_plans SET start_date = ?, end_date = ? WHERE id = ?', [start, end, id]);
+      const id = await createPlan(name, status);
+      await db.query('UPDATE member_training_plans SET start_date = ?, end_date = ? WHERE id = ?', [start, end, id]);
     };
     await mk('Hist completed', 'completed', '2001-01-01', '2001-06-30');
     await mk('Hist expired', 'expired', '2001-01-01', '2001-03-31');
+    await mk('Hist cancelled', 'cancelled', '2001-01-01', '2001-02-20');
+    await mk('Hist draft', 'draft', '2001-01-01', '2001-06-30');
     await mk('Hist later', 'active', '2001-07-01', null);
 
     const inside = await asMember(request.get('/me/training-plans?date=2001-02-15')).expect(200);
     const insideNames = inside.body.map((p: any) => p.name);
     expect(insideNames).toContain('Hist completed');
     expect(insideNames).toContain('Hist expired');
+    expect(insideNames).toContain('Hist cancelled'); // it was the member's plan until it was cancelled
+    expect(insideNames).not.toContain('Hist draft'); // never the member's plan
     expect(insideNames).not.toContain('Hist later'); // not yet started
 
     // Boundaries are inclusive of end_date and exclusive after it.

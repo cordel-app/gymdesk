@@ -89,7 +89,7 @@ const TRAINING_PLAN_TEXT_TRANSLATION_TABLES = [
  */
 export async function loadTrainingPlanTexts(exec: Exec, planId: number | string): Promise<unknown> {
   const { rows } = await exec.query(
-    'SELECT name, description, member_notes FROM training_plans WHERE id = ?', [planId]);
+    'SELECT name, description, member_notes FROM member_training_plans WHERE id = ?', [planId]);
   const base = rows[0]
     ? [baseTrainingPlanName(String(rows[0].name ?? '')), rows[0].description ?? null, rows[0].member_notes ?? null]
     : null;

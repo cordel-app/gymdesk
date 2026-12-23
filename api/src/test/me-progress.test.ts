@@ -29,7 +29,7 @@ async function member(gid: string, name: string, clerk: string | null): Promise<
 /** A log on a (possibly deleted) plan's workout exercise, with its sets. */
 async function logOn(gid: string, mid: number, exId: number, date: string, sets: Array<[number, number]>, planStatus = 'active') {
   const { insertId: planId } = await db.query(
-    `INSERT INTO training_plans (gym_id, member_id, name, status, start_date) VALUES (?, ?, 'P', ?, CURRENT_DATE)`,
+    `INSERT INTO member_training_plans (gym_id, member_id, name, status, start_date) VALUES (?, ?, 'P', ?, CURRENT_DATE)`,
     [gid, mid, planStatus],
   );
   const { insertId: wId } = await db.query(
