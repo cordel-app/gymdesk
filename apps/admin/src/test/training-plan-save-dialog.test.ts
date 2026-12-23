@@ -24,7 +24,7 @@ describe('Draft Save dialog (#3477)', () => {
   });
 
   it('Save Draft persists, keeps the editor open and activates nothing', () => {
-    const body = page.slice(page.indexOf('async function saveDraftFromDialog'), page.indexOf('async function confirmActivation'));
+    const body = page.slice(page.indexOf('async function saveDraftFromDialog'), page.indexOf('async function activatePlan'));
     expect(body).toMatch(/await putEdit\(row\)/);
     expect(body).not.toMatch(/\/activate/);
     expect(body).not.toMatch(/setEditingId\(null\)/);

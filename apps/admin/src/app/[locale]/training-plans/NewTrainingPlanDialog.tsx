@@ -4,19 +4,25 @@ import React, { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { overlayStyle, modalStyle, primaryBtnStyle } from '@/components/ui';
-import { modalActionsRowStyle, inputControlColors, secondaryTextColor, secondaryBtnStyle } from '@/components/formChrome';
+import { useToast } from '@/components/Toast';
+import { SupersedePlanDialog, supersededPlanOf } from '@/components/SupersedePlanDialog';
+import { errorTextColor, formFieldErrorStyle, modalActionsRowStyle, inputControlColors, secondaryTextColor, secondaryBtnStyle } from '@/components/formChrome';
 
 /**
  * #67: the New Training Plan dialog shared by the Training Plans page and the
  * templates page's "Assign Plan to Member" shortcut (presetTemplate skips the
- * mode step). POSTs to /training-plans; a 409 means the member already has
- * an active plan, which swaps the footer for the superseding confirmation (#2573);
- * confirming retries with confirm: true.
+ * mode step). POSTs to /training-plans; the plan starts on the gym's today, which
+ * the API decides. When the member already has an active plan the API creates the new
+ * one as a Draft (#4723) and `SupersedePlanDialog` replaces the form: Accept activates
+ * the Draft, Cancel leaves it a Draft and the active plan as it was.
  */
 
 interface TemplateOption { id: number; name: string }
 interface MemberOption { id: number; name: string }
-export interface CreatedPlan { id: number; member_id: number; name: string }
+export interface CreatedPlan {
+  id: number; member_id: number; name: string;
+  status?: string; current_plan?: { id: number; name: string } | null; active_count?: number;
+}
 
 export function NewTrainingPlanDialog({ open, presetTemplate, presetMember, onClose, onCreated }: {
   open: boolean;
@@ -28,6 +34,7 @@ export function NewTrainingPlanDialog({ open, presetTemplate, presetMember, onCl
 }) {
   const t = useTranslations();
   const { apiFetch } = useApiClient();
+  const { toast } = useToast();
 
   const [mode, setMode] = useState<'template' | 'scratch' | null>(null);
   const [templates, setTemplates] = useState<TemplateOption[]>([]);
@@ -36,11 +43,10 @@ export function NewTrainingPlanDialog({ open, presetTemplate, presetMember, onCl
   const [memberId, setMemberId] = useState('');
   const [name, setName] = useState('');
   const [nameTouched, setNameTouched] = useState(false);
-  const [startDate, setStartDate] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // active-plan count from a 409 — non-null renders the keep-vs-expire prompt
-  const [conflict, setConflict] = useState<number | null>(null);
+  // The plan just created as a Draft because the member has an active one: awaiting Accept or Cancel.
+  const [draft, setDraft] = useState<CreatedPlan | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -49,9 +55,8 @@ export function NewTrainingPlanDialog({ open, presetTemplate, presetMember, onCl
     setMemberId(presetMember ? String(presetMember.id) : '');
     setName(presetTemplate?.name ?? '');
     setNameTouched(false);
-    setStartDate(new Date().toISOString().slice(0, 10));
     setError(null);
-    setConflict(null);
+    setDraft(null);
   }, [open, presetTemplate, presetMember?.id]);
 
   useEffect(() => {
@@ -76,11 +81,10 @@ export function NewTrainingPlanDialog({ open, presetTemplate, presetMember, onCl
     }
   }
 
-  async function save(confirm = false) {
+  async function save() {
     if (!memberId) { setError(t('training_plans.error_member_required')); return; }
     if (mode === 'template' && !templateId) { setError(t('training_plans.error_template_required')); return; }
     if (mode === 'scratch' && !name.trim()) { setError(t('training_plans.error_name_required')); return; }
-    if (!startDate) { setError(t('training_plans.error_start_date_required')); return; }
     setSaving(true); setError(null);
     try {
       const plan = await apiFetch<CreatedPlan>('/training-plans', {
@@ -89,17 +93,47 @@ export function NewTrainingPlanDialog({ open, presetTemplate, presetMember, onCl
           member_id: parseInt(memberId, 10),
           template_id: mode === 'template' ? parseInt(templateId, 10) : null,
           name: name.trim() || null,
-          start_date: startDate,
-          confirm,
+          draft_if_active: true,
         }),
       });
-      onCreated(plan);
+      if (plan.status === 'draft') setDraft(plan);
+      else onCreated(plan);
     } catch (err: any) {
-      if (err.status === 409) setConflict(err.body?.active_count ?? 1);
-      else setError(err.message ?? t('training_plans.error_generic'));
+      setError(err.message ?? t('training_plans.error_generic'));
     } finally {
       setSaving(false);
     }
+  }
+
+  async function acceptSupersede(plan: CreatedPlan) {
+    setSaving(true); setError(null);
+    try {
+      await apiFetch(`/members/${plan.member_id}/training-plans/${plan.id}/activate`, {
+        method: 'POST', body: JSON.stringify({ confirm: true }),
+      });
+      onCreated(plan);
+    } catch (err: any) {
+      setError(err.message ?? t('training_plans.error_generic'));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function keepDraft(plan: CreatedPlan) {
+    toast(t('training_plans.kept_as_draft'), 'success');
+    onCreated(plan);
+  }
+
+  if (draft) {
+    return (
+      <SupersedePlanDialog
+        plan={supersededPlanOf(draft)}
+        busy={saving}
+        error={error}
+        onAccept={() => acceptSupersede(draft)}
+        onCancel={() => keepDraft(draft)}
+      />
+    );
   }
 
   return (
@@ -124,28 +158,13 @@ export function NewTrainingPlanDialog({ open, presetTemplate, presetMember, onCl
               <button onClick={onClose} style={secondaryBtnStyle}>{t('training_plans.cancel')}</button>
             </div>
           </>
-        ) : conflict !== null ? (
-          <>
-            <p style={{ margin: '0 0 16px', fontSize: 14, lineHeight: 1.5 }}>
-              {t('training_plans.conflict_message', { count: conflict })}
-            </p>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <button onClick={() => save(true)} disabled={saving} style={choiceStyle}>
-                <span style={{ fontWeight: 600, color: '#b26a00' }}>{t('training_plans.conflict_expire')}</span>
-                <span style={{ color: secondaryTextColor, fontSize: 13 }}>{t('training_plans.conflict_expire_hint')}</span>
-              </button>
-            </div>
-            <div style={{ ...modalActionsRowStyle, marginTop: 20 }}>
-              <button onClick={() => setConflict(null)} style={secondaryBtnStyle} disabled={saving}>{t('training_plans.cancel')}</button>
-            </div>
-          </>
         ) : (
           <>
             {mode === 'template' && (
               <>
                 <FieldLabel>{t('training_plans.label_template')} *</FieldLabel>
                 {presetTemplate ? (
-                  <input value={presetTemplate.name} disabled style={{ ...inputStyle, background: '#f5f5f5', color: '#666' }} />
+                  <input value={presetTemplate.name} disabled style={{ ...inputStyle, opacity: 0.7 }} />
                 ) : (
                   <select value={templateId} onChange={(e) => pickTemplate(e.target.value)} style={inputStyle} autoFocus>
                     <option value="">—</option>
@@ -157,7 +176,7 @@ export function NewTrainingPlanDialog({ open, presetTemplate, presetMember, onCl
 
             <FieldLabel>{t('training_plans.label_member')} *</FieldLabel>
             {presetMember ? (
-              <input value={presetMember.name} disabled style={{ ...inputStyle, background: '#f5f5f5', color: '#666' }} />
+              <input value={presetMember.name} disabled style={{ ...inputStyle, opacity: 0.7 }} />
             ) : (
               <select value={memberId} onChange={(e) => setMemberId(e.target.value)} style={inputStyle} autoFocus={mode === 'scratch'}>
                 <option value="">—</option>
@@ -172,10 +191,7 @@ export function NewTrainingPlanDialog({ open, presetTemplate, presetMember, onCl
               style={inputStyle}
             />
 
-            <FieldLabel>{t('training_plans.label_start_date')} *</FieldLabel>
-            <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} style={inputStyle} />
-
-            {error && <p style={{ color: '#c0392b', margin: '12px 0 0', fontSize: 14 }}>{error}</p>}
+            {error && <p style={{ ...formFieldErrorStyle, color: errorTextColor, margin: '12px 0 0' }}>{error}</p>}
 
             <div style={{ ...modalActionsRowStyle, marginTop: 20 }}>
               <button onClick={onClose} style={secondaryBtnStyle} disabled={saving}>{t('training_plans.cancel')}</button>
@@ -201,6 +217,6 @@ const inputStyle: React.CSSProperties = {
 };
 const choiceStyle: React.CSSProperties = {
   display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4,
-  padding: '14px 16px', borderRadius: 8, border: '1px solid #ddd', background: '#fff',
+  padding: '14px 16px', ...inputControlColors,
   cursor: 'pointer', textAlign: 'left', font: 'inherit',
 };

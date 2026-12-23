@@ -74,7 +74,12 @@ describe('assigned training plan versions (#1969)', () => {
     const draftId = rows[0].id;
     // #3870: a version is created only when the content changed.
     expect((await auth(request.post(`${base()}/${draftId}/workouts`)).send({ name: 'Day 2' })).status).toBe(201);
-    const res = await auth(request.post(`${base()}/${draftId}/publish-version`));
+    // #4723: ending the current version needs the confirmation, here too.
+    const refused = await auth(request.post(`${base()}/${draftId}/publish-version`));
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('active_plan_exists');
+    expect(refused.body.current_plan.id).toBe(planId);
+    const res = await auth(request.post(`${base()}/${draftId}/publish-version`)).send({ confirm: true });
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('active');
     expect(res.body.end_date).toBeNull();
@@ -206,7 +211,7 @@ describe('metadata-only edits of an assigned training plan create no version (#3
     const block = await auth(request.post(`${base()}/${draft.body.id}/workouts/${workoutId}/blocks`)).send({ name: 'Warm-up', type: 'Standard' });
     expect(block.status).toBe(201);
 
-    const res = await auth(request.post(`${base()}/${draft.body.id}/activate`));
+    const res = await auth(request.post(`${base()}/${draft.body.id}/activate`)).send({ confirm: true });
     expect(res.status).toBe(200);
     expect(res.body.updated_in_place).toBeUndefined();
     expect(res.body.id).toBe(draft.body.id);

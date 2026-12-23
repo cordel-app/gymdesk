@@ -120,13 +120,15 @@ describe('numbered days in a gym template and an Assigned Training Plan', () => 
 
   it('keeps every day, in order, when the template is assigned to a member', async () => {
     const res = await request.post(`/training-plan-templates/${templateId}/assign`).set(as(gymId))
-      .send({ member_id: memberId, start_date: '2026-11-01' });
+      .send({ member_id: memberId });
     expect(res.status).toBe(201);
     planId = res.body.id;
     expect(days((await plan()).workouts)).toEqual(MIXED);
   });
 
   it('carries the days into an edit draft, and publishes a changed numbered day as a new version', async () => {
+    // A plan that started before today is edited through a version Draft (#3409).
+    await db.query("UPDATE training_plans SET start_date = '2026-11-01' WHERE id = ?", [planId]);
     const draft = await request.post(`/members/${memberId}/training-plans/${planId}/edit-draft`).set(as(gymId));
     expect(draft.status).toBeLessThan(300);
     const tree = await plan(draft.body.id);
@@ -134,7 +136,7 @@ describe('numbered days in a gym template and an Assigned Training Plan', () => 
     const url = `/members/${memberId}/training-plans/${draft.body.id}/workouts`;
     const changed = await request.put(`${url}/${tree.workouts[0].id}`).set(as(gymId)).send({ numbered_day: 4 }).expect(200);
     expect([changed.body.scheduled_weekday, changed.body.numbered_day]).toEqual([null, 4]);
-    const published = await request.post(`/members/${memberId}/training-plans/${draft.body.id}/activate`).set(as(gymId));
+    const published = await request.post(`/members/${memberId}/training-plans/${draft.body.id}/activate`).set(as(gymId)).send({ confirm: true });
     expect(published.status).toBeLessThan(300);
     const { rows } = await db.query('SELECT id, status FROM training_plans WHERE id IN (?, ?) ORDER BY id', [planId, draft.body.id]);
     expect(rows.map((r: any) => r.status)).toEqual(['completed', 'active']);

@@ -123,7 +123,7 @@ describe('editing a Completed Assigned Training Plan through a Draft copy (#3547
     const { rows } = await db.query('SELECT id FROM training_plans WHERE draft_of_plan_id = ?', [completedId]);
     const draftId = rows[0].id;
     await db.query('UPDATE training_plans SET end_date = CURRENT_DATE - INTERVAL 5 DAY WHERE id = ?', [draftId]);
-    const res = await auth(request.post(`${base()}/${draftId}/activate`));
+    const res = await auth(request.post(`${base()}/${draftId}/activate`)).send({ confirm: true });
     expect(res.status).toBe(400);
     expect(res.body.code).toBe('end_before_start');
     const { rows: after } = await db.query('SELECT id, status FROM training_plans WHERE id IN (?, ?) ORDER BY id', [activeId, draftId]);
@@ -136,7 +136,7 @@ describe('editing a Completed Assigned Training Plan through a Draft copy (#3547
     const before = await completedSnapshot();
     const { rows } = await db.query('SELECT id FROM training_plans WHERE draft_of_plan_id = ?', [completedId]);
     const draftId = rows[0].id;
-    const res = await auth(request.post(`${base()}/${draftId}/activate`));
+    const res = await auth(request.post(`${base()}/${draftId}/activate`)).send({ confirm: true });
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('active');
     expect(res.body.draft_of_plan_id).toBeNull();

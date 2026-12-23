@@ -4,7 +4,8 @@ import { db, Tx } from '../infra/db';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
 import { handleDupEntry, insertAndFetch } from '../infra/db-helpers';
-import { createTrainingPlanTx } from './training-plan-creation';
+import { createTrainingPlanTx, trainingPlanErrorBody } from './training-plan-creation';
+import { assertStartsToday, gymLocalToday } from './training-plan-activation';
 import { BASE_LOCALE, SUPPORTED_LOCALES, SupportedLocale, TRANSLATABLE_LOCALES, getRequestLocale } from '../infra/locale';
 import {
   copyTrainingPlanTemplateTranslations,
@@ -517,6 +518,8 @@ trainingPlanTemplatesRouter.post('/:id/assign', requireModuleWrite('TRAINING'), 
   const { id } = req.params as { id: string };
   if (!member_id) return res.status(400).json({ error: 'member_id is required' });
   try {
+    const today = await gymLocalToday(gymId);
+    assertStartsToday(start_date, today);
     const result = await db.transaction(async (tx) => {
       return createTrainingPlanTx(tx, {
         gymId,
@@ -526,7 +529,7 @@ trainingPlanTemplatesRouter.post('/:id/assign', requireModuleWrite('TRAINING'), 
         templateId: Number(id),
         name: name ?? null,
         description: description ?? null,
-        startDate: start_date ?? null,
+        startDate: today,
         validTo: req.body.end_date ?? valid_to ?? null, // #3827: end_date; valid_to from an older client
         confirmReplace: confirm === true,
       });
@@ -537,7 +540,7 @@ trainingPlanTemplatesRouter.post('/:id/assign', requireModuleWrite('TRAINING'), 
     }
     res.status(201).json({ id: result.planId, member_id, mtp_id: result.mtpId, name: result.planName });
   } catch (err: any) {
-    if (err.status) return res.status(err.status).json(err.code ? { error: err.message, code: err.code, current_plan: err.current_plan } : { error: err.message });
+    if (err.status) return res.status(err.status).json(trainingPlanErrorBody(err));
     next(err);
   }
 });
