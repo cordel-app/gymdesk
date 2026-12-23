@@ -162,10 +162,11 @@ describe('POST /workout-templates/import', () => {
     expect(res.body.items.find((t: any) => t.name === `WT Own ${stamp}`)).toMatchObject({ source: 'custom', num_blocks: 0 });
   });
 
-  it('keeps the unpaginated selector list (System workouts still named by Training Plans)', async () => {
+  it('offers only the gym\'s own templates in the unpaginated selector list (#4729)', async () => {
     const res = await request.get('/workout-templates?status=active').set(as(gymId));
     expect(res.status).toBe(200);
-    expect(res.body.map((t: any) => t.id)).toContain(baseId);
+    expect(res.body.map((t: any) => t.id)).toContain(copyId);
+    expect(res.body.every((t: any) => t.gym_id === gymId)).toBe(true);
   });
 
   it('num_blocks follows block adds and deletes on the copy', async () => {

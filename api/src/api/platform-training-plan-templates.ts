@@ -5,6 +5,7 @@ import { requireSuperadmin } from '../infra/tenantContext';
 import { resolvePlatformActor } from '../domain/auditActor';
 import { recordAudit } from '../infra/audit';
 import { insertAndFetch } from '../infra/db-helpers';
+import { assignableWorkoutTemplateScope } from '../domain/assignableWorkoutTemplate';
 import { TEMPLATE_DAY_COUNT_SQL } from '../domain/trainingPlanTemplateDays';
 import { memberNotesSetParams, parseMemberNotesInput } from '../domain/nutritionPlanMemberNotes';
 import { parseListSort } from '../domain/listSort';
@@ -226,12 +227,13 @@ platformTrainingPlanTemplatesRouter.post('/:id/workouts', requireSuperadmin, asy
   const dayInput = parseWorkoutDayInput(req.body);
   if (dayInput.kind === 'error') return res.status(400).json({ error: dayInput.error });
   const day = workoutDayOrAllDays(dayInput);
+  const assignable = assignableWorkoutTemplateScope('wt', null);
   try {
     const { rows: wtRows } = await db.query(
-      'SELECT 1 FROM workout_templates WHERE id = ? AND gym_id IS NULL AND deleted_at IS NULL',
-      [workoutTemplateId],
+      `SELECT 1 FROM workout_templates wt WHERE wt.id = ? AND ${assignable.sql}`,
+      [workoutTemplateId, ...assignable.params],
     );
-    if (wtRows.length === 0) return res.status(400).json({ error: 'workout_template_id is not a base workout template' });
+    if (wtRows.length === 0) return res.status(400).json({ error: 'workout_template_id is not an active base workout template' });
     const { rows: posRows } = await db.query(
       'SELECT COALESCE(MAX(position), 0) + 1 AS next_position FROM training_plan_template_workouts WHERE training_plan_template_id = ?',
       [id],
