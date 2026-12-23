@@ -202,7 +202,9 @@ describe('The Training Plan Templates tree shares the same chip (#971 §1)', () 
     // the only thing taken from it.
     expect(templateTreeSrc).toMatch(/import \{[^}]*\bweekdayChipStyle\b[^}]*\} from '@\/components\/workoutChrome'/);
     expect(templateTreeSrc).not.toContain('const weekdayBadge');
-    expect(templateTreeSrc).toContain("...weekdayChipStyle, cursor: canWrite ? 'pointer' : 'default'");
+    expect(templateTreeSrc).toContain("...weekdayChipStyle, cursor: 'pointer'");
+    // #4730: outside Edit mode the day is text, not a control.
+    expect(templateTreeSrc).toContain("<span style={{ ...weekdayChipStyle, cursor: 'default' }}>");
     expect(templateTreeSrc).toContain('primaryBtnStyle()');
   });
 

@@ -24,14 +24,15 @@ import {
   LIST_GRID_ROW_CLASS, LIST_MIN_WIDTH_CLASS,
   listScrollerClass,
 } from '@/components/listChrome';
-import { type Hierarchy } from './TrainingPlanTree';
+import { GYM_TREE_ENDPOINTS, type Hierarchy } from './TrainingPlanTree';
+import { useTemplateEditSession } from './useTemplateEditSession';
 import { InlineNewTemplateCard, TemplateCard } from './TemplateEditorRow';
 import { NewTrainingPlanDialog } from '../training-plans/NewTrainingPlanDialog';
 import { ImportTrainingPlanTemplatesModal, type ImportTemplatesResult } from './ImportTrainingPlanTemplatesModal';
 import { cascadeResultParts } from './cascadeImportPreview';
 import { TrainingPlanTemplateCard } from './TrainingPlanTemplateCard';
 import {
-  EMPTY_TEMPLATE_FORM, canResyncWithSystem, templateFormFromRow, templatePayload,
+  EMPTY_TEMPLATE_FORM, canResyncWithSystem, templatePayload,
   templateSource, toNumDays, type TemplateForm,
 } from './trainingPlanTemplateList';
 import {
@@ -85,7 +86,6 @@ interface CreatedByOption { name: string }
 const STATUSES = ['active', 'inactive', 'draft'] as const;
 const LIMIT = 20;
 const emptyEditForm: TemplateForm = EMPTY_TEMPLATE_FORM;
-type EditForm = TemplateForm;
 
 type InlineNew = { form: TemplateForm; saving: boolean; error: string | null };
 
@@ -118,12 +118,18 @@ export default function TrainingPlanTemplatesPage() {
   const [inlineNew, setInlineNew] = useState<InlineNew | null>(null);
   const newNameRef = useRef<HTMLInputElement>(null);
 
-  // Inline editing
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [editForm, setEditForm] = useState<EditForm>(emptyEditForm);
-  const [editError, setEditError] = useState<string | null>(null);
-  const [editSaving, setEditSaving] = useState(false);
-  const [statusSavingId, setStatusSavingId] = useState<number | null>(null);
+  // #4730: `⋮ → Edit` to Save or Cancel: the fields and the workouts as one draft.
+  const session = useTemplateEditSession({
+    endpoints: GYM_TREE_ENDPOINTS,
+    t,
+    onTreeLoaded: (id, h) => setHierarchies((prev) => ({ ...prev, [id]: h })),
+    onSaved: (id) => {
+      setHierarchies((prev) => { const next = { ...prev }; delete next[id]; return next; });
+      loadHierarchy(id, { retry: true });
+      load();
+    },
+  });
+  const { editingId } = session;
 
   // Details dialog
   const [detailsTemplate, setDetailsTemplate] = useState<TrainingPlanTemplate | null>(null);
@@ -232,48 +238,14 @@ export default function TrainingPlanTemplatesPage() {
   function startEdit(tpl: TrainingPlanTemplate) {
     // The editor and the workout tree live in the List view.
     if (viewMode !== 'list') setViewMode('list');
-    setEditingId(tpl.id);
-    setEditForm(templateFormFromRow(tpl));
-    setEditError(null);
+    session.start(tpl);
     setExpanded((prev) => new Set([...prev, tpl.id]));
-    loadHierarchy(tpl.id);
   }
 
-  function cancelEdit() {
-    setEditingId(null);
-    setEditError(null);
-  }
-
-  // #4257 stage 3: a status chosen on the read-only card, persisted at once
-  // through the existing PUT with a status-only body (every rule it applies holds).
-  async function persistStatus(id: number, next: string) {
-    setStatusSavingId(id);
-    try {
-      await apiFetch(`/training-plan-templates/${id}`, { method: 'PUT', body: JSON.stringify({ status: next }) });
-      load();
-    } catch (err: any) {
-      toast(err.message ?? t('error_generic'));
-    } finally {
-      setStatusSavingId(null);
-    }
-  }
-
-  async function saveEdit() {
-    const payload = templatePayload(editForm);
-    if (!payload.ok) { setEditError(t(payload.errorKey)); return; }
-    setEditSaving(true); setEditError(null);
-    try {
-      await apiFetch(`/training-plan-templates/${editingId}`, {
-        method: 'PUT',
-        body: JSON.stringify(payload.body),
-      });
-      setEditingId(null);
-      load();
-    } catch (err: any) {
-      setEditError(err.message ?? t('error_generic'));
-    } finally {
-      setEditSaving(false);
-    }
+  function cancelEdit(id: number) {
+    session.close();
+    // The tree is cached unless this session could not read it.
+    loadHierarchy(id);
   }
 
   // ─── Duplicate ───────────────────────────────────────────────────────────────
@@ -332,7 +304,7 @@ export default function TrainingPlanTemplatesPage() {
     if (!deleting) return;
     try {
       await apiFetch(`/training-plan-templates/${deleting.id}`, { method: 'DELETE' });
-      if (editingId === deleting.id) setEditingId(null);
+      if (editingId === deleting.id) session.close();
       setExpanded((prev) => { const next = new Set(prev); next.delete(deleting.id); return next; });
       setDeleting(null);
       load();
@@ -362,17 +334,6 @@ export default function TrainingPlanTemplatesPage() {
       setHierLoading((prev) => { const next = new Set(prev); next.delete(id); return next; });
     }
   }
-
-  const refetchBranch = useCallback(async (id: number) => {
-    try {
-      const h = await apiFetch<Hierarchy>(`/training-plan-templates/${id}/hierarchy`);
-      setHierarchies((prev) => ({ ...prev, [id]: h }));
-      // #4728: the row's Days follows the workouts just changed.
-      setRows((prev) => prev.map((r) => (r.id === id ? { ...r, num_days: toNumDays(h.num_days) } : r)));
-    } catch (err: any) {
-      toast(err.message ?? t('error_generic'));
-    }
-  }, [apiFetch]);
 
   function toggleExpand(row: TrainingPlanTemplate) {
     if (editingId === row.id) return;
@@ -514,27 +475,17 @@ export default function TrainingPlanTemplatesPage() {
               key={row.id}
               template={row}
               expanded={expanded.has(row.id)}
-              editing={editingId === row.id}
-              editForm={editForm}
-              editError={editError}
-              editSaving={editSaving}
+              session={session}
               hierarchy={hierarchies[row.id] ?? null}
               hierLoading={hierLoading.has(row.id)}
               hierError={hierError[row.id] ?? null}
               onRetryHierarchy={() => loadHierarchy(row.id, { retry: true })}
-              canWrite={!!canWrite}
-              locale={locale}
               t={t}
               tStatus={tStatus}
               fmtDate={fmtDate}
               onToggleExpand={() => toggleExpand(row)}
               menuItems={templateMenuItems(row)}
-              onEditFormChange={(f) => setEditForm(f)}
-              onSave={saveEdit}
-              onCancel={cancelEdit}
-              onChanged={() => refetchBranch(row.id)}
-              onStatusChange={(next) => persistStatus(row.id, next)}
-              statusSaving={statusSavingId === row.id}
+              onCancel={() => cancelEdit(row.id)}
               readOnlyTitle={readOnlyTitle}
             />
           ))}

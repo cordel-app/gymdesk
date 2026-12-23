@@ -46,12 +46,14 @@ describe('the expanded row keeps a failed hierarchy load', () => {
   });
 
   it('renders the tree, then loading, then the error — never loading on a failure', () => {
-    expect(page).toContain(') : hierLoading || !hierError ? (');
+    // #4730: in Edit mode the tree is the session's draft, with the same three states.
+    expect(page).toContain('const treeLoading = editing ? !session.workoutsError : hierLoading || !hierError;');
+    expect(page).toContain(') : treeLoading ? (');
     expect(page).toContain("{t('hierarchy_error')}");
     expect(page).toContain("{t('retry')}");
     // Retry is a recovery affordance, so it wears the shared neutral button
     // rather than a hex of its own (#912/#929/#954).
-    expect(page).toContain('style={secondaryBtnSmall}');
+    expect(page).toContain('onClick={editing ? session.retryWorkouts : onRetryHierarchy} style={secondaryBtnSmall}');
     // The old shape, which could not tell "still loading" from "failed".
     expect(page).not.toContain('{hierLoading || !hierarchy ? (');
   });

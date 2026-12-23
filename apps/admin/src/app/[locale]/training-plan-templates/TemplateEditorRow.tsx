@@ -12,6 +12,7 @@ import {
 } from '@/components/formChrome';
 import { TrainingPlanTree, type Hierarchy, type TrainingPlanTreeEndpoints } from './TrainingPlanTree';
 import type { TemplateForm, TemplateStatus } from './trainingPlanTemplateList';
+import type { TemplateEditSession } from './useTemplateEditSession';
 import { WorkoutTemplateTextFields } from '../workout-templates/WorkoutTemplateTextFields';
 import { MemberNotesField } from '@/components/MemberNotesField';
 import type { WorkoutTemplateLocales } from '../workout-templates/workoutTemplateTranslations';
@@ -52,49 +53,35 @@ export interface TemplateRowData {
 /* ---- TemplateCard ---- */
 
 export function TemplateCard({
-  template, expanded, editing, editForm, editError, editSaving,
-  hierarchy, hierLoading, hierError, canWrite, locale, t, tStatus, fmtDate, menuItems,
-  onToggleExpand,
-  onEditFormChange, onSave, onCancel, onChanged, onRetryHierarchy, treeEndpoints, textLocales,
-  onStatusChange, statusSaving = false, readOnlyTitle,
+  template, expanded, session,
+  hierarchy, hierLoading, hierError, t, tStatus, fmtDate, menuItems,
+  onToggleExpand, onCancel, onRetryHierarchy, treeEndpoints, textLocales, readOnlyTitle,
 }: {
   template: TemplateRowData;
   expanded: boolean;
-  editing: boolean;
-  editForm: TemplateForm;
-  editError: string | null;
-  editSaving: boolean;
+  /** #4730: the page's edit session; this card is in Edit mode when the session is its template's. */
+  session: TemplateEditSession;
   hierarchy: Hierarchy | null;
   hierLoading: boolean;
   hierError: string | null;
-  canWrite: boolean;
-  locale: string;
   t: ReturnType<typeof useTranslations>;
   tStatus: ReturnType<typeof useTranslations>;
   fmtDate: (iso: string) => string;
   menuItems: ContextMenuItem[];
   onToggleExpand: () => void;
-  onEditFormChange: (f: TemplateForm) => void;
-  onSave: () => void;
   onCancel: () => void;
-  onChanged: () => void;
   onRetryHierarchy: () => void;
   /** #3933: where the workout tree reads and writes; the gym routes when omitted. */
   treeEndpoints?: TrainingPlanTreeEndpoints;
   /** #4011: the languages the globe offers, from the page's router; `null` renders no globe. */
   textLocales: WorkoutTemplateLocales | null;
-  /**
-   * #4257 stage 3: persists a status chosen on the read-only card (the page's
-   * status-only `PUT`). In Edit mode the toggle sets the draft the Save sends.
-   */
-  onStatusChange: (next: TemplateStatus) => void;
-  /** A status-only save is in flight for this row. */
-  statusSaving?: boolean;
   /** Why the toggle is disabled for a read-only role. */
   readOnlyTitle?: string;
 }) {
+  const editing = session.editingId === template.id;
+  const { form: editForm, saving: editSaving } = session;
   // #4257 stage 3: the expanded card's one Status control, in its top-right
-  // corner, in place of the General section's Status dropdown.
+  // corner. #4730: it shows the status until Edit, then sets the draft's.
   const statusToggle = (
     <div style={{ display: 'flex', justifyContent: 'flex-end', margin: '12px 0 0' }}>
       <StatusToggle
@@ -102,15 +89,14 @@ export function TemplateCard({
         ariaLabel={t('label_status')}
         options={TEMPLATE_STATUSES.map((s) => ({ value: s, label: tStatus(s) }))}
         value={editing ? editForm.status : template.status}
-        onChange={(next) => {
-          if (editing) onEditFormChange({ ...editForm, status: next as TemplateStatus });
-          else onStatusChange(next as TemplateStatus);
-        }}
-        disabled={!canWrite || statusSaving || (editing && editSaving)}
-        title={!canWrite ? readOnlyTitle : undefined}
+        onChange={(next) => session.setForm({ ...editForm, status: next as TemplateStatus })}
+        disabled={!editing || editSaving}
+        title={readOnlyTitle}
       />
     </div>
   );
+  const workouts = editing ? session.workouts : hierarchy && (hierarchy.workouts ?? []);
+  const treeLoading = editing ? !session.workoutsError : hierLoading || !hierError;
   return (
     <div style={cardStyle(editing)}>
       {/* Collapsed header — always visible */}
@@ -133,7 +119,7 @@ export function TemplateCard({
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             <WorkoutTemplateTextFields
               texts={editForm}
-              onChange={(next) => onEditFormChange({ ...editForm, ...next })}
+              onChange={(next) => session.setForm({ ...editForm, ...next })}
               locales={textLocales}
               autoFocus
               multilineDescription
@@ -141,18 +127,11 @@ export function TemplateCard({
             />
             <MemberNotesField
               texts={editForm}
-              onChange={(next) => onEditFormChange({ ...editForm, ...next })}
+              onChange={(next) => session.setForm({ ...editForm, ...next })}
               locales={textLocales}
               label={t('label_member_notes')}
               wide
             />
-          </div>
-          {editError && <p style={errorStyle}>{editError}</p>}
-          <div style={{ ...inlineActionsRowStyle, marginTop: 12, marginBottom: 12 }}>
-            <button onClick={onCancel} style={secondaryBtnSmall}>{t('cancel')}</button>
-            <button onClick={onSave} disabled={editSaving} style={primaryBtnSmall()}>
-              {editSaving ? t('saving') : t('save_changes')}
-            </button>
           </div>
         </div>
       )}
@@ -161,15 +140,13 @@ export function TemplateCard({
       {expanded && (
         <div style={{ borderTop: `1px solid ${separatorColor}` }}>
           {!editing && <div style={{ padding: '0 20px' }}>{statusToggle}</div>}
-          {hierarchy ? (
+          {workouts ? (
             <TrainingPlanTree
-              templateId={template.id}
-              hierarchy={hierarchy}
-              canWrite={canWrite}
-              onChanged={onChanged}
+              workouts={workouts}
+              edit={editing ? { onChange: session.changeWorkouts, onAdd: session.addWorkout } : null}
               endpoints={treeEndpoints}
             />
-          ) : hierLoading || !hierError ? (
+          ) : treeLoading ? (
             <p style={{ color: mutedTextColor, fontSize: 14, padding: '12px 20px 12px 44px', margin: 0 }}>
               {t('loading')}
             </p>
@@ -178,9 +155,22 @@ export function TemplateCard({
                row stuck on `Loading…` for ever. */
             <div style={{ padding: '12px 20px 12px 44px', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
               <p style={{ ...errorStyle, margin: 0 }}>{t('hierarchy_error')}</p>
-              <button onClick={onRetryHierarchy} style={secondaryBtnSmall}>{t('retry')}</button>
+              <button onClick={editing ? session.retryWorkouts : onRetryHierarchy} style={secondaryBtnSmall}>{t('retry')}</button>
             </div>
           )}
+        </div>
+      )}
+
+      {/* #4730: the card's one Save / Cancel, below everything it saves. */}
+      {editing && (
+        <div style={{ padding: '12px 20px', borderTop: `1px solid ${separatorColor}` }}>
+          {session.error && <p role="alert" style={{ ...errorStyle, margin: '0 0 12px' }}>{session.error}</p>}
+          <div style={inlineActionsRowStyle}>
+            <button onClick={onCancel} disabled={editSaving} style={secondaryBtnSmall}>{t('cancel')}</button>
+            <button onClick={session.save} disabled={editSaving || session.workouts === null} style={primaryBtnSmall()}>
+              {editSaving ? t('saving') : t('save_changes')}
+            </button>
+          </div>
         </div>
       )}
     </div>

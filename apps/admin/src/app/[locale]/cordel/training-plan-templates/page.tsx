@@ -23,8 +23,9 @@ import {
 } from '../../training-plan-templates/TemplateRowCells';
 import { InlineNewTemplateCard, TemplateCard } from '../../training-plan-templates/TemplateEditorRow';
 import { BASE_TREE_ENDPOINTS, type Hierarchy } from '../../training-plan-templates/TrainingPlanTree';
+import { useTemplateEditSession } from '../../training-plan-templates/useTemplateEditSession';
 import {
-  EMPTY_TEMPLATE_FORM, templateFormFromRow, templatePayload,
+  EMPTY_TEMPLATE_FORM, templatePayload,
   type TemplateForm,
   DEFAULT_TEMPLATE_SORT, templateColumnSortKey, type TrainingPlanTemplateSortKey,
 } from '../../training-plan-templates/trainingPlanTemplateList';
@@ -84,11 +85,19 @@ export default function CordelTrainingPlanTemplatesPage() {
   const [inlineNew, setInlineNew] = useState<InlineNew | null>(null);
   const newNameRef = useRef<HTMLInputElement>(null);
 
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [editForm, setEditForm] = useState<TemplateForm>(EMPTY_TEMPLATE_FORM);
-  const [editError, setEditError] = useState<string | null>(null);
-  const [editSaving, setEditSaving] = useState(false);
-  const [statusSavingId, setStatusSavingId] = useState<number | null>(null);
+  // #4730: `⋮ → Edit` to Save or Cancel: the fields and the workouts as one draft.
+  const session = useTemplateEditSession({
+    endpoints: BASE_TREE_ENDPOINTS,
+    t,
+    onTreeLoaded: (id, h) => setHierarchies((prev) => ({ ...prev, [id]: h })),
+    onSaved: (id) => {
+      toast(t('updated'), 'success');
+      setHierarchies((prev) => { const next = { ...prev }; delete next[id]; return next; });
+      loadHierarchy(id, { retry: true });
+      load();
+    },
+  });
+  const { editingId } = session;
 
   // Row expansion + per-template lazy-loaded workout tree (the gym page's).
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
@@ -139,39 +148,14 @@ export default function CordelTrainingPlanTemplatesPage() {
   function startEdit(tpl: BaseTemplate) {
     // The editor and the workout tree live in the List view.
     if (viewMode !== 'list') setViewMode('list');
-    setEditingId(tpl.id);
-    setEditForm(templateFormFromRow(tpl));
-    setEditError(null);
+    session.start(tpl);
     setExpanded((prev) => new Set([...prev, tpl.id]));
-    loadHierarchy(tpl.id);
   }
 
-  // #4257 stage 3: a status chosen on the read-only card, persisted at once
-  // through the existing PUT with a status-only body (every rule it applies holds).
-  async function persistStatus(id: number, next: string) {
-    setStatusSavingId(id);
-    try {
-      await apiFetch(`${API_BASE}/${id}`, { method: 'PUT', body: JSON.stringify({ status: next }) });
-      load();
-    } catch (err: any) {
-      toast(err.message ?? t('error_generic'));
-    } finally {
-      setStatusSavingId(null);
-    }
-  }
-
-  async function saveEdit() {
-    const payload = templatePayload(editForm);
-    if (!payload.ok) { setEditError(t(payload.errorKey)); return; }
-    setEditSaving(true); setEditError(null);
-    try {
-      await apiFetch(`${API_BASE}/${editingId}`, { method: 'PUT', body: JSON.stringify(payload.body) });
-      setEditingId(null);
-      toast(t('updated'), 'success');
-      load();
-    } catch (e: any) {
-      setEditError(e.message ?? t('error_generic'));
-    } finally { setEditSaving(false); }
+  function cancelEdit(id: number) {
+    session.close();
+    // The tree is cached unless this session could not read it.
+    loadHierarchy(id);
   }
 
   async function loadHierarchy(id: number, opts: { retry?: boolean } = {}) {
@@ -193,16 +177,6 @@ export default function CordelTrainingPlanTemplatesPage() {
     }
   }
 
-  async function refetchBranch(id: number) {
-    try {
-      const h = await apiFetch<Hierarchy>(`${API_BASE}/${id}/hierarchy`);
-      setHierarchies((prev) => ({ ...prev, [id]: h }));
-      load();
-    } catch (e: any) {
-      toast(e.message ?? t('error_generic'));
-    }
-  }
-
   function toggleExpand(tpl: BaseTemplate) {
     if (editingId === tpl.id) return;
     setExpanded((prev) => {
@@ -217,7 +191,7 @@ export default function CordelTrainingPlanTemplatesPage() {
     if (!deleting) return;
     try {
       await apiFetch(`${API_BASE}/${deleting.id}`, { method: 'DELETE' });
-      if (editingId === deleting.id) setEditingId(null);
+      if (editingId === deleting.id) session.close();
       setExpanded((prev) => { const next = new Set(prev); next.delete(deleting.id); return next; });
       setDeleting(null);
       toast(t('deleted'), 'success');
@@ -245,27 +219,17 @@ export default function CordelTrainingPlanTemplatesPage() {
         key={tpl.id}
         template={tpl}
         expanded={expanded.has(tpl.id)}
-        editing={editingId === tpl.id}
-        editForm={editForm}
-        editError={editError}
-        editSaving={editSaving}
+        session={session}
         hierarchy={hierarchies[tpl.id] ?? null}
         hierLoading={hierLoading.has(tpl.id)}
         hierError={hierError[tpl.id] ?? null}
         onRetryHierarchy={() => loadHierarchy(tpl.id, { retry: true })}
-        canWrite
-        locale={locale}
         t={t}
         tStatus={tStatus}
         fmtDate={(iso) => formatGymDate(iso, gymFmt)}
         onToggleExpand={() => toggleExpand(tpl)}
         menuItems={menuItems(tpl)}
-        onEditFormChange={setEditForm}
-        onSave={saveEdit}
-        onCancel={() => { setEditingId(null); setEditError(null); }}
-        onChanged={() => refetchBranch(tpl.id)}
-        onStatusChange={(next) => persistStatus(tpl.id, next)}
-        statusSaving={statusSavingId === tpl.id}
+        onCancel={() => cancelEdit(tpl.id)}
         treeEndpoints={BASE_TREE_ENDPOINTS}
       />
     );
