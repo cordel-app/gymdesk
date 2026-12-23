@@ -6,8 +6,8 @@ import { TRAINING_PLAN_TEMPLATE_SORT } from '../domain/trainingPlanTemplateSort'
 
 describe('parseListSort (#3697)', () => {
   it('orders by the declared expression and breaks ties by id in the same direction', () => {
-    expect(parseListSort({ sort: 'days', order: 'desc' }, TRAINING_PLAN_TEMPLATE_SORT))
-      .toEqual({ key: 'days', direction: 'desc', orderBy: 'tpt.num_days DESC, tpt.id DESC' });
+    expect(parseListSort({ sort: 'created_by', order: 'desc' }, TRAINING_PLAN_TEMPLATE_SORT))
+      .toEqual({ key: 'created_by', direction: 'desc', orderBy: 'tpt.created_by DESC, tpt.id DESC' });
   });
 
   it('keeps reading the older dir parameter', () => {

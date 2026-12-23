@@ -58,7 +58,7 @@ export interface TrainingPlanTemplate {
   member_notes_translations?: Record<string, { member_notes?: string | null }> | null;
   status: 'active' | 'inactive' | 'draft';
   workout_count: number;
-  /** #3334: the number of days the plan covers, 0..7. */
+  /** #4728: the days its workouts cover, 0..7, counted by the API. */
   num_days: number;
   /** #3334: derived by the API — 'system' for a copy of a System template, else 'custom'. */
   source?: 'system' | 'custom';
@@ -367,6 +367,8 @@ export default function TrainingPlanTemplatesPage() {
     try {
       const h = await apiFetch<Hierarchy>(`/training-plan-templates/${id}/hierarchy`);
       setHierarchies((prev) => ({ ...prev, [id]: h }));
+      // #4728: the row's Days follows the workouts just changed.
+      setRows((prev) => prev.map((r) => (r.id === id ? { ...r, num_days: toNumDays(h.num_days) } : r)));
     } catch (err: any) {
       toast(err.message ?? t('error_generic'));
     }

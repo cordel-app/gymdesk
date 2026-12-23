@@ -18,7 +18,7 @@ import {
 } from '../domain/trainingPlanTemplateTranslations';
 import { resolveRequestActor } from '../domain/auditActor';
 import { memberNotesSetParams, parseMemberNotesInput } from '../domain/nutritionPlanMemberNotes';
-import { parseNumDaysInput, templateResyncChanges, templateSource } from '../domain/trainingPlanTemplateDays';
+import { TEMPLATE_DAY_COUNT_SQL, templateResyncChanges, templateSource } from '../domain/trainingPlanTemplateDays';
 import { CascadeImportError, cascadeImportTrainingPlanTemplates, copyTemplateWorkoutsTx, planCascadingImport } from './training-plan-template-cascade';
 import { parseListSort } from '../domain/listSort';
 import { TRAINING_PLAN_TEMPLATE_SORT } from '../domain/trainingPlanTemplateSort';
@@ -47,6 +47,7 @@ async function reorder(tx: Tx, table: string, parentColumn: string, parentId: st
 /** #4011: every read also carries the localized name/description and both translation maps. */
 const listColumns = (locale: SupportedLocale) => `tpt.*,
               (SELECT COUNT(*) FROM training_plan_template_workouts WHERE training_plan_template_id = tpt.id) AS workout_count,
+              ${TEMPLATE_DAY_COUNT_SQL} AS num_days,
               ${trainingPlanTemplateTextColumns('tpt', locale)}`;
 
 /** #3334: every gym row reports a derived `source`, never stored. */
@@ -241,7 +242,7 @@ trainingPlanTemplatesRouter.get('/:id', async (req, res, next) => {
     // MySQL's JSON_ARRAYAGG has no ORDER BY of its own — aggregate over a
     // derived table pre-sorted by position instead.
     const { rows } = await db.query(
-      `SELECT tpt.*, ${trainingPlanTemplateTextColumns('tpt', getRequestLocale(req))},
+      `SELECT tpt.*, ${TEMPLATE_DAY_COUNT_SQL} AS num_days, ${trainingPlanTemplateTextColumns('tpt', getRequestLocale(req))},
         (SELECT JSON_ARRAYAGG(item) FROM (
           SELECT JSON_OBJECT(
               'id', j.id, 'position', j.position, 'scheduled_weekday', j.scheduled_weekday, 'numbered_day', j.numbered_day,
@@ -293,8 +294,6 @@ trainingPlanTemplatesRouter.post('/', requireModuleWrite('TRAINING'), async (req
   const { name, description, status } = req.body;
   if (!name?.trim()) return res.status(400).json({ error: 'name is required' });
   if (status && !STATUSES.includes(status)) return res.status(400).json({ error: `status must be one of: ${STATUSES.join(', ')}` });
-  const numDays = parseNumDaysInput(req.body);
-  if (numDays.kind === 'error') return res.status(400).json({ error: numDays.error });
   const texts = parseTrainingPlanTemplateTranslations(req.body);
   if (texts.error) return res.status(400).json({ error: texts.error });
   const memberNotes = parseMemberNotesInput(req.body);
@@ -302,9 +301,9 @@ trainingPlanTemplatesRouter.post('/', requireModuleWrite('TRAINING'), async (req
   try {
     const newId = await db.transaction(async (tx) => {
       const { insertId } = await tx.query(
-        'INSERT INTO training_plan_templates (gym_id, name, description, member_notes, num_days, status, created_by, modified_at, modified_by) VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?)',
+        'INSERT INTO training_plan_templates (gym_id, name, description, member_notes, status, created_by, modified_at, modified_by) VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?)',
         [gymId, name.trim(), description ?? null, memberNotes.kind === 'value' ? memberNotes.value : null,
-          numDays.kind === 'value' ? numDays.value : 0, status ?? 'active', actor, actor],
+          status ?? 'active', actor, actor],
       );
       await writeTrainingPlanTemplateTranslations(tx, insertId, texts);
       return insertId;
@@ -328,8 +327,6 @@ trainingPlanTemplatesRouter.put('/:id', requireModuleWrite('TRAINING'), async (r
   }
   const { name, description, status } = req.body;
   if (status && !STATUSES.includes(status)) return res.status(400).json({ error: `status must be one of: ${STATUSES.join(', ')}` });
-  const numDays = parseNumDaysInput(req.body);
-  if (numDays.kind === 'error') return res.status(400).json({ error: numDays.error });
   const texts = parseTrainingPlanTemplateTranslations(req.body);
   if (texts.error) return res.status(400).json({ error: texts.error });
   const memberNotes = parseMemberNotesInput(req.body);
@@ -340,12 +337,11 @@ trainingPlanTemplatesRouter.put('/:id', requireModuleWrite('TRAINING'), async (r
       `UPDATE training_plan_templates SET
         name = COALESCE(?, name), description = IF(?, ?, description), status = COALESCE(?, status),
         member_notes = IF(?, ?, member_notes),
-        num_days = IF(?, ?, num_days),
         modified_at = UTC_TIMESTAMP(), modified_by = ?
        WHERE id = ? AND gym_id = ? AND status != 'deleted'`,
       [name?.trim() ?? null, 'description' in req.body ? 1 : 0, description ?? null, status ?? null,
         ...memberNotesSetParams(memberNotes),
-        numDays.kind === 'value' ? 1 : 0, numDays.kind === 'value' ? numDays.value : 0, actor, id, gymId],
+        actor, id, gymId],
       );
       if ((n ?? 0) > 0) await writeTrainingPlanTemplateTranslations(tx, id, texts);
       return n ?? 0;
@@ -402,8 +398,8 @@ trainingPlanTemplatesRouter.post('/:id/duplicate', requireModuleWrite('TRAINING'
 
     const newId = await db.transaction(async (tx) => {
       const { insertId } = await tx.query(
-        'INSERT INTO training_plan_templates (gym_id, name, description, member_notes, num_days, status, created_by, modified_at, modified_by, cloned_from_id) VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?, ?)',
-        [gymId, copyName, src.description ?? null, src.member_notes ?? null, src.num_days ?? 0, 'draft', actor, actor, null],
+        'INSERT INTO training_plan_templates (gym_id, name, description, member_notes, status, created_by, modified_at, modified_by, cloned_from_id) VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?, ?)',
+        [gymId, copyName, src.description ?? null, src.member_notes ?? null, 'draft', actor, actor, null],
       );
       await copyTemplateWorkoutsTx(tx, gymId, id, insertId);
       await copyTrainingPlanTemplateTranslations(tx, id, insertId);
@@ -436,8 +432,8 @@ trainingPlanTemplatesRouter.post('/:id/clone', requireModuleWrite('TRAINING'), a
 
     const newId = await db.transaction(async (tx) => {
       const { insertId } = await tx.query(
-        'INSERT INTO training_plan_templates (gym_id, name, description, member_notes, num_days, status, created_by, modified_at, modified_by, cloned_from_id) VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?, ?)',
-        [gymId, copyName, src.description ?? null, src.member_notes ?? null, src.num_days ?? 0, 'draft', actor, actor, id],
+        'INSERT INTO training_plan_templates (gym_id, name, description, member_notes, status, created_by, modified_at, modified_by, cloned_from_id) VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?, ?)',
+        [gymId, copyName, src.description ?? null, src.member_notes ?? null, 'draft', actor, actor, id],
       );
       await copyTemplateWorkoutsTx(tx, gymId, id, insertId);
       await copyTrainingPlanTemplateTranslations(tx, id, insertId);
@@ -452,8 +448,8 @@ trainingPlanTemplatesRouter.post('/:id/clone', requireModuleWrite('TRAINING'), a
 
 /**
  * #3334: "Resync with System", as the Exercises resync (#2302): the System
- * template's name, description and num_days move onto the gym's copy. The
- * copy's workouts are the gym's own once imported and are never replaced.
+ * template's name and description move onto the gym's copy. The copy's workouts,
+ * and the day count read from them, are the gym's own once imported.
  */
 trainingPlanTemplatesRouter.post('/:id/resync-with-system', requireModuleWrite('TRAINING'), async (req, res, next) => {
   const ctx = getTenantContext(req);
@@ -461,7 +457,7 @@ trainingPlanTemplatesRouter.post('/:id/resync-with-system', requireModuleWrite('
   const { id } = req.params as { id: string };
   try {
     const { rows: own } = await db.query(
-      "SELECT id, name, description, num_days, cloned_from_id FROM training_plan_templates WHERE id = ? AND gym_id = ? AND status != 'deleted'",
+      "SELECT id, name, description, cloned_from_id FROM training_plan_templates WHERE id = ? AND gym_id = ? AND status != 'deleted'",
       [id, gymId],
     );
     if (own.length === 0) return res.status(404).json({ error: 'Training plan template not found' });
@@ -470,7 +466,7 @@ trainingPlanTemplatesRouter.post('/:id/resync-with-system', requireModuleWrite('
       return res.status(400).json({ code: 'no_base_template', error: 'This template was not imported from the System catalogue.' });
     }
     const { rows: baseRows } = await db.query(
-      "SELECT id, name, description, num_days FROM training_plan_templates WHERE id = ? AND gym_id IS NULL AND status != 'deleted'",
+      "SELECT id, name, description FROM training_plan_templates WHERE id = ? AND gym_id IS NULL AND status != 'deleted'",
       [copy.cloned_from_id],
     );
     if (baseRows.length === 0) {
@@ -491,10 +487,10 @@ trainingPlanTemplatesRouter.post('/:id/resync-with-system', requireModuleWrite('
     const actor = resolveRequestActor(ctx);
     await db.transaction(async (tx) => {
       await tx.query(
-        `UPDATE training_plan_templates SET name = ?, description = ?, num_days = ?,
+        `UPDATE training_plan_templates SET name = ?, description = ?,
                 modified_at = UTC_TIMESTAMP(), modified_by = ?
           WHERE id = ? AND gym_id = ?`,
-        [base.name, base.description ?? null, base.num_days, actor, copy.id, gymId],
+        [base.name, base.description ?? null, actor, copy.id, gymId],
       );
       // #4011: the System name and description move with their translations.
       if (changed.includes('name') || changed.includes('description')) {

@@ -3617,7 +3617,6 @@
     "resync_up_to_date": "Already up to date with the System template.",
     "resync_base_gone": "The originating System template no longer exists.",
     "resync_name_taken": "Another template in this gym already uses the System name.",
-    "error_num_days": "Days must be a whole number between 0 and 7.",
     "create": "Create",
     "created": "Template created.",
     "updated": "Template updated.",

@@ -3604,7 +3604,6 @@
     "resync_up_to_date": "Ja està al dia amb la plantilla del sistema.",
     "resync_base_gone": "La plantilla del sistema d'origen ja no existeix.",
     "resync_name_taken": "Una altra plantilla d'aquest gimnàs ja fa servir el nom del sistema.",
-    "error_num_days": "Els dies han de ser un nombre enter entre 0 i 7.",
     "create": "Crear",
     "created": "Plantilla creada.",
     "updated": "Plantilla actualitzada.",
