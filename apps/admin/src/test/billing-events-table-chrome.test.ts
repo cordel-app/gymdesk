@@ -63,7 +63,8 @@ describe('#4259 Billing Events table chrome', () => {
   it('spans the whole table with the expanded row and its loading line', () => {
     expect(BILLING_EVENTS_TABLE_COLUMNS).toBe(15);
     expect(EXPANDED).not.toMatch(/colSpan=\{13\}/);
-    expect(EXPANDED.match(/colSpan=\{BILLING_EVENTS_TABLE_COLUMNS\}/g)).toHaveLength(2);
+    // #4711: the loading line and the content share the one expanded cell.
+    expect(EXPANDED.match(/colSpan=\{BILLING_EVENTS_TABLE_COLUMNS\}/g)).toHaveLength(1);
   });
 
   it('keeps the sortable headers, the expansion and the ⋮ menu', () => {
