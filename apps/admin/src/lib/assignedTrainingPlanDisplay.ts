@@ -18,13 +18,13 @@ export interface ListedTrainingPlan {
   status: string;
   display_name?: string | null;
   /** The plan's assignment row. Null on a Draft, which has none until it is activated. */
-  assignment_id?: number | null;
-  assignment_name?: string | null;
-  assignment_status?: string | null;
+  member_training_plan_id?: number | null;
+  member_training_plan_name?: string | null;
+  member_training_plan_status?: string | null;
 }
 
 /** What the global list shows for a row. A plan never assigned is shown by its own values. */
 export function listedTrainingPlan(row: ListedTrainingPlan): { name: string; status: string } {
-  if (row.assignment_id == null) return { name: row.display_name || row.name, status: row.status };
-  return { name: assignmentName(row.assignment_name), status: row.assignment_status ?? '' };
+  if (row.member_training_plan_id == null) return { name: row.display_name || row.name, status: row.status };
+  return { name: assignmentName(row.member_training_plan_name), status: row.member_training_plan_status ?? '' };
 }

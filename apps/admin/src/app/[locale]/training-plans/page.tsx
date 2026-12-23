@@ -52,9 +52,9 @@ interface TrainingPlanRow {
   description: string | null;
   status: 'draft' | 'active' | 'expired' | 'completed';
   /** #4725: the assignment row's, which is what the list shows (`listedTrainingPlan()`). */
-  assignment_id?: number | null;
-  assignment_name?: string | null;
-  assignment_status?: string | null;
+  member_training_plan_id?: number | null;
+  member_training_plan_name?: string | null;
+  member_training_plan_status?: string | null;
   start_date: string;
   end_date: string | null;
   member_id: number;

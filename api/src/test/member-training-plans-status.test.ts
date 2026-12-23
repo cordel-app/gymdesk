@@ -76,14 +76,14 @@ describe('the assignment row is the source of Name and Status in both Admin view
     expect(await memberRow(assignmentId)).toMatchObject({ training_plan_id: planId, name, status });
     const rows = await globalRows(planId);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ assignment_id: assignmentId, assignment_name: name, assignment_status: status });
+    expect(rows[0]).toMatchObject({ member_training_plan_id: assignmentId, member_training_plan_name: name, member_training_plan_status: status });
   });
 
   it.each([[null], ['']])('an assignment name stored as %j is reported as it is, not as the plan name', async (name) => {
     const { planId, assignmentId } = await assign({ name: 'Never shown', status: 'active' }, { name, status: 'active' });
     expect((await memberRow(assignmentId)).name).toBe(name);
     const [row] = await globalRows(planId);
-    expect(row).toMatchObject({ assignment_id: assignmentId, assignment_name: name });
+    expect(row).toMatchObject({ member_training_plan_id: assignmentId, member_training_plan_name: name });
   });
 
   it('a plan with several assignment rows is listed once, on its latest assignment', async () => {
@@ -91,7 +91,7 @@ describe('the assignment row is the source of Name and Status in both Admin view
     const latest = await addAssignment(planId, { name: 'Second', status: 'active' });
     const rows = await globalRows(planId);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ assignment_id: latest, assignment_name: 'Second', assignment_status: 'active' });
+    expect(rows[0]).toMatchObject({ member_training_plan_id: latest, member_training_plan_name: 'Second', member_training_plan_status: 'active' });
   });
 
   it('a Draft that was never assigned has no assignment to report and is still listed as a draft', async () => {
@@ -102,7 +102,7 @@ describe('the assignment row is the source of Name and Status in both Admin view
     const rows = await globalRows(planId, '&status=active,draft&name=Unassigned');
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
-      name: 'Unassigned draft', status: 'draft', assignment_id: null, assignment_name: null, assignment_status: null,
+      name: 'Unassigned draft', status: 'draft', member_training_plan_id: null, member_training_plan_name: null, member_training_plan_status: null,
     });
   });
 });

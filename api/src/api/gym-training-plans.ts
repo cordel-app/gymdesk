@@ -117,7 +117,7 @@ gymTrainingPlansRouter.get('/', async (req, res, next) => {
     const { rows } = await db.query(
       `SELECT tp.id, tp.name, tp.description, tp.member_notes, tp.status, tp.start_date, tp.end_date,
               ${trainingPlanTextColumns('tp', getRequestLocale(req))},
-              mtp.id AS assignment_id, mtp.name AS assignment_name, mtp.status AS assignment_status,
+              mtp.id AS member_training_plan_id, mtp.name AS member_training_plan_name, mtp.status AS member_training_plan_status,
               tp.member_id, m.name AS member_name, tp.draft_of_plan_id,
               tp.template_id, tpt.name AS template_name,
               tp.created_by, tp.created_at, tp.modified_at, tp.modified_by,
