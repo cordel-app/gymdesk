@@ -7,12 +7,13 @@ import { useToast } from '@/components/Toast';
 import { SupersedePlanDialog, supersedeConflictOf, type SupersededPlan } from '@/components/SupersedePlanDialog';
 import { StatusBadge } from '@/components/StatusBadge';
 import { btnSmall, modalStyle, overlayStyle, primaryBtnStyle, dangerBtnSmall } from '@/components/ui';
+import { assignmentName } from '@/lib/assignedTrainingPlanDisplay';
 import { TrainingPlanEditorModal } from './TrainingPlanEditorModal';
 import { inputControlColors, secondaryBtnSmall, secondaryBtnStyle } from '@/components/formChrome';
 
 interface TemplateOption { id: number; name: string; status: string }
 interface Assignment {
-  id: number; training_plan_id: number; training_plan_name: string; name: string | null; status: 'active' | 'completed' | 'cancelled' | 'expired' | 'draft';
+  id: number; training_plan_id: number; training_plan_name: string; name: string | null; status: 'active' | 'completed' | 'cancelled';
   start_date: string | null; end_date: string | null; created_at: string;
 }
 
@@ -100,8 +101,8 @@ export function MemberTrainingPlansModal({ memberId, memberName, onClose }: { me
             <tbody>
               {assignments.map((a) => (
                 <tr key={a.id} style={{ borderBottom: '1px solid #f4f4f4' }}>
-                  <td style={td}>{a.name ?? a.training_plan_name}</td>
-                  <td style={td}><StatusBadge status={a.status} label={t(`member_training_plans.status_${a.status}`)} /></td>
+                  <td style={td}>{assignmentName(a.name)}</td>
+                  <td style={td}><StatusBadge status={a.status} label={a.status} /></td>
                   <td style={td}>{a.start_date ?? '—'}</td>
                   <td style={td}>{a.end_date ?? t('training_plans.open_ended')}</td>
                   <td style={{ ...td, display: 'flex', gap: 6 }}>

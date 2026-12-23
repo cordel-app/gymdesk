@@ -21,6 +21,7 @@ import { CrudModal, FormLabel } from '@/components/CrudModal';
 import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
 import { AssignedPlanDateFields } from '@/components/AssignedPlanDateFields';
 import { assignedPlanDateTexts } from '@/lib/assignedPlanDates';
+import { listedTrainingPlan } from '@/lib/assignedTrainingPlanDisplay';
 import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
 import { SortableHeaderLabel, headerAriaSort, sortableHeaderBandStyle } from '@/components/SortableHeader';
 import type { ListSort } from '@/lib/listSort';
@@ -46,9 +47,14 @@ import { EMPTY_MEMBER_NOTES, memberNotesFromRow, memberNotesPayload, type Member
 
 interface TrainingPlanRow {
   id: number;
+  /** The plan's own name and lifecycle status: what Edit, Activate and Complete work on. */
   name: string;
   description: string | null;
   status: 'draft' | 'active' | 'expired' | 'completed';
+  /** #4725: the assignment row's, which is what the list shows (`listedTrainingPlan()`). */
+  member_training_plan_id?: number | null;
+  member_training_plan_name?: string | null;
+  member_training_plan_status?: string | null;
   start_date: string;
   end_date: string | null;
   member_id: number;
@@ -79,7 +85,7 @@ interface TemplateOption { id: number; name: string }
 
 type SortKey = 'name' | 'member' | 'template' | 'status' | 'start_date' | 'end_date' | 'created_by' | 'created_at' | 'modified_at';
 
-const STATUSES = ['draft', 'active', 'expired', 'completed'] as const;
+const STATUSES = ['draft', 'active', 'expired', 'completed', 'cancelled'] as const;
 const LIMIT = 20;
 
 /* ---- List columns (#724) ----
@@ -787,6 +793,7 @@ function PlanCard({
   const gymFmt = useGymFormatSettings();
   const dates = assignedPlanDateTexts(row, gymFmt, t('training_plans.open_ended'));
   const isCompleted = row.status === 'completed';
+  const listed = listedTrainingPlan(row);
 
   const roTitle = useReadOnlyTitle(canWrite);
   const menuItems = [
@@ -800,7 +807,8 @@ function PlanCard({
   // #4022: the expanded card's one Status control, top-right — Draft · Active · Completed in
   // the Theme's toggle colours. It replaces `⋮ → Activate` / `⋮ → Complete` and moves only
   // through those two existing flows (their confirmations unchanged); every other option is
-  // disabled, since the lifecycle is one-way.
+  // disabled, since the lifecycle is one-way. It is the plan's lifecycle (`row.status`), not the
+  // assignment status the list shows (#4725).
   const statusToggleRow = (
     <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '12px 16px 0' }}>
       <StatusToggle
@@ -867,8 +875,8 @@ function PlanCard({
         <div onClick={onToggleExpand} className={LIST_GRID_ROW_CLASS} style={headerRowStyle} role="button" tabIndex={0}
           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onToggleExpand(); }}>
           <span className={CELL_CLASS.expand} style={{ ...cellStyle, fontSize: 12, color: '#aaa', userSelect: 'none' }}>{expanded ? '▼' : '▶'}</span>
-          <div className={CELL_CLASS.name} style={cellStyle} title={row.display_name || row.name}>
-            <div style={nameCellStyle}>{row.display_name || row.name}</div>
+          <div className={CELL_CLASS.name} style={cellStyle} title={listed.name}>
+            <div style={nameCellStyle}>{listed.name}</div>
             {(row.display_description ?? row.description) && <div style={subCellStyle}>{row.display_description ?? row.description}</div>}
           </div>
           <div className={CELL_CLASS.member} style={cellStyle} title={row.member_name}>
@@ -884,7 +892,7 @@ function PlanCard({
             <div style={nameCellStyle}>{row.created_by ?? '—'}</div>
           </div>
           <div className={CELL_CLASS.status} style={badgeCellStyle}>
-            <StatusBadge status={row.status} label={t(`status.${row.status}`)} />
+            <StatusBadge status={listed.status} label={listed.status} />
           </div>
           <div className={CELL_CLASS.actions} style={actionsCellStyle} onClick={(e) => e.stopPropagation()}>
             <ContextMenu ariaLabel={t('training_plans.col_actions')} items={menuItems} />
@@ -952,6 +960,7 @@ function DetailsDialog({ plan, locale, t, onClose }: {
   onClose: () => void;
 }) {
   const gymFmt = useGymFormatSettings();
+  const listed = listedTrainingPlan(plan);
   return (
     <CrudModal
       open
@@ -966,11 +975,11 @@ function DetailsDialog({ plan, locale, t, onClose }: {
       hideSave
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <DetailRow label={t('training_plans.label_name')} value={plan.name} />
+        <DetailRow label={t('training_plans.label_name')} value={listed.name} />
         <DetailRow label={t('training_plans.label_description')} value={plan.description ?? '—'} />
         <DetailRow label={t('training_plans.label_member')} value={plan.member_name} />
         <DetailRow label={t('training_plans.label_source')} value={plan.template_name ?? t('training_plans.custom')} />
-        <DetailRow label={t('training_plans.col_status')} value={<StatusBadge status={plan.status} label={t(`status.${plan.status}`)} />} />
+        <DetailRow label={t('training_plans.col_status')} value={<StatusBadge status={listed.status} label={listed.status} />} />
         <hr style={{ border: 'none', borderTop: '1px solid #eee', margin: '4px 0' }} />
         <DetailRow label={t('training_plans.label_start_date')} value={formatDay(plan.start_date, gymFmt)} />
         <DetailRow label={t('training_plans.label_end_date')} value={plan.end_date ? formatDay(plan.end_date, gymFmt) : t('training_plans.open_ended')} />
