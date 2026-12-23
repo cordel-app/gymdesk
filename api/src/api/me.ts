@@ -1897,7 +1897,7 @@ meRouter.get('/nutrition-plan', requireRole('member'), requireFeatureEnabled('nu
               ${memberNutritionPlanTextColumns('mnp', getRequestLocale(req))}
        FROM member_nutrition_plans mnp
        WHERE gym_id = ? AND member_id = ? AND ${planEffectiveOnSql('mnp')}
-       ORDER BY created_at DESC
+       ORDER BY created_at DESC, id DESC
        LIMIT 1`,
       [gymId, memberId, onDate, onDate],
     );

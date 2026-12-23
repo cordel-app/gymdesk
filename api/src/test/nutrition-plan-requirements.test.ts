@@ -318,7 +318,12 @@ describe('the frequencies and the order travel with the plan', () => {
     const template = await createTemplate();
     const expected = await arranged(template);
     const today = new Date().toISOString().slice(0, 10);
-    await assign(template, today);
+    // A plan completed today still applies today, and `created_at` has second precision: the plan
+    // assigned last is the member's even when both were created in the same second.
+    const older = await assign(await createTemplate(), today);
+    const newer = await assign(template, today);
+    await db.query('UPDATE member_nutrition_plans SET created_at = UTC_TIMESTAMP() WHERE id IN (?, ?)',
+      [older, newer].map((plan) => Number(plan.split('/').pop())));
     session.sub = MEMBER_CLERK_ID;
     session.superadmin = false;
     const res = await request.get('/me/nutrition-plan').set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
