@@ -23,6 +23,7 @@ import { resolveDeclinedBenefits } from './declined-plan-benefits';
 import { currentPlanPrice } from './user-memberships';
 import { resolveMemberId } from './me';
 import { loadMemberProductSetView } from './me-product-set-lines';
+import { withLastPayments } from './me-last-payments';
 import { productSetDraftRouter, edit as editDraft, simulationHandler } from './product-set-draft-router';
 import { judgeMemberBeneficiaries } from './member-plan-beneficiaries';
 import { addMemberPlanToDraft, addService, removeMemberPlanFromDraft, removeService, setServiceQuantity } from './product-set-draft';
@@ -1057,10 +1058,11 @@ meProductSetsRouter.get('/:id', localizeCatalogueNames(), async (req, res, next)
     const owned = await readableSet(req, res);
     if (!owned) return;
     const { gymId } = getTenantContext(req);
-    const view = await loadMemberProductSetView(gymId, {
+    // #4712: each plan and Product with the latest payment made for it, when the caller may read it.
+    const view = await withLastPayments(gymId, owned.memberId, await loadMemberProductSetView(gymId, {
       id: Number(owned.set.id), status: String(owned.set.status),
       previous_product_set_id: owned.set.previous_product_set_id != null ? Number(owned.set.previous_product_set_id) : null,
-    }, { memberId: owned.memberId, ownerMemberId: Number(owned.set.owner_member_id), familyViewer: owned.familyViewer });
+    }, { memberId: owned.memberId, ownerMemberId: Number(owned.set.owner_member_id), familyViewer: owned.familyViewer }));
     // #2746: the one-time Products in the cart, and what the cart holds, for the owner only.
     const isOwner = Number(owned.set.owner_member_id) === owned.memberId;
     const purchaseRows = isOwner ? (await loadSetPurchases(db, gymId, Number(owned.set.id))).map(({ snapshot_id, snapshot_table, member_id, validity_days, ...p }) => p) : [];

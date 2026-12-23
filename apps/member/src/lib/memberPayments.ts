@@ -59,6 +59,8 @@ export interface ForecastLine {
   user_membership_id?: number;
   /** #3572 — the line's origin as the engine decided it (#3254); absent on an older response. */
   source?: 'plan' | 'product' | null;
+  /** #4712 — a recurring Product line's identity across versions; absent on every other line. */
+  line_ref?: number | null;
 }
 
 /** Every line that falls on one future billing date, and what that date costs. */
@@ -247,17 +249,27 @@ export function planNextPayment(
     && d.lines.some((l) => l.user_membership_id === userMembershipId)) ?? null;
 }
 
+/** #4712 — the latest payment made for a plan or Product, as `GET /me/product-sets/:id` names it. */
+export interface LastPaymentRef { billing_event_id: number; date: string }
+
+/** The next payment a card states: its day and the whole amount charged on it. */
+export interface NextPayment { date: string; total: number }
+
 /**
- * #3235 — the next scheduled payment a recurring Product line is part of: the
- * first forecast date carrying a Product line of that Product. `null` when none.
- * A date whose payment charges nothing is skipped (#3463).
+ * #3235 / #4712 — the next scheduled payment a recurring Product line is part of: the first forecast
+ * date carrying that very line (`line_ref`), never the same Product included in a plan or held on
+ * another line. The forecast is the plans', so a line it does not carry reads the server's own next
+ * scheduled Billing Event (`next_payment`). `null` when none. A date that charges nothing is skipped (#3463).
  */
 export function productNextPayment(
-  forecast: BillingEventForecast | null, productId: number | null | undefined,
-): ForecastDate | null {
-  if (!forecast?.available || productId == null) return null;
-  return forecast.dates.find((d) => isPayableDate(d)
-    && d.lines.some((l) => l.kind === 'product' && l.product_id === productId)) ?? null;
+  forecast: BillingEventForecast | null,
+  line: { product_id: number; line_ref?: number | null; next_payment?: { date: string; amount: number } | null },
+): NextPayment | null {
+  const isLine = (l: ForecastLine) => l.kind === 'product' && l.product_id === line.product_id && l.source !== 'plan'
+    && (l.line_ref == null || line.line_ref == null || l.line_ref === line.line_ref);
+  const date = forecast?.available ? forecast.dates.find((d) => isPayableDate(d) && d.lines.some(isLine)) : undefined;
+  if (date) return date;
+  return line.next_payment ? { date: line.next_payment.date, total: Number(line.next_payment.amount) } : null;
 }
 
 /**
@@ -268,14 +280,6 @@ export function productNextPayment(
  */
 function isPayableDate(date: ForecastDate): boolean {
   return Number(date.total) > 0;
-}
-
-/**
- * The DOM id of the payment on the Payments tab that falls on `date`, so a plan
- * or Product card's *View payment* (#3235) can reach it.
- */
-export function forecastPaymentAnchorId(date: string): string {
-  return `payment-${date}`;
 }
 
 /** The numeric amount of a ledger row, or `null` for a row that records no money. */

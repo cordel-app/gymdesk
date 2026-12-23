@@ -42,6 +42,8 @@ import { productDescriptionSql } from '../domain/productDisplayName';
  */
 export interface MemberProductSetLine {
   id: number;
+  /** #4712 — the line's identity across versions (#1865), as the forecast names it. */
+  line_ref: number;
   product_id: number;
   product_name: string;
   product_type: string | null;
@@ -204,6 +206,7 @@ export async function loadMemberProductSetView(
     const lp = promos.get(Number(r.id));
     return {
       id: Number(r.id),
+      line_ref: Number(r.line_ref),
       product_id: Number(r.product_id),
       product_name: r.item_name,
       product_type: r.item_type ?? null,
