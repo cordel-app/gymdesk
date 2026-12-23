@@ -37,7 +37,7 @@ beforeAll(async () => {
   }
   for (const status of ['active', 'draft', 'completed', 'expired']) {
     const tp = await db.query(
-      `INSERT INTO training_plans (gym_id, member_id, name, status, start_date, end_date, created_by)
+      `INSERT INTO member_training_plans (gym_id, member_id, name, status, start_date, end_date, created_by)
        VALUES (?, ?, ?, ?, '2026-01-01', ?, 'test')`,
       [gymId, memberId, `TP ${status}`, status, ['completed', 'expired'].includes(status) ? '2026-02-01' : null],
     );

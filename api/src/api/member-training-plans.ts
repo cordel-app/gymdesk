@@ -7,9 +7,10 @@ import { createTrainingPlanTx, trainingPlanErrorBody } from './training-plan-cre
 import { assertStartsToday, gymLocalToday } from './training-plan-activation';
 
 /**
- * #55: MemberTrainingPlan — assignment history (never overwritten) + the
- * clone-on-assign transaction. Mounted at /members/:memberId/member-training-plans
- * (mergeParams: true).
+ * #55, #4734: the plans a Member holds or held, and the clone-on-assign
+ * transaction. An assignment and its plan are one `member_training_plans` row, so
+ * an id here is the id `/members/:memberId/training-plans/:planId` takes.
+ * Mounted at /members/:memberId/member-training-plans (mergeParams: true).
  *
  * A trainer either clones a TrainingPlanTemplate fresh for this member
  * (template_id given) or creates a blank ad-hoc TrainingPlan (template_id
@@ -31,13 +32,10 @@ memberTrainingPlansRouter.get('/', requireModuleWrite('TRAINING'), async (req, r
   const { gymId } = getTenantContext(req);
   const { memberId } = req.params as { memberId: string };
   try {
-    // #4725: `name` and `status` are the assignment row's own, exactly as stored — the values
-    // the global Assigned Training Plans list shows too. The plan's are reported beside them
-    // and never stand in for them (reversing #1965's override).
+    // #4725: `name` and `status` exactly as stored. A Draft is not the member's plan yet.
     const { rows } = await db.query(
-      `SELECT mtp.*, tp.name AS training_plan_name, tp.status AS training_plan_status
-       FROM member_training_plans mtp JOIN training_plans tp ON tp.id = mtp.training_plan_id
-       WHERE mtp.member_id = ? AND mtp.gym_id = ? ORDER BY mtp.created_at DESC`,
+      `SELECT * FROM member_training_plans
+       WHERE member_id = ? AND gym_id = ? AND status NOT IN ('draft', 'deleted') ORDER BY created_at DESC, id DESC`,
       [memberId, gymId],
     );
     res.json(rows);
@@ -76,14 +74,10 @@ memberTrainingPlansRouter.post('/', requireModuleWrite('TRAINING'), async (req, 
       }),
     );
 
-    const { rows } = await db.query(
-      `SELECT mtp.*, tp.name AS training_plan_name FROM member_training_plans mtp
-       JOIN training_plans tp ON tp.id = mtp.training_plan_id WHERE mtp.id = ?`,
-      [result.mtpId],
-    );
+    const { rows } = await db.query('SELECT * FROM member_training_plans WHERE id = ? AND gym_id = ?', [result.planId, gymId]);
     recordAudit(req, {
-      action: 'assign', entityType: 'member_training_plan', entityId: result.mtpId,
-      next: { member_id: memberId, training_plan_id: result.planId, template_id: template_id ?? null },
+      action: 'assign', entityType: 'member_training_plan', entityId: result.planId,
+      next: { member_id: memberId, template_id: template_id ?? null },
     });
     for (const id of result.supersededIds) {
       recordAudit(req, { action: 'status_change', entityType: 'training_plan', entityId: id,
@@ -97,7 +91,8 @@ memberTrainingPlansRouter.post('/', requireModuleWrite('TRAINING'), async (req, 
 });
 
 memberTrainingPlansRouter.patch('/:id', requireModuleWrite('TRAINING'), async (req, res, next) => {
-  const { gymId } = getTenantContext(req);
+  const ctx = getTenantContext(req);
+  const { gymId } = ctx;
   const { memberId, id } = req.params as { memberId: string; id: string };
   const { status } = req.body;
   if (!status || !MTP_STATUSES.includes(status)) {
@@ -105,25 +100,28 @@ memberTrainingPlansRouter.patch('/:id', requireModuleWrite('TRAINING'), async (r
   }
   try {
     const { rows: currentRows } = await db.query(
-      'SELECT * FROM member_training_plans WHERE id = ? AND member_id = ? AND gym_id = ?',
+      "SELECT * FROM member_training_plans WHERE id = ? AND member_id = ? AND gym_id = ? AND status != 'deleted'",
       [id, memberId, gymId],
     );
     if (currentRows.length === 0) return res.status(404).json({ error: 'Assignment not found' });
     const current = currentRows[0];
 
+    if (current.status === 'draft') {
+      return res.status(409).json({ error: 'A Draft training plan is not assigned yet; activate it instead', code: 'status_not_editable' });
+    }
     // #4723: an ended assignment is not reopened here: a plan becomes active only through its
     // Draft's activation, which completes the member's current plan on confirmation.
     if (status === 'active' && current.status !== 'active') {
       return res.status(409).json({ error: 'An ended assignment cannot be set to active; activate a Draft training plan instead', code: 'status_not_editable' });
     }
-    const leavingActive = status !== 'active' && current.status === 'active';
+    // The day it ends is the gym's local day, as POST /complete stamps it (#1967).
+    const endsToday = status !== 'active' && current.status === 'active' ? await gymLocalToday(gymId) : null;
 
     await db.query(
-      `UPDATE member_training_plans SET
-        status = ?,
-        end_date = ${leavingActive ? 'CURRENT_DATE()' : 'end_date'}
+      `UPDATE member_training_plans SET status = ?, end_date = COALESCE(?, end_date),
+              modified_at = UTC_TIMESTAMP(), modified_by = ?
        WHERE id = ? AND member_id = ? AND gym_id = ?`,
-      [status, id, memberId, gymId],
+      [status, endsToday, resolveRequestActor(ctx), id, memberId, gymId],
     );
     const { rows } = await db.query('SELECT * FROM member_training_plans WHERE id = ?', [id]);
     recordAudit(req, { action: 'status_change', entityType: 'member_training_plan', entityId: id, previous: { status: current.status }, next: { status } });

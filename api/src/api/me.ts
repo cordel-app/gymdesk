@@ -1802,16 +1802,14 @@ meRouter.get('/training-plans', requireRole('member'), requireFeatureEnabled('tr
     if (q && !/^\d{4}-\d{2}-\d{2}$/.test(q)) return res.status(400).json({ error: 'date must be YYYY-MM-DD' });
     const selected = q || today;
     // A past date answers with the plans that applied then, including ones since
-    // completed or expired; today and later keep the current-plan rules.
+    // completed, expired or cancelled; today and later keep the current-plan rules.
     const historical = selected < today;
-    const statusSql = historical ? "tp.status IN ('active', 'completed', 'expired')" : "tp.status = 'active'";
-    const assignmentSql = historical ? '' : "AND mtp.status = 'active'";
+    const statusSql = historical ? "tp.status IN ('active', 'completed', 'expired', 'cancelled')" : "tp.status = 'active'";
     const { rows } = await db.query(
       `${planTreeSelect(getRequestLocale(req), imageSexForGender(gRows[0]?.gender))}
        WHERE tp.gym_id = ? AND tp.member_id = ? AND ${statusSql}
          AND (tp.start_date IS NULL OR tp.start_date <= ?)
          AND (tp.end_date IS NULL OR tp.end_date >= ?)
-         AND EXISTS (SELECT 1 FROM member_training_plans mtp WHERE mtp.training_plan_id = tp.id ${assignmentSql})
        ORDER BY tp.created_at DESC, tp.id DESC`,
       [gymId, memberId, selected, selected],
     );
@@ -1838,10 +1836,9 @@ meRouter.get('/training-progress', requireRole('member'), requireFeatureEnabled(
       `SELECT w.id AS workout_id, w.training_plan_id, w.position, w.scheduled_weekday, w.numbered_day, wb.id AS block_id,
               DATE_FORMAT(tp.start_date, '%Y-%m-%d') AS start_date, DATE_FORMAT(tp.end_date, '%Y-%m-%d') AS end_date
        FROM workouts w
-       JOIN training_plans tp ON tp.id = w.training_plan_id
+       JOIN member_training_plans tp ON tp.id = w.training_plan_id
        LEFT JOIN workout_blocks wb ON wb.workout_id = w.id AND wb.deleted_at IS NULL
        WHERE tp.gym_id = ? AND tp.member_id = ? AND tp.status = 'active'
-         AND EXISTS (SELECT 1 FROM member_training_plans mtp WHERE mtp.training_plan_id = tp.id AND mtp.status = 'active')
          AND w.deleted_at IS NULL`,
       [gymId, memberId],
     );
@@ -2273,7 +2270,7 @@ meRouter.post('/exercise-logs', requireRole('member'), requireFeatureEnabled('tr
         `SELECT we.exercise_id, we.base_exercise_id, w.id AS workout_id, w.numbered_day FROM workout_exercises we
          JOIN workout_blocks wb ON wb.id = we.workout_block_id
          JOIN workouts w ON w.id = wb.workout_id
-         JOIN training_plans tp ON tp.id = w.training_plan_id
+         JOIN member_training_plans tp ON tp.id = w.training_plan_id
          WHERE we.id = ? AND we.gym_id = ? AND tp.member_id = ? AND we.deleted_at IS NULL`,
         [workout_exercise_id, gymId, memberId],
       );
@@ -2432,7 +2429,7 @@ meRouter.post('/workout-block-logs', requireRole('member'), requireFeatureEnable
     const { rows: blockRows } = await db.query(
       `SELECT wb.result_unit, w.id AS workout_id, w.numbered_day FROM workout_blocks wb
        JOIN workouts w ON w.id = wb.workout_id
-       JOIN training_plans tp ON tp.id = w.training_plan_id
+       JOIN member_training_plans tp ON tp.id = w.training_plan_id
        WHERE wb.id = ? AND wb.gym_id = ? AND tp.member_id = ? AND wb.deleted_at IS NULL`,
       [workout_block_id, gymId, memberId],
     );

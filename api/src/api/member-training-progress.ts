@@ -39,13 +39,11 @@ memberTrainingProgressRouter.get('/', async (req: Request, res: Response, next: 
     const { rows: blocks } = await db.query(
       `SELECT w.id AS workout_id, w.name, w.position, w.scheduled_weekday, w.numbered_day, wb.id AS block_id,
               DATE_FORMAT(tp.start_date, '%Y-%m-%d') AS start_date, DATE_FORMAT(tp.end_date, '%Y-%m-%d') AS end_date
-       FROM training_plans tp
+       FROM member_training_plans tp
        JOIN workouts w ON w.training_plan_id = tp.id AND w.deleted_at IS NULL
        LEFT JOIN workout_blocks wb ON wb.workout_id = w.id AND wb.deleted_at IS NULL
        WHERE tp.gym_id = ? AND tp.member_id = ? AND ${PLANS_IN_FORCE_SQL}
          AND (tp.end_date IS NULL OR tp.end_date >= ?)
-         AND EXISTS (SELECT 1 FROM member_training_plans mtp
-                     WHERE mtp.training_plan_id = tp.id AND mtp.status IN ('active', 'completed'))
        ORDER BY tp.id, w.position, w.id, wb.id`,
       [gymId, memberId, from],
     );

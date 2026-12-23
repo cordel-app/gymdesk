@@ -3,9 +3,8 @@
  *
  * Read-only aggregation over the Assigned Training Plans. Nothing is stored and
  * no assignment structure is duplicated: "an active assigned plan" is the very
- * predicate `GET /me/training-plans` applies for today (`training_plans.status =
- * 'active'`, inside its dates, with an `active` `member_training_plans` row), so
- * the dashboard cannot disagree with what a member is shown.
+ * predicate `GET /me/training-plans` applies for today (`member_training_plans.status
+ * = 'active'`, inside its dates), so the dashboard cannot disagree with what a member is shown.
  *
  * Mounted under the Training module/feature, like the Nutrition dashboard.
  */
@@ -33,14 +32,12 @@ export function percentOf(part: number, total: number): number {
  * A member who was soft-deleted has no plans to speak of, so their plans are excluded everywhere.
  */
 const activePlansFrom = (extraJoins = '') => `
-  FROM training_plans tp
+  FROM member_training_plans tp
   JOIN members m ON m.id = tp.member_id AND m.gym_id = tp.gym_id AND m.deleted_at IS NULL${extraJoins}
  WHERE tp.gym_id = ?
    AND tp.status = 'active'
    AND (tp.start_date IS NULL OR tp.start_date <= ?)
-   AND (tp.end_date IS NULL OR tp.end_date >= ?)
-   AND EXISTS (SELECT 1 FROM member_training_plans mtp
-                WHERE mtp.training_plan_id = tp.id AND mtp.gym_id = tp.gym_id AND mtp.status = 'active')`;
+   AND (tp.end_date IS NULL OR tp.end_date >= ?)`;
 
 const EXERCISE_TREE_JOINS = `
   JOIN workouts w ON w.training_plan_id = tp.id AND w.deleted_at IS NULL
@@ -65,12 +62,10 @@ trainingDashboardRouter.get('/summary', async (req, res, next) => {
     const [{ rows: members }, { rows: totals }, { rows: pairs }, { rows: top }] = await Promise.all([
       db.query<{ active_members: number | string; with_plan: number | string }>(
         `SELECT COUNT(*) AS active_members,
-                COALESCE(SUM(EXISTS (SELECT 1 FROM training_plans tp
+                COALESCE(SUM(EXISTS (SELECT 1 FROM member_training_plans tp
                    WHERE tp.member_id = m.id AND tp.gym_id = m.gym_id AND tp.status = 'active'
                      AND (tp.start_date IS NULL OR tp.start_date <= ?)
-                     AND (tp.end_date IS NULL OR tp.end_date >= ?)
-                     AND EXISTS (SELECT 1 FROM member_training_plans mtp
-                                  WHERE mtp.training_plan_id = tp.id AND mtp.gym_id = tp.gym_id AND mtp.status = 'active'))), 0) AS with_plan
+                     AND (tp.end_date IS NULL OR tp.end_date >= ?))), 0) AS with_plan
            FROM members m
           WHERE m.gym_id = ? AND m.deleted_at IS NULL
             AND ${latestEnrollmentStatusSql('m')} = 'active'`,

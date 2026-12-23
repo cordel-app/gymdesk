@@ -2,47 +2,34 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
 import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
 
-// #4725 (reversing #1965): the Member card's Training Plans and the global Assigned Training
-// Plans list both report the assignment row's own name and status, exactly as stored. The
-// Training Plan's name and status never stand in for them.
+// #4725, #4734: an assigned plan is one row, so the Member card's Training Plans and the global
+// Assigned Training Plans list report the same name and status, exactly as stored.
 
 let gymId: string;
 let otherGymId: string;
 let memberId: number;
 
-interface Assigned { planId: number; assignmentId: number }
-
-async function assign(
-  plan: { name: string; status: string }, assignment: { name: string | null; status: string },
-): Promise<Assigned> {
-  const { insertId: planId } = await db.query(
-    `INSERT INTO training_plans (gym_id, member_id, name, status, start_date) VALUES (?, ?, ?, ?, CURRENT_DATE)`,
-    [gymId, memberId, plan.name, plan.status],
-  );
-  return { planId, assignmentId: await addAssignment(planId, assignment) };
-}
-
-async function addAssignment(planId: number, a: { name: string | null; status: string }): Promise<number> {
+async function insertPlan(name: string, status: string, start = '2026-01-01'): Promise<number> {
   const { insertId } = await db.query(
-    `INSERT INTO member_training_plans (gym_id, member_id, training_plan_id, name, status) VALUES (?, ?, ?, ?, ?)`,
-    [gymId, memberId, planId, a.name, a.status],
+    `INSERT INTO member_training_plans (gym_id, member_id, name, status, start_date) VALUES (?, ?, ?, ?, ?)`,
+    [gymId, memberId, name, status, start],
   );
   return insertId;
 }
 
-const get = (path: string, gym = gymId) =>
-  request.get(path).set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gym);
+const as = (r: any, gym = gymId) => r.set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gym);
+const cardUrl = () => `/members/${memberId}/member-training-plans`;
 
-async function memberRow(assignmentId: number) {
-  const res = await get(`/members/${memberId}/member-training-plans`);
+async function memberRow(id: number) {
+  const res = await as(request.get(cardUrl()));
   expect(res.status).toBe(200);
-  return res.body.find((r: any) => r.id === assignmentId);
+  return res.body.find((r: any) => r.id === id);
 }
 
-async function globalRows(planId: number, query = '') {
-  const res = await get(`/training-plans?member_id=${memberId}&limit=100${query}`);
+async function globalRow(id: number, query = '') {
+  const res = await as(request.get(`/training-plans?member_id=${memberId}&limit=100${query}`));
   expect(res.status).toBe(200);
-  return res.body.items.filter((r: any) => r.id === planId);
+  return res.body.items.find((r: any) => r.id === id);
 }
 
 beforeAll(async () => {
@@ -62,80 +49,105 @@ afterAll(async () => {
   await db.end();
 });
 
-describe('the assignment row is the source of Name and Status in both Admin views (#4725)', () => {
-  it.each([
-    ['completed', 'active'],
-    ['expired', 'active'],
-    ['active', 'cancelled'],
-    ['active', 'completed'],
-    ['active', 'active'],
-  ])('plan %s / assignment %s: both views report the assignment', async (planStatus, status) => {
-    const name = `Assignment ${planStatus}-${status}`;
-    const { planId, assignmentId } = await assign({ name: 'Plan name', status: planStatus }, { name, status });
-
-    expect(await memberRow(assignmentId)).toMatchObject({ training_plan_id: planId, name, status });
-    const rows = await globalRows(planId);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ member_training_plan_id: assignmentId, member_training_plan_name: name, member_training_plan_status: status });
+describe('both Admin views read the one assigned-plan row', () => {
+  it.each(['active', 'completed', 'expired', 'cancelled'])('a plan that is %s is reported as stored', async (status) => {
+    const id = await insertPlan(`Plan ${status}`, status);
+    expect(await memberRow(id)).toMatchObject({ id, name: `Plan ${status}`, status });
+    expect(await globalRow(id)).toMatchObject({ id, name: `Plan ${status}`, status });
   });
 
-  it.each([[null], ['']])('an assignment name stored as %j is reported as it is, not as the plan name', async (name) => {
-    const { planId, assignmentId } = await assign({ name: 'Never shown', status: 'active' }, { name, status: 'active' });
-    expect((await memberRow(assignmentId)).name).toBe(name);
-    const [row] = await globalRows(planId);
-    expect(row).toMatchObject({ member_training_plan_id: assignmentId, member_training_plan_name: name });
+  it('a Draft is in the global list and not among the plans the member holds', async () => {
+    const id = await insertPlan('Unassigned draft', 'draft');
+    expect(await globalRow(id, '&status=active,draft&name=Unassigned')).toMatchObject({ status: 'draft' });
+    expect(await memberRow(id)).toBeUndefined();
   });
 
-  it('a plan with several assignment rows is listed once, on its latest assignment', async () => {
-    const { planId } = await assign({ name: 'Twice', status: 'active' }, { name: 'First', status: 'cancelled' });
-    const latest = await addAssignment(planId, { name: 'Second', status: 'active' });
-    const rows = await globalRows(planId);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ member_training_plan_id: latest, member_training_plan_name: 'Second', member_training_plan_status: 'active' });
+  it('a deleted plan is in neither', async () => {
+    const id = await insertPlan('Gone', 'deleted');
+    expect(await globalRow(id)).toBeUndefined();
+    expect(await memberRow(id)).toBeUndefined();
   });
 
-  it('a Draft that was never assigned has no assignment to report and is still listed as a draft', async () => {
-    const { insertId: planId } = await db.query(
-      `INSERT INTO training_plans (gym_id, member_id, name, status, start_date) VALUES (?, ?, 'Unassigned draft', 'draft', CURRENT_DATE)`,
-      [gymId, memberId],
-    );
-    const rows = await globalRows(planId, '&status=active,draft&name=Unassigned');
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({
-      name: 'Unassigned draft', status: 'draft', member_training_plan_id: null, member_training_plan_name: null, member_training_plan_status: null,
-    });
+  it('completing the plan and renaming it are read by both', async () => {
+    const id = await insertPlan('Before', 'active');
+    await as(request.put(`/members/${memberId}/training-plans/${id}`)).send({ name: 'After' }).expect(200);
+    await as(request.post(`/members/${memberId}/training-plans/${id}/complete`)).send({}).expect(200);
+    for (const row of [await memberRow(id), await globalRow(id)]) {
+      expect(row).toMatchObject({ name: 'After', status: 'completed' });
+      expect(row.end_date).not.toBeNull();
+    }
   });
 });
 
-describe('GET /training-plans filters and sorts by the values it shows (#4725)', () => {
-  it('filters by the assignment status, cancelled included', async () => {
-    const { planId } = await assign({ name: 'P', status: 'completed' }, { name: 'Filtered', status: 'cancelled' });
-    expect(await globalRows(planId, '&status=cancelled')).toHaveLength(1);
-    expect(await globalRows(planId, '&status=completed')).toHaveLength(0);
+describe('GET /training-plans filters and sorts by the values it shows', () => {
+  it('filters by status, cancelled included, and by name', async () => {
+    const id = await insertPlan('Giraffe', 'cancelled');
+    expect(await globalRow(id, '&status=cancelled&name=Giraffe')).toBeDefined();
+    expect(await globalRow(id, '&status=completed')).toBeUndefined();
+    expect(await globalRow(id, '&name=Zebra')).toBeUndefined();
   });
 
-  it('searches the assignment name, not the plan name it differs from', async () => {
-    const { planId } = await assign({ name: 'Zebra plan', status: 'active' }, { name: 'Giraffe assignment', status: 'active' });
-    expect(await globalRows(planId, '&name=Giraffe')).toHaveLength(1);
-    expect(await globalRows(planId, '&name=Zebra')).toHaveLength(0);
-  });
-
-  it('sorts by the assignment name and status', async () => {
-    const a = await assign({ name: 'Sort Z', status: 'active' }, { name: 'Sort A', status: 'completed' });
-    const b = await assign({ name: 'Sort Y', status: 'completed' }, { name: 'Sort B', status: 'active' });
+  it('sorts by name and status', async () => {
+    const a = await insertPlan('Sort A', 'completed');
+    const b = await insertPlan('Sort B', 'active');
     const order = async (sort: string) =>
-      (await get(`/training-plans?name=Sort&sort=${sort}&dir=asc`)).body.items.map((r: any) => r.id);
-    expect(await order('name')).toEqual([a.planId, b.planId]);
-    expect(await order('status')).toEqual([b.planId, a.planId]);
+      (await as(request.get(`/training-plans?name=Sort&sort=${sort}&dir=asc`))).body.items.map((r: any) => r.id);
+    expect(await order('name')).toEqual([a, b]);
+    expect(await order('status')).toEqual([b, a]);
   });
 });
 
-describe('tenant isolation', () => {
-  it("serves neither view another gym's member", async () => {
-    const member = await get(`/members/${memberId}/member-training-plans`, otherGymId);
-    expect(member.status).toBe(200);
-    expect(member.body).toEqual([]);
-    const global = await get(`/training-plans?member_id=${memberId}`, otherGymId);
-    expect(global.body.items).toEqual([]);
+describe('PATCH /members/:id/member-training-plans/:id ends the plan itself', () => {
+  it('cancelling stamps the end date and makes the plan read-only history', async () => {
+    const id = await insertPlan('To cancel', 'active');
+    const res = await as(request.patch(`${cardUrl()}/${id}`)).send({ status: 'cancelled' });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ id, status: 'cancelled' });
+    expect(res.body.end_date).not.toBeNull();
+    const plan = `/members/${memberId}/training-plans/${id}`;
+    await as(request.put(plan)).send({ name: 'Nope' }).expect(403);
+    await as(request.post(`${plan}/workouts`)).send({ name: 'Nope' }).expect(403);
+    await as(request.post(`${plan}/complete`)).send({}).expect(400);
+  });
+
+  it('refuses a Draft, does not find a deleted plan and does not reopen an ended one', async () => {
+    await as(request.patch(`${cardUrl()}/${await insertPlan('D', 'draft')}`)).send({ status: 'completed' }).expect(409);
+    await as(request.patch(`${cardUrl()}/${await insertPlan('X', 'deleted')}`)).send({ status: 'completed' }).expect(404);
+    await as(request.patch(`${cardUrl()}/${await insertPlan('C', 'cancelled')}`)).send({ status: 'active' }).expect(409);
+  });
+
+  it('a Draft cannot be completed: it was never the member\'s plan', async () => {
+    const id = await insertPlan('Draft to complete', 'draft');
+    const res = await as(request.post(`/members/${memberId}/training-plans/${id}/complete`)).send({});
+    expect(res.status).toBe(409);
+    expect((await globalRow(id)).status).toBe('draft');
+  });
+});
+
+describe('an assignment\'s end date is the plan\'s', () => {
+  it('is stored on the plan, and one before the start is refused', async () => {
+    const { insertId: other } = await db.query(
+      `INSERT INTO members (gym_id, name, email) VALUES (?, 'End Member', ?)`, [gymId, `mtp-end-${Date.now()}@test.com`]);
+    const url = `/members/${other}/member-training-plans`;
+    await as(request.post(url)).send({ name: 'Bounded', end_date: '2020-01-01' }).expect(400);
+    const res = await as(request.post(url)).send({ name: 'Bounded', end_date: '2099-12-31' });
+    expect(res.status).toBe(201);
+    const plan = await as(request.get(`/members/${other}/training-plans/${res.body.id}`));
+    expect(plan.body).toMatchObject({ id: res.body.id, status: 'active' });
+    expect(plan.body.end_date).toMatch(/^2099-12-31/);
+  });
+});
+
+describe('access', () => {
+  it("serves neither view another gym's member, and writes nothing to it", async () => {
+    const id = await insertPlan('Isolated', 'active');
+    expect((await as(request.get(cardUrl()), otherGymId)).body).toEqual([]);
+    expect((await as(request.get(`/training-plans?member_id=${memberId}`), otherGymId)).body.items).toEqual([]);
+    await as(request.patch(`${cardUrl()}/${id}`), otherGymId).send({ status: 'cancelled' }).expect(404);
+    expect((await memberRow(id)).status).toBe('active');
+  });
+
+  it('refuses an unauthenticated request', async () => {
+    await request.get(cardUrl()).expect(401);
   });
 });

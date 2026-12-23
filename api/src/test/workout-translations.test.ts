@@ -72,7 +72,7 @@ describe('Assigned Workout translations (#3604 stage 4)', () => {
   it('assigning a template copies its Workout Templates\' translations onto the Workouts', async () => {
     const res = await call('post', `/members/${memberId}/member-training-plans`).send({ template_id: tptId });
     expect(res.status).toBe(201);
-    planId = res.body.training_plan_id;
+    planId = res.body.id;
 
     const es = await readTree(planId, 'es');
     const w = es.workouts[0];

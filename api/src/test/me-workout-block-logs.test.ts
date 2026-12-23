@@ -63,13 +63,9 @@ async function createMember(gid: string, name: string, clerkUserId: string | nul
 /** An active plan with one workout and one block; returns the block's id. */
 async function createBlock(gid: string, mid: number, resultUnit: string | null = null): Promise<number> {
   const { insertId: planId } = await db.query(
-    `INSERT INTO training_plans (gym_id, member_id, name, status, start_date)
+    `INSERT INTO member_training_plans (gym_id, member_id, name, status, start_date)
      VALUES (?, ?, 'Block Log Plan', 'active', CURRENT_DATE)`,
     [gid, mid],
-  );
-  await db.query(
-    `INSERT INTO member_training_plans (gym_id, member_id, training_plan_id, status) VALUES (?, ?, ?, 'active')`,
-    [gid, mid, planId],
   );
   const { insertId: workoutId } = await db.query(
     `INSERT INTO workouts (gym_id, training_plan_id, name, position, scheduled_weekday) VALUES (?, ?, 'Day 1', 1, 1)`,
@@ -253,7 +249,7 @@ describe('PUT /me/workout-block-logs/:id (#1009)', () => {
   it('404s a log that is not the caller\'s', async () => {
     const { insertId } = await db.query(
       `INSERT INTO workout_block_logs (gym_id, member_id, workout_block_id, logged_date, result_value)
-       VALUES (?, (SELECT member_id FROM training_plans tp
+       VALUES (?, (SELECT member_id FROM member_training_plans tp
                    JOIN workouts w ON w.training_plan_id = tp.id
                    JOIN workout_blocks b ON b.workout_id = w.id
                    WHERE b.id = ?), ?, '2026-10-02', 'theirs')`,
@@ -299,16 +295,12 @@ describe('Fully Done / Partially Done (#3494)', () => {
   beforeAll(async () => {
     // A plan of its own, so the earlier suites' plans do not enter the figures:
     // close every other plan of the member first.
-    await db.query("UPDATE training_plans SET status = 'completed' WHERE gym_id = ? AND member_id = ?", [gymId, memberId]);
+    await db.query("UPDATE member_training_plans SET status = 'completed' WHERE gym_id = ? AND member_id = ?", [gymId, memberId]);
     ({ insertId: planId } = await db.query(
-      `INSERT INTO training_plans (gym_id, member_id, name, status, start_date)
+      `INSERT INTO member_training_plans (gym_id, member_id, name, status, start_date)
        VALUES (?, ?, 'Partial Plan', 'active', '2026-11-01')`,
       [gymId, memberId],
     ));
-    await db.query(
-      `INSERT INTO member_training_plans (gym_id, member_id, training_plan_id, status) VALUES (?, ?, ?, 'active')`,
-      [gymId, memberId, planId],
-    );
     const { insertId: monday } = await db.query(
       `INSERT INTO workouts (gym_id, training_plan_id, name, position, scheduled_weekday) VALUES (?, ?, 'Monday', 1, 0)`,
       [gymId, planId],

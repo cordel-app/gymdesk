@@ -14,7 +14,8 @@ import {
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const backfill = require('../infra/migrations/487_assigned_plan_dates_backfill.js');
-const knexLike = { raw: (sql: string) => db.query(sql) };
+// #4734 renamed the table the migration ran on; its rule is checked against the one that holds the plans now.
+const knexLike = { raw: (sql: string) => db.query(sql.replace(/\btraining_plans\b/, 'member_training_plans')) };
 
 let gymId: string;
 let memberId: number;
@@ -69,10 +70,10 @@ describe('PUT /member-nutrition-plans/:id start_date', () => {
 describe('GET /training-plans', () => {
   it('reports day_count and sorts by end_date', async () => {
     const { insertId: a } = await db.query(
-      `INSERT INTO training_plans (gym_id, member_id, name, status, start_date, end_date, created_by)
+      `INSERT INTO member_training_plans (gym_id, member_id, name, status, start_date, end_date, created_by)
        VALUES (?, ?, 'Ended A', 'completed', '2026-01-01', '2026-02-01', 'test')`, [gymId, memberId]);
     const { insertId: b } = await db.query(
-      `INSERT INTO training_plans (gym_id, member_id, name, status, start_date, end_date, created_by)
+      `INSERT INTO member_training_plans (gym_id, member_id, name, status, start_date, end_date, created_by)
        VALUES (?, ?, 'Ended B', 'completed', '2026-01-01', '2026-03-01', 'test')`, [gymId, memberId]);
     for (const day of [1, 3]) {
       await db.query(
@@ -98,10 +99,10 @@ describe('migration 487 backfill', () => {
     const completed = await insertNutritionPlan('completed', '2026-01-10', null, '2026-04-02 12:00:00');
     const active = await insertNutritionPlan('active', '2026-01-10', null, '2026-04-02 12:00:00');
     const { insertId: expired } = await db.query(
-      `INSERT INTO training_plans (gym_id, member_id, name, status, start_date, end_date, created_by, modified_at)
+      `INSERT INTO member_training_plans (gym_id, member_id, name, status, start_date, end_date, created_by, modified_at)
        VALUES (?, ?, 'Expired', 'expired', '2026-05-01', NULL, 'test', '2026-04-20 10:00:00')`, [gymId, memberId]);
     const { insertId: running } = await db.query(
-      `INSERT INTO training_plans (gym_id, member_id, name, status, start_date, created_by)
+      `INSERT INTO member_training_plans (gym_id, member_id, name, status, start_date, created_by)
        VALUES (?, ?, 'Running', 'active', '2026-05-01', 'test')`, [gymId, memberId]);
 
     await backfill.up(knexLike);
@@ -110,7 +111,7 @@ describe('migration 487 backfill', () => {
     const nut = async (id: number) => (await db.query<any>(
       'SELECT DATE_FORMAT(start_date, "%Y-%m-%d") AS s, DATE_FORMAT(end_date, "%Y-%m-%d") AS e FROM member_nutrition_plans WHERE id = ?', [id])).rows[0];
     const tp = async (id: number) => (await db.query<any>(
-      'SELECT DATE_FORMAT(end_date, "%Y-%m-%d") AS e FROM training_plans WHERE id = ?', [id])).rows[0];
+      'SELECT DATE_FORMAT(end_date, "%Y-%m-%d") AS e FROM member_training_plans WHERE id = ?', [id])).rows[0];
 
     expect(await nut(noStart)).toEqual({ s: '2026-01-10', e: null });
     expect(await nut(completed)).toEqual({ s: '2026-01-10', e: '2026-04-02' });

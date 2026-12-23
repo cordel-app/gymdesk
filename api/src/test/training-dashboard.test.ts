@@ -32,13 +32,10 @@ async function exercise(gym: string, name: string): Promise<number> {
 }
 
 /** A plan for the member with one block holding `exerciseIds` (repeats allowed). */
-async function plan(gym: string, memberId: number, exerciseIds: number[], opts: { status?: string; mtp?: string; template?: number | null } = {}): Promise<number> {
+async function plan(gym: string, memberId: number, exerciseIds: number[], opts: { status?: string; template?: number | null } = {}): Promise<number> {
   const { insertId: tp } = await db.query(
-    `INSERT INTO training_plans (gym_id, member_id, template_id, name, status, start_date) VALUES (?, ?, ?, ?, ?, CURDATE())`,
+    `INSERT INTO member_training_plans (gym_id, member_id, template_id, name, status, start_date) VALUES (?, ?, ?, ?, ?, CURDATE())`,
     [gym, memberId, opts.template ?? null, `TD ${u()}`, opts.status ?? 'active']);
-  await db.query(
-    `INSERT INTO member_training_plans (gym_id, member_id, training_plan_id, status) VALUES (?, ?, ?, ?)`,
-    [gym, memberId, tp, opts.mtp ?? 'active']);
   const w = await db.query('INSERT INTO workouts (gym_id, training_plan_id, name, position) VALUES (?, ?, ?, 0)', [gym, tp, 'W']);
   const b = await db.query("INSERT INTO workout_blocks (gym_id, workout_id, position, type) VALUES (?, ?, 1, 'Circuit')", [gym, w.insertId]);
   let pos = 0;
@@ -88,7 +85,7 @@ describe('GET /training/dashboard/summary', () => {
     await plan(gymA, m1, [squat, row]);
     await plan(gymA, m2, [squat]);
     await plan(gymA, m2, [bench], { status: 'completed' });
-    await plan(gymA, m2, [bench], { mtp: 'completed' });
+    await plan(gymA, m2, [bench], { status: 'cancelled' });
     await plan(gymA, noEnrol, [row]);
 
     const res = await get(gymA);

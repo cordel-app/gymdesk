@@ -187,7 +187,6 @@ export const AUDITED_TABLES: readonly string[] = [
   'member_training_plans',
   'product_sets',
   'promotions',
-  'training_plans',
   'user_class_packages',
   // Stage 4 (migration 268)
   'billing_events',

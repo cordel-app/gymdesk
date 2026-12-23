@@ -26,13 +26,9 @@ beforeAll(async () => {
 
   // English (base) has a name only: no description, no Member Notes.
   const { insertId: planId } = await db.query(
-    `INSERT INTO training_plans (gym_id, member_id, name, description, member_notes, status, start_date)
+    `INSERT INTO member_training_plans (gym_id, member_id, name, description, member_notes, status, start_date)
      VALUES (?, ?, 'Strength', NULL, NULL, 'active', CURRENT_DATE)`,
     [gymId, memberId],
-  );
-  await db.query(
-    `INSERT INTO member_training_plans (gym_id, member_id, training_plan_id, status) VALUES (?, ?, ?, 'active')`,
-    [gymId, memberId, planId],
   );
   await db.query("INSERT INTO training_plan_translations (training_plan_id, locale, name) VALUES (?, 'es', 'Fuerza')", [planId]);
   await db.query(

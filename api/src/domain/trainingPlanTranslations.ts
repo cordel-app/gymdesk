@@ -40,7 +40,7 @@ export const TRAINING_PLAN_NAMES: TranslatedNameConfig = {
   table: 'training_plan_translations',
   entityColumn: 'training_plan_id',
   subqueryAlias: 'tpnt',
-  // `training_plans.name` is VARCHAR(200) (migration 039).
+  // `member_training_plans.name` is VARCHAR(200) (migration 039).
   maxNameLength: 200,
 };
 
@@ -59,7 +59,7 @@ export const TRAINING_PLAN_MEMBER_NOTES: DescriptionTranslationConfig = {
 };
 
 /**
- * Every translation projection for a flat SELECT list of one `training_plans`
+ * Every translation projection for a flat SELECT list of one `member_training_plans`
  * row: `display_name`, `translations`, `display_description`,
  * `description_translations`, `display_member_notes` and
  * `member_notes_translations`. The maps read `{}` rather than `NULL` when a plan

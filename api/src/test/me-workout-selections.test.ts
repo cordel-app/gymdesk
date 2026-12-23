@@ -36,9 +36,7 @@ async function complete(w: W, date: string) {
 
 async function createPlan(mid: number, start = '2026-11-01'): Promise<number> {
   const { insertId } = await db.query(
-    `INSERT INTO training_plans (gym_id, member_id, name, status, start_date) VALUES (?, ?, 'Numbered Plan', 'active', ?)`, [gymId, mid, start]);
-  await db.query(
-    `INSERT INTO member_training_plans (gym_id, member_id, training_plan_id, status) VALUES (?, ?, ?, 'active')`, [gymId, mid, insertId]);
+    `INSERT INTO member_training_plans (gym_id, member_id, name, status, start_date) VALUES (?, ?, 'Numbered Plan', 'active', ?)`, [gymId, mid, start]);
   return insertId;
 }
 async function workout(plan: number, name: string, day: { weekday?: number; numbered?: number }, blocks = 1): Promise<W> {
@@ -72,7 +70,7 @@ beforeAll(async () => {
 
 // Every test starts from a fresh plan: Day 1 Push (two blocks), Day 2 Pull, Day 3 Legs.
 beforeEach(async () => {
-  await db.query("UPDATE training_plans SET status = 'completed' WHERE member_id = ?", [memberId]);
+  await db.query("UPDATE member_training_plans SET status = 'completed' WHERE member_id = ?", [memberId]);
   await db.query('DELETE FROM member_workout_selections WHERE member_id = ?', [memberId]);
   planId = await createPlan(memberId);
   push = await workout(planId, 'Push', { numbered: 1 }, 2);

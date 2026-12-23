@@ -19,7 +19,7 @@ const DETAILS_VIEW_ENTITIES: Record<string, string | null> = {
   promotion: 'promotions',
   exercise: 'exercise_catalogue',
   workout_template: 'workout_templates',
-  training_plan: 'training_plans',
+  training_plan: 'member_training_plans',
   training_plan_template: 'training_plan_templates',
   center: 'centers',
   space: 'spaces',

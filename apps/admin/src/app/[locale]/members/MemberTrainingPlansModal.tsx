@@ -13,7 +13,7 @@ import { inputControlColors, secondaryBtnSmall, secondaryBtnStyle } from '@/comp
 
 interface TemplateOption { id: number; name: string; status: string }
 interface Assignment {
-  id: number; training_plan_id: number; training_plan_name: string; name: string | null; status: 'active' | 'completed' | 'cancelled';
+  id: number; name: string | null; status: 'active' | 'completed' | 'expired' | 'cancelled';
   start_date: string | null; end_date: string | null; created_at: string;
 }
 
@@ -161,8 +161,8 @@ export function MemberTrainingPlansModal({ memberId, memberName, onClose }: { me
         {editingPlan && (
           <TrainingPlanEditorModal
             memberId={memberId}
-            planId={editingPlan.training_plan_id}
-            planName={editingPlan.training_plan_name}
+            planId={editingPlan.id}
+            planName={assignmentName(editingPlan.name)}
             onClose={() => setEditingPlan(null)}
           />
         )}

@@ -26,7 +26,7 @@ describe('discarding an unchanged Assigned Training Plan draft (#4666)', () => {
    */
   async function plan(name: string, status: 'active' | 'completed' = 'active'): Promise<number> {
     const ins = await db.query(
-      `INSERT INTO training_plans (gym_id, member_id, name, description, status, start_date, end_date)
+      `INSERT INTO member_training_plans (gym_id, member_id, name, description, status, start_date, end_date)
        VALUES (?, ?, ?, 'Three days', ?, CURRENT_DATE - INTERVAL 10 DAY, ${status === 'completed' ? 'CURRENT_DATE - INTERVAL 1 DAY' : 'NULL'})`,
       [gymId, memberId, `${name} [2026-01-01 - Open End]`, status],
     );
@@ -81,7 +81,7 @@ describe('discarding an unchanged Assigned Training Plan draft (#4666)', () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ discarded: true });
 
-    const { rows: planRows } = await db.query<any>('SELECT id FROM training_plans WHERE id = ?', [draftId]);
+    const { rows: planRows } = await db.query<any>('SELECT id FROM member_training_plans WHERE id = ?', [draftId]);
     expect(planRows).toHaveLength(0); // not soft-deleted: gone
     const { rows: workoutRows } = await db.query<any>('SELECT id FROM workouts WHERE training_plan_id = ?', [draftId]);
     expect(workoutRows).toHaveLength(0);
@@ -112,7 +112,7 @@ describe('discarding an unchanged Assigned Training Plan draft (#4666)', () => {
     const planId = await plan('Past', 'completed');
     const draftId = await editDraft(planId);
     expect((await auth(request.post(`${base()}/${draftId}/discard-draft`))).body).toEqual({ discarded: true });
-    const { rows } = await db.query<any>('SELECT id FROM training_plans WHERE id = ?', [draftId]);
+    const { rows } = await db.query<any>('SELECT id FROM member_training_plans WHERE id = ?', [draftId]);
     expect(rows).toHaveLength(0);
     const orig = await auth(request.get(`${base()}/${planId}`));
     expect(orig.body.status).toBe('completed');
@@ -156,7 +156,7 @@ describe('discarding an unchanged Assigned Training Plan draft (#4666)', () => {
     expect(res.status).toBe(409);
     expect(res.body.code).toBe('not_a_version_draft');
     const plain = await db.query(
-      "INSERT INTO training_plans (gym_id, member_id, name, status, start_date) VALUES (?, ?, 'New draft', 'draft', CURRENT_DATE)",
+      "INSERT INTO member_training_plans (gym_id, member_id, name, status, start_date) VALUES (?, ?, 'New draft', 'draft', CURRENT_DATE)",
       [gymId, memberId],
     );
     expect((await auth(request.post(`${base()}/${plain.insertId}/discard-draft`))).status).toBe(409);
