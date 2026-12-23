@@ -241,7 +241,7 @@ describe('Exercises: inline creation (#805)', () => {
 
     it('Save posts to the existing creation endpoint', () => {
       expect(pageSrc).toContain("apiFetch<Exercise>('/exercises', {");
-      expect(pageSrc).toContain('toExerciseCreatePayload(addState.form, addState.extras)');
+      expect(pageSrc).toContain('toExerciseCreatePayload(values, addState.extras)');
     });
 
     it('keeps the card open with the input intact when the API rejects it', () => {
@@ -255,7 +255,7 @@ describe('Exercises: inline creation (#805)', () => {
 
     it('requires a name, in both halves', () => {
       // One validation, in the shared hook both halves submit through.
-      expect(hookSrc).toContain("if (!isExerciseFormValid(form)) { setError(t('error_required')); return false; }");
+      expect(hookSrc).toContain("if (!isExerciseFormValid(values)) { setError(t('error_required')); return false; }");
       expect(pageSrc).toContain('addState.submit(');
       expect(pageSrc).toContain('editState.submit(');
       expect(isExerciseFormValid(emptyExerciseForm())).toBe(false);
