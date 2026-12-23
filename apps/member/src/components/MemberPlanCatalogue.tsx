@@ -110,6 +110,10 @@ export interface MemberPlanCardItem {
   action?: ReactNode;
   /** #2798 — *Plan Period: start – end*, one compact line of the collapsed header (*My Plans*). */
   period?: string | null;
+  /** #4712 — a Product's price before its discounts, struck through before `price` (*My Products*). */
+  regularPrice?: string | null;
+  /** #4712 — *Next payment · date · amount*, or that none is scheduled (*My Plans*, *My Products*). */
+  nextPayment?: string | null;
   /** #2744 — a status pill beside the name (*My Plans*: the plan's own status). */
   status?: ReactNode;
   /**
@@ -209,12 +213,14 @@ export function MemberPlanCard({ item }: { item: MemberPlanCardItem }) {
               </span>
               <span style={styles.priceGroup}>
                 {item.status}
+                {item.showCharge !== false && item.regularPrice && <s style={{ ...styles.struck, fontSize: 12.5 }}>{item.regularPrice}</s>}
                 {item.showCharge !== false && <span style={styles.price}>{item.price ?? '—'}</span>}
                 {item.showCharge !== false && item.frequency && <span style={styles.frequency}>/ {item.frequency}</span>}
                 {item.showCharge !== false && item.priceNote && <span style={styles.frequency} data-incl-optionals>{item.priceNote}</span>}
               </span>
             </div>
             {item.period && <span style={styles.line} data-plan-period>{item.period}</span>}
+            {item.showCharge !== false && item.nextPayment && <span style={styles.line} data-next-payment>{item.nextPayment}</span>}
           </div>
           {item.notice && <div onClick={(e) => e.stopPropagation()}>{item.notice}</div>}
           {(item.included || item.optional || item.optionalItems?.length || item.initial) && (

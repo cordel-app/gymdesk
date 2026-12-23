@@ -11,11 +11,12 @@
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { inputStyle, memberTheme, secondaryButtonStyle } from '../lib/memberChrome';
-import type { MemberBillingEvent } from '../lib/memberPayments';
+import type { LastPaymentRef, MemberBillingEvent } from '../lib/memberPayments';
 import {
   EMPTY_PAST_FILTERS,
   PAST_PAYMENTS_PRODUCTS_PATH,
   appendPastPage,
+  focusedPastFilters,
   hasPastFilters,
   pastFiltersError,
   pastPaymentsPath,
@@ -39,13 +40,15 @@ export interface PastPaymentsLabels {
   message: (key: string) => string;
 }
 
-export function PastPaymentsList({ load, renderItem, labels }: {
+export function PastPaymentsList({ load, renderItem, labels, focus = null }: {
   /** The page's authenticated GET (`apiFetch`). */
   load: <T>(path: string) => Promise<T>;
   renderItem: (event: MemberBillingEvent) => ReactNode;
   labels: PastPaymentsLabels;
+  /** #4712 — the payment *View last payment* opened: the list starts on its day and scrolls to it. */
+  focus?: LastPaymentRef | null;
 }) {
-  const [filters, setFilters] = useState<PastPaymentsFilters>(EMPTY_PAST_FILTERS);
+  const [filters, setFilters] = useState<PastPaymentsFilters>(() => focusedPastFilters(focus));
   const [products, setProducts] = useState<PastPaymentProductOption[]>([]);
   const [items, setItems] = useState<MemberBillingEvent[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -55,6 +58,7 @@ export function PastPaymentsList({ load, renderItem, labels }: {
   // Each filter change starts a new list; an answer to an older one is dropped.
   const generation = useRef(0);
   const sentinel = useRef<HTMLDivElement | null>(null);
+  const focusRow = useRef<HTMLDivElement | null>(null);
   const filterError = pastFiltersError(filters);
 
   useEffect(() => {
@@ -104,6 +108,17 @@ export function PastPaymentsList({ load, renderItem, labels }: {
     return () => observer.disconnect();
   }, [cursor, done, loading, failed, items.length, filters, fetchPage]);
 
+  // #4712 — its day may hold more payments than one page: read on until it is listed, then show it.
+  const focusId = focus?.billing_event_id ?? null;
+  const focusListed = focusId != null && items.some((e) => e.id === focusId);
+  useEffect(() => {
+    if (focusListed) focusRow.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [focusListed]);
+  useEffect(() => {
+    if (focusId == null || focusListed || loading || failed || !cursor || filters.dateFrom !== focus?.date) return;
+    void fetchPage(cursor, generation.current, filters);
+  }, [focusId, focusListed, loading, failed, cursor, filters, focus?.date, fetchPage]);
+
   const set = (patch: Partial<PastPaymentsFilters>) => setFilters((prev) => ({ ...prev, ...patch }));
   const filtered = hasPastFilters(filters);
   const firstLoad = loading && items.length === 0;
@@ -145,7 +160,8 @@ export function PastPaymentsList({ load, renderItem, labels }: {
         </div>
       )}
 
-      {items.map((event) => renderItem(event))}
+      {items.map((event) => (event.id === focusId
+        ? <div key={event.id} ref={focusRow} data-focused-payment>{renderItem(event)}</div> : renderItem(event)))}
 
       {loading && <p style={styles.hint} aria-live="polite">{labels.loading}</p>}
       {failed && (

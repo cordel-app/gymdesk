@@ -30,6 +30,7 @@
 //    suffix rather than printing the key — next-intl prints a missing key
 //    verbatim, so the decision is taken before `t()` is called.
 
+import type { LastPaymentRef } from './memberPayments';
 import { formatPaymentAmount } from './memberPayments';
 import { formatGymNumber, type GymFormatSettings } from './gymFormat';
 
@@ -461,6 +462,11 @@ export interface MemberSetLine {
   status?: string;
   /** #2781 — the last day of a removed line that runs to its end date. */
   ends_at?: string | null;
+  starts_at?: string | null;
+  /** #4712 — the line's identity across versions, as the forecast names it, and its payments. */
+  line_ref?: number;
+  last_payment?: LastPaymentRef | null;
+  next_payment?: { date: string; amount: number } | null;
   /** #3154 — the line's applied Promotions (`loadRecurringLinePromotions()`), with their descriptions. */
   promotions?: import('./memberCart').CartPromotion[];
 }
@@ -482,6 +488,8 @@ export interface MemberSetPlan {
   plan_snapshot_id: number;
   /** #3235 — the assignment's id, as the forecast's lines name it; null for a plan no assignment holds yet. */
   user_membership_id?: number | null;
+  /** #4712 — the latest payment made for this plan, or null when there is none the member may open. */
+  last_payment?: LastPaymentRef | null;
   membership_plan_id: number | null;
   plan_name: string | null;
   change: 'added' | 'inherited';

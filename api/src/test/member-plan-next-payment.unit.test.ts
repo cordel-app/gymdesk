@@ -35,14 +35,14 @@ describe('tagForecastAssignment + merge', () => {
     // The plan's next payment is the whole payment it is part of, not its own line.
     expect(planNextPayment(merged, 8)?.date).toBe('2026-12-01');
     expect(planNextPayment(merged, 8)?.total).toBe(70);
-    expect(productNextPayment(merged, 9)?.date).toBe('2027-01-01');
+    expect(productNextPayment(merged, { product_id: 9 })?.date).toBe('2027-01-01');
   });
 
   it('answers null with no assignment, no match or no forecast', () => {
     const f = tagForecastAssignment(result([{ date: '2026-12-01', lines: [line('membership_fee', null, 40)] }]), 7) as BillingEventForecast;
     expect(planNextPayment(f, null)).toBeNull();
     expect(planNextPayment(f, 99)).toBeNull();
-    expect(productNextPayment(f, 3)).toBeNull();
+    expect(productNextPayment(f, { product_id: 3 })).toBeNull();
     expect(planNextPayment({ ...f, available: false }, 7)).toBeNull();
   });
 });
@@ -56,7 +56,7 @@ describe('#3463 — a zero-amount payment is never the Next payment', () => {
     const plan = planNextPayment(f, 7);
     expect(plan?.date).toBe('2027-01-01');
     expect(plan?.total).toBe(45);
-    expect(productNextPayment(f, 9)?.date).toBe('2027-01-01');
+    expect(productNextPayment(f, { product_id: 9 })?.date).toBe('2027-01-01');
   });
 
   it('skips several consecutive zero-value cycles', () => {
@@ -76,7 +76,7 @@ describe('#3463 — a zero-amount payment is never the Next payment', () => {
       { date: '2027-01-01', lines: [line('membership_fee', null, 0), line('product', 9, 0)] },
     ]), 7) as BillingEventForecast;
     expect(planNextPayment(f, 7)).toBeNull();
-    expect(productNextPayment(f, 9)).toBeNull();
+    expect(productNextPayment(f, { product_id: 9 })).toBeNull();
   });
 
   it('keeps a date where the plan line is free but the payment it is part of is not', () => {
@@ -85,5 +85,26 @@ describe('#3463 — a zero-amount payment is never the Next payment', () => {
       tagForecastAssignment(result([{ date: '2026-12-01', lines: [line('membership_fee', null, 25)] }]), 8),
     ]) as unknown as BillingEventForecast;
     expect(planNextPayment(f, 7)?.total).toBe(25);
+  });
+});
+
+describe('#4712 — a Product card states its own next payment', () => {
+  const productLine = (over: object) => ({ ...line('product', 9, 5), source: 'product', ...over });
+
+  it('ignores the same Product included in a plan or held on another line', () => {
+    const f = tagForecastAssignment(result([
+      { date: '2026-12-01', lines: [productLine({ source: 'plan' })] },
+      { date: '2026-12-15', lines: [productLine({ line_ref: 70 })] },
+      { date: '2027-01-01', lines: [productLine({ line_ref: 71 })] },
+    ] as any), 7) as BillingEventForecast;
+    expect(productNextPayment(f, { product_id: 9, line_ref: 71 })?.date).toBe('2027-01-01');
+    expect(productNextPayment(f, { product_id: 9, line_ref: 72 })).toBeNull();
+  });
+
+  it("reads the server's scheduled Billing Event when the member holds no plan to forecast", () => {
+    const none = { ...result([]), available: false } as BillingEventForecast;
+    expect(productNextPayment(none, { product_id: 9, next_payment: { date: '2027-01-01', amount: 12.5 } }))
+      .toEqual({ date: '2027-01-01', total: 12.5 });
+    expect(productNextPayment(none, { product_id: 9, next_payment: null })).toBeNull();
   });
 });

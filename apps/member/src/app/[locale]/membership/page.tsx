@@ -55,6 +55,9 @@ import {
 import { SERVICE_FILTER_PARAM, productsPathForServices, serviceFilterFromParam, serviceFilterSelectValue, type ServiceOption } from '@/lib/serviceRequired';
 
 /** #2905 — `GET /me/products`, narrowed to the services named (none: the whole catalogue). */
+/** #4712 — the DOM id of the planned payment *View last payment* opened. */
+const PLANNED_FOCUS_ID = 'planned-payment-focused';
+
 function productsQuery(ids: number[]): string {
   return '/me/products' + (ids.length ? `?${SERVICE_FILTER_PARAM}=${ids.join(',')}` : '');
 }
@@ -180,6 +183,7 @@ import {
   myProductsLines,
   RECURRING_BILLING_FREQUENCIES,
   setLineStatusKey,
+  type MemberSetLine,
   type MemberSetPlan,
   pendingPaymentPlanSnapshotId,
   draftErrorKey,
@@ -198,10 +202,10 @@ import {
 } from '@/lib/memberProducts';
 import {
   type BillingEventForecast,
+  type LastPaymentRef,
   type MemberBillingEvent,
   EMPTY_FORECAST,
   billingEventAmount,
-  forecastPaymentAnchorId,
   planNextPayment,
   productNextPayment,
   formatPaymentAmount,
@@ -500,12 +504,11 @@ export default function MembershipPage() {
   useEffect(() => {
     if (!tabs.includes(tab)) setTab('products');
   }, [tabs.join(','), tab]);
-  // #3235 — the forecast payment *View payment* opened on the Payments tab (its date).
-  const [focusedPayment, setFocusedPayment] = useState<string | null>(null);
+  // #4712 — the payment *View last payment* opened on the Payments tab; leaving the tab forgets it.
+  const [focusedPayment, setFocusedPayment] = useState<LastPaymentRef | null>(null);
   useEffect(() => {
-    if (tab !== 'payments' || !focusedPayment) return;
-    const el = document.getElementById(forecastPaymentAnchorId(focusedPayment));
-    el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (tab !== 'payments') { setFocusedPayment(null); return; }
+    if (focusedPayment) document.getElementById(PLANNED_FOCUS_ID)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }, [tab, focusedPayment]);
 
   const [consentOpen, setConsentOpen] = useState(false);
@@ -979,10 +982,39 @@ export default function MembershipPage() {
   // the plans and the Products on screen always belong to the same version.
   // Every figure is that version's own snapshot, as the server reports it.
 
-  /** #3235 — open the Payments tab on the payment a plan or Product card is part of. */
-  function openPayment(date: string) {
-    setFocusedPayment(date);
+  /** #4712 — open the Payments tab on the latest payment made for a plan or Product. */
+  function openLastPayment(payment: LastPaymentRef) {
+    setFocusedPayment(payment);
     setTab('payments');
+  }
+
+  /**
+   * #4712 — the one action of a My Plans and a My Products card. With no payment the member may open
+   * it is disabled and says so; without the Payments tab there is nowhere to open one, so it is absent.
+   */
+  function lastPaymentAction(payment: LastPaymentRef | null | undefined) {
+    if (!paymentsTab) return undefined;
+    return (
+      <>
+        {!payment && <span style={styles.noLastPayment}>{t('membership.no_last_payment')}</span>}
+        <button type="button" data-view-last-payment disabled={!payment}
+          style={payment ? styles.draftSecondaryBtn : { ...styles.draftSecondaryBtn, opacity: 0.5, cursor: 'default' }}
+          onClick={() => { if (payment) openLastPayment(payment); }}>
+          {t('membership.view_last_payment')}
+        </button>
+      </>
+    );
+  }
+
+  /**
+   * #4712 — a card's *Next payment* line: the date and whole amount of the next scheduled payment the
+   * item is part of (#3235), that none is scheduled, or nothing when the forecast could not say or
+   * the item is not contracted yet.
+   */
+  function nextPaymentText(next: { date: string; total: number } | null, status: string | undefined): string | null {
+    if (!paymentsTab || status === 'in_cart' || status === 'pending_payment') return null;
+    if (next) return t('membership.next_payment_on', { date: formatPaymentDate(next.date, gymFmt), amount: money(next.total) ?? '—' });
+    return forecast?.available ? t('membership.next_payment_none') : null;
   }
 
   function renderMyPlans() {
@@ -1022,7 +1054,7 @@ export default function MembershipPage() {
     const feeScopeNote = planFeeScopeNote(plan);
     // #3235 — the collapsed card names who the plan covers (*Beneficiaries*), not what it includes.
     const beneficiaryNames = (plan.beneficiaries ?? []).map((b) => b.name ?? '—');
-    // #3235 — the amount is the next scheduled payment the plan is part of, never a line's price.
+    // #4712 — the price is the plan's own, beside its cadence; the next payment has its own line.
     const next = paymentsTab ? planNextPayment(forecast, plan.user_membership_id) : null;
     const pendingAmount = payable && pendingMembership?.membership_fee != null
       ? formatPaymentAmount(pendingMembership.membership_fee, 'EUR', gymFmt) : null;
@@ -1030,9 +1062,10 @@ export default function MembershipPage() {
       key: String(plan.plan_snapshot_id),
       name: plan.plan_name ?? '—',
       description: [plan.plan_description, plan.entitlement_only ? t('membership.plan_entitlement_only') : null].filter(Boolean).join(' · ') || null,
-      price: next ? money(next.total)
-        : plan.membership_fee != null ? formatPaymentAmount(plan.membership_fee, 'EUR', gymFmt) : null,
-      frequency: next ? t('membership.next_payment_on', { date: formatPaymentDate(next.date, gymFmt) }) : [
+      price: plan.membership_fee != null ? formatPaymentAmount(plan.membership_fee, 'EUR', gymFmt) : null,
+      nextPayment: nextPaymentText(next, status),
+      action: lastPaymentAction(plan.last_payment),
+      frequency: [
         frequencyKey
           ? t(frequencyKey as any)
           : (plan.billing_interval != null && plan.billing_unit ? formatInterval(plan.billing_interval, plan.billing_unit, t) : null),
@@ -1075,13 +1108,6 @@ export default function MembershipPage() {
       details: (
         <>
           {/* #2798 — the dates are the collapsed header's Plan Period, not repeated here. */}
-          {next && (
-            <div style={styles.viewPaymentRow}>
-              <button type="button" style={secondaryButtonStyle} data-view-payment onClick={() => openPayment(next.date)}>
-                {t('membership.view_payment')}
-              </button>
-            </div>
-          )}
           {plan.discount_reason && (
             <dl style={styles.dl}>
               <div style={styles.row}>
@@ -1150,56 +1176,57 @@ export default function MembershipPage() {
     );
   }
 
+  /** #4712 — drawn with My Plans' own card, so both sections read alike. */
   function renderMyProducts() {
     if (!setViewLoaded) return null;
     // #4574 — recurring Products only: a one-time purchase (a class pack) is not an active Product.
-    const items: MemberProductCardItem[] = myProductsLines(setView).map((line) => {
-      const quantity = line.quantity ?? 1;
-      const currency = line.currency ?? 'EUR';
-      const regular = line.regular_amount ?? null;
-      const final = line.final_amount ?? null;
-      const assignee = line.assigned_member_id != null && selfMemberId != null && line.assigned_member_id !== selfMemberId
-        ? assignees.find((a) => a.member_id === line.assigned_member_id)?.name ?? null : null;
-      // #2781 — each Product carries its own status chip; the Product Set's is never shown.
-      const lineStatusKey = setLineStatusKey(line);
-      // #3235 — the next scheduled payment the line is part of, its amount on the card.
-      const next = paymentsTab ? productNextPayment(forecast, line.product_id) : null;
-      return {
-        key: `set-line-${line.id}`,
-        name: line.product_name ?? '—',
-        description: line.description ?? null,
-        imageUrl: line.image_thumbnail_url ?? null,
-        imageFullUrl: line.image_url ?? null,
-        price: next ? money(next.total) : final != null ? formatPaymentAmount(final, currency, gymFmt) : null,
-        regularPrice: !next && regular != null && final != null && regular !== final ? formatPaymentAmount(regular, currency, gymFmt) : null,
-        // #4574 — the recurrence always sits beside the price; the next payment date is a detail.
-        frequency: line.billing_frequency ? t(`membership.frequency.${line.billing_frequency}` as any) : null,
-        meta: [
-          next ? t('membership.next_payment_on', { date: formatPaymentDate(next.date, gymFmt) }) : null,
-          quantity > 1 ? `× ${quantity}` : null,
-          assignee ? t('membership.product_assignee_line', { name: assignee }) : null,
-          line.status === 'cancels_on_end_date' && line.ends_at
-            ? t('membership.product_end_date', { date: formatGymDateOnly(line.ends_at, gymFmt) }) : null,
-        ].filter(Boolean).join(' · ') || null,
-        action: (lineStatusKey && line.status) || next ? (
-          <>
-            {lineStatusKey && line.status ? <StatusPill status={line.status} label={t(lineStatusKey as any)} /> : null}
-            {next && (
-              <button type="button" style={{ ...secondaryButtonStyle, marginLeft: 'auto' }} data-view-payment onClick={() => openPayment(next.date)}>
-                {t('membership.view_payment')}
-              </button>
-            )}
-          </>
-        ) : undefined,
-      };
-    });
+    const lines = myProductsLines(setView);
     return (
-      <MemberProductsSection
-        title={t('membership.set_products_heading')}
-        emptyLabel={t('membership.set_products_empty')}
-        items={items}
-      />
+      <section style={styles.section}>
+        <h2 style={styles.h2}>{t('membership.set_products_heading')}</h2>
+        {lines.length === 0 ? (
+          <div style={styles.emptyCard}>
+            <p style={styles.hint}>{t('membership.set_products_empty')}</p>
+          </div>
+        ) : (
+          <ul style={styles.planList}>
+            {lines.map((line) => <MemberPlanCard key={line.id} item={myProductCardItem(line)} />)}
+          </ul>
+        )}
+      </section>
     );
+  }
+
+  function myProductCardItem(line: MemberSetLine): MemberPlanCardItem {
+    const quantity = line.quantity ?? 1;
+    const currency = line.currency ?? 'EUR';
+    const regular = line.regular_amount ?? null;
+    const final = line.final_amount ?? null;
+    const assignee = line.assigned_member_id != null && selfMemberId != null && line.assigned_member_id !== selfMemberId
+      ? assignees.find((a) => a.member_id === line.assigned_member_id)?.name ?? null : null;
+    // #2781 — each Product carries its own status chip; the Product Set's is never shown.
+    const statusKey = setLineStatusKey(line);
+    return {
+      key: `set-line-${line.id}`,
+      name: quantity > 1 ? `${line.product_name ?? '—'} × ${quantity}` : line.product_name ?? '—',
+      description: line.description ?? null,
+      expandable: Boolean(line.description),
+      imageUrl: line.image_thumbnail_url ?? null,
+      imageFullUrl: line.image_url ?? null,
+      price: final != null ? formatPaymentAmount(final, currency, gymFmt) : null,
+      regularPrice: regular != null && final != null && regular !== final ? formatPaymentAmount(regular, currency, gymFmt) : null,
+      // #4574 — the recurrence always sits beside the price.
+      frequency: line.billing_frequency ? t(`membership.frequency.${line.billing_frequency}` as any) : null,
+      nextPayment: nextPaymentText(productNextPayment(forecast, line), line.status),
+      includedLabel: t('membership.plan_beneficiaries'),
+      included: assignee,
+      period: t('membership.product_period', {
+        start: line.starts_at ? formatGymDateOnly(line.starts_at, gymFmt) : '—',
+        end: line.ends_at ? formatGymDateOnly(line.ends_at, gymFmt) : t('membership.plan_period_open_ended'),
+      }),
+      status: statusKey && line.status ? <StatusPill status={line.status} label={t(statusKey as any)} /> : null,
+      action: lastPaymentAction(line.last_payment),
+    };
   }
 
   /* ── #1121 Additional Products and Services ─────────────────────────────── */
@@ -1483,8 +1510,9 @@ export default function MembershipPage() {
   // Past Payments, all three from the member's own ledger.
   function renderPaymentsTab() {
     const [nearest, ...unresolved] = sections.next;
-    const focusedPlanned = focusedPayment != null
-      && sections.planned.some((e) => paymentScheduledDate(e) === focusedPayment);
+    // #4712 — a payment made ahead of its date (Pay now) is still listed under Planned Payments.
+    const focusedPlanned = focusedPayment != null && sections.planned.some((e) => e.id === focusedPayment.billing_event_id);
+    const focusedPast = focusedPayment != null && !focusedPlanned ? focusedPayment : null;
     return (
       <>
       {paymentsOwnerName && paymentsViewerSince && <p style={styles.viewerNote}>{t('membership.viewer_payments_of', { name: paymentsOwnerName, date: formatPaymentDate(paymentsViewerSince, gymFmt) })}</p>}
@@ -1511,22 +1539,17 @@ export default function MembershipPage() {
           {sections.planned.length === 0 ? (
             <p style={styles.hint}>{t('payments.planned_empty')}</p>
           ) : (
-            sections.planned.map((event, index) => {
-              const date = paymentScheduledDate(event);
-              const firstOfDate = sections.planned.findIndex((e) => paymentScheduledDate(e) === date) === index;
-              return renderPaymentRow(event, {
-                anchorId: firstOfDate ? forecastPaymentAnchorId(date) : undefined,
-                highlighted: focusedPayment === date,
-              });
-            })
+            sections.planned.map((event) => renderPaymentRow(event, event.id === focusedPayment?.billing_event_id
+              ? { anchorId: PLANNED_FOCUS_ID } : {}))
           )}
         </PaymentsSubcard>
 
-        <PaymentsSubcard title={t('payments.past_heading')}>
+        <PaymentsSubcard title={t('payments.past_heading')} forceOpen={focusedPast != null}>
           {/* #3437 — read a page at a time as the member scrolls, with date and
               Product filters; #4154 — each past payment an expandable row, no card. */}
           <PastPaymentsList
             load={apiFetch}
+            focus={focusedPast}
             renderItem={(event) => renderPaymentRow(event)}
             labels={{
               dateFrom: t('payments.past_filter_from'),
@@ -2723,12 +2746,12 @@ export default function MembershipPage() {
    * in the header; lines, documents and details once expanded. Every figure is
    * the ledger's.
    */
-  function renderPaymentRow(event: BillingEvent, opts: { anchorId?: string; highlighted?: boolean } = {}) {
+  function renderPaymentRow(event: BillingEvent, opts: { anchorId?: string } = {}) {
     return (
       <PastBillingEventRow
         key={event.id}
         anchorId={opts.anchorId}
-        highlighted={opts.highlighted}
+        highlighted={event.id === focusedPayment?.billing_event_id}
         title={paymentTitle(event)}
         date={formatPaymentDate(paymentScheduledDate(event), gymFmt)}
         status={paymentStatusPill(event)}
@@ -3129,7 +3152,7 @@ const styles: Record<string, React.CSSProperties> = {
   planLineText: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 },
   planLineName: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 13, fontWeight: 700, color: memberTheme.text, overflowWrap: 'anywhere' },
   planLineMeta: { fontSize: 12, color: memberTheme.textMuted },
-  viewPaymentRow: { display: 'flex', justifyContent: 'flex-end', marginBottom: 8 },
+  noLastPayment: { alignSelf: 'center', fontSize: 12.5, color: memberTheme.textMuted },
   benefitThumb: { width: 36, height: 36, flexShrink: 0, padding: 0, border: 'none', background: 'none', borderRadius: 8, overflow: 'hidden', display: 'block' },
   benefitThumbImg: { width: 36, height: 36, objectFit: 'cover', display: 'block' },
   eventList: { listStyle: 'none', padding: 0, margin: 0 },

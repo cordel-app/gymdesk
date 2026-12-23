@@ -5,7 +5,7 @@
 // (`api/src/domain/pastPaymentsQuery.ts`); this module never filters or sorts a
 // payment itself. No `t()` here (`api/src/test/member-past-payments.unit.test.ts`).
 
-import type { MemberBillingEvent } from './memberPayments';
+import type { LastPaymentRef, MemberBillingEvent } from './memberPayments';
 
 /** The filters at the top of Past Payments. Empty string = not set. */
 export interface PastPaymentsFilters {
@@ -16,6 +16,11 @@ export interface PastPaymentsFilters {
 }
 
 export const EMPTY_PAST_FILTERS: PastPaymentsFilters = { dateFrom: '', dateTo: '', productId: '' };
+
+/** #4712 — the filters the list opens with: the day of the payment it was opened on, or none. */
+export function focusedPastFilters(focus: LastPaymentRef | null): PastPaymentsFilters {
+  return focus ? { ...EMPTY_PAST_FILTERS, dateFrom: focus.date, dateTo: focus.date } : EMPTY_PAST_FILTERS;
+}
 
 /** One page as the API answers it. */
 export interface PastPaymentsPage {
