@@ -307,4 +307,10 @@ describe('an edit session of an active plan (#4731)', () => {
     const res = await auth(request.post(`${url(draft.id)}/discard-draft`)).expect(200);
     expect(res.body).toEqual({ discarded: true });
   });
+
+  it('says whether Edit made the Draft or resumed one, so Cancel keeps one that was already there', async () => {
+    await db.query("UPDATE member_training_plans SET status = 'completed' WHERE id = ?", [planId]);
+    expect((await auth(request.post(`${url()}/edit-draft`)).expect(201)).body.draft_created).toBe(true);
+    expect((await auth(request.post(`${url()}/edit-draft`)).expect(200)).body.draft_created).toBe(false);
+  });
 });

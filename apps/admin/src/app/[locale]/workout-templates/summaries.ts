@@ -16,6 +16,8 @@ export interface HierExercise {
   exercise_image_male_thumbnail_url?: string | null; exercise_image_female_thumbnail_url?: string | null;
   min_reps: number | null; max_reps: number | null; sets: number | null;
   rest_seconds: number | null; tempo: string | null;
+  /** An assigned Workout's exercise only; a template's has none. */
+  notes?: string | null;
   result_type_id: number | null; result_type_slug: string | null; result_type_name: string | null;
   target_value: number | null; min_value: number | null; max_value: number | null; unit: string | null;
 }

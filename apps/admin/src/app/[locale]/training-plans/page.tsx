@@ -27,17 +27,18 @@ import { SortableHeaderLabel, headerAriaSort, sortableHeaderBandStyle } from '@/
 import type { ListSort } from '@/lib/listSort';
 import {
   LIST_GRID_ROW_CLASS, LIST_MIN_WIDTH_CLASS, LIST_PADDING_X, type ListGridColumn,
-  listCellClasses, listCellStyle, listExpandedStyle, listHeaderCellStyle,
+  listCellClasses, listCellStyle, listHeaderCellStyle,
   listRowDividerStyle, listScrollerClass, listSurfaceStyle,
   listTruncatedCellStyle
 } from '@/components/listChrome';
 import { primaryBtnStyle, readOnlyStyle } from '@/components/ui';
 import {
-  formActionsRowStyle, formControlStyle, formFieldErrorStyle, formFieldLabelStyle,
-  secondaryBtnStyle,
+  formActionsRowStyle, formControlStyle, formErrorStyle, inputFocusBorderColor, secondaryBtnStyle,
 } from '@/components/formChrome';
 import { NewTrainingPlanDialog } from './NewTrainingPlanDialog';
-import { PlanWorkoutTree, type Workout } from './PlanWorkoutTree';
+import { PlanWorkoutTree, type PlanWorkoutTreeEdit } from './PlanWorkoutTree';
+import { draftWorkoutsPayload, type Workout } from './planWorkoutDraft';
+import { usePlanWorkoutDraft } from './usePlanWorkoutDraft';
 import { WorkoutTemplateTextFields, useWorkoutTemplateLocales } from '../workout-templates/WorkoutTemplateTextFields';
 import { EMPTY_TEXTS, textsFromRow, textsPayload, type WorkoutTemplateLocales, type WorkoutTemplateTexts } from '../workout-templates/workoutTemplateTranslations';
 import { MemberNotesField } from '@/components/MemberNotesField';
@@ -200,9 +201,12 @@ export default function TrainingPlansPage() {
   const [activationBusy, setActivationBusy] = useState(false);
   // #3547: the Draft copy this Edit session created (not resumed) — the one Cancel discards.
   const [createdDraftId, setCreatedDraftId] = useState<number | null>(null);
-  // #3477: a Draft saved with Save Draft in this Edit session holds the user's work, so a later
-  // Cancel must not discard it.
-  const [savedDraftId, setSavedDraftId] = useState<number | null>(null);
+  // #4731: the plan's workouts while it is edited, sent by the one Save with the fields.
+  const workoutDraft = usePlanWorkoutDraft<TrainingPlanRow>({
+    onLoaded: (id, plan) => setHierarchies((prev) => ({ ...prev, [id]: plan })),
+    onLoadError: () => setEditError(t('training_plans.error_load_workouts')),
+    onAddError: (err) => toast(err.message ?? t('training_plans.error_generic')),
+  });
 
   // #613: impersonation-aware; read-only roles see controls disabled.
   const { canRead, canWrite, readOnlyTitle } = useModuleAccess('TRAINING');
@@ -328,10 +332,17 @@ export default function TrainingPlansPage() {
       end_date: row.end_date ? row.end_date.slice(0, 10) : '',
     });
     setEditError(null);
-    if (!expanded.has(row.id)) {
-      setExpanded((prev) => { const next = new Set(prev); next.add(row.id); return next; });
-      loadHierarchy(row.id);
-    }
+    setExpanded((prev) => new Set(prev).add(row.id));
+    workoutDraft.begin(row.id);
+  }
+
+  /** Back to the read-only card. Nothing of the session was written unless Save wrote it. */
+  function endEdit() {
+    workoutDraft.end();
+    setEditingId(null);
+    setCreatedDraftId(null);
+    setEditForm({ ...EMPTY_TEXTS, ...EMPTY_MEMBER_NOTES, status: 'active', start_date: '', end_date: '' });
+    setEditError(null);
   }
 
   // #1969: Edit on an active plan works on a Draft copy; the original is untouched until Save.
@@ -342,9 +353,8 @@ export default function TrainingPlansPage() {
   async function beginEdit(row: TrainingPlanRow) {
     if (row.status !== 'active' && !isEndedTrainingPlan(row.status)) { startEdit(row); return; }
     try {
-      const resumed = rows.some((r) => r.draft_of_plan_id === row.id && r.status === 'draft');
-      const draft = await apiFetch<TrainingPlanRow>(`/members/${row.member_id}/training-plans/${row.id}/edit-draft`, { method: 'POST' });
-      setCreatedDraftId(draft.id !== row.id && !resumed ? draft.id : null);
+      const draft = await apiFetch<TrainingPlanRow & { draft_created?: boolean }>(`/members/${row.member_id}/training-plans/${row.id}/edit-draft`, { method: 'POST' });
+      setCreatedDraftId(draft.draft_created ? draft.id : null);
       await load();
       startEdit({ ...draft, member_name: row.member_name, template_name: row.template_name });
     } catch (err: any) {
@@ -353,19 +363,13 @@ export default function TrainingPlansPage() {
   }
 
   function cancelEdit() {
-    // #1969: Cancel on a version draft discards it; the original stays as it was.
-    // #3547: a Draft copy of a Completed plan is discarded only when this Edit created it — a
-    // resumed one holds changes saved earlier with Save Draft.
+    if (workoutDraft.isFrozen()) return;
+    // #1969: Cancel on the version Draft this Edit created discards it; the original stays as it
+    // was. #4731: a Draft that already existed when Edit was clicked is kept as it was then, since
+    // only a Save ever writes to it. #4666: each is first offered to the API, which hard-deletes
+    // it (with its audit entries) when it still equals the plan it was opened from.
     const draftRow = rows.find((r) => r.id === editingId);
-    const source = draftRow?.draft_of_plan_id ? rows.find((r) => r.id === draftRow.draft_of_plan_id) : undefined;
-    const discard = !!draftRow?.draft_of_plan_id
-      && draftRow.id !== savedDraftId
-      && (draftRow.id === createdDraftId || source?.status === 'active');
-    // #4666: every version Draft is first offered to the API, which hard-deletes it (with its
-    // audit entries) only when it still equals the plan it was opened from — whether it did is the
-    // API's answer, never a comparison made here. A Draft that holds changes keeps the rule above.
-    setCreatedDraftId(null);
-    setSavedDraftId(null);
+    const discard = draftRow !== undefined && draftRow.id === createdDraftId;
     if (draftRow?.draft_of_plan_id) {
       const base = `/members/${draftRow.member_id}/training-plans/${draftRow.id}`;
       apiFetch<{ discarded: boolean }>(`${base}/discard-draft`, { method: 'POST' })
@@ -378,9 +382,7 @@ export default function TrainingPlansPage() {
         })
         .catch((err: any) => toast(err.message ?? t('training_plans.error_generic')));
     }
-    setEditingId(null);
-    setEditForm({ ...EMPTY_TEXTS, ...EMPTY_MEMBER_NOTES, status: 'active', start_date: '', end_date: '' });
-    setEditError(null);
+    endEdit();
   }
 
   // #3477: Save on a Draft asks what to do with the changes; the Status toggle asks the API what
@@ -402,61 +404,74 @@ export default function TrainingPlansPage() {
     setSupersede({ row, plan });
   }
 
+  /** The one write of an edit session: the fields and the whole workout tree, stored together or not at all. */
   async function putEdit(row: TrainingPlanRow) {
-    // #3477: the status is never sent — it changes only through Activate / Complete.
-    // A version draft (#1969) keeps the plan's dates, so only name and description go.
-    await apiFetch(`/members/${row.member_id}/training-plans/${row.id}`, {
-      method: 'PUT',
-      // #4011 stage 3: the three texts go with every language, from a form seeded with them.
-      body: JSON.stringify(row.draft_of_plan_id
-        ? { ...textsPayload(editForm), ...memberNotesPayload(editForm) }
-        : {
-            ...textsPayload(editForm),
-            ...memberNotesPayload(editForm),
+    workoutDraft.freeze(true);
+    try {
+      // #3477: the status is never sent — it changes only through Activate / Complete.
+      // A version draft (#1969) keeps the plan's dates, so only its texts and workouts go.
+      await apiFetch(`/members/${row.member_id}/training-plans/${row.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          // #4011 stage 3: the three texts go with every language, from a form seeded with them.
+          ...textsPayload(editForm),
+          ...memberNotesPayload(editForm),
+          workouts: draftWorkoutsPayload(workoutDraft.workouts!),
+          ...(row.draft_of_plan_id ? {} : {
             // #4723: a Draft starts on the day it is activated, so it has no start date to edit.
             ...(row.status === 'draft' ? {} : { start_date: editForm.start_date || null }),
             end_date: editForm.end_date || null,
           }),
-    });
+        }),
+      });
+    } finally {
+      workoutDraft.freeze(false);
+    }
+  }
+
+  /** Why a save was refused; nothing of it was stored and the draft is still on screen. */
+  function saveErrorText(err: any): string {
+    const key = SAVE_ERROR_KEYS[err?.body?.code as string];
+    return key ? t(`training_plans.${key}`) : err?.message ?? t('training_plans.error_generic');
   }
 
   // Save on an Active plan: the changes are persisted and the plan keeps its status.
   // #3477: Save on a Draft asks first — Cancel, Save Draft or Save and Activate.
   async function saveEdit() {
     if (!editForm.name.trim()) { setEditError(t('training_plans.error_required')); return; }
+    if (workoutDraft.workouts === null) return;
+    if (workoutDraft.workouts.some((w) => !w.name.trim())) { setEditError(t('training_plans.error_workout_name_required')); return; }
     const row = rows.find((r) => r.id === editingId)!;
     if (row.status === 'draft') { setEditError(null); await openActivation(row, true); return; }
     setEditSaving(true); setEditError(null);
     try {
       await putEdit(row);
-      setEditingId(null);
-      setCreatedDraftId(null);
+      endEdit();
       load();
-      refetchHierarchy(editingId!);
+      refetchHierarchy(row.id);
     } catch (err: any) {
-      setEditError(err.message ?? t('training_plans.error_generic'));
+      setEditError(saveErrorText(err));
     } finally {
       setEditSaving(false);
     }
   }
 
-  // #3477: Save Draft from the Save dialog — the changes are persisted, the plan stays a Draft
-  // and the editor stays open so the user can keep working on it. Nothing is activated.
+  // #3477: Save Draft from the Save dialog — the changes are persisted, the plan stays a Draft and
+  // (#4731) the card goes back to reading. Nothing is activated.
   async function saveDraftFromDialog() {
     if (!activation) return;
     const { row } = activation;
     setActivationBusy(true);
     try {
       await putEdit(row);
-      setActivation(null);
-      setSavedDraftId(row.id);
+      endEdit();
       toast(t('training_plans.draft_saved'), 'success');
       load();
       refetchHierarchy(row.id);
     } catch (err: any) {
-      setActivation(null);
-      setEditError(err.message ?? t('training_plans.error_generic'));
+      setEditError(saveErrorText(err));
     } finally {
+      setActivation(null);
       setActivationBusy(false);
     }
   }
@@ -467,7 +482,6 @@ export default function TrainingPlansPage() {
     const result = await apiFetch(
       `/members/${row.member_id}/training-plans/${row.id}/activate`,
       { method: 'POST', body: JSON.stringify({ confirm }) }) as { id: number; updated_in_place?: boolean } | null;
-    if (editingId === row.id) { setEditingId(null); setEditError(null); setCreatedDraftId(null); setSavedDraftId(null); }
     // #3870: a version Draft that changed only metadata updated the plan in place and was discarded.
     if (result?.updated_in_place) toast(t('training_plans.updated_in_place'), 'success');
     load();
@@ -475,22 +489,30 @@ export default function TrainingPlansPage() {
   }
 
   // #3477: Activate — from Save, the changes are saved first, so they stay in the Draft whatever
-  // is answered next.
+  // is answered next. #4731: that save ends the edit session, so what follows is reported apart.
   async function confirmActivation() {
     if (!activation) return;
     const { row, fromSave } = activation;
     setActivationBusy(true);
     try {
-      if (fromSave) { await putEdit(row); setSavedDraftId(row.id); }
+      if (fromSave) {
+        try {
+          await putEdit(row);
+        } catch (err: any) {
+          setEditError(saveErrorText(err));
+          return;
+        }
+        endEdit();
+        refetchHierarchy(row.id);
+      }
       await activatePlan(row, false);
-      setActivation(null);
     } catch (err: any) {
-      setActivation(null);
       const plan = supersedeConflictOf(err);
-      if (plan) { openSupersede(row, plan); load(); }
-      else if (fromSave) setEditError(err.message ?? t('training_plans.error_generic'));
+      if (plan) openSupersede(row, plan);
       else toast(err.message ?? t('training_plans.error_generic'));
+      load();
     } finally {
+      setActivation(null);
       setActivationBusy(false);
     }
   }
@@ -640,6 +662,8 @@ export default function TrainingPlansPage() {
                   textLocales={textLocales}
                   editError={editError}
                   editSaving={editSaving}
+                  draftWorkouts={workoutDraft.workouts}
+                  treeEdit={{ onChange: workoutDraft.change, onAdd: workoutDraft.add, adding: workoutDraft.adding }}
                   hierarchy={hierarchies[row.id] ?? null}
                   hierLoading={hierLoading.has(row.id)}
                   canWrite={!!canWrite}
@@ -652,12 +676,9 @@ export default function TrainingPlansPage() {
                   onActivate={() => guardUnsaved(() => openActivation(row, false))}
                   onComplete={() => guardUnsaved(() => { setCompletingPlan(row); setCompleteEndDate(new Date().toISOString().slice(0, 10)); })}
                   onDelete={() => guardUnsaved(() => setDeleting(row))}
-                  onEditFormChange={setEditForm}
+                  onEditFormChange={(next) => { if (!workoutDraft.isFrozen()) setEditForm(next); }}
                   onSave={saveEdit}
                   onCancel={cancelEdit}
-                  apiFetch={apiFetch}
-                  toast={toast}
-                  onChanged={() => refetchHierarchy(row.id)}
                 />
               ))}
             </div>
@@ -749,14 +770,21 @@ export default function TrainingPlansPage() {
 
 /* ---- PlanCard ---- */
 
+/** The API's refusal codes of `PUT …/training-plans/:planId` with a sentence of their own. */
+const SAVE_ERROR_KEYS: Record<string, string> = {
+  workouts_changed: 'error_workouts_changed',
+  workout_not_assignable: 'error_workout_not_assignable',
+  exercise_not_available: 'error_exercise_not_available',
+  too_many_exercises: 'error_too_many_exercises',
+};
+
 type EditForm = WorkoutTemplateTexts & MemberNotesTexts & { status: string; start_date: string; end_date: string };
 
 function PlanCard({
-  row, expanded, editing, editForm, textLocales, editError, editSaving,
+  row, expanded, editing, editForm, textLocales, editError, editSaving, draftWorkouts, treeEdit,
   hierarchy, hierLoading, canWrite, locale, t,
   onToggleExpand, onEdit, onDetails, onDuplicate, onActivate, onComplete, onDelete,
   onEditFormChange, onSave, onCancel,
-  apiFetch, toast, onChanged,
 }: {
   row: TrainingPlanRow;
   expanded: boolean;
@@ -766,6 +794,9 @@ function PlanCard({
   textLocales: WorkoutTemplateLocales | null;
   editError: string | null;
   editSaving: boolean;
+  /** #4731: the workouts of the edit session, `null` until they are read; the card being edited shows them. */
+  draftWorkouts: Workout[] | null;
+  treeEdit: PlanWorkoutTreeEdit;
   hierarchy: TrainingPlanRow | null;
   hierLoading: boolean;
   canWrite: boolean;
@@ -781,14 +812,19 @@ function PlanCard({
   onEditFormChange: (f: EditForm) => void;
   onSave: () => void;
   onCancel: () => void;
-  apiFetch: ReturnType<typeof useApiClient>['apiFetch'];
-  toast: (msg: string) => void;
-  onChanged: () => void;
 }) {
   const gymFmt = useGymFormatSettings();
   const dates = assignedPlanDateTexts(row, gymFmt, t('training_plans.open_ended'));
   const isCompleted = isEndedTrainingPlan(row.status);
   const listedName = assignmentName(row.name);
+  const workouts = editing ? draftWorkouts : hierarchy && (hierarchy.workouts ?? []);
+  // A version draft (#1969) keeps the plan's dates.
+  const editsDates = editing && !row.draft_of_plan_id;
+  const dateInput = (field: 'start_date' | 'end_date', label: string) => (
+    <input type="date" aria-label={label} value={editForm[field]}
+      onChange={(e) => onEditFormChange({ ...editForm, [field]: e.target.value })}
+      style={{ ...formControlStyle, width: 'auto', maxWidth: '100%' }} />
+  );
 
   const roTitle = useReadOnlyTitle(canWrite);
   const menuItems = [
@@ -802,14 +838,15 @@ function PlanCard({
   // #4022: the expanded card's one Status control, top-right — Draft · Active · Completed in
   // the Theme's toggle colours. It replaces `⋮ → Activate` / `⋮ → Complete` and moves only
   // through those two existing flows (their confirmations unchanged); every other option is
-  // disabled, since the lifecycle is one-way.
+  // disabled, since the lifecycle is one-way. #4731: it is an action of its own, not a field of
+  // the edit session, so it waits until the session is saved or cancelled.
   const statusToggleRow = (
     <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '12px 16px 0' }}>
       <StatusToggle
         tone="theme"
         ariaLabel={t('training_plans.label_status')}
         title={roTitle}
-        disabled={!canWrite}
+        disabled={!canWrite || editing}
         options={PLAN_STATUS_TOGGLE_VALUES.map((s) => {
           const reachable = s === row.status || planStatusTransition(row.status, s) !== null;
           return { value: s, label: t(`status.${s}`), disabled: !reachable, title: reachable ? undefined : t('training_plans.status_toggle_unavailable') };
@@ -826,119 +863,96 @@ function PlanCard({
 
   return (
     <div data-plan-id={row.id} style={rowContainerStyle(editing)}>
-      {editing && statusToggleRow}
-      {/* Editing mode header */}
-      {editing ? (
-        <div style={{ padding: '16px 16px 0' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
-            {/* #4011 stage 3: Name and Description with the globe, the Workout Template fields. */}
-            <WorkoutTemplateTextFields
-              texts={editForm}
-              onChange={(next) => onEditFormChange({ ...editForm, ...next })}
-              locales={textLocales}
-              autoFocus
-              multilineDescription
-              wideDescription
-            />
-            {editError && <p style={{ ...formFieldErrorStyle, gridColumn: '1 / -1' }}>{editError}</p>}
-            <MemberNotesField
-              texts={editForm}
-              onChange={(next) => onEditFormChange({ ...editForm, ...next })}
-              locales={textLocales}
-              label={t('training_plans.label_member_notes')}
-              wide
-            />
-            {!row.draft_of_plan_id && (<>
-            {row.status !== 'draft' && (
-            <div>
-              <label style={formFieldLabelStyle}>{t('training_plans.label_start_date')}</label>
-              <input type="date" value={editForm.start_date} onChange={(e) => onEditFormChange({ ...editForm, start_date: e.target.value })}
-                style={formControlStyle} />
-            </div>
-            )}
-            <div>
-              <label style={formFieldLabelStyle}>{t('training_plans.label_end_date')}</label>
-              <input type="date" value={editForm.end_date} onChange={(e) => onEditFormChange({ ...editForm, end_date: e.target.value })}
-                style={formControlStyle} />
-            </div>
-            </>)}
-          </div>
+      {/* One cell per LIST_COLUMNS entry, same order; #4731: the same row in both modes. */}
+      <div onClick={onToggleExpand} className={LIST_GRID_ROW_CLASS} style={headerRowStyle} role="button" tabIndex={0}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onToggleExpand(); }}>
+        <span className={CELL_CLASS.expand} style={{ ...cellStyle, fontSize: 12, color: '#aaa', userSelect: 'none' }}>{expanded ? '▼' : '▶'}</span>
+        <div className={CELL_CLASS.name} style={cellStyle} title={listedName}>
+          <div style={nameCellStyle}>{listedName}</div>
+          {(row.display_description ?? row.description) && <div style={subCellStyle}>{row.display_description ?? row.description}</div>}
         </div>
-      ) : (
-        /* Normal row — one cell per LIST_COLUMNS entry, same order */
-        <div onClick={onToggleExpand} className={LIST_GRID_ROW_CLASS} style={headerRowStyle} role="button" tabIndex={0}
-          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onToggleExpand(); }}>
-          <span className={CELL_CLASS.expand} style={{ ...cellStyle, fontSize: 12, color: '#aaa', userSelect: 'none' }}>{expanded ? '▼' : '▶'}</span>
-          <div className={CELL_CLASS.name} style={cellStyle} title={listedName}>
-            <div style={nameCellStyle}>{listedName}</div>
-            {(row.display_description ?? row.description) && <div style={subCellStyle}>{row.display_description ?? row.description}</div>}
-          </div>
-          <div className={CELL_CLASS.member} style={cellStyle} title={row.member_name}>
-            <div style={nameCellStyle}>{row.member_name || '—'}</div>
-          </div>
-          <div className={CELL_CLASS.days} style={{ ...cellStyle, ...dateCellStyle }}>
-            {row.day_count != null ? t('training_plans.day_count', { count: Number(row.day_count) }) : '—'}
-          </div>
-          <div className={CELL_CLASS.start_date} style={{ ...cellStyle, ...dateCellStyle }}>{dates.start}</div>
-          <div className={CELL_CLASS.end_date} style={{ ...cellStyle, ...dateCellStyle }}>{dates.end}</div>
-          <div className={CELL_CLASS.created_at} style={{ ...cellStyle, ...dateCellStyle }}>{formatDate(row.created_at, gymFmt)}</div>
-          <div className={CELL_CLASS.created_by} style={cellStyle} title={row.created_by ?? undefined}>
-            <div style={nameCellStyle}>{row.created_by ?? '—'}</div>
-          </div>
-          <div className={CELL_CLASS.status} style={badgeCellStyle}>
-            <StatusBadge status={row.status} label={row.status} />
-          </div>
-          <div className={CELL_CLASS.actions} style={actionsCellStyle} onClick={(e) => e.stopPropagation()}>
-            <ContextMenu ariaLabel={t('training_plans.col_actions')} items={menuItems} />
-          </div>
+        <div className={CELL_CLASS.member} style={cellStyle} title={row.member_name}>
+          <div style={nameCellStyle}>{row.member_name || '—'}</div>
         </div>
-      )}
+        <div className={CELL_CLASS.days} style={{ ...cellStyle, ...dateCellStyle }}>
+          {row.day_count != null ? t('training_plans.day_count', { count: Number(row.day_count) }) : '—'}
+        </div>
+        <div className={CELL_CLASS.start_date} style={{ ...cellStyle, ...dateCellStyle }}>{dates.start}</div>
+        <div className={CELL_CLASS.end_date} style={{ ...cellStyle, ...dateCellStyle }}>{dates.end}</div>
+        <div className={CELL_CLASS.created_at} style={{ ...cellStyle, ...dateCellStyle }}>{formatDate(row.created_at, gymFmt)}</div>
+        <div className={CELL_CLASS.created_by} style={cellStyle} title={row.created_by ?? undefined}>
+          <div style={nameCellStyle}>{row.created_by ?? '—'}</div>
+        </div>
+        <div className={CELL_CLASS.status} style={badgeCellStyle}>
+          <StatusBadge status={row.status} label={row.status} />
+        </div>
+        <div className={CELL_CLASS.actions} style={actionsCellStyle} onClick={(e) => e.stopPropagation()}>
+          <ContextMenu ariaLabel={t('training_plans.col_actions')} items={menuItems} />
+        </div>
+      </div>
 
-      {!editing && expanded && statusToggleRow}
+      {expanded && statusToggleRow}
 
-      {/* Expanded content — recessed, like an expanded DataTable row */}
+      {/* Expanded content, on the card's own surface; Edit puts its controls where the values were. */}
       {expanded && (
-        <div style={listExpandedStyle}>
+        <div style={listRowDividerStyle}>
           <AssignedPlanDateFields
             startLabel={t('training_plans.label_start_date')}
             endLabel={t('training_plans.label_end_date')}
-            start={dates.start}
-            end={dates.end}
+            start={editsDates && row.status !== 'draft'
+              ? dateInput('start_date', t('training_plans.label_start_date')) : dates.start}
+            end={editsDates ? dateInput('end_date', t('training_plans.label_end_date')) : dates.end}
           />
           {isCompleted && (
             <div style={{ padding: '8px 20px', fontSize: 13, color: '#888' }}>
               {t('training_plans.completed_read_only')}
             </div>
           )}
-          {hierLoading || !hierarchy ? (
+          {editing && (
+            <div style={editFieldsStyle}>
+              {/* #4011 stage 3: Name and Description with the globe, the Workout Template fields. */}
+              <WorkoutTemplateTextFields
+                texts={editForm}
+                onChange={(next) => onEditFormChange({ ...editForm, ...next })}
+                locales={textLocales}
+                autoFocus
+                multilineDescription
+              />
+              <MemberNotesField
+                texts={editForm}
+                onChange={(next) => onEditFormChange({ ...editForm, ...next })}
+                locales={textLocales}
+                label={t('training_plans.label_member_notes')}
+              />
+            </div>
+          )}
+          {workouts ? (
+            /* #971 §4/§5: expanding reads, `⋮ → Edit` writes: only Edit mode hands the tree its controls. */
+            <PlanWorkoutTree
+              memberId={row.member_id}
+              workouts={workouts}
+              edit={canWrite && editing && !isCompleted ? treeEdit : null}
+            />
+          ) : (editing ? !editError : hierLoading) && (
             <p style={{ color: '#888', fontSize: 14, padding: '12px 20px', margin: 0 }}>
               {t('training_plans.loading')}
             </p>
-          ) : (
-            <PlanWorkoutTree
-              plan={hierarchy}
-              /* #971 §4/§5: expanding reads, `⋮ → Edit` writes. The tree's own
-                 controls belong to Edit mode, exactly as a section-level editor
-                 does elsewhere in the app — so a reader sees the whole
-                 structure and none of the affordances that change it. */
-              canWrite={canWrite && editing && !isCompleted}
-              apiFetch={apiFetch}
-              toast={toast}
-              onChanged={onChanged}
-            />
           )}
         </div>
       )}
 
-      {/* Save/cancel footer (edit mode only) */}
+      {/* #4731: the card's one Save and one Cancel, at its very bottom. */}
       {editing && (
-        <div style={{ ...formActionsRowStyle, padding: '14px 16px', marginTop: 12 }}>
-          <button onClick={onCancel} style={secondaryBtnStyle}>{t('training_plans.cancel')}</button>
-          {/* #3477: one Save; on a Draft it opens the Cancel / Save Draft / Save and Activate
-              dialog, on an Active plan it saves. */}
-          <button onClick={onSave} disabled={editSaving} style={primaryBtnStyle()}>
-            {editSaving ? t('training_plans.saving') : t('training_plans.save_changes')}
-          </button>
+        <div style={{ padding: '0 20px 14px' }}>
+          {editError && <p role="alert" style={formErrorStyle}>{editError}</p>}
+          <div style={formActionsRowStyle}>
+            <button onClick={onCancel} disabled={editSaving} style={secondaryBtnStyle}>{t('training_plans.cancel')}</button>
+            {/* #3477: on a Draft, Save opens the Cancel / Save Draft / Save and Activate dialog;
+                on an Active plan it saves. */}
+            <button onClick={onSave} disabled={editSaving || !draftWorkouts || treeEdit.adding} style={primaryBtnStyle()}>
+              {editSaving ? t('training_plans.saving') : t('training_plans.save_changes')}
+            </button>
+          </div>
         </div>
       )}
     </div>
@@ -1011,6 +1025,10 @@ function formatDate(value: string, settings: GymFormatSettings): string {
   return formatGymDate(value, settings);
 }
 
+/** One column, so the Name has the card's whole width; it may shrink on a phone. */
+const editFieldsStyle: React.CSSProperties = {
+  display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12, padding: '10px 20px',
+};
 const modalInputStyle: React.CSSProperties = { ...formControlStyle, padding: '10px 12px', fontSize: 15 };
 const pagerStyle = (disabled: boolean): React.CSSProperties => ({
   background: '#fff', border: '1px solid #ccc', borderRadius: 6, padding: '4px 12px',
@@ -1032,11 +1050,9 @@ const colHeaderStyle: React.CSSProperties = {
 /** A plan's own band inside the list surface, divided from the one above it. */
 const rowContainerStyle = (editing: boolean): React.CSSProperties => ({
   ...listRowDividerStyle,
-  // Being edited used to widen the card's border, which would now shift every
-  // column by 1.5px; an inset accent leaves the grid where it is. #971: that
-  // accent follows the Theme (`--brand`, as the Nutrition Library's own tab
-  // underline does) instead of being a lilac no Theme setting reaches.
-  ...(editing ? { boxShadow: 'inset 3px 0 0 var(--brand, #4b45c6)' } : {}),
+  // #4731: Edit mode is the emphasized outline of the Nutrition Plan Templates card, and nothing
+  // else. Drawn as an inset outline because a border would shift every column by its width.
+  ...(editing ? { outline: `1.5px solid ${inputFocusBorderColor}`, outlineOffset: '-1.5px' } : {}),
 });
 const headerRowStyle: React.CSSProperties = {
   ...listGridStyle, ...listCellStyle, cursor: 'pointer', userSelect: 'none',

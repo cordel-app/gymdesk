@@ -987,7 +987,8 @@ trainingPlansRouter.post('/:planId/edit-draft', requireModuleWrite('TRAINING'), 
     }
     const { rows } = await db.query(`${planTreeSelect(getRequestLocale(req))} WHERE tp.id = ?`, [draftId]);
     if (created) recordAudit(req, { action: 'create', entityType: 'training_plan', entityId: draftId, next: { draft_of: planId, member_id: memberId } });
-    res.status(created ? 201 : 200).json(rows[0]);
+    // #4731: whether this Edit made the Draft, so its Cancel never deletes one that was already there.
+    res.status(created ? 201 : 200).json({ ...rows[0], draft_created: created });
   } catch (err: any) {
     if (err.status) return res.status(err.status).json({ error: err.message });
     next(err);

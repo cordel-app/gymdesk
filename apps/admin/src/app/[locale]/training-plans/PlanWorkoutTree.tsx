@@ -2,22 +2,22 @@
 
 import React, { useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import type { useApiClient } from '@/lib/apiClient';
+import { useApiClient } from '@/lib/apiClient';
+import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ContextMenu } from '@/components/ContextMenu';
 import { cardSurfaceStyle, primaryBtnStyle } from '@/components/ui';
-import { formControlStyle, formFieldLabelStyle, formValueStyle, secondaryBtnStyle } from '@/components/formChrome';
+import { formControlStyle, formFieldLabelStyle, formValueStyle } from '@/components/formChrome';
 import { workoutDayBody, workoutDayLabel, workoutDayOptions, workoutDayValue } from '@/lib/workoutDay';
-import { weekdayChipStyle, weekdaySelectStyle } from '@/components/workoutChrome';
+import { treeEmptyTextStyle, weekdayChipStyle, weekdaySelectStyle } from '@/components/workoutChrome';
 import { WorkoutBlockBuilder } from '../workout-templates/WorkoutBlockBuilder';
-import type { HierBlock } from '../workout-templates/summaries';
 import { GlobeButton } from '@/components/exercises/FieldTranslationsModal';
 import {
   ReadOnlyTranslatedValue, WorkoutTemplateTranslationsModal, useWorkoutTemplateLocales,
 } from '../workout-templates/WorkoutTemplateTextFields';
 import {
   descriptionInLocale, setDescriptionInLocale, textsFromRow, textsPayload,
-  type WorkoutTemplateLocales, type WorkoutTemplateTextField, type WorkoutTemplateTexts,
+  type WorkoutTemplateLocales, type WorkoutTemplateTextField,
 } from '../workout-templates/workoutTemplateTranslations';
 import {
   DndContext, closestCenter, KeyboardSensor, PointerSensor,
@@ -25,132 +25,101 @@ import {
 } from '@dnd-kit/core';
 import {
   SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy,
-  arrayMove, useSortable,
+  useSortable,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import type { HierBlock } from '../workout-templates/summaries';
+import {
+  draftBlockStore, duplicateWorkout, moveWorkout, removeWorkout, updateWorkout, type DraftChange, type Workout,
+} from './planWorkoutDraft';
 
-export interface Workout {
-  id: number; position: number; name: string; description: string | null;
-  scheduled_weekday: number | null; numbered_day?: number | null; blocks: HierBlock[] | null;
-  /** #3604 stage 4/5: the name and description in the request locale, and every stored language. */
-  display_name?: string | null;
-  display_description?: string | null;
-  translations?: Record<string, string> | null;
-  description_translations?: Record<string, { description?: string | null }> | null;
+export type { Workout };
+
+/**
+ * #4731: the tree writes nothing itself. Without `edit` it reads; with it, every change goes to
+ * the edit session's draft, which the card's one Save sends.
+ */
+export interface PlanWorkoutTreeEdit {
+  onChange: (change: DraftChange) => void;
+  onAdd: (workoutTemplateId: number, dayValue: string) => void;
+  /** An added workout's content is being read. */
+  adding: boolean;
 }
+
+interface WorkoutTemplateOption { id: number; name: string; display_name?: string | null }
 
 /* ---- PlanWorkoutTree ---- */
 
-export function PlanWorkoutTree({
-  plan, canWrite, apiFetch, toast, onChanged,
-}: {
-  plan: { id: number; member_id: number; workouts?: Workout[] | null };
-  canWrite: boolean;
-  apiFetch: ReturnType<typeof useApiClient>['apiFetch'];
-  toast: (msg: string) => void;
-  onChanged: () => void;
+export function PlanWorkoutTree({ memberId, workouts, edit = null }: {
+  memberId: number;
+  workouts: Workout[];
+  edit?: PlanWorkoutTreeEdit | null;
 }) {
   const t = useTranslations();
-  const base = `/members/${plan.member_id}/training-plans/${plan.id}/workouts`;
+  const { apiFetch } = useApiClient();
+  const { toast } = useToast();
+  const canWrite = edit !== null;
   // #3604 stage 5: the languages the globe editor offers, from this plan's own router.
-  const textLocales = useWorkoutTemplateLocales(`/members/${plan.member_id}/training-plans/locales`);
+  const textLocales = useWorkoutTemplateLocales(`/members/${memberId}/training-plans/locales`);
 
-  const [workouts, setWorkouts] = useState<Workout[]>(plan.workouts ?? []);
-  useEffect(() => { setWorkouts(plan.workouts ?? []); }, [plan]);
-
-  const [showAddForm, setShowAddForm] = useState(false);
-  const [newName, setNewName] = useState('');
-  const [addSaving, setAddSaving] = useState(false);
+  const [options, setOptions] = useState<WorkoutTemplateOption[]>([]);
+  const [addWorkoutId, setAddWorkoutId] = useState('');
+  const [addDay, setAddDay] = useState('');
   const [removingWorkout, setRemovingWorkout] = useState<Workout | null>(null);
+
+  // #4731: the Training Plan Templates selector's own list (#4729): the gym's active Workout Templates.
+  useEffect(() => {
+    if (!canWrite) return;
+    apiFetch<WorkoutTemplateOption[]>('/workout-templates?status=active')
+      .then(setOptions)
+      .catch((err: any) => toast(err.message ?? t('training_plans.error_generic')));
+  }, [canWrite]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const sensors = useSensors(
     useSensor(PointerSensor),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
-  async function onDragEnd(e: DragEndEvent) {
-    const { active, over } = e;
-    if (!over || active.id === over.id) return;
-    const oldI = workouts.findIndex((w) => w.id === active.id);
-    const newI = workouts.findIndex((w) => w.id === over.id);
-    if (oldI < 0 || newI < 0) return;
-    const reordered = arrayMove(workouts, oldI, newI);
-    setWorkouts(reordered);
-    try {
-      await apiFetch(`${base}/reorder`, { method: 'PUT', body: JSON.stringify({ order: reordered.map((w) => w.id) }) });
-      onChanged();
-    } catch (err: any) { toast(err.message ?? t('training_plans.error_generic')); onChanged(); }
+  function onDragEnd({ active, over }: DragEndEvent) {
+    if (over) edit?.onChange(moveWorkout(Number(active.id), Number(over.id)));
   }
 
-  async function addWorkout() {
-    const trimmed = newName.trim();
-    if (!trimmed) return;
-    setAddSaving(true);
-    try {
-      await apiFetch(base, { method: 'POST', body: JSON.stringify({ name: trimmed }) });
-      setShowAddForm(false);
-      setNewName('');
-      onChanged();
-    } catch (err: any) {
-      toast(err.message ?? t('training_plans.error_generic'));
-    } finally {
-      setAddSaving(false);
-    }
-  }
-
-  async function changeWeekday(w: Workout, value: string) {
-    try {
-      await apiFetch(`${base}/${w.id}`, {
-        method: 'PUT',
-        body: JSON.stringify(workoutDayBody(value)),
-      });
-      onChanged();
-    } catch (err: any) { toast(err.message ?? t('training_plans.error_generic')); }
-  }
-
-  async function duplicateWorkout(w: Workout) {
-    try { await apiFetch(`${base}/${w.id}/duplicate`, { method: 'POST' }); onChanged(); }
-    catch (err: any) { toast(err.message ?? t('training_plans.error_generic')); }
-  }
-
-  async function removeWorkout() {
-    if (!removingWorkout) return;
-    try { await apiFetch(`${base}/${removingWorkout.id}`, { method: 'DELETE' }); setRemovingWorkout(null); onChanged(); }
-    catch (err: any) { setRemovingWorkout(null); toast(err.message ?? t('training_plans.error_generic')); }
+  function addWorkout() {
+    if (!addWorkoutId) { toast(t('training_plan_templates.tree_error_pick_workout')); return; }
+    edit?.onAdd(Number(addWorkoutId), addDay);
+    setAddWorkoutId('');
+    setAddDay('');
   }
 
   return (
-    <div style={{ padding: '12px 20px 18px 44px' }}>
-      {canWrite && (
-        showAddForm ? (
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 14 }}>
-            <input
-              autoFocus
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') addWorkout();
-                if (e.key === 'Escape') { setShowAddForm(false); setNewName(''); }
-              }}
-              placeholder={t('training_plans.editor_add_workout')}
-              style={addWorkoutInput}
-            />
-            <button onClick={addWorkout} disabled={addSaving || !newName.trim()} style={primaryBtnStyle()}>
-              {addSaving ? t('training_plans.saving') : t('training_plans.save_changes')}
-            </button>
-            <button onClick={() => { setShowAddForm(false); setNewName(''); }} style={secondaryBtnStyle}>
-              {t('training_plans.cancel')}
-            </button>
-          </div>
-        ) : (
-          <button onClick={() => setShowAddForm(true)} style={{ ...primaryBtnStyle(), marginBottom: 14 }}>
-            {t('training_plans.editor_add_workout')}
+    <div style={{ padding: '12px 20px 18px' }}>
+      {edit && (
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 14, flexWrap: 'wrap' }}>
+          <select
+            value={addWorkoutId}
+            onChange={(e) => setAddWorkoutId(e.target.value)}
+            aria-label={t('training_plan_templates.tree_select_workout')}
+            style={addSelectStyle}
+          >
+            <option value="">{t('training_plan_templates.tree_select_workout')}</option>
+            {options.map((o) => <option key={o.id} value={o.id}>{o.display_name || o.name}</option>)}
+          </select>
+          <select
+            value={addDay}
+            onChange={(e) => setAddDay(e.target.value)}
+            aria-label={t('training_plans.workout_day')}
+            style={addSelectStyle}
+          >
+            {workoutDayOptions(t).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+          <button onClick={addWorkout} disabled={edit.adding} style={primaryBtnStyle()}>
+            {edit.adding ? t('training_plans.loading') : t('training_plans.editor_add_workout')}
           </button>
-        )
+        </div>
       )}
 
       {workouts.length === 0 ? (
-        <p style={{ color: '#888', fontSize: 14, margin: '4px 0' }}>{t('training_plans.editor_no_workouts')}</p>
+        <p style={{ ...treeEmptyTextStyle, margin: '4px 0' }}>{t('training_plans.editor_no_workouts')}</p>
       ) : (
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
           <SortableContext items={workouts.map((w) => w.id)} strategy={verticalListSortingStrategy}>
@@ -158,16 +127,9 @@ export function PlanWorkoutTree({
               <WorkoutCard
                 key={w.id}
                 workout={w}
-                memberId={plan.member_id}
-                planId={plan.id}
-                canWrite={canWrite}
+                onChange={edit?.onChange ?? null}
                 locales={textLocales}
-                apiFetch={apiFetch}
-                toast={toast}
-                onChangeWeekday={(v) => changeWeekday(w, v)}
-                onDuplicate={() => duplicateWorkout(w)}
                 onRemove={() => setRemovingWorkout(w)}
-                onChanged={onChanged}
               />
             ))}
           </SortableContext>
@@ -176,91 +138,28 @@ export function PlanWorkoutTree({
 
       <ConfirmDialog open={removingWorkout !== null} message={t('training_plans.editor_confirm_remove_workout')}
         confirmLabel={t('training_plans.editor_remove')} cancelLabel={t('training_plans.cancel')}
-        onConfirm={removeWorkout} onCancel={() => setRemovingWorkout(null)} />
+        onConfirm={() => { edit?.onChange(removeWorkout(removingWorkout!.id)); setRemovingWorkout(null); }}
+        onCancel={() => setRemovingWorkout(null)} />
     </div>
   );
 }
 
 /* ---- WorkoutCard ---- */
 
-function WorkoutCard({
-  workout: w, memberId, planId, canWrite, locales, apiFetch, toast,
-  onChangeWeekday, onDuplicate, onRemove, onChanged,
-}: {
+function WorkoutCard({ workout: w, onChange, locales, onRemove }: {
   workout: Workout;
-  memberId: number;
-  planId: number;
-  canWrite: boolean;
+  /** `null` reads: the card then draws values and no control. */
+  onChange: ((change: DraftChange) => void) | null;
   locales: WorkoutTemplateLocales | null;
-  apiFetch: ReturnType<typeof useApiClient>['apiFetch'];
-  toast: (msg: string) => void;
-  onChangeWeekday: (v: string) => void;
-  onDuplicate: () => void;
   onRemove: () => void;
-  onChanged: () => void;
 }) {
   const t = useTranslations();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: w.id });
   const viewLocale = useLocale();
+  const canWrite = onChange !== null;
   const stored = textsFromRow(w);
-  const storedNotes = descriptionInLocale(stored, viewLocale, locales);
-  const [name, setName] = useState(w.name);
-  const [notes, setNotes] = useState(storedNotes);
   const [openField, setOpenField] = useState<WorkoutTemplateTextField | null>(null);
-
-  useEffect(() => { setName(w.name); }, [w.name]);
-  useEffect(() => { setNotes(storedNotes); }, [storedNotes]);
-
-  const blocksUrl = `/members/${memberId}/training-plans/${planId}/workouts/${w.id}/blocks`;
-
-  async function saveName() {
-    const trimmed = name.trim();
-    if (!trimmed || trimmed === w.name) { setName(w.name); return; }
-    try {
-      await apiFetch(`/members/${memberId}/training-plans/${planId}/workouts/${w.id}`, {
-        method: 'PUT',
-        body: JSON.stringify({ name: trimmed }),
-      });
-      onChanged();
-    } catch (err: any) {
-      toast(err.message ?? t('training_plans.error_generic'));
-      setName(w.name);
-    }
-  }
-
-  // #3466: the workout's own notes are `workouts.description`, saved on blur
-  // like the name; a blank field clears them. #3604 stage 5: typed in a
-  // translated language they are that language's row, as on Workout Templates.
-  async function saveNotes() {
-    if (notes === storedNotes) return;
-    const next = setDescriptionInLocale(stored, viewLocale, locales, notes);
-    const payload = textsPayload(next);
-    try {
-      await apiFetch(`/members/${memberId}/training-plans/${planId}/workouts/${w.id}`, {
-        method: 'PUT',
-        body: JSON.stringify({ description: payload.description, description_translations: payload.description_translations }),
-      });
-      onChanged();
-    } catch (err: any) {
-      toast(err.message ?? t('training_plans.error_generic'));
-      setNotes(storedNotes);
-    }
-  }
-
-  // #3604 stage 5: the globe's Save writes the field in every language at once.
-  async function saveTranslations(next: WorkoutTemplateTexts) {
-    const payload = textsPayload(next);
-    if (!payload.name) { toast(t('training_plans.error_generic')); return; }
-    try {
-      await apiFetch(`/members/${memberId}/training-plans/${planId}/workouts/${w.id}`, {
-        method: 'PUT',
-        body: JSON.stringify(payload),
-      });
-      onChanged();
-    } catch (err: any) {
-      toast(err.message ?? t('training_plans.error_generic'));
-    }
-  }
+  const update = (patch: Partial<Workout>) => onChange?.(updateWorkout(w.id, patch));
 
   const globe = (field: WorkoutTemplateTextField) => locales && (
     <GlobeButton
@@ -296,7 +195,8 @@ function WorkoutCard({
         {canWrite ? (
           <select
             value={workoutDayValue(w)}
-            onChange={(e) => onChangeWeekday(e.target.value)}
+            onChange={(e) => update(workoutDayBody(e.target.value))}
+            aria-label={t('training_plans.workout_day')}
             style={weekdaySelectStyle}
           >
             {workoutDayOptions(t).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
@@ -308,10 +208,10 @@ function WorkoutCard({
         )}
         {canWrite ? (
           <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            onBlur={saveName}
-            onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+            value={w.name}
+            maxLength={200}
+            onChange={(e) => update({ name: e.target.value })}
+            aria-label={t('training_plans.label_name')}
             style={workoutNameInput}
           />
         ) : (
@@ -320,10 +220,10 @@ function WorkoutCard({
           </span>
         )}
         {canWrite && globe('name')}
-        <span style={{ flex: 1 }} />
+        {!canWrite && <span style={{ flex: 1 }} />}
         {canWrite && (
           <ContextMenu ariaLabel={t('training_plans.col_actions')} items={[
-            { label: t('training_plans.editor_duplicate'), onClick: onDuplicate },
+            { label: t('training_plans.editor_duplicate'), onClick: () => onChange?.(duplicateWorkout(w.id)) },
             { label: t('training_plans.editor_remove'), onClick: onRemove, danger: true },
           ]} />
         )}
@@ -335,9 +235,9 @@ function WorkoutCard({
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
             <textarea
               id={notesId}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              onBlur={saveNotes}
+              /* #3604 stage 5: typed in a translated language, the notes are that language's. */
+              value={descriptionInLocale(stored, viewLocale, locales)}
+              onChange={(e) => update(setDescriptionInLocale(stored, viewLocale, locales, e.target.value))}
               rows={2}
               style={{ ...formControlStyle, resize: 'vertical', flex: 1 }}
             />
@@ -358,7 +258,7 @@ function WorkoutCard({
           field={openField}
           texts={stored}
           locales={locales}
-          onSave={saveTranslations}
+          onSave={update}
           onClose={() => setOpenField(null)}
         />
       )}
@@ -366,19 +266,20 @@ function WorkoutCard({
       <div style={{ marginTop: 12, paddingLeft: canWrite ? 26 : 0 }}>
         <WorkoutBlockBuilder
           workoutKey={w.id}
-          blocksUrl={blocksUrl}
-          blocks={w.blocks ?? []}
+          store={onChange ? draftBlockStore(w.id, onChange) : undefined}
+          blocks={w.blocks ?? NO_BLOCKS}
           canWrite={canWrite}
-          onChanged={onChanged}
+          onChanged={() => {}}
         />
       </div>
     </div>
   );
 }
 
-
+/** One object, so the builder's copy of the blocks is not reset on every render. */
+const NO_BLOCKS: HierBlock[] = [];
 const workoutNameInput: React.CSSProperties = {
-  ...formControlStyle, width: 'auto', fontWeight: 600, fontSize: 15,
-  padding: '3px 6px', borderRadius: 5, minWidth: 120,
+  ...formControlStyle, width: 'auto', flex: '1 1 220px', minWidth: 0, fontWeight: 600, fontSize: 15,
+  padding: '3px 6px', borderRadius: 5,
 };
-const addWorkoutInput: React.CSSProperties = { ...formControlStyle, width: 'auto', minWidth: 200 };
+const addSelectStyle: React.CSSProperties = { ...formControlStyle, width: 'auto', maxWidth: '100%' };
