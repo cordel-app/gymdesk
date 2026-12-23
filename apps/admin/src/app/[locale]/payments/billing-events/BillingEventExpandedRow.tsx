@@ -24,8 +24,8 @@ import { formErrorStyle, secondaryBtnSmall } from '@/components/formChrome';
 import {
   BILLING_EVENTS_ERROR_TEXT, BILLING_EVENTS_MUTED_TEXT, BILLING_EVENTS_TABLE_COLUMNS,
   billingEventsDetailLabelStyle, billingEventsDetailValueStyle, billingEventsExpandedBodyStyle,
-  billingEventsExpandedCellStyle, billingEventsInnerCellStyle, billingEventsInnerDivider,
-  billingEventsInnerHeaderCellStyle, billingEventsSectionToggleStyle,
+  billingEventsExpandedCellStyle, billingEventsExpandedContentStyle, billingEventsInnerCellStyle,
+  billingEventsInnerDivider, billingEventsInnerHeaderCellStyle, billingEventsSectionToggleStyle,
 } from './billingEventTableChrome';
 
 export interface Transaction {
@@ -302,13 +302,16 @@ export function ExpandedRow({
   // #2885: a receipt issued from the ⋮ menu shows its number here without a reload.
   useBillingEventDocumentsChanged(billingEventId, () => { load(true); });
 
+  // #4711: both states sit in the one block that cannot resize the table's columns.
+  const asRowCell = (content: React.ReactNode) => (asCell ? (
+    <td colSpan={BILLING_EVENTS_TABLE_COLUMNS} style={billingEventsExpandedCellStyle}>
+      <div style={billingEventsExpandedContentStyle}>{content}</div>
+    </td>
+  ) : <>{content}</>);
+
   if (loading) {
-    return asCell ? (
-      <td colSpan={BILLING_EVENTS_TABLE_COLUMNS} style={{ ...billingEventsExpandedCellStyle, padding: '12px 16px', fontSize: 13, color: BILLING_EVENTS_MUTED_TEXT }}>
-        {t('billing_events_page.loading')}
-      </td>
-    ) : (
-      <div style={{ padding: '12px 16px', fontSize: 13, color: BILLING_EVENTS_MUTED_TEXT }}>{t('billing_events_page.loading')}</div>
+    return asRowCell(
+      <div style={{ padding: '12px 16px', fontSize: 13, color: BILLING_EVENTS_MUTED_TEXT }}>{t('billing_events_page.loading')}</div>,
     );
   }
 
@@ -520,6 +523,6 @@ export function ExpandedRow({
         </CollapsibleSection>
       </div>
   );
-  return asCell ? <td colSpan={BILLING_EVENTS_TABLE_COLUMNS} style={billingEventsExpandedCellStyle}>{body}</td> : body;
+  return asRowCell(body);
 }
 

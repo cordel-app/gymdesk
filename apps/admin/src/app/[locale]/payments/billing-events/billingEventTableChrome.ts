@@ -72,6 +72,16 @@ export const billingEventsExpandedCellStyle: React.CSSProperties = {
   padding: '0 0 0 48px', background: listExpandedStyle.background,
 };
 
+/**
+ * #4711 — the block holding the expanded cell's content. An auto-layout table
+ * sizes its columns from every cell, so a long value in the expansion used to
+ * resize the header's columns: `width: 0` keeps the content out of that sizing,
+ * `minWidth: 100%` still fills the cell, and content wider than it scrolls here.
+ */
+export const billingEventsExpandedContentStyle: React.CSSProperties = {
+  width: 0, minWidth: '100%', overflowX: 'auto',
+};
+
 /** A hairline inside the expanded content (its own tables' rows). */
 export const billingEventsInnerDivider = `1px solid ${LIST_DIVIDER_COLOR}`;
 
