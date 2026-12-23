@@ -79,10 +79,9 @@ interface Plan {
 
 interface TrainingPlanAssignment {
   id: number;
-  training_plan_id: number;
-  /** #3827, #4725: the assignment row's own name and status, shown exactly as stored. */
+  /** #3827, #4725: shown exactly as stored. */
   name: string | null;
-  status: 'active' | 'completed' | 'cancelled';
+  status: 'active' | 'completed' | 'expired' | 'cancelled';
   start_date: string | null;
   end_date: string | null;
 }
@@ -972,12 +971,12 @@ export function MemberExpandedRow({
                     {activePlans.map((p) => (
                       <PlanCard
                         key={p.id}
-                        planId={p.training_plan_id}
+                        planId={p.id}
                         name={assignmentName(p.name)}
                         status={p.status}
                         validFrom={p.start_date}
                         validTo={p.end_date}
-                        onEdit={canManageTraining ? () => router.push(`/${locale}/training-plans?open=${p.training_plan_id}&member_id=${memberId}`) : undefined}
+                        onEdit={canManageTraining ? () => router.push(`/${locale}/training-plans?open=${p.id}&member_id=${memberId}`) : undefined}
                         editLabel={t('members.edit')}
                       />
                     ))}
@@ -994,7 +993,7 @@ export function MemberExpandedRow({
                     {trainingInactiveOpen && inactivePlans.map((p) => (
                       <PlanCard
                         key={p.id}
-                        planId={p.training_plan_id}
+                        planId={p.id}
                         name={assignmentName(p.name)}
                         status={p.status}
                         validFrom={p.start_date}
