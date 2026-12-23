@@ -79,7 +79,6 @@ describe('New Training Plan with an active plan (draft_if_active)', () => {
     // Cancel sends nothing, so this is also the state after Cancel.
     const after = await state();
     expect(after.plans.filter((p: any) => p.id !== res.body.id)).toEqual(before.plans);
-    expect(after.assignments).toEqual(before.assignments);
     expect(after.pointer).toBe(before.pointer);
   });
 
@@ -167,7 +166,6 @@ describe('activating an existing Draft', () => {
     expect((await post(activateUrl(draft), { confirm: true })).status).toBe(200);
     const s = await state();
     expect(s.plans.find((p: any) => p.id === current)).toMatchObject({ status: 'completed', e: today });
-    expect(s.assignments.find((a: any) => a.plan === current)).toMatchObject({ status: 'completed', e: today });
   });
 
   it('is one transaction: a failure after it leaves every row as it was', async () => {
@@ -211,7 +209,7 @@ describe('PATCH /members/:id/member-training-plans/:id', () => {
     const draft = await insertPlan('Draft', 'draft');
     await post(activateUrl(draft), { confirm: true });
     const before = await state();
-    const assignment = before.assignments.find((a: any) => a.plan === old)!;
+    const assignment = before.plans.find((p: any) => p.id === old)!;
     const res = await request.patch(`/members/${memberId}/member-training-plans/${assignment.id}`)
       .set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId).send({ status: 'active' });
     expect(res.status).toBe(409);

@@ -133,7 +133,8 @@ describe('an assignment\'s end date is the plan\'s', () => {
     const res = await as(request.post(url)).send({ name: 'Bounded', end_date: '2099-12-31' });
     expect(res.status).toBe(201);
     const plan = await as(request.get(`/members/${other}/training-plans/${res.body.id}`));
-    expect(plan.body).toMatchObject({ id: res.body.id, status: 'active', end_date: '2099-12-31' });
+    expect(plan.body).toMatchObject({ id: res.body.id, status: 'active' });
+    expect(plan.body.end_date).toMatch(/^2099-12-31/);
   });
 });
 
