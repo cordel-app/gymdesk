@@ -12,7 +12,7 @@ import { recordAudit } from '../infra/audit';
 import { resolveRequestActor } from '../domain/auditActor';
 import { insertAndFetch } from '../infra/db-helpers';
 import { trainingPlanErrorBody } from './training-plan-creation';
-import { activateDraftTrainingPlanTx, assertStartsToday, gymLocalToday, loadActivationPreview } from './training-plan-activation';
+import { activateDraftTrainingPlanTx, assertStartsToday, gymLocalToday, isEndedPlan, loadActivationPreview } from './training-plan-activation';
 import { sameAssignedPlanContent } from '../domain/assignedPlanContent';
 import { loadTrainingPlanContent, loadTrainingPlanTexts } from './assigned-plan-content';
 import { localizedExerciseNameSql } from '../domain/exerciseTranslations';
@@ -54,7 +54,7 @@ const BLOCK_TYPE_MAX_EXERCISES: Record<string, number | null> = {
   Standard: 1, Superset: 2, Triset: 3,
   GiantSet: null, Circuit: null, EMOM: null, AMRAP: null, Tabata: null,
 };
-// #67 lifecycle: draft/active/expired/completed/deleted ('inactive' remapped to 'expired' in migration 054).
+// #67 lifecycle: draft/active/expired/completed/cancelled/deleted ('inactive' remapped to 'expired' in migration 054).
 // #112 completes a plan through POST /complete; #3477 activates a Draft through POST /activate, and
 // PUT never changes the status.
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -68,7 +68,7 @@ async function reorder(tx: Tx, table: string, parentColumn: string, parentId: st
 
 async function planExists(planId: string, memberId: string, gymId: string): Promise<boolean> {
   const { rows } = await db.query(
-    "SELECT 1 FROM training_plans WHERE id = ? AND member_id = ? AND gym_id = ? AND status != 'deleted'",
+    "SELECT 1 FROM member_training_plans WHERE id = ? AND member_id = ? AND gym_id = ? AND status != 'deleted'",
     [planId, memberId, gymId],
   );
   return rows.length > 0;
@@ -76,11 +76,11 @@ async function planExists(planId: string, memberId: string, gymId: string): Prom
 
 async function assertPlanWritable(planId: string, memberId: string, gymId: string): Promise<void> {
   const { rows } = await db.query(
-    "SELECT status FROM training_plans WHERE id = ? AND member_id = ? AND gym_id = ? AND status != 'deleted'",
+    "SELECT status FROM member_training_plans WHERE id = ? AND member_id = ? AND gym_id = ? AND status != 'deleted'",
     [planId, memberId, gymId],
   );
   if (rows.length === 0) throw Object.assign(new Error('Training plan not found'), { status: 404 });
-  if (rows[0].status === 'completed') throw Object.assign(new Error('Completed training plans are read-only'), { status: 403 });
+  if (isEndedPlan(rows[0].status)) throw Object.assign(new Error('Completed training plans are read-only'), { status: 403 });
 }
 
 async function workoutExists(workoutId: string, planId: string, gymId: string): Promise<boolean> {
@@ -202,7 +202,7 @@ export const planTreeSelect = (locale: SupportedLocale, sex: ImageSex = 'male') 
       FROM workouts w WHERE w.training_plan_id = tp.id AND w.deleted_at IS NULL
       ORDER BY w.position
     ) t1) AS workouts
-  FROM training_plans tp
+  FROM member_training_plans tp
 `;
 
 /** One Workout as the write routes answer it: the row plus its translations (#3604 stage 4). */
@@ -294,11 +294,11 @@ trainingPlansRouter.put('/:planId', requireModuleWrite('TRAINING'), async (req, 
   if (memberNotes.kind === 'error') return res.status(400).json({ error: memberNotes.error });
   try {
     const { rows: planRows } = await db.query(
-      "SELECT status, end_date, draft_of_plan_id FROM training_plans WHERE id = ? AND member_id = ? AND gym_id = ? AND status != 'deleted'",
+      "SELECT status, end_date, draft_of_plan_id FROM member_training_plans WHERE id = ? AND member_id = ? AND gym_id = ? AND status != 'deleted'",
       [planId, memberId, gymId],
     );
     if (planRows.length === 0) return res.status(404).json({ error: 'Training plan not found' });
-    if (planRows[0].status === 'completed') return res.status(403).json({ error: 'Completed training plans are read-only' });
+    if (isEndedPlan(planRows[0].status)) return res.status(403).json({ error: 'Completed training plans are read-only' });
 
     // #3477: the status is not edited here. Saving a Draft keeps it a Draft (reversing #1958's
     // activate-on-save); it becomes Active only through POST /activate (or /publish-version), and
@@ -311,7 +311,7 @@ trainingPlansRouter.put('/:planId', requireModuleWrite('TRAINING'), async (req, 
     }
     const rowCount = await db.transaction(async (tx) => {
       const { rowCount: n } = await tx.query(
-        `UPDATE training_plans SET
+        `UPDATE member_training_plans SET
           name = COALESCE(?, name), description = IF(?, ?, description),
           member_notes = IF(?, ?, member_notes),
           start_date = COALESCE(?, start_date), end_date = IF(?, ?, end_date),
@@ -339,7 +339,7 @@ trainingPlansRouter.delete('/:planId', requireModuleWrite('TRAINING'), async (re
   const { gymId } = ctx;
   const { memberId, planId } = req.params as { memberId: string; planId: string };
   const { rowCount } = await db.query(
-    "UPDATE training_plans SET status = 'deleted', deleted_at = UTC_TIMESTAMP(), deleted_by = ? WHERE id = ? AND member_id = ? AND gym_id = ? AND status != 'deleted'",
+    "UPDATE member_training_plans SET status = 'deleted', deleted_at = UTC_TIMESTAMP(), deleted_by = ? WHERE id = ? AND member_id = ? AND gym_id = ? AND status != 'deleted'",
     [resolveRequestActor(ctx), planId, memberId, gymId],
   );
   if ((rowCount ?? 0) === 0) return res.status(404).json({ error: 'Training plan not found' });
@@ -893,16 +893,18 @@ trainingPlansRouter.post('/:planId/complete', requireModuleWrite('TRAINING'), as
   }
   try {
     const { rows: planRows } = await db.query(
-      "SELECT status FROM training_plans WHERE id = ? AND member_id = ? AND gym_id = ? AND status != 'deleted'",
+      "SELECT status FROM member_training_plans WHERE id = ? AND member_id = ? AND gym_id = ? AND status != 'deleted'",
       [planId, memberId, gymId],
     );
     if (planRows.length === 0) return res.status(404).json({ error: 'Training plan not found' });
-    if (planRows[0].status === 'completed') return res.status(400).json({ error: 'Training plan is already completed' });
+    if (isEndedPlan(planRows[0].status)) return res.status(400).json({ error: `Training plan is already ${planRows[0].status}` });
+    // #4734: a Draft was never the member's plan, so it cannot end as one (it would enter their history).
+    if (planRows[0].status === 'draft') return res.status(409).json({ error: 'A Draft training plan cannot be completed; activate it first', code: 'not_active' });
     // #1967: the completion day is the gym's local day, not the UTC one.
     const { rows: gymRows } = await db.query('SELECT time_zone FROM gyms WHERE id = ?', [gymId]);
     const resolvedEndDate = endDate ?? gymToday(new Date(), gymRows[0]?.time_zone ?? 'Europe/Madrid');
     await db.query(
-      `UPDATE training_plans SET status = 'completed', end_date = ?,
+      `UPDATE member_training_plans SET status = 'completed', end_date = ?,
               modified_at = UTC_TIMESTAMP(), modified_by = ?
        WHERE id = ? AND member_id = ? AND gym_id = ?`,
       [resolvedEndDate, actor, planId, memberId, gymId],
@@ -932,7 +934,7 @@ trainingPlansRouter.post('/:planId/duplicate', requireModuleWrite('TRAINING'), a
 
     const newPlanId = await db.transaction(async (tx) => {
       const { insertId: newId } = await tx.query(
-        `INSERT INTO training_plans (gym_id, member_id, template_id, name, description, member_notes, status, start_date, created_by)
+        `INSERT INTO member_training_plans (gym_id, member_id, template_id, name, description, member_notes, status, start_date, created_by)
          VALUES (?, ?, ?, ?, ?, ?, 'draft', CURRENT_DATE(), ?)`,
         [gymId, memberId, src.template_id, `${src.name} (copy)`, src.description, src.member_notes ?? null, actor],
       );
@@ -986,7 +988,7 @@ trainingPlansRouter.post('/:planId/workouts/:workoutId/blocks/:blockId/exercises
 // #3547: Edit on a Completed plan does the same — the Completed record is never reopened or
 // edited; the Draft copy (`draft_of_plan_id` = the Completed plan) is resumed on the next Edit
 // and, when activated, replaces the member's active plan (activateDraftTrainingPlanTx()).
-const EDITABLE_AS_DRAFT = new Set(['active', 'completed']);
+const EDITABLE_AS_DRAFT = new Set(['active', 'completed', 'cancelled']);
 
 trainingPlansRouter.post('/:planId/edit-draft', requireModuleWrite('TRAINING'), async (req, res, next) => {
   const ctx = getTenantContext(req);
@@ -1003,7 +1005,7 @@ trainingPlansRouter.post('/:planId/edit-draft', requireModuleWrite('TRAINING'), 
     if (!EDITABLE_AS_DRAFT.has(src.status)) return res.status(409).json({ error: 'Only an active or completed training plan can be edited as a new version' });
 
     const { rows: existing } = await db.query(
-      "SELECT id FROM training_plans WHERE draft_of_plan_id = ? AND gym_id = ? AND status = 'draft'",
+      "SELECT id FROM member_training_plans WHERE draft_of_plan_id = ? AND gym_id = ? AND status = 'draft'",
       [planId, gymId],
     );
     // #3409: a plan that started on the gym's today is edited in place — the response is the plan
@@ -1019,14 +1021,14 @@ trainingPlansRouter.post('/:planId/edit-draft', requireModuleWrite('TRAINING'), 
     if (!draftId) {
       draftId = await db.transaction(async (tx) => {
         const { rows: lock } = await tx.query(
-          "SELECT status FROM training_plans WHERE id = ? AND gym_id = ? FOR UPDATE", [planId, gymId]);
+          "SELECT status FROM member_training_plans WHERE id = ? AND gym_id = ? FOR UPDATE", [planId, gymId]);
         if (!EDITABLE_AS_DRAFT.has(lock[0]?.status)) throw Object.assign(new Error('Only an active or completed training plan can be edited as a new version'), { status: 409 });
         const { rows: again } = await tx.query(
-          "SELECT id FROM training_plans WHERE draft_of_plan_id = ? AND gym_id = ? AND status = 'draft'", [planId, gymId]);
+          "SELECT id FROM member_training_plans WHERE draft_of_plan_id = ? AND gym_id = ? AND status = 'draft'", [planId, gymId]);
         if (again[0]) return again[0].id as number;
         created = true;
         const { insertId } = await tx.query(
-          `INSERT INTO training_plans (gym_id, member_id, template_id, name, description, member_notes, status, start_date, draft_of_plan_id, created_by)
+          `INSERT INTO member_training_plans (gym_id, member_id, template_id, name, description, member_notes, status, start_date, draft_of_plan_id, created_by)
            VALUES (?, ?, ?, ?, ?, ?, 'draft', CURRENT_DATE(), ?, ?)`,
           [gymId, memberId, src.template_id, baseTrainingPlanName(src.name), src.description, src.member_notes ?? null, planId, actor],
         );
@@ -1056,7 +1058,7 @@ trainingPlansRouter.post('/:planId/discard-draft', requireModuleWrite('TRAINING'
   try {
     const result = await db.transaction(async (tx) => {
       const { rows } = await tx.query(
-        'SELECT id, status, draft_of_plan_id FROM training_plans WHERE id = ? AND member_id = ? AND gym_id = ? FOR UPDATE',
+        'SELECT id, status, draft_of_plan_id FROM member_training_plans WHERE id = ? AND member_id = ? AND gym_id = ? FOR UPDATE',
         [planId, memberId, gymId],
       );
       const draft = rows[0];
@@ -1069,7 +1071,7 @@ trainingPlansRouter.post('/:planId/discard-draft', requireModuleWrite('TRAINING'
         && sameAssignedPlanContent(await loadTrainingPlanTexts(tx, draft.id), await loadTrainingPlanTexts(tx, sourceId));
       if (!unchanged) return { discarded: false };
       // Workouts, blocks, exercises and every translation go with it (ON DELETE CASCADE).
-      await tx.query('DELETE FROM training_plans WHERE id = ? AND gym_id = ?', [draft.id, gymId]);
+      await tx.query('DELETE FROM member_training_plans WHERE id = ? AND gym_id = ?', [draft.id, gymId]);
       await tx.query(
         "DELETE FROM audit_logs WHERE gym_id = ? AND entity_type = 'training_plan' AND entity_id = ?", [gymId, String(draft.id)]);
       return { discarded: true };

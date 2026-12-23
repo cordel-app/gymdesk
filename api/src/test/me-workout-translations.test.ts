@@ -30,13 +30,9 @@ beforeAll(async () => {
   memberId = rows[0].id;
 
   const { insertId: planId } = await db.query(
-    `INSERT INTO training_plans (gym_id, member_id, name, status, start_date)
+    `INSERT INTO member_training_plans (gym_id, member_id, name, status, start_date)
      VALUES (?, ?, 'Translated Plan', 'active', CURRENT_DATE)`,
     [gymId, memberId],
-  );
-  await db.query(
-    `INSERT INTO member_training_plans (gym_id, member_id, training_plan_id, status) VALUES (?, ?, ?, 'active')`,
-    [gymId, memberId, planId],
   );
   const { insertId: translated } = await db.query(
     `INSERT INTO workouts (gym_id, training_plan_id, name, description, position) VALUES (?, ?, 'Leg Day', 'Squat focus', 1)`,

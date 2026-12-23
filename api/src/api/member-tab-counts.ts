@@ -105,10 +105,8 @@ export async function loadMemberTabCounts(
   if (may('TRAINING')) {
     jobs.push((async () => {
       const { rows } = await db.query(
-        `SELECT COUNT(*) AS c FROM member_training_plans mtp
-           JOIN training_plans tp ON tp.id = mtp.training_plan_id
-          WHERE mtp.member_id = ? AND mtp.gym_id = ?
-            AND CASE WHEN tp.status IN ('draft', 'completed', 'expired') THEN tp.status ELSE mtp.status END = 'active'`,
+        `SELECT COUNT(*) AS c FROM member_training_plans
+          WHERE member_id = ? AND gym_id = ? AND status = 'active'`,
         [memberId, gymId]);
       out.training_plan = n(rows[0]?.c);
     })());

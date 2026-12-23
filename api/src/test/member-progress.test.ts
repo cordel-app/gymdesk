@@ -13,7 +13,7 @@ let otherLogId: number;
 
 async function logFor(gid: string, mid: number, exId: number, date: string, weight: number, reps: number): Promise<number> {
   const { insertId: planId } = await db.query(
-    `INSERT INTO training_plans (gym_id, member_id, name, status, start_date) VALUES (?, ?, 'P', 'active', CURRENT_DATE)`, [gid, mid]);
+    `INSERT INTO member_training_plans (gym_id, member_id, name, status, start_date) VALUES (?, ?, 'P', 'active', CURRENT_DATE)`, [gid, mid]);
   const { insertId: wId } = await db.query(
     `INSERT INTO workouts (gym_id, training_plan_id, name, position, scheduled_weekday) VALUES (?, ?, 'W', 1, 1)`, [gid, planId]);
   const { insertId: bId } = await db.query(

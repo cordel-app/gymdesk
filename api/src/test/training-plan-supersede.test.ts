@@ -29,40 +29,30 @@ const activateUrl = (id: number) => `/members/${memberId}/training-plans/${id}/a
 
 async function insertPlan(name: string, status: string, start = '2026-01-10', createdAt = '2026-01-10 10:00:00'): Promise<number> {
   const { insertId } = await db.query(
-    `INSERT INTO training_plans (gym_id, member_id, name, status, start_date, created_by, created_at) VALUES (?, ?, ?, ?, ?, 'test', ?)`,
+    `INSERT INTO member_training_plans (gym_id, member_id, name, status, start_date, created_by, created_at) VALUES (?, ?, ?, ?, ?, 'test', ?)`,
     [gymId, memberId, name, status, start, createdAt],
   );
   if (status === 'active') {
-    const { insertId: mtpId } = await db.query(
-      `INSERT INTO member_training_plans (gym_id, member_id, training_plan_id, name, status, start_date, created_by) VALUES (?, ?, ?, ?, 'active', ?, 'test')`,
-      [gymId, memberId, insertId, name, start],
-    );
-    await db.query('UPDATE members SET member_training_plan_id = ? WHERE id = ?', [mtpId, memberId]);
+    await db.query('UPDATE members SET member_training_plan_id = ? WHERE id = ?', [insertId, memberId]);
   }
   return insertId;
 }
 
-/** Everything a supersede may write: plans, assignment rows and the member's pointer. */
+/** Everything a supersede may write: plans and the member's pointer. */
 async function state() {
   const { rows: plans } = await db.query(
     `SELECT id, name, status, DATE_FORMAT(start_date, '%Y-%m-%d') AS s, DATE_FORMAT(end_date, '%Y-%m-%d') AS e
-     FROM training_plans WHERE member_id = ? ORDER BY id`, [memberId]);
-  const { rows: assignments } = await db.query(
-    `SELECT id, training_plan_id AS plan, status, DATE_FORMAT(start_date, '%Y-%m-%d') AS s, DATE_FORMAT(end_date, '%Y-%m-%d') AS e
      FROM member_training_plans WHERE member_id = ? ORDER BY id`, [memberId]);
   const { rows: [member] } = await db.query('SELECT member_training_plan_id AS pointer FROM members WHERE id = ?', [memberId]);
-  return { plans, assignments, pointer: member.pointer as number | null };
+  return { plans, pointer: member.pointer as number | null };
 }
 
 function expectSuperseded(s: Awaited<ReturnType<typeof state>>, oldIds: number[], newId: number) {
   for (const id of oldIds) {
     expect(s.plans.find((p: any) => p.id === id)).toMatchObject({ status: 'completed', e: previousDay(today) });
-    expect(s.assignments.find((a: any) => a.plan === id)).toMatchObject({ status: 'completed', e: previousDay(today) });
   }
   expect(s.plans.filter((p: any) => p.status === 'active')).toMatchObject([{ id: newId, s: today, e: null }]);
-  const active = s.assignments.filter((a: any) => a.status === 'active');
-  expect(active).toMatchObject([{ plan: newId, s: today, e: null }]);
-  expect(s.pointer).toBe(active[0].id);
+  expect(s.pointer).toBe(newId);
 }
 
 beforeAll(async () => {
@@ -89,7 +79,6 @@ describe('New Training Plan with an active plan (draft_if_active)', () => {
     // Cancel sends nothing, so this is also the state after Cancel.
     const after = await state();
     expect(after.plans.filter((p: any) => p.id !== res.body.id)).toEqual(before.plans);
-    expect(after.assignments).toEqual(before.assignments);
     expect(after.pointer).toBe(before.pointer);
   });
 
@@ -177,7 +166,6 @@ describe('activating an existing Draft', () => {
     expect((await post(activateUrl(draft), { confirm: true })).status).toBe(200);
     const s = await state();
     expect(s.plans.find((p: any) => p.id === current)).toMatchObject({ status: 'completed', e: today });
-    expect(s.assignments.find((a: any) => a.plan === current)).toMatchObject({ status: 'completed', e: today });
   });
 
   it('is one transaction: a failure after it leaves every row as it was', async () => {
@@ -221,7 +209,7 @@ describe('PATCH /members/:id/member-training-plans/:id', () => {
     const draft = await insertPlan('Draft', 'draft');
     await post(activateUrl(draft), { confirm: true });
     const before = await state();
-    const assignment = before.assignments.find((a: any) => a.plan === old)!;
+    const assignment = before.plans.find((p: any) => p.id === old)!;
     const res = await request.patch(`/members/${memberId}/member-training-plans/${assignment.id}`)
       .set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId).send({ status: 'active' });
     expect(res.status).toBe(409);

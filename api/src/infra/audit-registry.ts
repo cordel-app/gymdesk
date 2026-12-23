@@ -51,7 +51,7 @@ export const AUDIT_ENTITY_REGISTRY: Record<string, EntityMeta> = {
   mass_communication:             { kind: 'simple',   label: 'Mass Communications',      table: 'mass_communications',     nameColumn: 'title' },
   gym_user:                       { kind: 'simple',   label: 'Users',                    table: 'gym_memberships',         nameColumn: 'name' },
   membership_plan:                { kind: 'simple',   label: 'Membership Plans',         table: 'membership_plans',        nameColumn: 'name' },
-  training_plan:                  { kind: 'simple',   label: 'Training Plans',           table: 'training_plans',          nameColumn: 'name' },
+  training_plan:                  { kind: 'simple',   label: 'Training Plans',           table: 'member_training_plans',   nameColumn: 'name' },
   training_plan_template:         { kind: 'simple',   label: 'Training Plan Templates',  table: 'training_plan_templates', nameColumn: 'name' },
   workout_template:               { kind: 'simple',   label: 'Workout Templates',        table: 'workout_templates',       nameColumn: 'name' },
   workout:                        { kind: 'simple',   label: 'Workouts',                 table: 'workouts',                nameColumn: 'name' },
@@ -193,10 +193,9 @@ export const AUDIT_ENTITY_REGISTRY: Record<string, EntityMeta> = {
     kind: 'composed', label: 'Plan Assignments',
     resolve: async (id) => {
       const { rows } = await db.query<{ member_name: string; plan_name: string }>(
-        `SELECT m.name AS member_name, tp.name AS plan_name
+        `SELECT m.name AS member_name, mtp.name AS plan_name
          FROM member_training_plans mtp
          JOIN members m ON m.id = mtp.member_id
-         JOIN training_plans tp ON tp.id = mtp.training_plan_id
          WHERE mtp.id = ?`,
         [id],
       );
@@ -296,7 +295,7 @@ const FK_MAP: Record<string, { table: string; nameColumn: string }> = {
   gym_id:                     { table: 'gyms',                    nameColumn: 'name' },
   member_id:                  { table: 'members',                 nameColumn: 'name' },
   membership_plan_id:         { table: 'membership_plans',        nameColumn: 'name' },
-  training_plan_id:           { table: 'training_plans',          nameColumn: 'name' },
+  training_plan_id:           { table: 'member_training_plans',   nameColumn: 'name' },
   training_plan_template_id:  { table: 'training_plan_templates', nameColumn: 'name' },
   workout_template_id:        { table: 'workout_templates',       nameColumn: 'name' },
   class_type_id:              { table: 'class_types',             nameColumn: 'name' },

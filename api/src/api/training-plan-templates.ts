@@ -537,7 +537,7 @@ trainingPlanTemplatesRouter.post('/:id/assign', requireModuleWrite('TRAINING'), 
       recordAudit(req, { action: 'status_change', entityType: 'training_plan', entityId: sid,
         previous: { status: 'active' }, next: { status: 'completed', replaced_by: result.planId } });
     }
-    res.status(201).json({ id: result.planId, member_id, mtp_id: result.mtpId, name: result.planName });
+    res.status(201).json({ id: result.planId, member_id, name: result.planName });
   } catch (err: any) {
     if (err.status) return res.status(err.status).json(trainingPlanErrorBody(err));
     next(err);

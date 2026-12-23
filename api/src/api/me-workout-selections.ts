@@ -163,10 +163,9 @@ meWorkoutSelectionsRouter.put('/', async (req: Request, res: Response, next: Nex
     await db.transaction(async (tx) => {
       await lockMember(tx, gymId, memberId);
       const { rows: plans } = await tx.query(
-        `SELECT tp.id FROM training_plans tp
+        `SELECT tp.id FROM member_training_plans tp
           WHERE tp.id = ? AND tp.gym_id = ? AND tp.member_id = ? AND tp.status = 'active'
-            AND (tp.start_date IS NULL OR tp.start_date <= ?) AND (tp.end_date IS NULL OR tp.end_date >= ?)
-            AND EXISTS (SELECT 1 FROM member_training_plans mtp WHERE mtp.training_plan_id = tp.id AND mtp.status = 'active')`,
+            AND (tp.start_date IS NULL OR tp.start_date <= ?) AND (tp.end_date IS NULL OR tp.end_date >= ?)`,
         [planId, gymId, memberId, date, date],
       );
       if (plans.length === 0) fail(404, 'Training plan not found');

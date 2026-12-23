@@ -7,8 +7,8 @@ import { copyTrainingPlanTranslationsFromTemplate } from '../domain/trainingPlan
  * member-training-plans.ts so the gym-level /training-plans endpoint and the
  * member-scoped assignment endpoint share one implementation. Clones the full
  * template hierarchy (template_id given) or creates an empty plan (template_id
- * null), writes the member_training_plans history row, and repoints
- * members.member_training_plan_id at the newest assignment. Runs inside the
+ * null) as one member_training_plans row (#4734), and repoints
+ * members.member_training_plan_id at it unless it is a Draft. Runs inside the
  * caller's transaction so callers can compose it (e.g. expire-existing-plans
  * first, then create).
  */
@@ -34,9 +34,8 @@ export type CreateTrainingPlanArgs = {
   draftIfActive?: boolean;
 };
 
-/** `mtpId` is null for a plan created as a Draft: the assignment row is written on activation. */
 export type CreateTrainingPlanResult = {
-  planId: number; mtpId: number | null; planName: string; status: 'active' | 'draft'; activePlans: ActivePlan[];
+  planId: number; planName: string; status: 'active' | 'draft'; activePlans: ActivePlan[];
 };
 
 export type ActivePlan = { id: number; name: string };
@@ -48,7 +47,7 @@ export type ActivePlan = { id: number; name: string };
 export async function lockActivePlansTx(tx: Tx, gymId: string, memberId: string | number): Promise<ActivePlan[]> {
   await tx.query('SELECT id FROM members WHERE id = ? AND gym_id = ? FOR UPDATE', [memberId, gymId]);
   const { rows } = await tx.query(
-    `SELECT id, name FROM training_plans WHERE member_id = ? AND gym_id = ? AND status = 'active'
+    `SELECT id, name FROM member_training_plans WHERE member_id = ? AND gym_id = ? AND status = 'active'
      ORDER BY created_at DESC, id DESC FOR UPDATE`,
     [memberId, gymId],
   );
@@ -81,23 +80,26 @@ export async function supersedeActivePlansTx(
   const ids = plans.map((p) => p.id);
   const marks = ids.map(() => '?').join(',');
   await tx.query(
-    `UPDATE training_plans SET status = 'completed',
+    `UPDATE member_training_plans SET status = 'completed',
             end_date = GREATEST(COALESCE(start_date, DATE_SUB(?, INTERVAL 1 DAY)), DATE_SUB(?, INTERVAL 1 DAY)),
             modified_at = UTC_TIMESTAMP(), modified_by = ?
      WHERE id IN (${marks}) AND gym_id = ?`,
     [startDate, startDate, actor, ...ids, gymId],
   );
-  await tx.query(
-    `UPDATE member_training_plans SET status = 'completed',
-            end_date = GREATEST(COALESCE(start_date, DATE_SUB(?, INTERVAL 1 DAY)), DATE_SUB(?, INTERVAL 1 DAY))
-     WHERE training_plan_id IN (${marks}) AND gym_id = ? AND status = 'active'`,
-    [startDate, startDate, ...ids, gymId],
-  );
   return ids;
+}
+
+/** The member's most recently assigned plan (`members.member_training_plan_id`): a pointer, not a rule. */
+export async function pointMemberAtPlanTx(tx: Tx, gymId: string, memberId: string | number, planId: number): Promise<void> {
+  await tx.query('UPDATE members SET member_training_plan_id = ? WHERE id = ? AND gym_id = ?', [planId, memberId, gymId]);
 }
 
 export async function createTrainingPlanTx(tx: Tx, args: CreateTrainingPlanArgs): Promise<CreateTrainingPlanResult & { supersededIds: number[] }> {
   const { gymId, memberId, gymMembershipId, actor, templateId, name, description, startDate, validTo } = args;
+  // #4734: the end date is the plan's own, so it is held to the activation's rule.
+  if (validTo && validTo < startDate) {
+    throw Object.assign(new Error('End Date cannot be before the start date of the plan'), { status: 400, code: 'end_before_start' });
+  }
   const activePlans = await lockActivePlansTx(tx, gymId, memberId);
   const status = args.draftIfActive && !args.confirmReplace && activePlans.length > 0 ? 'draft' : 'active';
   const supersededIds = status === 'draft'
@@ -120,10 +122,10 @@ export async function createTrainingPlanTx(tx: Tx, args: CreateTrainingPlanArgs)
     planDescription = description ?? template.description;
 
     const { insertId: newPlanId } = await tx.query(
-      `INSERT INTO training_plans
-        (gym_id, member_id, template_id, name, description, member_notes, status, start_date, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [gymId, memberId, templateId, planName, planDescription, template.member_notes ?? null, status, startDate, actor],
+      `INSERT INTO member_training_plans
+        (gym_id, member_id, template_id, name, description, member_notes, status, start_date, end_date, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [gymId, memberId, templateId, planName, planDescription, template.member_notes ?? null, status, startDate, validTo ?? null, actor],
     );
     planId = newPlanId;
     // #4011 stage 3: the plan takes every language of the template's name,
@@ -182,24 +184,15 @@ export async function createTrainingPlanTx(tx: Tx, args: CreateTrainingPlanArgs)
     planName = (name ?? '').trim();
     planDescription = description ?? null;
     const { insertId: newPlanId } = await tx.query(
-      `INSERT INTO training_plans
-        (gym_id, member_id, template_id, name, description, status, start_date, created_by)
-       VALUES (?, ?, NULL, ?, ?, ?, ?, ?)`,
-      [gymId, memberId, planName, planDescription, status, startDate, actor],
+      `INSERT INTO member_training_plans
+        (gym_id, member_id, template_id, name, description, status, start_date, end_date, created_by)
+       VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?)`,
+      [gymId, memberId, planName, planDescription, status, startDate, validTo ?? null, actor],
     );
     planId = newPlanId;
   }
 
-  if (status === 'draft') return { planId, mtpId: null, planName, status, activePlans, supersededIds };
+  if (status === 'active') await pointMemberAtPlanTx(tx, gymId, memberId, planId);
 
-  const { insertId: mtpId } = await tx.query(
-    `INSERT INTO member_training_plans
-      (gym_id, member_id, training_plan_id, template_id, name, description, status, start_date, end_date, created_by)
-     VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`,
-    [gymId, memberId, planId, templateId ?? null, planName, planDescription, startDate, validTo ?? null, actor],
-  );
-
-  await tx.query('UPDATE members SET member_training_plan_id = ? WHERE id = ? AND gym_id = ?', [mtpId, memberId, gymId]);
-
-  return { planId, mtpId, planName, status, activePlans, supersededIds };
+  return { planId, planName, status, activePlans, supersededIds };
 }

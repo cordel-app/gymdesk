@@ -128,7 +128,7 @@ describe('numbered days in a gym template and an Assigned Training Plan', () => 
 
   it('carries the days into an edit draft, and publishes a changed numbered day as a new version', async () => {
     // A plan that started before today is edited through a version Draft (#3409).
-    await db.query("UPDATE training_plans SET start_date = '2026-11-01' WHERE id = ?", [planId]);
+    await db.query("UPDATE member_training_plans SET start_date = '2026-11-01' WHERE id = ?", [planId]);
     const draft = await request.post(`/members/${memberId}/training-plans/${planId}/edit-draft`).set(as(gymId));
     expect(draft.status).toBeLessThan(300);
     const tree = await plan(draft.body.id);
@@ -138,7 +138,7 @@ describe('numbered days in a gym template and an Assigned Training Plan', () => 
     expect([changed.body.scheduled_weekday, changed.body.numbered_day]).toEqual([null, 4]);
     const published = await request.post(`/members/${memberId}/training-plans/${draft.body.id}/activate`).set(as(gymId)).send({ confirm: true });
     expect(published.status).toBeLessThan(300);
-    const { rows } = await db.query('SELECT id, status FROM training_plans WHERE id IN (?, ?) ORDER BY id', [planId, draft.body.id]);
+    const { rows } = await db.query('SELECT id, status FROM member_training_plans WHERE id IN (?, ?) ORDER BY id', [planId, draft.body.id]);
     expect(rows.map((r: any) => r.status)).toEqual(['completed', 'active']);
     planId = draft.body.id;
   });
@@ -158,7 +158,7 @@ describe('numbered days in a gym template and an Assigned Training Plan', () => 
 
 describe('the database', () => {
   it('refuses a workout on a weekday and a numbered day, and a numbered day out of 1..7', async () => {
-    const { rows } = await db.query('SELECT id FROM training_plans WHERE member_id = ? LIMIT 1', [memberId]);
+    const { rows } = await db.query('SELECT id FROM member_training_plans WHERE member_id = ? LIMIT 1', [memberId]);
     for (const [weekday, numbered] of [[0, 1], [null, 0], [null, 8]]) {
       await expect(db.query(
         `INSERT INTO workouts (gym_id, training_plan_id, name, position, scheduled_weekday, numbered_day) VALUES (?, ?, 'Bad', 99, ?, ?)`,
