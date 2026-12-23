@@ -30,7 +30,7 @@
 //    suffix rather than printing the key — next-intl prints a missing key
 //    verbatim, so the decision is taken before `t()` is called.
 
-import type { LastPaymentRef } from './memberPayments';
+import type { LastPaymentRef, ScheduledPayment } from './memberPayments';
 import { formatPaymentAmount } from './memberPayments';
 import { formatGymNumber, type GymFormatSettings } from './gymFormat';
 
@@ -466,7 +466,7 @@ export interface MemberSetLine {
   /** #4712 — the line's identity across versions, as the forecast names it, and its payments. */
   line_ref?: number;
   last_payment?: LastPaymentRef | null;
-  next_payment?: { date: string; amount: number } | null;
+  next_payment?: ScheduledPayment | null;
   /** #3154 — the line's applied Promotions (`loadRecurringLinePromotions()`), with their descriptions. */
   promotions?: import('./memberCart').CartPromotion[];
 }
@@ -490,6 +490,8 @@ export interface MemberSetPlan {
   user_membership_id?: number | null;
   /** #4712 — the latest payment made for this plan, or null when there is none the member may open. */
   last_payment?: LastPaymentRef | null;
+  /** #4712 — its next scheduled Billing Event that charges something, or null. */
+  next_payment?: ScheduledPayment | null;
   membership_plan_id: number | null;
   plan_name: string | null;
   change: 'added' | 'inherited';

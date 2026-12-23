@@ -3,8 +3,9 @@
  * Members App's *View last payment*. A payment is a Billing Event that collected money (persisted
  * status `paid`, a refunded one included) and that the caller may read on the Payments tab
  * (`billingEventReadSql()`): a covered family member who does not pay gets `null`, never the payer's
- * event. A recurring Product line also gets its next scheduled Billing Event (`next_payment`), which the
- * plans' forecast does not hold for a member with no plan. Which plan or line an event is for is `chargedItemsOf()`'s answer; nothing is written or priced.
+ * event. Each also gets its next scheduled Billing Event that charges something (`next_payment`): the
+ * forecast projects the plan and knows neither what was pre-paid (#4696) nor a member with no plan.
+ * Which plan or line an event is for is `chargedItemsOf()`'s answer; nothing is written or priced.
  */
 import { db } from '../infra/db';
 import { EXECUTION_DATE_SQL, PAST_PAYMENTS_ORDER_SQL } from '../domain/pastPaymentsQuery';
@@ -15,12 +16,12 @@ import { billingEventReadSql, memberFinancialReadScope } from './family-add-righ
 /** A payment as the page opens it: its Billing Event and the day the Payments tab lists it under. */
 export interface LastPaymentRef { billing_event_id: number; date: string }
 
-/** The next scheduled Billing Event of a line: its day and the whole amount it will charge. */
+/** The next scheduled Billing Event of a plan or line: its day and the whole amount it will charge. */
 export interface NextPaymentRef { date: string; amount: number }
 
 interface View { plans: Array<{ user_membership_id: number | null }>; lines: Array<{ line_ref: number }> }
 type WithPayments<V extends View> = Omit<V, 'plans' | 'lines'> & {
-  plans: Array<V['plans'][number] & { last_payment: LastPaymentRef | null }>;
+  plans: Array<V['plans'][number] & { last_payment: LastPaymentRef | null; next_payment: NextPaymentRef | null }>;
   lines: Array<V['lines'][number] & { last_payment: LastPaymentRef | null; next_payment: NextPaymentRef | null }>;
 };
 
@@ -34,7 +35,9 @@ export async function withLastPayments<V extends View>(gymId: string, memberId: 
   return {
     ...view,
     plans: view.plans.map((p) => ({
-      ...p, last_payment: p.user_membership_id == null ? null : found.plans.get(p.user_membership_id) ?? null,
+      ...p,
+      last_payment: p.user_membership_id == null ? null : found.plans.get(p.user_membership_id) ?? null,
+      next_payment: p.user_membership_id == null ? null : found.nextPlans.get(p.user_membership_id) ?? null,
     })),
     lines: view.lines.map((l) => ({
       ...l, last_payment: found.lines.get(l.line_ref) ?? null, next_payment: found.next.get(l.line_ref) ?? null,
@@ -46,8 +49,9 @@ async function loadPayments(gymId: string, memberId: number, assignmentIds: numb
   const plans = new Map<number, LastPaymentRef>();
   const lines = new Map<number, LastPaymentRef>();
   const next = new Map<number, NextPaymentRef>();
+  const nextPlans = new Map<number, NextPaymentRef>();
   const setIds = await setsCarrying(gymId, assignmentIds, refs);
-  if (setIds.length === 0) return { plans, lines, next };
+  if (setIds.length === 0) return { plans, lines, next, nextPlans };
 
   const scope = billingEventReadSql(await memberFinancialReadScope(db, gymId, memberId));
   const { rows } = await db.query<any>(
@@ -60,7 +64,7 @@ async function loadPayments(gymId: string, memberId: number, assignmentIds: numb
         AND be.event_type <> 'card_verification' AND ${scope.sql}
       ORDER BY ${PAST_PAYMENTS_ORDER_SQL}, bel.id`,
     [gymId, ...setIds, ...scope.params]);
-  if (rows.length === 0) return { plans, lines, next };
+  if (rows.length === 0) return { plans, lines, next, nextPlans };
 
   const carriedPlans = await loadCarriedPlans(gymId, setIds);
   const carriedLines = await loadCarriedLines(gymId, setIds);
@@ -83,14 +87,16 @@ async function loadPayments(gymId: string, memberId: number, assignmentIds: numb
     const charged = chargedItemsOf(event);
     if (event.scheduled) {
       // Newest first: the last one written is the nearest.
-      for (const id of charged.lineRefs) next.set(id, { date: event.date, amount: event.amount });
+      const upcoming = { date: event.date, amount: event.amount };
+      for (const id of charged.assignments) nextPlans.set(id, upcoming);
+      for (const id of charged.lineRefs) next.set(id, upcoming);
       continue;
     }
     const ref = { billing_event_id: event.id, date: event.date };
     for (const id of charged.assignments) if (!plans.has(id)) plans.set(id, ref);
     for (const id of charged.lineRefs) if (!lines.has(id)) lines.set(id, ref);
   }
-  return { plans, lines, next };
+  return { plans, lines, next, nextPlans };
 }
 
 /** Every version that carries one of the assignments or lines. */

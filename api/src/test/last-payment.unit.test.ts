@@ -19,9 +19,10 @@ const charged = (over: Partial<ChargedEvent>) => {
 };
 
 describe('chargedItemsOf', () => {
-  it("reads an Initial Payment line's own key, whatever its name", () => {
+  it("reads an Initial Payment's recurring line from its key, and its plan by name, never by the key's number", () => {
     expect(charged({ lines: [line({ lineKey: 'fee:8:0', itemName: 'Gold' }), product({ lineKey: 'ref:70#2' }), product({ lineKey: 'purchase:5' })] }))
-      .toEqual({ plans: [8], lines: [70] });
+      .toEqual({ plans: [7], lines: [70] });
+    expect(charged({ recurring: [held(70)], lines: [product({ lineKey: 'purchase:5' })] }).lines).toEqual([]);
   });
 
   it('tells two plans apart by the fee name, and is neither when both share it', () => {

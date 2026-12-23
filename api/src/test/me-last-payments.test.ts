@@ -126,6 +126,41 @@ describe('last_payment / next_payment (#4712)', () => {
     expect(line.next_payment).toEqual({ date: rows[0].date, amount: Number(rows[0].amount) });
   });
 
+  it("finds the plan's real Initial Payment, and the next charge after what was pre-paid", async () => {
+    await createTestMembership(gymId, 'admin', 'me-lp-admin');
+    const staff = (method: 'get' | 'post', path: string) => {
+      vi.mocked(verifyToken).mockReset().mockResolvedValue({ sub: 'me-lp-admin' } as any);
+      return (request as any)[method](path).set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
+    };
+    const now = new Date();
+    const month = (n: number) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + n, 1)).toISOString().slice(0, 10);
+    // The ids of a version and of its plan must differ, or reading one as the other goes unseen.
+    await db.query('ALTER TABLE product_sets AUTO_INCREMENT = 700001');
+    for (const { startsAt, prepay } of [{ startsAt: TODAY, prepay: false }, { startsAt: month(1), prepay: true }]) {
+      const m = await member();
+      const created = await staff('post', '/product-sets')
+        .send({ member_id: m.id, membership_plan_id: await plan(`Real-${uniq()}`), starts_at: startsAt });
+      expect(created.status).toBe(201);
+      const setId = Number(created.body.id);
+      if (prepay) {
+        const review = await staff('get', `/product-sets/${setId}/review`);
+        const { line_key } = review.body.initial_payment.lines.find((l: any) => l.kind === 'membership_fee');
+        expect((await staff('post', `/product-sets/${setId}/initial-payment/prepay`).send({ line_key })).status).toBe(200);
+      }
+      const pay = await staff('post', `/product-sets/${setId}/pay`).send({ method: 'cash' });
+      expect(pay.status).toBe(201);
+
+      const [shown] = (await view(m.clerk, setId)).plans;
+      expect(shown.user_membership_id).not.toBe(setId);
+      expect(shown.last_payment).toEqual({ billing_event_id: pay.body.billing_event_id, date: TODAY });
+      const { rows } = await db.query<any>(
+        `SELECT DATE_FORMAT(billing_date, '%Y-%m-%d') AS date, amount FROM billing_events
+          WHERE product_set_id = ? AND status = 'scheduled' ORDER BY billing_date LIMIT 1`, [setId]);
+      expect(shown.next_payment).toEqual({ date: rows[0].date, amount: Number(rows[0].amount) });
+      if (prepay) expect(shown.next_payment).toEqual({ date: month(2), amount: 40 });
+    }
+  });
+
   it('never names a payment somebody else made, and is not readable from another gym', async () => {
     const m = await member();
     const payer = await member();

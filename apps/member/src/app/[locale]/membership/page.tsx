@@ -1055,7 +1055,7 @@ export default function MembershipPage() {
     // #3235 — the collapsed card names who the plan covers (*Beneficiaries*), not what it includes.
     const beneficiaryNames = (plan.beneficiaries ?? []).map((b) => b.name ?? '—');
     // #4712 — the price is the plan's own, beside its cadence; the next payment has its own line.
-    const next = paymentsTab ? planNextPayment(forecast, plan.user_membership_id) : null;
+    const next = paymentsTab ? planNextPayment(forecast, plan.user_membership_id, plan.next_payment) : null;
     const pendingAmount = payable && pendingMembership?.membership_fee != null
       ? formatPaymentAmount(pendingMembership.membership_fee, 'EUR', gymFmt) : null;
     return {
