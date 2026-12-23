@@ -6,7 +6,8 @@ import { baseTrainingPlanName, isSameDayEdit } from '../domain/trainingPlanVersi
 import { type ImageSex, effectiveImageUrlSql, effectiveImageThumbnailUrlSql, exerciseGenderImagePairsSql, exerciseGenderImageColumnsSql, effectiveVideoPosterSql, effectiveVideoUrlSql } from '../domain/effectiveExerciseImage';
 import { localizedDescriptionExpr, localizedShortDescriptionExpr } from '../domain/exerciseDescriptionTranslations';
 import { db, Tx } from '../infra/db';
-import { parseBlockResultUnit } from '../domain/blockResultUnits';
+import { BLOCK_TYPE_MAX_EXERCISES, parseBlockBody, parseExerciseItemBody } from '../domain/assignedWorkoutInput';
+import { PlanTreeError, inPlanOrder, parsePlanTreeInput, savePlanTreeTx, type PlanTreeChanges } from './training-plan-tree';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
 import { resolveRequestActor } from '../domain/auditActor';
@@ -48,12 +49,6 @@ import { memberNotesSetParams, parseMemberNotesInput } from '../domain/nutrition
 
 export const trainingPlansRouter = Router({ mergeParams: true });
 
-const BLOCK_TYPES = ['Standard', 'Superset', 'Triset', 'GiantSet', 'Circuit', 'EMOM', 'AMRAP', 'Tabata'];
-// null = unlimited
-const BLOCK_TYPE_MAX_EXERCISES: Record<string, number | null> = {
-  Standard: 1, Superset: 2, Triset: 3,
-  GiantSet: null, Circuit: null, EMOM: null, AMRAP: null, Tabata: null,
-};
 // #67 lifecycle: draft/active/expired/completed/cancelled/deleted ('inactive' remapped to 'expired' in migration 054).
 // #112 completes a plan through POST /complete; #3477 activates a Draft through POST /activate, and
 // PUT never changes the status.
@@ -97,64 +92,6 @@ async function blockExists(blockId: string, workoutId: string, gymId: string): P
     [blockId, workoutId, gymId],
   );
   return rows.length > 0;
-}
-
-function parseBlockBody(body: Record<string, unknown>):
-  | { name: string | null; description: string | null; type: string;
-      rounds: number | null; duration_seconds: number | null; work_seconds: number | null; rest_seconds: number | null;
-      is_optional: boolean; notes: string | null; result_unit: string | null }
-  | string
-{
-  const name = body.name as string | null | undefined;
-  const description = body.description as string | null | undefined;
-  const type = body.type as string | undefined;
-  const notes = body.notes as string | null | undefined;
-  if (!type || !BLOCK_TYPES.includes(type)) return `type must be one of: ${BLOCK_TYPES.join(', ')}`;
-  const unitResult = parseBlockResultUnit(type, body.result_unit);
-  if (typeof unitResult === 'string') return unitResult;
-  const toIntOrNull = (v: unknown) => (v == null || v === '' ? null : Number(v));
-  return {
-    name: name?.trim() || null,
-    description: description ?? null,
-    type,
-    rounds: toIntOrNull(body.rounds),
-    duration_seconds: toIntOrNull(body.duration_seconds),
-    work_seconds: toIntOrNull(body.work_seconds),
-    rest_seconds: toIntOrNull(body.rest_seconds),
-    is_optional: Boolean(body.is_optional),
-    notes: notes ?? null,
-    result_unit: unitResult.unit,
-  };
-}
-
-function parseExerciseItemBody(body: Record<string, unknown>):
-  | { exercise_id: number; min_reps: number | null; max_reps: number | null; sets: number | null;
-      rest_seconds: number | null; tempo: string | null; notes: string | null;
-      result_type_id: number | null; target_value: number | null; min_value: number | null;
-      max_value: number | null; unit: string | null }
-  | string
-{
-  const exerciseId = Number(body.exercise_id);
-  if (!Number.isInteger(exerciseId) || exerciseId <= 0) return 'exercise_id is required';
-  const toIntOrNull = (v: unknown) => (v == null || v === '' ? null : Number(v));
-  const toFloatOrNull = (v: unknown) => (v == null || v === '' ? null : parseFloat(String(v)));
-  const tempo = body.tempo as string | null | undefined;
-  const notes = body.notes as string | null | undefined;
-  const unit = body.unit as string | null | undefined;
-  return {
-    exercise_id: exerciseId,
-    min_reps: toIntOrNull(body.min_reps),
-    max_reps: toIntOrNull(body.max_reps),
-    sets: toIntOrNull(body.sets),
-    rest_seconds: toIntOrNull(body.rest_seconds),
-    tempo: tempo?.trim() || null,
-    notes: notes ?? null,
-    result_type_id: toIntOrNull(body.result_type_id),
-    target_value: toFloatOrNull(body.target_value),
-    min_value: toFloatOrNull(body.min_value),
-    max_value: toFloatOrNull(body.max_value),
-    unit: unit?.trim() || null,
-  };
 }
 
 // MySQL's JSON_ARRAYAGG has no ORDER BY clause of its own — each level aggregates
@@ -269,7 +206,7 @@ trainingPlansRouter.get('/:planId', async (req, res, next) => {
       [planId, memberId, gymId],
     );
     if (rows.length === 0) return res.status(404).json({ error: 'Training plan not found' });
-    res.json(rows[0]);
+    res.json(inPlanOrder(rows[0]));
   } catch (err) {
     next(err);
   }
@@ -292,6 +229,9 @@ trainingPlansRouter.put('/:planId', requireModuleWrite('TRAINING'), async (req, 
   if (texts.error) return res.status(400).json({ error: texts.error });
   const memberNotes = parseMemberNotesInput(req.body);
   if (memberNotes.kind === 'error') return res.status(400).json({ error: memberNotes.error });
+  // #4731: the editor's one Save sends the whole workout tree with the fields; absent leaves it alone.
+  const tree = parsePlanTreeInput(req.body);
+  if (tree.kind === 'error') return res.status(400).json({ error: tree.error });
   try {
     const { rows: planRows } = await db.query(
       "SELECT status, end_date, draft_of_plan_id FROM member_training_plans WHERE id = ? AND member_id = ? AND gym_id = ? AND status != 'deleted'",
@@ -309,7 +249,7 @@ trainingPlansRouter.put('/:planId', requireModuleWrite('TRAINING'), async (req, 
         code: 'status_not_editable',
       });
     }
-    const rowCount = await db.transaction(async (tx) => {
+    const saved: PlanTreeChanges | null = await db.transaction(async (tx) => {
       const { rowCount: n } = await tx.query(
         `UPDATE member_training_plans SET
           name = COALESCE(?, name), description = IF(?, ?, description),
@@ -322,14 +262,21 @@ trainingPlansRouter.put('/:planId', requireModuleWrite('TRAINING'), async (req, 
          start_date ?? null, 'end_date' in req.body ? 1 : 0, end_date ?? null, actor,
          planId, memberId, gymId],
       );
-      if ((n ?? 0) > 0) await writeTrainingPlanTranslations(tx, planId, texts);
-      return n ?? 0;
+      if ((n ?? 0) === 0) return null;
+      await writeTrainingPlanTranslations(tx, planId, texts);
+      return tree.kind === 'value'
+        ? await savePlanTreeTx(tx, { gymId, gymMembershipId: ctx.gymMembershipId, planId }, tree.workouts)
+        : { created: [], updated: [], deleted: [] };
     });
-    if (rowCount === 0) return res.status(404).json({ error: 'Training plan not found' });
+    if (!saved) return res.status(404).json({ error: 'Training plan not found' });
     const { rows } = await db.query(`${planTreeSelect(getRequestLocale(req))} WHERE tp.id = ?`, [planId]);
     recordAudit(req, { action: 'update', entityType: 'training_plan', entityId: planId, next: rows[0] });
-    res.json(rows[0]);
+    for (const id of saved.created) recordAudit(req, { action: 'create', entityType: 'workout', entityId: id });
+    for (const id of saved.updated) recordAudit(req, { action: 'update', entityType: 'workout', entityId: id });
+    for (const id of saved.deleted) recordAudit(req, { action: 'delete', entityType: 'workout', entityId: id });
+    res.json(inPlanOrder(rows[0]));
   } catch (err) {
+    if (err instanceof PlanTreeError) return res.status(err.status).json({ code: err.code, error: err.message });
     next(err);
   }
 });
