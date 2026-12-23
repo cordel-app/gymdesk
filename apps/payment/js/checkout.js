@@ -165,10 +165,11 @@
     } else {
       amountRowEl.hidden = false;
       amountEl.textContent = formatAmount(data.amount, data.currency);
+      // #4426: the amount is this payment's own (a prorated first month, say), so
+      // it is never worded as what recurs, nor given a frequency.
       consentTextEl.textContent = payT('consent_membership', {
         gym: gym,
         amount: formatAmount(data.amount, data.currency),
-        interval: billingIntervalLabel(data.billingInterval),
       });
     }
 

@@ -101,10 +101,17 @@ describe('the page picks its language from the path (#1480)', () => {
     expect(loadPage('/ca/checkout').billingIntervalLabel(null)).toBe('període de facturació');
   });
 
-  it('interpolates a consent sentence', () => {
-    const page = loadPage('/ca/checkout');
-    expect(page.payT('consent_membership', { gym: 'My Gym', amount: '5,00 €', interval: 'mensualment' }))
-      .toBe('En completar aquest pagament autoritzes My Gym a carregar 5,00 € mensualment en aquesta targeta fins que cancel·lis la teva membresia.');
+  it("consents to this payment's amount, and to recurring charges only in general (#4426)", () => {
+    const text = loadPage('/en/checkout').payT('consent_membership', { gym: 'My Gym', amount: '€1.45' });
+    expect(text).toContain('authorise My Gym to charge €1.45 for this payment.');
+    const messages = vm.runInContext('PAY_MESSAGES', loadPage('/checkout')) as Record<string, Record<string, string>>;
+    for (const locale of CHECKOUT_LOCALES) {
+      const [payment, recurring] = messages[locale].consent_membership.split('. ');
+      expect(payment, locale).toContain('{amount}');
+      expect(recurring, locale).toContain('{gym}');
+      expect(recurring, locale).not.toContain('{amount}');
+      expect(messages[locale].consent_membership, locale).not.toContain('{interval}');
+    }
   });
 });
 
