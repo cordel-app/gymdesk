@@ -26,13 +26,26 @@ import { trainingPlanTextColumns } from '../domain/trainingPlanTranslations';
 
 export const gymTrainingPlansRouter = Router();
 
-const LIST_STATUSES = ['draft', 'active', 'expired', 'completed'];
+// Every status the list can show: a plan's (a Draft has no assignment yet) and an assignment's.
+const LIST_STATUSES = ['draft', 'active', 'expired', 'completed', 'cancelled'];
+
+/**
+ * #4725: the list shows, searches, filters and sorts by the assignment row's own name and
+ * status. A plan is one row, so it is read with its latest assignment. Only a plan that was
+ * never assigned (a Draft: activation writes the assignment) is listed by its own values;
+ * an assignment whose name is null keeps it null.
+ */
+const LATEST_ASSIGNMENT_JOIN = `
+      LEFT JOIN member_training_plans mtp ON mtp.id = (
+        SELECT MAX(x.id) FROM member_training_plans x WHERE x.training_plan_id = tp.id AND x.gym_id = tp.gym_id)`;
+const LISTED_NAME = 'IF(mtp.id IS NULL, tp.name, mtp.name)';
+const LISTED_STATUS = 'IF(mtp.id IS NULL, tp.status, mtp.status)';
 
 const SORT_COLUMNS: Record<string, string> = {
-  name: 'tp.name',
+  name: LISTED_NAME,
   member: 'm.name',
   template: 'tpt.name',
-  status: 'tp.status',
+  status: LISTED_STATUS,
   start_date: 'tp.start_date',
   end_date: 'tp.end_date',
   created_by: 'tp.created_by',
@@ -79,8 +92,8 @@ gymTrainingPlansRouter.get('/', async (req, res, next) => {
   try {
     const where: string[] = ['tp.gym_id = ?', "tp.status != 'deleted'"];
     const params: any[] = [gymId];
-    if (statuses) { where.push(statusListSql('tp.status', statuses)); params.push(...statuses); }
-    if (name) { where.push('tp.name LIKE ?'); params.push(`%${name}%`); }
+    if (statuses) { where.push(statusListSql(LISTED_STATUS, statuses)); params.push(...statuses); }
+    if (name) { where.push(`${LISTED_NAME} LIKE ?`); params.push(`%${name}%`); }
     if (memberId !== null) { where.push('tp.member_id = ?'); params.push(memberId); }
     if (createdBy !== null) { where.push('tp.created_by = ?'); params.push(createdBy); }
     if (templateId === 'custom') where.push('tp.template_id IS NULL');
@@ -98,12 +111,13 @@ gymTrainingPlansRouter.get('/', async (req, res, next) => {
     const fromSql = `
       FROM training_plans tp
       JOIN members m ON m.id = tp.member_id
-      LEFT JOIN training_plan_templates tpt ON tpt.id = tp.template_id`;
+      LEFT JOIN training_plan_templates tpt ON tpt.id = tp.template_id${LATEST_ASSIGNMENT_JOIN}`;
 
     const { rows: countRows } = await db.query(`SELECT COUNT(*) AS total ${fromSql} WHERE ${whereSql}`, params);
     const { rows } = await db.query(
       `SELECT tp.id, tp.name, tp.description, tp.member_notes, tp.status, tp.start_date, tp.end_date,
               ${trainingPlanTextColumns('tp', getRequestLocale(req))},
+              mtp.id AS assignment_id, mtp.name AS assignment_name, mtp.status AS assignment_status,
               tp.member_id, m.name AS member_name, tp.draft_of_plan_id,
               tp.template_id, tpt.name AS template_name,
               tp.created_by, tp.created_at, tp.modified_at, tp.modified_by,

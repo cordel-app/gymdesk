@@ -68,6 +68,7 @@ import { MemberNutritionTabs } from './MemberNutritionTabs';
 import { MemberTrainingTabs } from './MemberTrainingTabs';
 import { MemberProfessionalServices } from './MemberProfessionalServices';
 import { NewTrainingPlanDialog } from '../training-plans/NewTrainingPlanDialog';
+import { assignmentName } from '@/lib/assignedTrainingPlanDisplay';
 import { ProfessionalServiceImageModal, type ProfessionalServiceImageTarget } from '@/components/professionalServices/ProfessionalServiceImageModal';
 import { PlanWorkoutTree, type Workout } from '../training-plans/PlanWorkoutTree';
 
@@ -79,10 +80,9 @@ interface Plan {
 interface TrainingPlanAssignment {
   id: number;
   training_plan_id: number;
-  training_plan_name: string;
-  /** #3827: the assignment row's own name, shown exactly as stored. */
+  /** #3827, #4725: the assignment row's own name and status, shown exactly as stored. */
   name: string | null;
-  status: 'active' | 'completed' | 'cancelled' | 'expired' | 'draft';
+  status: 'active' | 'completed' | 'cancelled';
   start_date: string | null;
   end_date: string | null;
 }
@@ -973,7 +973,7 @@ export function MemberExpandedRow({
                       <PlanCard
                         key={p.id}
                         planId={p.training_plan_id}
-                        name={p.name ?? p.training_plan_name}
+                        name={assignmentName(p.name)}
                         status={p.status}
                         validFrom={p.start_date}
                         validTo={p.end_date}
@@ -995,7 +995,7 @@ export function MemberExpandedRow({
                       <PlanCard
                         key={p.id}
                         planId={p.training_plan_id}
-                        name={p.name ?? p.training_plan_name}
+                        name={assignmentName(p.name)}
                         status={p.status}
                         validFrom={p.start_date}
                         validTo={p.end_date}
