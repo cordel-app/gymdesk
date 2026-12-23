@@ -30,7 +30,7 @@ var PAY_MESSAGES = {
       'Al completar este pago autorizas a {gym} a cargar {amount} en esta tarjeta{item}. Es un pago único.',
     consent_purchase_item: ' por {item}',
     consent_membership:
-      'Al completar este pago autorizas a {gym} a cargar {amount} {interval} a esta tarjeta hasta que canceles tu membresía.',
+      'Al completar este pago autorizas a {gym} a cobrar {amount} correspondientes a este pago. Asimismo, aceptas que {gym} pueda realizar cargos periódicos en esta tarjeta por los servicios recurrentes que tengas contratados, de acuerdo con las condiciones, los importes y la periodicidad de cada servicio.',
     interval_default: 'período de facturación',
     interval_day: 'diariamente',
     interval_week: 'semanalmente',
@@ -63,7 +63,7 @@ var PAY_MESSAGES = {
       'By completing this payment you authorise {gym} to charge {amount} to this card{item}. This is a one-off payment.',
     consent_purchase_item: ' for {item}',
     consent_membership:
-      'By completing this payment you authorise {gym} to charge {amount} {interval} to this card until you cancel your membership.',
+      'By completing this payment you authorise {gym} to charge {amount} for this payment. You also accept that {gym} may make periodic charges to this card for the recurring services you have contracted, in accordance with the terms, amounts and frequency of each service.',
     interval_default: 'billing period',
     interval_day: 'daily',
     interval_week: 'weekly',
@@ -96,7 +96,7 @@ var PAY_MESSAGES = {
       'En completar aquest pagament autoritzes {gym} a carregar {amount} en aquesta targeta{item}. És un pagament únic.',
     consent_purchase_item: ' per {item}',
     consent_membership:
-      'En completar aquest pagament autoritzes {gym} a carregar {amount} {interval} en aquesta targeta fins que cancel·lis la teva membresia.',
+      "En completar aquest pagament autoritzes {gym} a cobrar {amount} corresponents a aquest pagament. Així mateix, acceptes que {gym} pugui fer càrrecs periòdics en aquesta targeta pels serveis recurrents que tinguis contractats, d'acord amb les condicions, els imports i la periodicitat de cada servei.",
     interval_default: 'període de facturació',
     interval_day: 'diàriament',
     interval_week: 'setmanalment',
