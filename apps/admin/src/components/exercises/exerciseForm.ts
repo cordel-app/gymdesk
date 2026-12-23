@@ -165,12 +165,46 @@ export function exerciseFormFromRow(e: ExerciseRowValues): ExerciseFormValues {
   };
 }
 
+/**
+ * #4735: the Name control edits one language, the staff member's profile language.
+ * `locale` is that language when the exercise has translations in it, and `null`
+ * when it is the base one (or is not a supported language), whose value is `name`.
+ */
+export function exerciseNameIn(form: ExerciseFormValues, locale: string | null): string {
+  return locale ? form.translations[locale] ?? '' : form.name;
+}
+
+/** Typing into the Name control writes that language alone; every other name is kept. */
+export function withExerciseNameIn(form: ExerciseFormValues, locale: string | null, value: string): ExerciseFormValues {
+  return locale ? { ...form, translations: { ...form.translations, [locale]: value } } : { ...form, name: value };
+}
+
+/**
+ * What an untranslated Name control shows behind its empty value: the name a
+ * reader of that language sees, which is the base one. `undefined` when the
+ * language has its own name, and for the base name, whose blank is a real blank.
+ */
+export function exerciseNameFallback(form: ExerciseFormValues, locale: string | null): string | undefined {
+  if (!locale || exerciseNameIn(form, locale).trim()) return undefined;
+  return form.name.trim() || undefined;
+}
+
+/**
+ * The base name is required and is every language's fallback, so a **new**
+ * exercise named only in the profile language takes its base name from there
+ * (#4395's rule for Spaces). An edit never calls this.
+ */
+export function withBaseExerciseName(form: ExerciseFormValues, profileLocale: string): ExerciseFormValues {
+  return form.name.trim() ? form : { ...form, name: form.translations[profileLocale] ?? '' };
+}
+
 /** #4036: what a Duplicate appends to the copied name. */
 export const DUPLICATE_NAME_SUFFIX = ' - Copy';
 
 /**
  * #4036: the seed a Duplicate opens the create editor with — every field of the
- * original, the base name followed by ` - Copy`. It is a value in memory and
+ * original, its name followed by ` - Copy` in every language it has one (#4735:
+ * the editor shows the profile language's). It is a value in memory and
  * nothing else: the copy reaches the API only through the create editor's own
  * Save (`POST`), so cancelling it leaves no row. The original is never written.
  * Media is not part of the seed, because the creation payload carries none
@@ -180,7 +214,11 @@ export function duplicateExerciseSeed<T extends ExerciseRowValues>(row: T): T {
   return {
     ...row,
     name: `${row.name}${DUPLICATE_NAME_SUFFIX}`,
-    translations: row.translations ? { ...row.translations } : row.translations,
+    translations: row.translations
+      ? Object.fromEntries(Object.entries(row.translations).map(([loc, name]) => [
+        loc, name?.trim() ? `${name}${DUPLICATE_NAME_SUFFIX}` : name,
+      ]))
+      : row.translations,
     description_translations: row.description_translations
       ? Object.fromEntries(Object.entries(row.description_translations).map(([loc, v]) => [loc, { ...v }]))
       : row.description_translations,

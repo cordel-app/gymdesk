@@ -51,9 +51,10 @@ export interface ExerciseEditorState {
    * Validates, runs the parent's persistence call and reports whether it
    * landed. A rejection leaves the form exactly as the user left it and shows
    * the message on the form's own error line — the editor never closes itself
-   * on a failure.
+   * on a failure. A caller that prepared the values it sends (a create, #4735)
+   * passes them as `values`, so what is validated is what is saved.
    */
-  submit: (persist: () => Promise<void>) => Promise<boolean>;
+  submit: (persist: () => Promise<void>, values?: ExerciseFormValues) => Promise<boolean>;
 }
 
 /** A persisted exercise, as much of it as the form seeds from. */
@@ -84,8 +85,8 @@ export function useExerciseEditorState(): ExerciseEditorState {
     confirmRef.current = false;
   }, []);
 
-  const submit = useCallback(async (persist: () => Promise<void>): Promise<boolean> => {
-    if (!isExerciseFormValid(form)) { setError(t('error_required')); return false; }
+  const submit = useCallback(async (persist: () => Promise<void>, values: ExerciseFormValues = form): Promise<boolean> => {
+    if (!isExerciseFormValid(values)) { setError(t('error_required')); return false; }
     setSaving(true);
     setError(null);
     try {

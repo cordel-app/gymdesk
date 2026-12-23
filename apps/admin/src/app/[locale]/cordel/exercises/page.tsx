@@ -3,7 +3,7 @@
 import { ExercisePrimaryMuscles } from '@/components/exercises/ExercisePrimaryMuscles';
 import { ExerciseListThumbnails } from '@/components/exercises/ExerciseListThumbnails';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { useToast } from '@/components/Toast';
 import { ContextMenu } from '@/components/ContextMenu';
@@ -50,6 +50,7 @@ import {
   duplicateExerciseSeed,
   toExerciseCreatePayload,
   toExerciseUpdatePayload,
+  withBaseExerciseName,
   type MuscleRole,
   type ResultTypeRow,
 } from '@/components/exercises/exerciseForm';
@@ -105,6 +106,7 @@ interface Exercise {
 export default function CordelExercisesPage() {
   const t = useTranslations('exercises');
   const tStatus = useTranslations('status');
+  const locale = useLocale();
   const { apiFetch } = useApiClient();
   const { toast } = useToast();
 
@@ -272,10 +274,11 @@ export default function CordelExercisesPage() {
   }
 
   async function saveInlineNew() {
+    const values = withBaseExerciseName(createState.form, locale);
     const saved = await createState.submit(async () => {
       const created = await apiFetch<Exercise>(API_BASE, {
         method: 'POST',
-        body: JSON.stringify(toExerciseCreatePayload(createState.form, createState.extras)),
+        body: JSON.stringify(toExerciseCreatePayload(values, createState.extras)),
       });
       // A failed media upload leaves the exercise created and says so, rather
       // than discarding an exercise that already exists (#719's rule).
@@ -286,7 +289,7 @@ export default function CordelExercisesPage() {
         stagedMedia,
       );
       if (failures.length > 0) toast(failures[0].message ?? t('gender_media_created_upload_failed'));
-    });
+    }, values);
     if (!saved) return;
     closeInlineNew();
     toast('Exercise created', 'success');

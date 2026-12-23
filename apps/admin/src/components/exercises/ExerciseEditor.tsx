@@ -2,7 +2,7 @@
 
 import { exerciseFacetValueLabel } from '@/lib/exerciseFilters';
 import { editorEquipmentChoices, equipmentLabel } from '@/lib/exerciseEquipment';
-import { sortMuscleKeys, MUSCLE_COLUMNS_STYLE } from './exerciseForm';
+import { exerciseNameFallback, exerciseNameIn, sortMuscleKeys, withExerciseNameIn, MUSCLE_COLUMNS_STYLE } from './exerciseForm';
 import { EXERCISE_CATEGORIES, isExerciseCategory, exerciseCategoryLabelKey } from '@/lib/exerciseCategories';
 import React from 'react';
 import { RecordedMetrics } from './RecordedMetrics';
@@ -135,6 +135,9 @@ export function ExerciseEditor({
   // #2385: show/edit the description fields in the selected app language (base value as the fallback).
   const viewLocale = useLocale();
   const viewIsTranslation = translatableLocales.includes(viewLocale);
+  // #4735: the Name control edits the same language: its own value, with the base
+  // name as the placeholder where that language has none.
+  const nameLocale = viewIsTranslation ? viewLocale : null;
   const descValue = (f: 'description' | 'short_description') =>
     (viewIsTranslation ? form.description_translations[viewLocale]?.[f] || form[f] : form[f]) ?? '';
   const setDescValue = (f: 'description' | 'short_description', v: string) => {
@@ -153,12 +156,12 @@ export function ExerciseEditor({
       </div>
       <p style={sectionLabelSt}>{t('section_general')}</p>
       <div style={exerciseFieldGridStyle}>
-        {/* #2300: only the base-locale value is shown; the globe opens that field's
+        {/* #2300: one language is shown, the profile's; the globe opens that field's
             translations in every supported language. */}
         <div style={exerciseFieldWideStyle}>
           <label htmlFor={id('name')} style={inlineLabelSt}>{`${t('label_name')} *`}</label>
           <div style={globeRowSt}>
-            <input id={id('name')} ref={nameRef} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} style={{ ...inlineInputSt, flex: 1 }} />
+            <input id={id('name')} ref={nameRef} value={exerciseNameIn(form, nameLocale)} placeholder={exerciseNameFallback(form, nameLocale)} onChange={(e) => setForm(withExerciseNameIn(form, nameLocale, e.target.value))} style={{ ...inlineInputSt, flex: 1 }} />
             <GlobeButton label={t('translations_open', { field: t('label_name') })} onClick={() => setOpenField('name')} />
           </div>
         </div>
