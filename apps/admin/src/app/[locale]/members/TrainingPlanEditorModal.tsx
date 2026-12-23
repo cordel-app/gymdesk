@@ -8,11 +8,11 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { btnSmall, modalStyle, overlayStyle, primaryBtnStyle, dangerBtnSmall } from '@/components/ui';
 import { PlanWorkoutBlocksModal } from './PlanWorkoutBlocksModal';
 import { inputControlColors, secondaryBtnSmall, secondaryBtnStyle } from '@/components/formChrome';
+import { workoutDayBody, workoutDayLabel, workoutDayOptions, workoutDayValue } from '@/lib/workoutDay';
 
-interface Workout { id: number; position: number; name: string; description: string | null; scheduled_weekday: number | null }
+interface Workout { id: number; position: number; name: string; description: string | null; scheduled_weekday: number | null; numbered_day?: number | null }
 
-const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6];
-const emptyForm = { name: '', description: '', scheduled_weekday: '' };
+const emptyForm = { name: '', description: '', day: '' };
 
 /**
  * #55: editor for an assigned TrainingPlan's Workout -> WorkoutBlock ->
@@ -50,7 +50,7 @@ export function TrainingPlanEditorModal({ memberId, planId, planName, onClose }:
   function resetForm() { setForm(emptyForm); setEditingId(null); setError(null); }
   function startEdit(w: Workout) {
     setEditingId(w.id);
-    setForm({ name: w.name, description: w.description ?? '', scheduled_weekday: w.scheduled_weekday != null ? String(w.scheduled_weekday) : '' });
+    setForm({ name: w.name, description: w.description ?? '', day: workoutDayValue(w) });
     setError(null);
   }
 
@@ -59,7 +59,7 @@ export function TrainingPlanEditorModal({ memberId, planId, planName, onClose }:
     setSaving(true); setError(null);
     const body = {
       name: form.name.trim(), description: form.description.trim() || null,
-      scheduled_weekday: form.scheduled_weekday === '' ? null : parseInt(form.scheduled_weekday, 10),
+      ...workoutDayBody(form.day),
     };
     try {
       if (editingId) await apiFetch(`${base}/${editingId}`, { method: 'PUT', body: JSON.stringify(body) });
@@ -107,7 +107,7 @@ export function TrainingPlanEditorModal({ memberId, planId, planName, onClose }:
               {workouts.map((w, idx) => (
                 <tr key={w.id} style={{ borderBottom: '1px solid #f4f4f4' }}>
                   <td style={td}>{w.name}</td>
-                  <td style={td}>{w.scheduled_weekday != null ? t(`workouts.weekday_${w.scheduled_weekday}`) : '—'}</td>
+                  <td style={td}>{workoutDayLabel(t, w)}</td>
                   <td style={{ ...td, display: 'flex', gap: 6 }}>
                     <button onClick={() => setBlocksFor(w)} style={btnSmall('#1e7e40')}>{t('training_plan_editor.blocks')}</button>
                     <button onClick={() => move(idx, -1)} style={btnSmall('#888')} disabled={idx === 0}>↑</button>
@@ -128,9 +128,8 @@ export function TrainingPlanEditorModal({ memberId, planId, planName, onClose }:
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
             <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={t('training_plan_editor.col_name')} style={{ ...input, width: 200 }} />
             <input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder={t('training_plan_editor.label_description')} style={{ ...input, width: 220 }} />
-            <select value={form.scheduled_weekday} onChange={(e) => setForm({ ...form, scheduled_weekday: e.target.value })} style={{ ...input, width: 140 }}>
-              <option value="">—</option>
-              {WEEKDAYS.map((d) => <option key={d} value={d}>{t(`workouts.weekday_${d}`)}</option>)}
+            <select value={form.day} onChange={(e) => setForm({ ...form, day: e.target.value })} style={{ ...input, width: 140 }}>
+              {workoutDayOptions(t).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
             <button onClick={save} style={primaryBtnStyle()} disabled={saving}>
               {saving ? t('training_plan_editor.saving') : editingId ? t('training_plan_editor.save_changes') : t('training_plan_editor.add')}

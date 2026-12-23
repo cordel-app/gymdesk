@@ -40,14 +40,14 @@ interface PlanDetail {
 }
 
 /**
- * #3334's copy of one template's workout list (order and weekday) onto another
+ * #3334's copy of one template's workout list (order and day) onto another
  * — the one content copy Duplicate, Clone and Import share. The links still
  * name the source's Workout Templates; the import re-points them afterwards.
  */
 export async function copyTemplateWorkoutsTx(tx: Tx, gymId: string, sourceId: number | string, targetId: number | string) {
   await tx.query(
-    `INSERT INTO training_plan_template_workouts (gym_id, training_plan_template_id, workout_template_id, position, scheduled_weekday)
-     SELECT ?, ?, workout_template_id, position, scheduled_weekday
+    `INSERT INTO training_plan_template_workouts (gym_id, training_plan_template_id, workout_template_id, position, scheduled_weekday, numbered_day)
+     SELECT ?, ?, workout_template_id, position, scheduled_weekday, numbered_day
        FROM training_plan_template_workouts WHERE training_plan_template_id = ? ORDER BY position ASC`,
     [gymId, targetId, sourceId],
   );

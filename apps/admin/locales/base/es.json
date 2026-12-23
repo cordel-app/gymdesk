@@ -3130,6 +3130,7 @@
     "label_weekday": "Día",
     "label_exercises": "Ejercicios",
     "add_exercise": "Añadir ejercicio…",
+    "numbered_day": "Día {day}",
     "weekday_0": "Lunes",
     "weekday_1": "Martes",
     "weekday_2": "Miércoles",

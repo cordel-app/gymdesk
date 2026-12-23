@@ -1,3 +1,4 @@
+import { parseWorkoutDayInput, workoutDayOrAllDays } from '../domain/workoutDay';
 import { exerciseFactSql } from '../domain/exerciseFactSql';
 import { Router } from 'express';
 import { gymToday } from '../domain/workoutProgress';
@@ -165,7 +166,7 @@ export const planTreeSelect = (locale: SupportedLocale, sex: ImageSex = 'male') 
           'display_name', ${workoutDisplayNameSql('w', locale)}, 'translations', ${workoutNameTranslationsSql('w')},
           'display_description', ${workoutDisplayDescriptionSql('w', locale)},
           'description_translations', ${workoutDescriptionTranslationsSql('w')},
-          'scheduled_weekday', w.scheduled_weekday,
+          'scheduled_weekday', w.scheduled_weekday, 'numbered_day', w.numbered_day,
           'blocks', (SELECT JSON_ARRAYAGG(item) FROM (
             SELECT JSON_OBJECT(
                 'id', b.id, 'position', b.position, 'name', b.name, 'description', b.description,
@@ -216,8 +217,8 @@ async function loadWorkoutRow(workoutId: number | string, locale: SupportedLocal
 async function copyPlanContentsTx(tx: Tx, gymId: string, gymMembershipId: number | null, newId: number, src: any): Promise<void> {
   for (const w of src.workouts ?? []) {
     const { insertId: wId } = await tx.query(
-      'INSERT INTO workouts (gym_id, training_plan_id, name, description, position, scheduled_weekday) VALUES (?, ?, ?, ?, ?, ?)',
-      [gymId, newId, w.name, w.description, w.position, w.scheduled_weekday],
+      'INSERT INTO workouts (gym_id, training_plan_id, name, description, position, scheduled_weekday, numbered_day) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [gymId, newId, w.name, w.description, w.position, w.scheduled_weekday, w.numbered_day ?? null],
     );
     // #3604 stage 4: the copy carries the Workout's translations.
     if (w.id != null) await copyWorkoutTranslations(tx, w.id, wId);
@@ -351,10 +352,11 @@ trainingPlansRouter.post('/:planId/workouts', requireModuleWrite('TRAINING'), as
   const { gymId } = getTenantContext(req);
   const { memberId, planId } = req.params as { memberId: string; planId: string };
   try { await assertPlanWritable(planId, memberId, gymId); } catch (e: any) { return res.status(e.status ?? 500).json({ error: e.message }); }
-  const { name, description, scheduled_weekday } = req.body;
+  const { name, description } = req.body;
   if (!name?.trim()) return res.status(400).json({ error: 'name is required' });
-  const weekday = scheduled_weekday == null || scheduled_weekday === '' ? null : Number(scheduled_weekday);
-  if (weekday !== null && (weekday < 0 || weekday > 6)) return res.status(400).json({ error: 'scheduled_weekday must be between 0 (Monday) and 6 (Sunday)' });
+  const dayInput = parseWorkoutDayInput(req.body);
+  if (dayInput.kind === 'error') return res.status(400).json({ error: dayInput.error });
+  const day = workoutDayOrAllDays(dayInput);
   const parsedTranslations = parseWorkoutTranslations(req.body);
   if (parsedTranslations.error) return res.status(400).json({ error: parsedTranslations.error });
   try {
@@ -364,8 +366,8 @@ trainingPlansRouter.post('/:planId/workouts', requireModuleWrite('TRAINING'), as
         [planId],
       );
       const { insertId } = await tx.query(
-        'INSERT INTO workouts (gym_id, training_plan_id, name, description, position, scheduled_weekday) VALUES (?, ?, ?, ?, ?, ?)',
-        [gymId, planId, name.trim(), description ?? null, posRows[0].next_position, weekday],
+        'INSERT INTO workouts (gym_id, training_plan_id, name, description, position, scheduled_weekday, numbered_day) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [gymId, planId, name.trim(), description ?? null, posRows[0].next_position, day.scheduled_weekday, day.numbered_day],
       );
       await writeWorkoutTranslations(tx, insertId, parsedTranslations);
       return insertId;
@@ -400,9 +402,10 @@ trainingPlansRouter.put('/:planId/workouts/:workoutId', requireModuleWrite('TRAI
   const { gymId } = getTenantContext(req);
   const { memberId, planId, workoutId } = req.params as { memberId: string; planId: string; workoutId: string };
   try { await assertPlanWritable(planId, memberId, gymId); } catch (e: any) { return res.status(e.status ?? 500).json({ error: e.message }); }
-  const { name, description, scheduled_weekday } = req.body;
-  const weekday = scheduled_weekday == null || scheduled_weekday === '' ? null : Number(scheduled_weekday);
-  if (weekday !== null && (!Number.isInteger(weekday) || weekday < 0 || weekday > 6)) return res.status(400).json({ error: 'scheduled_weekday must be between 0 (Monday) and 6 (Sunday)' });
+  const { name, description } = req.body;
+  const dayInput = parseWorkoutDayInput(req.body);
+  if (dayInput.kind === 'error') return res.status(400).json({ error: dayInput.error });
+  const day = workoutDayOrAllDays(dayInput);
   if (description != null && typeof description !== 'string') return res.status(400).json({ error: 'description must be a string' });
   // A blank note is a cleared note.
   const normalizedDescription = typeof description === 'string' && description.trim() !== '' ? description : null;
@@ -412,12 +415,12 @@ trainingPlansRouter.put('/:planId/workouts/:workoutId', requireModuleWrite('TRAI
     const rowCount = await db.transaction(async (tx) => {
       const { rowCount: updated } = await tx.query(
       // #3466: every field is partial — a rename or a notes edit must not clear
-      // the weekday, so `scheduled_weekday` is written only when the body names it.
+      // the day, so it is written only when the body names one of its two fields.
       `UPDATE workouts SET name = COALESCE(?, name), description = IF(?, ?, description),
-         scheduled_weekday = IF(?, ?, scheduled_weekday)
+         scheduled_weekday = IF(?, ?, scheduled_weekday), numbered_day = IF(?, ?, numbered_day)
        WHERE id = ? AND training_plan_id = ? AND gym_id = ? AND deleted_at IS NULL`,
       [name?.trim() ?? null, 'description' in req.body ? 1 : 0, normalizedDescription,
-       'scheduled_weekday' in req.body ? 1 : 0, weekday, workoutId, planId, gymId],
+       dayInput.kind === 'value' ? 1 : 0, day.scheduled_weekday, dayInput.kind === 'value' ? 1 : 0, day.numbered_day, workoutId, planId, gymId],
       );
       if (updated > 0) await writeWorkoutTranslations(tx, workoutId, parsedTranslations);
       return updated;
@@ -791,8 +794,8 @@ trainingPlansRouter.post('/:planId/workouts/:workoutId/duplicate', requireModule
         [planId],
       );
       const { insertId: copyId } = await tx.query(
-        'INSERT INTO workouts (gym_id, training_plan_id, name, description, position, scheduled_weekday) VALUES (?, ?, ?, ?, ?, ?)',
-        [gymId, planId, copyName(source.name), source.description, posRows[0].next_position, source.scheduled_weekday],
+        'INSERT INTO workouts (gym_id, training_plan_id, name, description, position, scheduled_weekday, numbered_day) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [gymId, planId, copyName(source.name), source.description, posRows[0].next_position, source.scheduled_weekday, source.numbered_day],
       );
       await copyWorkoutTranslations(tx, workoutId, copyId);
       const { rows: blockRows } = await tx.query(

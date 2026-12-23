@@ -14,7 +14,7 @@
  */
 
 export const TRAINING_CONTENT_COLUMNS = {
-  workouts: ['name', 'description', 'scheduled_weekday'],
+  workouts: ['name', 'description', 'scheduled_weekday', 'numbered_day'],
   blocks: ['name', 'description', 'type', 'rounds', 'duration_seconds', 'work_seconds', 'rest_seconds', 'is_optional', 'notes', 'result_unit'],
   exercises: ['exercise_id', 'base_exercise_id', 'min_reps', 'max_reps', 'sets', 'rest_seconds', 'tempo', 'notes', 'result_type_id', 'target_value', 'min_value', 'max_value', 'unit'],
 } as const;

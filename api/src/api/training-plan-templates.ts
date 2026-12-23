@@ -1,3 +1,4 @@
+import { parseWorkoutDayInput, workoutDayOrAllDays } from '../domain/workoutDay';
 import { Router } from 'express';
 import { db, Tx } from '../infra/db';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
@@ -242,7 +243,7 @@ trainingPlanTemplatesRouter.get('/:id', async (req, res, next) => {
       `SELECT tpt.*, ${trainingPlanTemplateTextColumns('tpt', getRequestLocale(req))},
         (SELECT JSON_ARRAYAGG(item) FROM (
           SELECT JSON_OBJECT(
-              'id', j.id, 'position', j.position, 'scheduled_weekday', j.scheduled_weekday,
+              'id', j.id, 'position', j.position, 'scheduled_weekday', j.scheduled_weekday, 'numbered_day', j.numbered_day,
               'workout_template_id', j.workout_template_id, 'workout_template_name', wt.name) AS item
           FROM training_plan_template_workouts j JOIN workout_templates wt ON wt.id = j.workout_template_id
           WHERE j.training_plan_template_id = tpt.id
@@ -568,11 +569,9 @@ trainingPlanTemplatesRouter.post('/:id/workouts', requireModuleWrite('TRAINING')
   if (!Number.isInteger(workoutTemplateId) || workoutTemplateId <= 0) {
     return res.status(400).json({ error: 'workout_template_id is required' });
   }
-  const scheduledWeekday = req.body.scheduled_weekday == null || req.body.scheduled_weekday === ''
-    ? null : Number(req.body.scheduled_weekday);
-  if (scheduledWeekday !== null && (scheduledWeekday < 0 || scheduledWeekday > 6)) {
-    return res.status(400).json({ error: 'scheduled_weekday must be between 0 (Monday) and 6 (Sunday)' });
-  }
+  const dayInput = parseWorkoutDayInput(req.body);
+  if (dayInput.kind === 'error') return res.status(400).json({ error: dayInput.error });
+  const day = workoutDayOrAllDays(dayInput);
   try {
     const { rows: wtRows } = await db.query(
       'SELECT 1 FROM workout_templates WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
@@ -585,9 +584,9 @@ trainingPlanTemplatesRouter.post('/:id/workouts', requireModuleWrite('TRAINING')
       [id],
     );
     const row = await insertAndFetch(
-      `INSERT INTO training_plan_template_workouts (gym_id, training_plan_template_id, workout_template_id, position, scheduled_weekday)
-       VALUES (?, ?, ?, ?, ?)`,
-      [gymId, id, workoutTemplateId, posRows[0].next_position, scheduledWeekday],
+      `INSERT INTO training_plan_template_workouts (gym_id, training_plan_template_id, workout_template_id, position, scheduled_weekday, numbered_day)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [gymId, id, workoutTemplateId, posRows[0].next_position, day.scheduled_weekday, day.numbered_day],
       `SELECT j.*, wt.name AS workout_template_name FROM training_plan_template_workouts j
        JOIN workout_templates wt ON wt.id = j.workout_template_id WHERE j.id = ?`,
       (linkId) => [linkId],
@@ -623,16 +622,14 @@ trainingPlanTemplatesRouter.put('/:id/workouts/:linkId', requireModuleWrite('TRA
   const { gymId } = getTenantContext(req);
   const { id, linkId } = req.params as { id: string; linkId: string };
   if (!(await templateExists(id, gymId))) return res.status(404).json({ error: 'Training plan template not found' });
-  const scheduledWeekday = req.body.scheduled_weekday == null || req.body.scheduled_weekday === ''
-    ? null : Number(req.body.scheduled_weekday);
-  if (scheduledWeekday !== null && (scheduledWeekday < 0 || scheduledWeekday > 6)) {
-    return res.status(400).json({ error: 'scheduled_weekday must be between 0 (Monday) and 6 (Sunday)' });
-  }
+  const dayInput = parseWorkoutDayInput(req.body);
+  if (dayInput.kind === 'error') return res.status(400).json({ error: dayInput.error });
+  const day = workoutDayOrAllDays(dayInput);
   try {
     const { rowCount } = await db.query(
-      `UPDATE training_plan_template_workouts SET scheduled_weekday = ?
+      `UPDATE training_plan_template_workouts SET scheduled_weekday = ?, numbered_day = ?
        WHERE id = ? AND training_plan_template_id = ? AND gym_id = ?`,
-      [scheduledWeekday, linkId, id, gymId],
+      [day.scheduled_weekday, day.numbered_day, linkId, id, gymId],
     );
     if (rowCount === 0) return res.status(404).json({ error: 'Link not found' });
     const { rows } = await db.query(

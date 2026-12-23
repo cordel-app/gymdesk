@@ -7,6 +7,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ContextMenu } from '@/components/ContextMenu';
 import { cardSurfaceStyle, primaryBtnStyle } from '@/components/ui';
 import { formControlStyle, formFieldLabelStyle, formValueStyle, secondaryBtnStyle } from '@/components/formChrome';
+import { workoutDayBody, workoutDayLabel, workoutDayOptions, workoutDayValue } from '@/lib/workoutDay';
 import { weekdayChipStyle, weekdaySelectStyle } from '@/components/workoutChrome';
 import { WorkoutBlockBuilder } from '../workout-templates/WorkoutBlockBuilder';
 import type { HierBlock } from '../workout-templates/summaries';
@@ -30,15 +31,13 @@ import { CSS } from '@dnd-kit/utilities';
 
 export interface Workout {
   id: number; position: number; name: string; description: string | null;
-  scheduled_weekday: number | null; blocks: HierBlock[] | null;
+  scheduled_weekday: number | null; numbered_day?: number | null; blocks: HierBlock[] | null;
   /** #3604 stage 4/5: the name and description in the request locale, and every stored language. */
   display_name?: string | null;
   display_description?: string | null;
   translations?: Record<string, string> | null;
   description_translations?: Record<string, { description?: string | null }> | null;
 }
-
-const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6];
 
 /* ---- PlanWorkoutTree ---- */
 
@@ -103,7 +102,7 @@ export function PlanWorkoutTree({
     try {
       await apiFetch(`${base}/${w.id}`, {
         method: 'PUT',
-        body: JSON.stringify({ scheduled_weekday: value === '' ? null : parseInt(value, 10) }),
+        body: JSON.stringify(workoutDayBody(value)),
       });
       onChanged();
     } catch (err: any) { toast(err.message ?? t('training_plans.error_generic')); }
@@ -296,18 +295,15 @@ function WorkoutCard({
             and neither half declares a colour of its own. */}
         {canWrite ? (
           <select
-            value={w.scheduled_weekday != null ? String(w.scheduled_weekday) : ''}
+            value={workoutDayValue(w)}
             onChange={(e) => onChangeWeekday(e.target.value)}
             style={weekdaySelectStyle}
           >
-            <option value="">{t('training_plan_templates.tree_no_weekday')}</option>
-            {WEEKDAYS.map((d) => <option key={d} value={d}>{t(`workouts.weekday_${d}`)}</option>)}
+            {workoutDayOptions(t).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
         ) : (
           <span style={weekdayChipStyle}>
-            {w.scheduled_weekday != null
-              ? t(`workouts.weekday_${w.scheduled_weekday}`)
-              : t('training_plan_templates.tree_no_weekday')}
+            {workoutDayLabel(t, w)}
           </span>
         )}
         {canWrite ? (

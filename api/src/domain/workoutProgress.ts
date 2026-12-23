@@ -48,8 +48,11 @@ export function blockCredit(level: unknown): number {
 
 export interface WorkoutDef {
   id: number;
-  /** 0=Monday … 6=Sunday (#4662); `null` = listed on every day (#1709). */
+  /** 0=Monday … 6=Sunday (#4662); `null` = listed on every day (#1709), unless `numberedDay` is set. */
   weekday: number | null;
+  /** 1 … 7 (#4719): on no date of its own, listed only on the dates the member selected it for. */
+  numberedDay?: number | null;
+  selectedDates?: string[];
   blockIds: number[];
   /** The plan's own dates (`YYYY-MM-DD`); a day outside them lists no workout of it. */
   startDate?: string | null;
@@ -71,12 +74,98 @@ export function workoutWeekdayOf(date: string): number {
   return DateTime.fromISO(date, { zone: 'UTC' }).weekday - 1;
 }
 
-/** Whether a workout is listed on a date: its weekday or no weekday (#1709), inside its plan's dates. */
+export function isNumbered(w: Pick<WorkoutDef, 'numberedDay'>): boolean {
+  return w.numberedDay !== null && w.numberedDay !== undefined;
+}
+
+/**
+ * Whether a workout is listed on a date: its weekday or no weekday (#1709), or for a
+ * numbered one the member's selection (#4719), inside its plan's dates.
+ */
 export function workoutListedOn(w: WorkoutDef, date: string): boolean {
-  if (w.weekday !== null && w.weekday !== workoutWeekdayOf(date)) return false;
+  if (isNumbered(w)) {
+    if (!(w.selectedDates ?? []).includes(date)) return false;
+  } else if (w.weekday !== null && w.weekday !== workoutWeekdayOf(date)) {
+    return false;
+  }
   if (w.startDate && date < String(w.startDate).slice(0, 10)) return false;
   if (w.endDate && date > String(w.endDate).slice(0, 10)) return false;
   return true;
+}
+
+const plusDays = (date: string, days: number) =>
+  DateTime.fromISO(date, { zone: 'UTC' }).plus({ days }).toISODate() as string;
+
+/** The Monday of a date's week: My Training's week selector and the staff dashboard's week. */
+export function trainingWeekStart(date: string): string {
+  return plusDays(date, -workoutWeekdayOf(date));
+}
+
+/** A workout's credit on one date, 0..1: the mean of its blocks' credit. */
+export type WorkoutCredit = (w: WorkoutDef, date: string) => number;
+
+/**
+ * The one reading of the logs: a block's credit on a date is the highest level logged for
+ * it, a workout's the mean of its blocks'.
+ */
+export function workoutCreditFrom(logs: Completed[]): WorkoutCredit {
+  const credit = new Map<string, number>();
+  for (const l of logs) {
+    const key = `${l.blockId}|${String(l.date).slice(0, 10)}`;
+    credit.set(key, Math.max(credit.get(key) ?? 0, blockCredit(l.level)));
+  }
+  return (w, date) => (w.blockIds.length === 0
+    ? 0
+    : w.blockIds.reduce((s, b) => s + (credit.get(`${b}|${date}`) ?? 0), 0) / w.blockIds.length);
+}
+
+/**
+ * #4719 — a numbered workout is one slot of its week, worth its best session of that week
+ * (Monday to Sunday). Repeating it adds neither a slot nor credit, and one never done is 0.
+ */
+export function numberedWeekCredit(w: WorkoutDef, weekStart: string, creditOn: WorkoutCredit): number {
+  let best = 0;
+  for (let i = 0; i < 7; i++) best = Math.max(best, creditOn(w, plusDays(weekStart, i)));
+  return best;
+}
+
+/**
+ * The day a week is counted on: its Sunday, or today for the week in progress. A month or
+ * any other window counts the weeks whose day falls inside it, so each week counts once.
+ */
+function weekAnchor(weekStart: string, today: string): string {
+  const sunday = plusDays(weekStart, 6);
+  return weekStart <= today && today < sunday ? today : sunday;
+}
+
+/**
+ * Whether a numbered workout has a slot in a week: its plan starts by that Sunday and has not
+ * ended by the week's anchor. A plan replaced mid-week by a new version therefore leaves its
+ * slots to the new one instead of doubling them.
+ */
+export function numberedInWeek(w: WorkoutDef, weekStart: string, today: string): boolean {
+  if (!isNumbered(w)) return false;
+  if (w.startDate && String(w.startDate).slice(0, 10) > plusDays(weekStart, 6)) return false;
+  return !(w.endDate && String(w.endDate).slice(0, 10) < weekAnchor(weekStart, today));
+}
+
+/** The numbered slots and their credit over the weeks anchored inside `from … to`. */
+export function numberedSlots(
+  workouts: WorkoutDef[], from: string, to: string, today: string, creditOn: WorkoutCredit,
+): { completed: number; total: number } {
+  let completed = 0, total = 0;
+  const numbered = workouts.filter(isNumbered);
+  if (numbered.length === 0 || from > to) return { completed, total };
+  for (let week = trainingWeekStart(from); week <= to; week = plusDays(week, 7)) {
+    const anchor = weekAnchor(week, today);
+    if (anchor < from || anchor > to) continue;
+    for (const w of numbered) {
+      if (!numberedInWeek(w, week, today)) continue;
+      total++;
+      completed += numberedWeekCredit(w, week, creditOn);
+    }
+  }
+  return { completed, total };
 }
 
 /**
@@ -87,6 +176,10 @@ export function workoutListedOn(w: WorkoutDef, date: string): boolean {
  * `POST /me/workout-block-logs` moves every log of that block and date to the
  * level chosen, so Fully Done → Partially Done lowers it). A workout with
  * every block Fully Done contributes exactly 1, which is the pre-#3494 rule.
+ *
+ * #4719: with a numbered workout in the selected date's week, `week` is that whole calendar
+ * week, Monday to Sunday: every weekday slot of it plus one slot per numbered workout, those
+ * still to come included at 0. A plan of weekdays only keeps the rolling week.
  */
 export function trainingProgress(
   workouts: WorkoutDef[],
@@ -95,19 +188,14 @@ export function trainingProgress(
   _firstDayOfWeek = 1,
   selected: string = today,
 ): TrainingProgress {
-  const credit = new Map<string, number>();
-  for (const l of logs) {
-    const key = `${l.blockId}|${String(l.date).slice(0, 10)}`;
-    credit.set(key, Math.max(credit.get(key) ?? 0, blockCredit(l.level)));
-  }
-  const workoutCredit = (w: WorkoutDef, date: string) => (w.blockIds.length === 0
-    ? 0
-    : w.blockIds.reduce((s, b) => s + (credit.get(`${b}|${date}`) ?? 0), 0) / w.blockIds.length);
-  const range = (from: string, to: string): ProgressCounts => {
-    let c = 0, t = 0;
+  const workoutCredit = workoutCreditFrom(logs);
+  const daily = workouts.filter((w) => !isNumbered(w));
+  /** The listed workouts day by day, plus the numbered slots of the weeks counted in the window. */
+  const range = (from: string, to: string, listed: WorkoutDef[] = daily, slots = numberedSlots(workouts, from, to, today, workoutCredit)): ProgressCounts => {
+    let c = slots.completed, t = slots.total;
     for (let d = DateTime.fromISO(from, { zone: 'UTC' }); d.toISODate()! <= to; d = d.plus({ days: 1 })) {
       const date = d.toISODate()!;
-      for (const w of workouts) {
+      for (const w of listed) {
         if (!workoutListedOn(w, date)) continue;
         t++;
         c += workoutCredit(w, date);
@@ -119,9 +207,14 @@ export function trainingProgress(
   // month is the selected date's calendar month. Neither counts a day after today.
   const t = DateTime.fromISO(selected, { zone: 'UTC' });
   const end = selected > today ? today : selected;
+  const weekStart = trainingWeekStart(selected);
+  const hasNumbered = workouts.some((w) => numberedInWeek(w, weekStart, today));
   return {
-    day: range(selected, selected),
-    week: range(t.minus({ days: ROLLING_WEEK_DAYS - 1 }).toISODate()!, end),
+    // A day counts the numbered workout selected for it, and never the week's other ones.
+    day: range(selected, selected, workouts, { completed: 0, total: 0 }),
+    week: hasNumbered
+      ? range(weekStart, plusDays(weekStart, 6))
+      : range(t.minus({ days: ROLLING_WEEK_DAYS - 1 }).toISODate()!, end, daily, { completed: 0, total: 0 }),
     month: range(...calendarMonthRange(selected, today)),
   };
 }

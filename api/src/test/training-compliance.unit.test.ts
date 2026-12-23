@@ -69,3 +69,24 @@ describe('trainingComplianceDashboard — weekly trend (#3602 §5)', () => {
     expect(d.trend.average[at('2026-11-23')]).toBe(100);
   });
 });
+
+describe('numbered workouts in the staff dashboard (#4719)', () => {
+  const push: ComplianceWorkout = {
+    id: 5, name: 'Push', position: 1, weekday: null, numberedDay: 1, blockIds: [51], selectedDates: ['2026-11-23', '2026-11-24'], startDate: '2026-11-02', endDate: null,
+  };
+  const pull: ComplianceWorkout = { ...push, id: 6, name: 'Pull', numberedDay: 2, blockIds: [61], selectedDates: [] };
+  const n = trainingComplianceDashboard([pull, push], [
+    { blockId: 51, date: '2026-11-23', level: 'done' }, { blockId: 51, date: '2026-11-24', level: 'partial' },
+  ], TODAY);
+
+  it('gives each one slot a week, worth its best session', () => {
+    expect(n.week).toEqual({ completed: 1, total: 2, percent: 50 });
+    // Four weeks are counted in the last 30 days: those of 2, 9 and 16 November, and this one.
+    expect(n.workouts.map((w) => [w.name, w.value.completed, w.value.total])).toEqual([['Push', 1, 4], ['Pull', 0, 4]]);
+  });
+
+  it('reads a day from the workout selected for it', () => {
+    expect(n.current_week_days.slice(0, 3).map((x) => x.percent)).toEqual([100, 50, null]);
+    expect(n.day.total).toBe(0);
+  });
+});

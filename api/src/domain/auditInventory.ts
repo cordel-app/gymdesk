@@ -150,6 +150,7 @@ export const AUDIT_INVENTORY: Readonly<Record<string, readonly [AuditClass, stri
   "training_plan_template_workouts": ["parent", "training_plan_templates"],
   "nutrition_logs": ["technical", "member-authored meal completion log; member_id is the author"],
   "nutrition_requirement_logs": ["technical", "member-authored goal/restriction completion log; member_id is the author"],
+  "member_workout_selections": ["technical", "the numbered workout a member chose for a day of My Training (#4719); member_id is the author"],
   "workout_block_logs": ["technical", "member-authored workout log; member_id is the author"],
   "workout_blocks": ["parent", "training_plans"],
   "workout_exercises": ["parent", "training_plans"],

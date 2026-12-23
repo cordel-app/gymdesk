@@ -110,6 +110,7 @@ import { memberPersonalGoalsRouter } from './api/member-personal-goals';
 import { mePersonalGoalsRouter } from './api/me-personal-goals';
 import { meProgressRouter } from './api/me-progress';
 import { meStandaloneExercisesRouter } from './api/me-standalone-exercises';
+import { meWorkoutSelectionsRouter } from './api/me-workout-selections';
 import { meMusclesRouter } from './api/me-muscles';
 import { memberProgressRouter } from './api/member-progress';
 import { memberMandatoryProductsRouter } from './api/member-mandatory-products';
@@ -375,6 +376,7 @@ app.use('/me/personal-goals', requireAuth(), tenantContext, centerContext, mePer
 // #1224 — My Progress. Mounted BEFORE /me for the same reason.
 app.use('/me/progress', requireAuth(), tenantContext, centerContext, meProgressRouter);
 app.use('/me/standalone-exercises', requireAuth(), tenantContext, centerContext, meStandaloneExercisesRouter);
+app.use('/me/workout-selections', requireAuth(), tenantContext, centerContext, meWorkoutSelectionsRouter);
 // #2333 stage 4: muscle names for the Members App, in the request's language.
 app.use('/me/muscles', requireAuth(), tenantContext, centerContext, meMusclesRouter);
 // #1375: the member's own profile image. Mounted BEFORE /me for the same reason.
