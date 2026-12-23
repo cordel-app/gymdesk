@@ -108,3 +108,35 @@ describe('Workouts weekday numbering is Monday-first (#4662)', () => {
     expect(workoutListedOn({ id: 1, weekday: 6, blockIds: [] }, '2026-10-18')).toBe(true); // Sunday
   });
 });
+
+describe('numbered workouts (#4719)', () => {
+  // Wednesday 2026-10-14, in the week of Monday 12 … Sunday 18 October.
+  const TODAY = '2026-10-14';
+  const day1 = { id: 1, weekday: null, numberedDay: 1, blockIds: [10] };
+  const day2 = { id: 2, weekday: null, numberedDay: 2, blockIds: [20] };
+
+  it('is listed only on the dates it is selected for, never every day', () => {
+    expect(workoutListedOn(day1, TODAY)).toBe(false);
+    const selected = { ...day1, selectedDates: [TODAY], endDate: '2026-10-14' };
+    expect(workoutListedOn(selected, TODAY)).toBe(true);
+    expect(workoutListedOn(selected, '2026-10-15')).toBe(false);
+    expect(workoutListedOn({ ...selected, endDate: '2026-10-13' }, TODAY)).toBe(false);
+  });
+
+  it('counts the whole week in progress, the weekdays still to come included at 0', () => {
+    const friday = { id: 3, weekday: 4, blockIds: [30] };
+    const p = trainingProgress([day1, day2, friday], [{ blockId: 10, date: '2026-10-12' }], TODAY);
+    expect(p.week).toEqual({ completed: 1, total: 3, percent: 33 });
+  });
+
+  it('leaves the slots of a plan replaced mid-week to the plan that replaced it', () => {
+    const old = { ...day1, startDate: '2026-10-01', endDate: '2026-10-13' };
+    const current = { ...day2, startDate: '2026-10-14', endDate: null };
+    expect(trainingProgress([old, current], [], TODAY).week.total).toBe(1);
+  });
+
+  it('counts each week of the month once, on its Sunday, and the current one on today', () => {
+    // Weeks ending 4 and 11 October, and the week in progress.
+    expect(trainingProgress([day1], [{ blockId: 10, date: '2026-09-30' }], TODAY).month).toEqual({ completed: 1, total: 3, percent: 33 });
+  });
+});

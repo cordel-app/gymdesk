@@ -11,13 +11,18 @@
 // denominator. Every figure is that one measure read over a different window,
 // so the daily values, the two KPIs and the two charts cannot disagree.
 //
+// #4719: a numbered workout (Day 1 … Day 7) is one slot of its week, worth its best session
+// (`numberedSlots()`), in every window longer than a day; a day counts the one selected for it.
+//
 // Workouts are grouped by **name** (trimmed, case-folded): a plan superseded by
 // a new version, or edited as a Draft copy (#1969/#3547), gets new workout ids
 // with the same names, and "Leg Day" across them is one series. Dates are
 // `YYYY-MM-DD` in the gym's time zone (#1246).
 import { DateTime } from 'luxon';
 import { mondayWeek } from './nutritionProgress';
-import { blockCredit, calendarMonthRange, workoutListedOn, type Completed, type WorkoutDef } from './workoutProgress';
+import {
+  calendarMonthRange, isNumbered, numberedSlots, workoutCreditFrom, workoutListedOn, type Completed, type WorkoutDef,
+} from './workoutProgress';
 import {
   MEAL_WINDOW_DAYS, datesBetween, percentOf, trendBuckets,
   type ComplianceBucket, type ComplianceDay, type ComplianceValue,
@@ -61,9 +66,10 @@ export function workoutGroupKey(name: string): string {
   return name.trim().toLocaleLowerCase();
 }
 
-/** Rank of a weekday, already Monday-first (0=Monday … 6=Sunday, #4662); no weekday sorts last. */
-function weekdayRank(weekday: number | null): number {
-  return weekday === null ? 7 : weekday;
+/** Rank of a workout's day: Monday-first weekdays (0 … 6, #4662), every day (7), then Day 1 … Day 7 (#4719). */
+function dayRank(w: WorkoutDef): number {
+  if (isNumbered(w)) return 7 + Number(w.numberedDay);
+  return w.weekday === null ? 7 : w.weekday;
 }
 
 export function trainingComplianceDashboard(
@@ -71,24 +77,17 @@ export function trainingComplianceDashboard(
   logs: Completed[],
   today: string,
 ): TrainingComplianceDashboard {
-  const blockLevel = new Map<string, number>();
-  for (const l of logs) {
-    const k = `${l.blockId}|${String(l.date).slice(0, 10)}`;
-    blockLevel.set(k, Math.max(blockLevel.get(k) ?? 0, blockCredit(l.level)));
-  }
-  const credit = (w: ComplianceWorkout, date: string): number => (w.blockIds.length === 0
-    ? 0
-    : w.blockIds.reduce((s, b) => s + (blockLevel.get(`${b}|${date}`) ?? 0), 0) / w.blockIds.length);
+  const credit = workoutCreditFrom(logs);
 
   /** Credit over a window, its future days left out; `only` narrows it to one workout group. */
   const value = (from: string, to: string, only?: string): ComplianceValue => {
-    let completed = 0, total = 0;
     const end = to > today ? today : to;
+    const group = only === undefined ? workouts : workouts.filter((w) => workoutGroupKey(w.name) === only);
+    let { completed, total } = numberedSlots(group, from, end, today, credit);
     if (from <= end) {
       for (const date of datesBetween(from, end)) {
-        for (const w of workouts) {
-          if (only !== undefined && workoutGroupKey(w.name) !== only) continue;
-          if (!workoutListedOn(w, date)) continue;
+        for (const w of group) {
+          if (isNumbered(w) || !workoutListedOn(w, date)) continue;
           total++;
           completed += credit(w, date);
         }
@@ -96,8 +95,13 @@ export function trainingComplianceDashboard(
     }
     return { completed: Math.round(completed * 100) / 100, total, percent: percentOf(completed, total) };
   };
+  const dayValue = (date: string): ComplianceValue => {
+    const listed = workouts.filter((w) => workoutListedOn(w, date));
+    const completed = listed.reduce((s, w) => s + credit(w, date), 0);
+    return { completed: Math.round(completed * 100) / 100, total: listed.length, percent: percentOf(completed, listed.length) };
+  };
   const day = (date: string): ComplianceDay =>
-    ({ date, future: date > today, percent: date > today ? null : value(date, date).percent });
+    ({ date, future: date > today, percent: date > today ? null : dayValue(date).percent });
 
   const week = mondayWeek(today);
   const previous = mondayWeek(DateTime.fromISO(week[0], { zone: 'UTC' }).minus({ days: 7 }).toISODate() as string);
@@ -109,7 +113,7 @@ export function trainingComplianceDashboard(
     const start = w.startDate ? String(w.startDate).slice(0, 10) : '';
     const current = groups.get(key);
     if (!current || start > current.start) {
-      groups.set(key, { key, name: w.name.trim(), rank: weekdayRank(w.weekday), position: w.position, start });
+      groups.set(key, { key, name: w.name.trim(), rank: dayRank(w), position: w.position, start });
     }
   }
   const ordered = [...groups.values()]
@@ -126,7 +130,7 @@ export function trainingComplianceDashboard(
     today,
     current_week_days: week.map(day),
     previous_week_days: previous.map(day),
-    day: value(today, today),
+    day: dayValue(today),
     week: value(week[0], today),
     month: value(...calendarMonthRange(today, today)),
     workouts: ordered

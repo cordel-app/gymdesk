@@ -22,7 +22,7 @@ export async function loadTemplateHierarchy(id: string, scope: HierarchyScope, l
       `SELECT tpt.id, tpt.name, tpt.status,
         (SELECT JSON_ARRAYAGG(item) FROM (
           SELECT JSON_OBJECT(
-              'id', j.id, 'position', j.position, 'scheduled_weekday', j.scheduled_weekday,
+              'id', j.id, 'position', j.position, 'scheduled_weekday', j.scheduled_weekday, 'numbered_day', j.numbered_day,
               'workout_template_id', j.workout_template_id, 'workout_template_name', wt.name,
               'blocks', (SELECT JSON_ARRAYAGG(item) FROM (
                 SELECT JSON_OBJECT(

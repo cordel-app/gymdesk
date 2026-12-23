@@ -17,6 +17,7 @@ import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ContextMenu } from '@/components/ContextMenu';
 import { primaryBtnStyle } from '@/components/ui';
+import { workoutDayBody, workoutDayLabel, workoutDayOptions, workoutDayValue } from '@/lib/workoutDay';
 import {
   weekdayChipStyle, treeBlockCardStyle, treeDragHandleStyle, treeEmptyTextStyle, treeNestedEmptyTextStyle,
 } from '@/components/workoutChrome';
@@ -27,7 +28,7 @@ import { WorkoutBlockBuilder } from '../workout-templates/WorkoutBlockBuilder';
 /* Shapes returned by GET /training-plan-templates/:id/hierarchy */
 export type { HierExercise, HierBlock } from '../workout-templates/summaries';
 export interface HierWorkout {
-  id: number; position: number; scheduled_weekday: number | null;
+  id: number; position: number; scheduled_weekday: number | null; numbered_day?: number | null;
   workout_template_id: number; workout_template_name: string; blocks: HierBlock[] | null;
 }
 export interface Hierarchy {
@@ -71,8 +72,6 @@ export const BASE_TREE_ENDPOINTS: TrainingPlanTreeEndpoints = {
 export function workoutOptionsFrom(res: WorkoutTemplateOption[] | { items: WorkoutTemplateOption[] }): WorkoutTemplateOption[] {
   return Array.isArray(res) ? res : res.items ?? [];
 }
-
-const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6];
 
 export function TrainingPlanTree({
   templateId, hierarchy, canWrite, onChanged, endpoints = GYM_TREE_ENDPOINTS,
@@ -139,7 +138,7 @@ export function TrainingPlanTree({
         method: 'POST',
         body: JSON.stringify({
           workout_template_id: parseInt(addWorkoutId, 10),
-          scheduled_weekday: addWeekday === '' ? null : parseInt(addWeekday, 10),
+          ...workoutDayBody(addWeekday),
         }),
       });
       setAddWorkoutId(''); setAddWeekday('');
@@ -155,7 +154,7 @@ export function TrainingPlanTree({
     try {
       await apiFetch(`${base}/${link.id}`, {
         method: 'PUT',
-        body: JSON.stringify({ scheduled_weekday: value === '' ? null : parseInt(value, 10) }),
+        body: JSON.stringify(workoutDayBody(value)),
       });
       await onChanged();
     } catch (err: any) {
@@ -184,8 +183,7 @@ export function TrainingPlanTree({
             {options.map((o) => <option key={o.id} value={o.id}>{o.display_name ?? o.name}</option>)}
           </select>
           <select value={addWeekday} onChange={(e) => setAddWeekday(e.target.value)} style={selectStyle}>
-            <option value="">{t('training_plan_templates.tree_no_weekday')}</option>
-            {WEEKDAYS.map((d) => <option key={d} value={d}>{t(`workouts.weekday_${d}`)}</option>)}
+            {workoutDayOptions(t).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
           <button onClick={addWorkout} disabled={adding} style={primaryBtnStyle()}>
             {adding ? t('training_plan_templates.saving') : t('training_plan_templates.tree_add_workout')}
@@ -266,13 +264,12 @@ function WorkoutRow({
         {editingWeekday && canWrite ? (
           <select
             autoFocus
-            defaultValue={workout.scheduled_weekday != null ? String(workout.scheduled_weekday) : ''}
+            defaultValue={workoutDayValue(workout)}
             onChange={(e) => { onChangeWeekday(e.target.value); setEditingWeekday(false); }}
             onBlur={() => setEditingWeekday(false)}
             style={selectStyle}
           >
-            <option value="">{t('training_plan_templates.tree_no_weekday')}</option>
-            {WEEKDAYS.map((d) => <option key={d} value={d}>{t(`workouts.weekday_${d}`)}</option>)}
+            {workoutDayOptions(t).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
         ) : (
           <button
@@ -280,7 +277,7 @@ function WorkoutRow({
             title={canWrite ? t('training_plan_templates.tree_edit_weekday') : undefined}
             style={{ ...weekdayChipStyle, cursor: canWrite ? 'pointer' : 'default' }}
           >
-            🗓 {workout.scheduled_weekday != null ? t(`workouts.weekday_${workout.scheduled_weekday}`) : t('training_plan_templates.tree_no_weekday')}
+            🗓 {workoutDayLabel(t, workout)}
           </button>
         )}
         <span style={{ fontWeight: 600, fontSize: 15 }}>{workout.workout_template_name}</span>

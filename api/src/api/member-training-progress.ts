@@ -1,7 +1,8 @@
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { db } from '../infra/db';
 import { getTenantContext } from '../infra/tenantContext';
-import { gymToday } from '../domain/workoutProgress';
+import { gymToday, trainingWeekStart } from '../domain/workoutProgress';
+import { applySelections, loadWorkoutSelections } from './me-workout-selections';
 import { trendBuckets } from '../domain/nutritionCompliance';
 import { trainingComplianceDashboard, type ComplianceWorkout } from '../domain/trainingCompliance';
 
@@ -36,7 +37,7 @@ memberTrainingProgressRouter.get('/', async (req: Request, res: Response, next: 
     // week's Monday and the 30-day workout window).
     const from = trendBuckets(today)[0].from;
     const { rows: blocks } = await db.query(
-      `SELECT w.id AS workout_id, w.name, w.position, w.scheduled_weekday, wb.id AS block_id,
+      `SELECT w.id AS workout_id, w.name, w.position, w.scheduled_weekday, w.numbered_day, wb.id AS block_id,
               DATE_FORMAT(tp.start_date, '%Y-%m-%d') AS start_date, DATE_FORMAT(tp.end_date, '%Y-%m-%d') AS end_date
        FROM training_plans tp
        JOIN workouts w ON w.training_plan_id = tp.id AND w.deleted_at IS NULL
@@ -53,15 +54,19 @@ memberTrainingProgressRouter.get('/', async (req: Request, res: Response, next: 
       const w = byWorkout.get(r.workout_id) ?? {
         id: r.workout_id, name: String(r.name ?? ''), position: Number(r.position ?? 0),
         weekday: r.scheduled_weekday === null ? null : Number(r.scheduled_weekday),
+        numberedDay: r.numbered_day ?? null,
         blockIds: [] as number[], startDate: r.start_date ?? null, endDate: r.end_date ?? null,
       };
       if (r.block_id != null) w.blockIds.push(r.block_id);
       byWorkout.set(r.workout_id, w);
     }
+    // #4719: a numbered workout counts by whole weeks, so the logs start on the window's first Monday.
+    const logsFrom = trainingWeekStart(from);
+    applySelections(byWorkout.values(), await loadWorkoutSelections(gymId, memberId, logsFrom, today));
     const { rows: logs } = await db.query(
       `SELECT workout_block_id, DATE_FORMAT(logged_date, '%Y-%m-%d') AS d, level FROM workout_block_logs
        WHERE gym_id = ? AND member_id = ? AND logged_date BETWEEN ? AND ?`,
-      [gymId, memberId, from, today],
+      [gymId, memberId, logsFrom, today],
     );
     res.json(trainingComplianceDashboard(
       [...byWorkout.values()],

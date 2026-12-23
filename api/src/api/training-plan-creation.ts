@@ -110,8 +110,8 @@ export async function createTrainingPlanTx(tx: Tx, args: CreateTrainingPlanArgs)
     );
     for (const junction of junctionRows) {
       const { insertId: workoutId } = await tx.query(
-        'INSERT INTO workouts (gym_id, training_plan_id, name, description, position, scheduled_weekday) VALUES (?, ?, ?, ?, ?, ?)',
-        [gymId, planId, junction.workout_template_name, junction.workout_template_description, junction.position, junction.scheduled_weekday],
+        'INSERT INTO workouts (gym_id, training_plan_id, name, description, position, scheduled_weekday, numbered_day) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [gymId, planId, junction.workout_template_name, junction.workout_template_description, junction.position, junction.scheduled_weekday, junction.numbered_day],
       );
       // #3604 stage 4: the Workout takes the template's name and description translations.
       await copyWorkoutTranslationsFromTemplate(tx, junction.workout_template_id, workoutId);

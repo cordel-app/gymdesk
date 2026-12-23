@@ -26,6 +26,8 @@ import { MY_TRAINING_TAB_FLAGS, TRAINING_TABS, resolveFlaggedTab, visibleFlagged
 import {
   EMPTY_PROGRESS, TrainingProgress, deviceToday, mondayIndex, monthCardLabel, stepWeek, swipeWeekDelta, weekDates, weekStart,
 } from '@/lib/trainingWeek';
+import { EMPTY_NUMBERED, withoutUnselected, workoutNameById, type NumberedWeek } from '@/lib/numberedWorkouts';
+import { NumberedWorkoutSelect } from '@/components/NumberedWorkoutSelect';
 import { resultUnitKey, resultValueForPayload } from '@/lib/blockResult';
 import {
   inputStyle,
@@ -74,6 +76,8 @@ interface Block {
 
 interface Workout {
   id: number; position: number; name: string; description: string | null; scheduled_weekday: number | null;
+  /** #4719: 1 … 7 for *Day N*, listed only on the days the member selected it. */
+  numbered_day?: number | null;
   blocks: Block[] | null;
 }
 
@@ -122,6 +126,10 @@ export default function TrainingPage() {
   // #1879: the day and week cards follow the selected date; #3401: so does the month card,
   // reading today's month from `summary`.
   const [summary, setSummary] = useState<TrainingProgress>(EMPTY_PROGRESS);
+  // #4719: the numbered workouts of the selected date's week, tagged with the date they answer for.
+  const [numberedFor, setNumberedFor] = useState<{ date: string; week: NumberedWeek }>({ date: '', week: EMPTY_NUMBERED });
+  const requestedDate = useRef('');
+  const [selecting, setSelecting] = useState(false);
   const [touchStart, setTouchStart] = useState<{ x: number; y: number } | null>(null);
   const selectedWeekday = mondayIndex(selectedDate);
   const ddmm = (ymd: string) => `${ymd.slice(8, 10)}/${ymd.slice(5, 7)}`;
@@ -177,9 +185,12 @@ export default function TrainingPage() {
   const doneBlocks = useMemo(() => blockCredits(allBlockLogs, selectedDate), [allBlockLogs, selectedDate]);
 
   async function loadProgress(date: string) {
+    requestedDate.current = date;
     try {
-      const p = await apiFetch<TrainingProgress>(`/me/training-progress?date=${date}`);
+      const p = await apiFetch<TrainingProgress & { numbered?: NumberedWeek }>(`/me/training-progress?date=${date}`);
+      if (requestedDate.current !== date) return; // a later day was picked meanwhile
       setProgress(p);
+      setNumberedFor({ date, week: p.numbered ?? EMPTY_NUMBERED });
       if (p.today && p.today !== today) {
         // First answer: adopt the gym's today, and move the selection with it when it was still on the device's.
         if (selectedDate === today && dateFromLink.current === null) setSelectedDate(p.today);
@@ -237,6 +248,8 @@ export default function TrainingPage() {
       });
       setDraft({ weight: '', reps: '' });
       await loadLogs(we);
+      // #4719: a recorded exercise fixes the day's numbered workout.
+      if (numbered.plans.length > 0) await loadProgress(requestedDate.current);
     } catch (err: any) { setMessage(err.message ?? t('common.error')); }
     finally { setSavingLog(false); }
   }
@@ -261,18 +274,40 @@ export default function TrainingPage() {
     finally { setPending(false); }
   }
 
-  const workoutsOn = (date: string) => plansOnDate(plans, date).flatMap((p) => p.workouts ?? []);
+  // #4719: the options are the selected date's; the selections cover its whole week.
+  const numbered = numberedFor.date === selectedDate ? numberedFor.week : EMPTY_NUMBERED;
+  const numberedSelections = numberedFor.week.week_start === weekStart(selectedDate) ? numberedFor.week.selections : [];
+  const numberedLabel = (day: number, workoutId: number) => t('training.numbered_day_workout', {
+    day, name: workoutNameById(plans, workoutId) ?? '',
+  });
+
+  async function selectNumbered(planId: number, workoutId: number | null) {
+    setSelecting(true);
+    setMessage(null);
+    try {
+      await apiFetch('/me/workout-selections', {
+        method: 'PUT',
+        body: JSON.stringify({ training_plan_id: planId, date: selectedDate, workout_id: workoutId }),
+      });
+    } catch (err: any) { setMessage(err.message ?? t('common.error')); }
+    // Read back either way: a refusal means the day's state here was out of date.
+    await loadProgress(requestedDate.current);
+    setSelecting(false);
+  }
+
+  const workoutsOn = (date: string) => plansOnDate(plans, date)
+    .flatMap((p) => withoutUnselected(p.workouts ?? [], date, numberedSelections));
 
   // Flatten (plan, workout) pairs across all active plans, grouped by weekday like the old page.
   const workoutsForWeekday = useMemo(() => {
     const entries: { plan: TrainingPlan; workout: Workout }[] = [];
     for (const plan of plansOnDate(plans, selectedDate)) {
-      for (const workout of plan.workouts ?? []) entries.push({ plan, workout });
+      for (const workout of withoutUnselected(plan.workouts ?? [], selectedDate, numberedSelections)) entries.push({ plan, workout });
     }
     const scheduled = entries.filter((e) => e.workout.scheduled_weekday === selectedWeekday);
     const unscheduled = entries.filter((e) => e.workout.scheduled_weekday === null);
     return [...scheduled, ...unscheduled];
-  }, [plans, selectedWeekday, selectedDate]);
+  }, [plans, selectedWeekday, selectedDate, numberedFor]);
 
   if (loading) {
     return <main style={styles.container}>{linkedDateReader}<p style={styles.hint}>{t('training.loading')}</p></main>;
@@ -305,6 +340,17 @@ export default function TrainingPage() {
         { label: weekLabel, percent: progress.week.percent, detail: `${progress.week.completed}/${progress.week.total}` },
         { label: monthLabel, percent: monthCounts.percent, detail: `${monthCounts.completed}/${monthCounts.total}` },
       ]} />
+
+      {/* #4719: why the week can be under 100 % while every day shown is complete. */}
+      {numbered.missing.some((m) => workoutNameById(plans, m.workout_id) !== null) && (
+        <ul style={styles.weekMissing} aria-label={weekLabel}>
+          {numbered.missing.filter((m) => workoutNameById(plans, m.workout_id) !== null).map((m) => (
+            <li key={m.workout_id}>
+              {t('training.numbered_missing', { workout: numberedLabel(m.numbered_day, m.workout_id) })}
+            </li>
+          ))}
+        </ul>
+      )}
 
       <div style={styles.weekCard}>
         <div style={styles.weekNav}>
@@ -349,10 +395,22 @@ export default function TrainingPage() {
           onClose={() => setLegendOpen(false)} />
       )}
 
+      {numbered.plans.filter((p) => plans.some((x) => x.id === p.training_plan_id)).map((p) => (
+        <NumberedWorkoutSelect key={p.training_plan_id} id={`numbered-workout-${p.training_plan_id}`}
+          label={numbered.plans.length > 1
+            ? `${t('training.numbered_select')} · ${plans.find((x) => x.id === p.training_plan_id)?.name ?? ''}`
+            : t('training.numbered_select')}
+          placeholder={t('training.numbered_choose')} doneLabel={t('training.numbered_done')}
+          lockedHint={t('training.numbered_locked')}
+          options={p.options.map((o) => ({ id: o.workout_id, label: numberedLabel(o.numbered_day, o.workout_id), done: o.done }))}
+          value={p.selected_workout_id} locked={p.locked} busy={selecting || pending || savingLog}
+          onSelect={(workoutId) => selectNumbered(p.training_plan_id, workoutId)} />
+      ))}
+
       {plans.length === 0 ? (
         <p style={styles.hint}>{t('training.empty')}</p>
       ) : workoutsForWeekday.length === 0 ? (
-        <p style={styles.hint}>{t('training.no_plan_today')}</p>
+        plansOnDate(plans, selectedDate).some((p) => (p.workouts ?? []).some((w) => w.numbered_day != null)) ? null : <p style={styles.hint}>{t('training.no_plan_today')}</p>
       ) : (
         // #3465: My Nutrition's hierarchy — the plan's name once, then per Workout a
         // heading outside its panel (thumbnail, name, notes, done/total blocks).
@@ -524,6 +582,7 @@ const INDICATOR_COLORS = { success: memberTheme.statusSuccess, error: memberThem
 const styles: Record<string, React.CSSProperties> = {
   container: { padding: 16, maxWidth: 720, margin: '0 auto' },
   message: { ...noticeStyle('success'), marginBottom: 12 },
+  weekMissing: { listStyle: 'none', margin: '-6px 0 16px', padding: 0, display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, color: memberTheme.textSecondary },
   weekCard: { ...sectionCardStyle, padding: 10, marginBottom: 20 },
   weekNav: { display: 'flex', alignItems: 'flex-start', gap: 4 },
   weekArrow: { background: 'none', border: 'none', color: memberTheme.text, fontSize: 24, lineHeight: 1, padding: '6px 8px', minWidth: 36, minHeight: 36, cursor: 'pointer' },

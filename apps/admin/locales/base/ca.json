@@ -3130,6 +3130,7 @@
     "label_weekday": "Dia",
     "label_exercises": "Exercicis",
     "add_exercise": "Afegir exercici…",
+    "numbered_day": "Dia {day}",
     "weekday_0": "Dilluns",
     "weekday_1": "Dimarts",
     "weekday_2": "Dimecres",

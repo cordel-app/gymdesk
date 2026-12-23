@@ -56,7 +56,8 @@ import rateLimit from 'express-rate-limit';
 import { DateTime } from 'luxon';
 import { createClerkClient } from '@clerk/backend';
 import { parseBlockLogResult } from '../domain/blockResultUnits';
-import { calendarMonthRange, gymToday, parseBlockLevelInput, type WorkoutDef, trainingProgress, ROLLING_WEEK_DAYS } from '../domain/workoutProgress';
+import { calendarMonthRange, gymToday, parseBlockLevelInput, trainingProgress, trainingWeekStart, ROLLING_WEEK_DAYS } from '../domain/workoutProgress';
+import { applySelections, assertNumberedWorkoutSelectedTx, loadWorkoutSelections, numberedWorkoutsView, type PlannedWorkout } from './me-workout-selections';
 import { canCompleteOn, inWindow, isMealScheduledOn, nutritionProgress, type PlanRequirements } from '../domain/nutritionProgress';
 import { planMeals, planWindows } from './nutrition-plan-history';
 import { db } from '../infra/db';
@@ -1817,7 +1818,10 @@ meRouter.get('/training-plans', requireRole('member'), requireFeatureEnabled('tr
   } catch (err) { next(err); }
 });
 
-/** #1370: Day / Last 7 Days / Last 30 Days completed-over-scheduled workouts, in the gym's zone. */
+/**
+ * #1370: Day / Last 7 Days / Last 30 Days completed-over-scheduled workouts, in the gym's zone.
+ * #4719: `numbered` carries the numbered workouts of the selected date's week.
+ */
 meRouter.get('/training-progress', requireRole('member'), requireFeatureEnabled('training'), requireFeatureEnabled('member_web.my_products'), async (req: Request, res: Response, next: NextFunction) => {
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
@@ -1830,7 +1834,7 @@ meRouter.get('/training-progress', requireRole('member'), requireFeatureEnabled(
     if (q && !/^\d{4}-\d{2}-\d{2}$/.test(q)) return res.status(400).json({ error: 'date must be YYYY-MM-DD' });
     const selected = q || today;
     const { rows: blocks } = await db.query(
-      `SELECT w.id AS workout_id, w.scheduled_weekday, wb.id AS block_id,
+      `SELECT w.id AS workout_id, w.training_plan_id, w.position, w.scheduled_weekday, w.numbered_day, wb.id AS block_id,
               DATE_FORMAT(tp.start_date, '%Y-%m-%d') AS start_date, DATE_FORMAT(tp.end_date, '%Y-%m-%d') AS end_date
        FROM workouts w
        JOIN training_plans tp ON tp.id = w.training_plan_id
@@ -1842,10 +1846,11 @@ meRouter.get('/training-progress', requireRole('member'), requireFeatureEnabled(
     );
     // #3494: a workout with no weekday is listed (and counted) every day, as the page and its
     // day circle already list it (#1709), and only inside its plan's own dates.
-    const byWorkout = new Map<number, WorkoutDef>();
+    const byWorkout = new Map<number, PlannedWorkout>();
     for (const r of blocks as any[]) {
       const w = byWorkout.get(r.workout_id) ?? {
-        id: r.workout_id, weekday: r.scheduled_weekday, blockIds: [] as number[],
+        id: r.workout_id, planId: r.training_plan_id, position: Number(r.position ?? 0),
+        weekday: r.scheduled_weekday, numberedDay: r.numbered_day ?? null, blockIds: [] as number[],
         startDate: r.start_date ?? null, endDate: r.end_date ?? null,
       };
       if (r.block_id != null) w.blockIds.push(r.block_id);
@@ -1854,20 +1859,30 @@ meRouter.get('/training-progress', requireRole('member'), requireFeatureEnabled(
     // The rolling week ending on the selected date and its calendar month (#3401).
     const [monthFrom, monthTo] = calendarMonthRange(selected, today);
     const weekFrom = DateTime.fromISO(selected).minus({ days: ROLLING_WEEK_DAYS }).toISODate() as string;
-    const { rows: logs } = await db.query(
-      `SELECT workout_block_id, DATE_FORMAT(logged_date, '%Y-%m-%d') AS d, level FROM workout_block_logs
-       WHERE gym_id = ? AND member_id = ? AND logged_date BETWEEN ? AND ?`,
-      [gymId, memberId, monthFrom < weekFrom ? monthFrom : weekFrom, monthTo > selected ? monthTo : selected],
-    );
-    res.json({
-      ...trainingProgress(
-        [...byWorkout.values()],
-        (logs as any[]).map((l) => ({ blockId: l.workout_block_id, date: l.d, level: l.level })),
-        today,
-        Number(gym[0]?.first_day_of_week ?? 1),
-        selected,
+    // #4719: a numbered workout is counted by whole weeks, so the logs reach the Monday of the
+    // month's first week and the Sunday of the selected one.
+    const monthWeek = trainingWeekStart(monthFrom);
+    const weekTo = DateTime.fromISO(trainingWeekStart(selected)).plus({ days: 6 }).toISODate() as string;
+    const from = monthWeek < weekFrom ? monthWeek : weekFrom;
+    const to = monthTo > weekTo ? monthTo : weekTo;
+    const [{ rows: logRows }, selections] = await Promise.all([
+      db.query(
+        `SELECT workout_block_id, DATE_FORMAT(logged_date, '%Y-%m-%d') AS d, level FROM workout_block_logs
+         WHERE gym_id = ? AND member_id = ? AND logged_date BETWEEN ? AND ?`,
+        [gymId, memberId, from, to],
       ),
+      loadWorkoutSelections(gymId, memberId, from, to),
+    ]);
+    const workouts = [...byWorkout.values()];
+    applySelections(workouts, selections);
+    const logs = (logRows as any[]).map((l) => ({ blockId: l.workout_block_id, date: l.d, level: l.level }));
+    const progress = trainingProgress(workouts, logs, today, Number(gym[0]?.first_day_of_week ?? 1), selected);
+    res.json({
+      ...progress,
       today,
+      numbered: await numberedWorkoutsView({
+        gymId, memberId, workouts, logs, selections, selected, today, weekCompleted: progress.week.completed,
+      }),
     });
   } catch (err) { next(err); }
 });
@@ -2237,6 +2252,7 @@ meRouter.post('/exercise-logs', requireRole('member'), requireFeatureEnabled('tr
   try {
     const memberId = await resolveMemberId(gymId, ctx);
     let exerciseId: number;
+    let planned: { workoutId: number; numberedDay: number | null } | null = null;
     if (standalone_exercise_id != null) {
       // The log is dated by the standalone exercise's own day.
       const { rows: seRows } = await db.query(
@@ -2251,7 +2267,7 @@ meRouter.post('/exercise-logs', requireRole('member'), requireFeatureEnabled('tr
       exerciseId = seRows[0].base_exercise_id ?? seRows[0].exercise_id;
     } else {
       const { rows: weRows } = await db.query(
-        `SELECT we.exercise_id, we.base_exercise_id FROM workout_exercises we
+        `SELECT we.exercise_id, we.base_exercise_id, w.id AS workout_id, w.numbered_day FROM workout_exercises we
          JOIN workout_blocks wb ON wb.id = we.workout_block_id
          JOIN workouts w ON w.id = wb.workout_id
          JOIN training_plans tp ON tp.id = w.training_plan_id
@@ -2260,9 +2276,11 @@ meRouter.post('/exercise-logs', requireRole('member'), requireFeatureEnabled('tr
       );
       if (weRows.length === 0) return res.status(403).json({ error: 'You can only log against your own training plan.' });
       exerciseId = weRows[0].base_exercise_id ?? weRows[0].exercise_id;
+      planned = { workoutId: weRows[0].workout_id, numberedDay: weRows[0].numbered_day ?? null };
     }
 
     const logId = await db.transaction(async (tx) => {
+      if (planned) await assertNumberedWorkoutSelectedTx(tx, { gymId, memberId, ...planned, date: logged_date });
       const { insertId } = await tx.query(
         `INSERT INTO exercise_logs (gym_id, member_id, workout_exercise_id, standalone_exercise_id, exercise_id, base_exercise_id, logged_date, notes, duration_seconds, skipped)
          VALUES (?, ?, ?, ?, (SELECT id FROM exercises WHERE id = ? AND gym_id IS NOT NULL), (SELECT id FROM base_exercises WHERE id = ?), ?, ?, ?, ?)`,
@@ -2406,7 +2424,7 @@ meRouter.post('/workout-block-logs', requireRole('member'), requireFeatureEnable
   try {
     const memberId = await resolveMemberId(gymId, ctx);
     const { rows: blockRows } = await db.query(
-      `SELECT wb.result_unit FROM workout_blocks wb
+      `SELECT wb.result_unit, w.id AS workout_id, w.numbered_day FROM workout_blocks wb
        JOIN workouts w ON w.id = wb.workout_id
        JOIN training_plans tp ON tp.id = w.training_plan_id
        WHERE wb.id = ? AND wb.gym_id = ? AND tp.member_id = ? AND wb.deleted_at IS NULL`,
@@ -2425,6 +2443,9 @@ meRouter.post('/workout-block-logs', requireRole('member'), requireFeatureEnable
     // than logged again, so a repeated click awards nothing more and switching
     // replaces the contribution; a result is kept unless a new one is typed.
     const outcome = await db.transaction(async (tx) => {
+      await assertNumberedWorkoutSelectedTx(tx, {
+        gymId, memberId, workoutId: blockRows[0].workout_id, numberedDay: blockRows[0].numbered_day ?? null, date: logged_date,
+      });
       const { rows: existing } = await tx.query(
         `SELECT id FROM workout_block_logs
          WHERE gym_id = ? AND member_id = ? AND workout_block_id = ? AND logged_date = ?
