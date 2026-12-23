@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ENTRY_FIELDS, ENTRY_INPUT_MODE, emptyEntry, entrySet, entryValues, setRange, setsIn, typeInEntry, type EntryField,
+  ENTRY_FIELDS, ENTRY_INPUT_MODE, emptyEntry, entrySet, entryValues, setRange, setsIn, typeInEntry, type EntryField, type LoggedEntry,
 } from '../lib/exerciseLogEntry';
 
 const type = (field: EntryField, text: string) =>
@@ -40,7 +40,7 @@ describe('exercise log entry', () => {
   it('reads a grouped record as its sets and an older one as a single set', () => {
     const units = { kg: 'kg', reps: 'reps' };
     const grouped = { set_number: 1, set_count: 3, weight: '50.00', reps: 10 };
-    const legacy = { set_number: 4, weight: null, reps: 8 };
+    const legacy: LoggedEntry = { set_number: 4, weight: null, reps: 8 };
     expect([setsIn(grouped), setRange(grouped), entryValues(grouped, units)]).toEqual([3, '1–3', '50 kg × 10 reps']);
     expect([setsIn(legacy), setRange(legacy), entryValues(legacy, units)]).toEqual([1, '4', '— × 8 reps']);
   });
