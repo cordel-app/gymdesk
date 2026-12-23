@@ -60,7 +60,7 @@ describe('locale keys', () => {
     for (const locale of ['en', 'es', 'ca']) {
       const file = join(__dirname, '..', '..', '..', 'apps', 'member', 'locales', 'base', `${locale}.json`);
       const membership = JSON.parse(readFileSync(file, 'utf8')).membership;
-      for (const key of ['product_assignee_label', 'product_assignee_self', 'product_assignee_line', 'product_assignee_error']) {
+      for (const key of ['product_assignee_label', 'product_assignee_self', 'plan_beneficiaries', 'product_assignee_error']) {
         expect(typeof membership[key], `${locale}.${key}`).toBe('string');
       }
     }

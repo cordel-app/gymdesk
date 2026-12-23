@@ -117,7 +117,7 @@ async function setsCarrying(gymId: string, assignmentIds: number[], refs: number
 /** The plans each version billed (one it only entitles is not billed by it), with the names a fee line may carry. */
 async function loadCarriedPlans(gymId: string, setIds: number[]): Promise<Map<number, CarriedPlan[]>> {
   const { rows } = await db.query<any>(
-    `SELECT j.product_set_id, s.anchor_plan_snapshot_id AS assignment_id,
+    `SELECT j.product_set_id, s.anchor_plan_snapshot_id AS anchor_id,
             ${planNameSql('mp')} AS plan_name, ${snapshotPlanNameSql('s')} AS snapshot_name
        FROM product_set_plan_snapshots j
        JOIN plan_snapshots s ON s.id = j.plan_snapshot_id
@@ -127,7 +127,7 @@ async function loadCarriedPlans(gymId: string, setIds: number[]): Promise<Map<nu
   const out = new Map<number, CarriedPlan[]>();
   for (const r of rows) {
     const list = out.get(Number(r.product_set_id)) ?? [];
-    list.push({ assignmentId: Number(r.assignment_id), names: [r.plan_name, r.snapshot_name].filter(Boolean) });
+    list.push({ assignmentId: Number(r.anchor_id), names: [r.plan_name, r.snapshot_name].filter(Boolean) });
     out.set(Number(r.product_set_id), list);
   }
   return out;

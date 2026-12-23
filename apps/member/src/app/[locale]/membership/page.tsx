@@ -1540,7 +1540,7 @@ export default function MembershipPage() {
             <p style={styles.hint}>{t('payments.planned_empty')}</p>
           ) : (
             sections.planned.map((event) => renderPaymentRow(event, event.id === focusedPayment?.billing_event_id
-              ? { anchorId: PLANNED_FOCUS_ID, highlighted: true } : {}))
+              ? { anchorId: PLANNED_FOCUS_ID } : {}))
           )}
         </PaymentsSubcard>
 
@@ -1550,7 +1550,7 @@ export default function MembershipPage() {
           <PastPaymentsList
             load={apiFetch}
             focus={focusedPast}
-            renderItem={(event) => renderPaymentRow(event, { highlighted: event.id === focusedPast?.billing_event_id })}
+            renderItem={(event) => renderPaymentRow(event)}
             labels={{
               dateFrom: t('payments.past_filter_from'),
               dateTo: t('payments.past_filter_to'),
@@ -2746,12 +2746,12 @@ export default function MembershipPage() {
    * in the header; lines, documents and details once expanded. Every figure is
    * the ledger's.
    */
-  function renderPaymentRow(event: BillingEvent, opts: { anchorId?: string; highlighted?: boolean } = {}) {
+  function renderPaymentRow(event: BillingEvent, opts: { anchorId?: string } = {}) {
     return (
       <PastBillingEventRow
         key={event.id}
         anchorId={opts.anchorId}
-        highlighted={opts.highlighted}
+        highlighted={event.id === focusedPayment?.billing_event_id}
         title={paymentTitle(event)}
         date={formatPaymentDate(paymentScheduledDate(event), gymFmt)}
         status={paymentStatusPill(event)}
