@@ -28,6 +28,7 @@ import { templateSource, workoutTemplateResyncChanges } from '../domain/workoutT
 import { CascadeImportError, importWorkoutTemplatesCascade, planWorkoutTemplateImport } from './workout-template-cascade';
 import { workoutTemplateEditSessionRouter } from './workout-template-edit-session';
 import { parseListSort } from '../domain/listSort';
+import { workoutTemplateOwnerScope } from '../domain/assignableWorkoutTemplate';
 import { WORKOUT_TEMPLATE_SORT } from '../domain/workoutTemplateSort';
 
 /**
@@ -233,8 +234,11 @@ workoutTemplatesRouter.get('/', async (req, res, next) => {
   const offset = Math.max(parseInt(String(req.query.offset ?? 0), 10) || 0, 0);
   const locale = getRequestLocale(req);
   try {
-    const where: string[] = ['(wt.gym_id = ? OR wt.gym_id IS NULL)', 'wt.deleted_at IS NULL'];
-    const params: (string | number)[] = [gymId];
+    // #3335 §4, #4729: both shapes hold the gym's own templates only, custom
+    // and imported. System templates are read through GET /base and imported.
+    const owner = workoutTemplateOwnerScope('wt', gymId);
+    const where: string[] = [owner.sql];
+    const params: (string | number)[] = [...owner.params];
     if (status) { where.push('wt.status = ?'); params.push(status); }
     // #3604: the name filter matches the base name or any translation.
     if (name) { where.push(workoutTemplateNameSearchSql('wt')); params.push(`%${name}%`, `%${name}%`); }
@@ -249,19 +253,14 @@ workoutTemplatesRouter.get('/', async (req, res, next) => {
       return res.json(rows.map(withWorkoutTemplateTranslations));
     }
 
-    // #3335 §4: the Workout Templates section lists the gym's own templates
-    // only — custom and imported. System templates are read through GET /base
-    // and imported. The plain array above stays the Training Plan editor's
-    // selector, which still names System workouts until #3337's cascade.
-    const listWhere = whereSql.replace('(wt.gym_id = ? OR wt.gym_id IS NULL)', 'wt.gym_id = ?');
     const { rows: countRows } = await db.query(
-      `SELECT COUNT(*) AS total FROM workout_templates wt WHERE ${listWhere}`,
+      `SELECT COUNT(*) AS total FROM workout_templates wt WHERE ${whereSql}`,
       params,
     );
     const { rows } = await db.query(
       `SELECT ${listColumns(locale)}
        FROM workout_templates wt
-       WHERE ${listWhere}
+       WHERE ${whereSql}
        ORDER BY ${sort.orderBy} LIMIT ${limit} OFFSET ${offset}`,
       params,
     );
