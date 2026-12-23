@@ -32,14 +32,14 @@ const original = {
 };
 
 describe('duplicateExerciseSeed (#4036)', () => {
-  it('appends " - Copy" to the base name and keeps every other field', () => {
+  it('appends " - Copy" to the name in every language (#4735) and keeps every other field', () => {
     const seed = duplicateExerciseSeed(original);
     expect(DUPLICATE_NAME_SUFFIX).toBe(' - Copy');
     expect(seed.name).toBe('Cable One Arm Tricep Extension - Copy');
     const form = exerciseFormFromRow(seed);
     expect(form.description).toBe('Long description');
     expect(form.short_description).toBe('Short');
-    expect(form.translations).toEqual({ es: 'Extensión de tríceps a una mano en polea' });
+    expect(form.translations).toEqual({ es: 'Extensión de tríceps a una mano en polea - Copy' });
     expect(form.description_translations).toEqual({ es: { short_description: 'Corta', description: 'Larga' } });
     expect(form).toMatchObject({
       min_reps_default: '8', max_reps_default: '12', sets_default: '3', rest_default_seconds: '60',

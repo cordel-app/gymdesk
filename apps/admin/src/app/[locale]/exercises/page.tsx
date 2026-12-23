@@ -32,6 +32,7 @@ import { useExerciseEditorState, useMuscleLabel } from '@/components/exercises/u
 import {
   toExerciseCreatePayload,
   toExerciseUpdatePayload,
+  withBaseExerciseName,
   type MuscleRole,
   type ResultTypeRow,
 } from '@/components/exercises/exerciseForm';
@@ -479,10 +480,11 @@ export default function ExercisesPage() {
   }
 
   async function handleAdd() {
+    const values = withBaseExerciseName(addState.form, locale);
     const saved = await addState.submit(async () => {
       const created = await apiFetch<Exercise>('/exercises', {
         method: 'POST',
-        body: JSON.stringify(toExerciseCreatePayload(addState.form, addState.extras)),
+        body: JSON.stringify(toExerciseCreatePayload(values, addState.extras)),
       });
       // #1420: the media the creation card staged, now that there is an
       // exercise to attach it to. A failure leaves the exercise created without
@@ -495,7 +497,7 @@ export default function ExercisesPage() {
         stagedMedia,
       );
       if (failures.length > 0) toast(failures[0].message ?? t('gender_media_created_upload_failed'));
-    });
+    }, values);
     if (!saved) return;
     closeAdd();
     load();

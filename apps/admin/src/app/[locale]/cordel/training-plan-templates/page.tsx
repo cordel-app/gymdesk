@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { useLocale, useTranslations } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { useWorkoutTemplateLocales } from '../../workout-templates/WorkoutTemplateTextFields';
 import { formatGymDate } from '@/lib/gymFormat';
@@ -65,7 +65,6 @@ interface PaginatedResponse {
 export default function CordelTrainingPlanTemplatesPage() {
   const t = useTranslations('training_plan_templates');
   const tStatus = useTranslations('status');
-  const locale = useLocale();
   const gymFmt = useGymFormatSettings();
   const { apiFetch } = useApiClient();
   // #4011: the languages the Name and Description globes offer.
