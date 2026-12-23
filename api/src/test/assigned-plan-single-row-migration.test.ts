@@ -29,7 +29,8 @@ const LEGACY_SCHEMA = [
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, gym_id CHAR(36) NOT NULL, member_id INT UNSIGNED NOT NULL, template_id INT UNSIGNED NULL,
     name VARCHAR(200) NOT NULL, description TEXT, member_notes TEXT, status VARCHAR(20) NOT NULL DEFAULT 'active',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, modified_at DATETIME NULL, deleted_at DATETIME NULL,
-    start_date DATE NOT NULL, end_date DATE NULL, created_by VARCHAR(255) NULL, draft_of_plan_id INT UNSIGNED NULL,
+    start_date DATE NOT NULL, end_date DATE NULL, created_by VARCHAR(255) NULL,
+    deleted_by VARCHAR(255) NULL, assigned_by_membership_id INT UNSIGNED NULL, draft_of_plan_id INT UNSIGNED NULL,
     KEY training_plans_gym_member_index (gym_id, member_id),
     CONSTRAINT fk_tp_draft_of FOREIGN KEY (draft_of_plan_id) REFERENCES training_plans (id) ON DELETE SET NULL,
     CONSTRAINT training_plans_status_check CHECK (status IN ('draft','active','expired','completed','deleted')))`,
@@ -38,7 +39,7 @@ const LEGACY_SCHEMA = [
     training_plan_id INT UNSIGNED NOT NULL, template_id INT UNSIGNED NULL, name VARCHAR(200) NULL, description TEXT,
     status VARCHAR(20) NOT NULL DEFAULT 'active', start_date DATE NULL, end_date DATE NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, created_by VARCHAR(255) NULL,
-    KEY mtp_gym_member_index (gym_id, member_id),
+    assigned_by_membership_id INT UNSIGNED NULL, KEY mtp_gym_member_index (gym_id, member_id),
     CONSTRAINT mtp_plan_fk FOREIGN KEY (training_plan_id) REFERENCES training_plans (id) ON DELETE RESTRICT,
     CONSTRAINT mtp_status_check CHECK (status IN ('active','completed','cancelled')))`,
   `ALTER TABLE members ADD CONSTRAINT members_member_training_plan_id_foreign
@@ -86,10 +87,12 @@ beforeAll(async () => {
   // Two Drafts first, so a plan's id and its assignment's never coincide.
   await plan('draft', 'draft');
   await plan('draftCompleted', 'completed', { end: '2026-02-01' });
-  await plan('active', 'active', {}, [{ status: 'active', end: '2026-12-31' }]);
+  await plan('active', 'active', {}, [{ status: 'active', end: '2099-12-31' }]);
+  await plan('pastEnd', 'active', {}, [{ status: 'active', end: '2026-03-01' }]);
+  await plan('movedStart', 'active', { start: '2026-06-01' }, [{ status: 'cancelled', end: '2026-05-01' }]);
   await plan('renamed', 'active', {}, [{ status: 'active', name: 'Older name' }]);
   await plan('unnamed', 'active', {}, [{ status: 'active', name: null, start: null }]);
-  await plan('cancelled', 'active', { end: '2026-12-31' }, [{ status: 'cancelled', end: '2026-03-01' }]);
+  await plan('cancelled', 'active', { end: '2099-12-31' }, [{ status: 'cancelled', end: '2026-03-01' }]);
   await plan('completedOnPlan', 'completed', { end: '2026-04-01' }, [{ status: 'active' }]);
   await plan('expired', 'expired', { modified: '2026-05-05 10:00:00' }, [{ status: 'active' }]);
   await plan('deleted', 'deleted', {}, [{ status: 'active' }]);
@@ -105,6 +108,7 @@ beforeAll(async () => {
     { gym_id: 'g', entity_type: 'member_training_plan', entity_id: String(assignments.active) },
     { gym_id: 'g', entity_type: 'member_training_plan', entity_id: String(assignments.cancelled) },
     { gym_id: 'g', entity_type: 'training_plan', entity_id: String(ids.active) },
+    { gym_id: 'g', entity_type: 'member_training_plan', entity_id: 'undefined' },
   ]);
 }, 60000);
 
@@ -115,15 +119,28 @@ afterAll(async () => {
 });
 
 describe('migration 594', () => {
-  it('resumes after a run that stopped once the data was folded, without folding again', async () => {
-    expect(assignments.active).not.toBe(ids.active);
-    const failing = new Proxy(knex, {
-      get: (target: any, prop) => (prop === 'raw'
-        ? (sql: string, ...rest: any[]) => (sql.startsWith('RENAME TABLE') ? Promise.reject(new Error('stopped')) : target.raw(sql, ...rest))
-        : typeof target[prop] === 'function' ? target[prop].bind(target) : target[prop]),
+  /** A run whose first statement matching `stop` fails, inside the data transaction or outside it. */
+  const stoppedAt = (stop: RegExp) => {
+    const wrap = (target: any): any => new Proxy(target, {
+      get: (t, prop) => {
+        if (prop === 'raw') return (sql: string, ...rest: any[]) => (stop.test(sql) ? Promise.reject(new Error('stopped')) : t.raw(sql, ...rest));
+        if (prop === 'transaction') return (fn: any) => t.transaction((trx: any) => fn(wrap(trx)));
+        return typeof t[prop] === 'function' ? t[prop].bind(t) : t[prop];
+      },
     });
-    await expect(migration.up(failing)).rejects.toThrow('stopped');
+    return migration.up(wrap(knex));
+  };
+
+  it('resumes from a stop at any stage, folding exactly once', async () => {
+    expect(assignments.active).not.toBe(ids.active);
+    await expect(stoppedAt(/^RENAME TABLE/)).rejects.toThrow('stopped');
     expect(await tables()).toContain('training_plans');
+    // Stopped half way through the data: rolled back, and the old code has no table left to write to.
+    await expect(stoppedAt(/UPDATE audit_logs/)).rejects.toThrow('stopped');
+    expect(await tables()).not.toContain('training_plans');
+    expect((await row('cancelled')).status).toBe('active');
+    await expect(stoppedAt(/^DROP TABLE member_training_plans_retired/)).rejects.toThrow('stopped');
+    expect((await row('cancelled')).status).toBe('cancelled');
     await migration.up(knex);
     await migration.up(knex); // and a finished one is a no-op
     const left = await tables();
@@ -140,8 +157,10 @@ describe('migration 594', () => {
   });
 
   it('is in force only where plan and assignment both were, with one set of dates', async () => {
-    expect(await row('active')).toEqual({ name: 'Plan active', status: 'active', start: '2026-01-10', end: '2026-12-31' });
+    expect(await row('active')).toEqual({ name: 'Plan active', status: 'active', start: '2026-01-10', end: '2099-12-31' });
     expect(await row('cancelled')).toMatchObject({ status: 'cancelled', end: '2026-03-01' });
+    expect(await row('pastEnd')).toMatchObject({ status: 'active', end: null }); // the member still sees it
+    expect(await row('movedStart')).toMatchObject({ status: 'cancelled', start: '2026-06-01', end: '2026-06-01' });
     expect(await row('completedOnPlan')).toMatchObject({ status: 'completed', end: '2026-04-01' });
     expect(await row('expired')).toMatchObject({ status: 'expired', end: '2026-05-05' }); // the day it was last modified
     expect(await row('deleted')).toMatchObject({ status: 'deleted' });
@@ -167,7 +186,7 @@ describe('migration 594', () => {
 
   it('re-points what named an assignment id: the member and the audit rows', async () => {
     expect((await knex('members').where({ id: memberId }).first()).member_training_plan_id).toBe(ids.active);
-    expect(await knex('audit_logs').orderBy('id').pluck('entity_id')).toEqual([ids.active, ids.cancelled, ids.active].map(String));
+    expect(await knex('audit_logs').orderBy('id').pluck('entity_id')).toEqual([...[ids.active, ids.cancelled, ids.active].map(String), 'undefined']);
   });
 
   it('leaves the foreign keys and the status CHECK on the one table', async () => {
