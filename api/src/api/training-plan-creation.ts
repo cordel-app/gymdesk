@@ -22,55 +22,87 @@ export type CreateTrainingPlanArgs = {
   templateId: number | null;
   name: string | null; // required by callers when templateId is null
   description: string | null | undefined; // undefined/null -> inherit template's when cloning
-  startDate: string | null; // YYYY-MM-DD; null -> today (also used as the assignment's start_date)
+  /** #4723: the gym's own today (`gymLocalToday()`): an assigned plan never starts on another day. */
+  startDate: string;
   validTo: string | null;
   /** #2573: true once staff confirmed that an existing active plan is superseded. */
   confirmReplace?: boolean;
+  /**
+   * #4723: when the member has an active plan and nothing is confirmed, create the plan as a Draft
+   * instead of refusing. The active plan is untouched; `POST /activate` with `confirm` supersedes it.
+   */
+  draftIfActive?: boolean;
 };
 
-export type CreateTrainingPlanResult = { planId: number; mtpId: number; planName: string };
+/** `mtpId` is null for a plan created as a Draft: the assignment row is written on activation. */
+export type CreateTrainingPlanResult = {
+  planId: number; mtpId: number | null; planName: string; status: 'active' | 'draft'; activePlans: ActivePlan[];
+};
+
+export type ActivePlan = { id: number; name: string };
 
 /**
- * #2573: a Member holds at most one active Assigned Training Plan. Locks the member row (so two
- * concurrent assignments serialise), then either refuses with `409 active_plan_exists`
+ * The member's active plans, locked under the member row (so two concurrent assignments
+ * serialise), latest first: the order `GET /me/training-plans` shows them in.
+ */
+export async function lockActivePlansTx(tx: Tx, gymId: string, memberId: string | number): Promise<ActivePlan[]> {
+  await tx.query('SELECT id FROM members WHERE id = ? AND gym_id = ? FOR UPDATE', [memberId, gymId]);
+  const { rows } = await tx.query(
+    `SELECT id, name FROM training_plans WHERE member_id = ? AND gym_id = ? AND status = 'active'
+     ORDER BY created_at DESC, id DESC FOR UPDATE`,
+    [memberId, gymId],
+  );
+  return rows.map((r: any) => ({ id: r.id, name: r.name }));
+}
+
+/** The one refusal of an unconfirmed activation (#2573, #4723). `plans[0]` is the plan it names. */
+export function activePlanExistsError(plans: ActivePlan[]): Error {
+  return Object.assign(new Error('Member already has an active training plan'), {
+    status: 409, code: 'active_plan_exists', current_plan: plans[0], active_count: plans.length,
+  });
+}
+
+/** The JSON body of an error thrown by the assignment and activation transactions. */
+export function trainingPlanErrorBody(err: any): Record<string, unknown> {
+  return { error: err.message, code: err.code, current_plan: err.current_plan, active_count: err.active_count };
+}
+
+/**
+ * #2573: a Member holds at most one active Assigned Training Plan. Locks the member row, then either refuses with `409 active_plan_exists`
  * (no confirmation) or completes the active plan(s): `end_date` = the day before the new start
  * (never before the plan's own start), history kept. Runs in the caller's transaction.
  */
 export async function supersedeActivePlansTx(
-  tx: Tx, gymId: string, memberId: string | number, actor: string | null, startDate: string | null, confirm: boolean,
+  tx: Tx, gymId: string, memberId: string | number, actor: string | null, startDate: string, confirm: boolean,
 ): Promise<number[]> {
-  await tx.query('SELECT id FROM members WHERE id = ? AND gym_id = ? FOR UPDATE', [memberId, gymId]);
-  const { rows } = await tx.query(
-    "SELECT id, name FROM training_plans WHERE member_id = ? AND gym_id = ? AND status = 'active' ORDER BY id FOR UPDATE",
-    [memberId, gymId],
-  );
-  if (rows.length === 0) return [];
-  if (!confirm) {
-    throw Object.assign(new Error('Member already has an active training plan'), {
-      status: 409, code: 'active_plan_exists', current_plan: { id: rows[0].id, name: rows[0].name },
-    });
-  }
-  const ids = rows.map((r: any) => r.id);
+  const plans = await lockActivePlansTx(tx, gymId, memberId);
+  if (plans.length === 0) return [];
+  if (!confirm) throw activePlanExistsError(plans);
+  const ids = plans.map((p) => p.id);
   const marks = ids.map(() => '?').join(',');
   await tx.query(
     `UPDATE training_plans SET status = 'completed',
-            end_date = GREATEST(start_date, DATE_SUB(COALESCE(?, CURRENT_DATE()), INTERVAL 1 DAY)),
+            end_date = GREATEST(COALESCE(start_date, DATE_SUB(?, INTERVAL 1 DAY)), DATE_SUB(?, INTERVAL 1 DAY)),
             modified_at = UTC_TIMESTAMP(), modified_by = ?
      WHERE id IN (${marks}) AND gym_id = ?`,
-    [startDate, actor, ...ids, gymId],
+    [startDate, startDate, actor, ...ids, gymId],
   );
   await tx.query(
     `UPDATE member_training_plans SET status = 'completed',
-            end_date = DATE_SUB(COALESCE(?, CURRENT_DATE()), INTERVAL 1 DAY)
+            end_date = GREATEST(COALESCE(start_date, DATE_SUB(?, INTERVAL 1 DAY)), DATE_SUB(?, INTERVAL 1 DAY))
      WHERE training_plan_id IN (${marks}) AND gym_id = ? AND status = 'active'`,
-    [startDate, ...ids, gymId],
+    [startDate, startDate, ...ids, gymId],
   );
   return ids;
 }
 
 export async function createTrainingPlanTx(tx: Tx, args: CreateTrainingPlanArgs): Promise<CreateTrainingPlanResult & { supersededIds: number[] }> {
   const { gymId, memberId, gymMembershipId, actor, templateId, name, description, startDate, validTo } = args;
-  const supersededIds = await supersedeActivePlansTx(tx, gymId, memberId, actor, startDate, args.confirmReplace === true);
+  const activePlans = await lockActivePlansTx(tx, gymId, memberId);
+  const status = args.draftIfActive && !args.confirmReplace && activePlans.length > 0 ? 'draft' : 'active';
+  const supersededIds = status === 'draft'
+    ? []
+    : await supersedeActivePlansTx(tx, gymId, memberId, actor, startDate, args.confirmReplace === true);
   let planId: number;
   let planName: string;
   let planDescription: string | null;
@@ -90,8 +122,8 @@ export async function createTrainingPlanTx(tx: Tx, args: CreateTrainingPlanArgs)
     const { insertId: newPlanId } = await tx.query(
       `INSERT INTO training_plans
         (gym_id, member_id, template_id, name, description, member_notes, status, start_date, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, 'active', COALESCE(?, CURRENT_DATE()), ?)`,
-      [gymId, memberId, templateId, planName, planDescription, template.member_notes ?? null, startDate, actor],
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [gymId, memberId, templateId, planName, planDescription, template.member_notes ?? null, status, startDate, actor],
     );
     planId = newPlanId;
     // #4011 stage 3: the plan takes every language of the template's name,
@@ -152,20 +184,22 @@ export async function createTrainingPlanTx(tx: Tx, args: CreateTrainingPlanArgs)
     const { insertId: newPlanId } = await tx.query(
       `INSERT INTO training_plans
         (gym_id, member_id, template_id, name, description, status, start_date, created_by)
-       VALUES (?, ?, NULL, ?, ?, 'active', COALESCE(?, CURRENT_DATE()), ?)`,
-      [gymId, memberId, planName, planDescription, startDate, actor],
+       VALUES (?, ?, NULL, ?, ?, ?, ?, ?)`,
+      [gymId, memberId, planName, planDescription, status, startDate, actor],
     );
     planId = newPlanId;
   }
 
+  if (status === 'draft') return { planId, mtpId: null, planName, status, activePlans, supersededIds };
+
   const { insertId: mtpId } = await tx.query(
     `INSERT INTO member_training_plans
       (gym_id, member_id, training_plan_id, template_id, name, description, status, start_date, end_date, created_by)
-     VALUES (?, ?, ?, ?, ?, ?, 'active', COALESCE(?, CURRENT_DATE()), ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`,
     [gymId, memberId, planId, templateId ?? null, planName, planDescription, startDate, validTo ?? null, actor],
   );
 
   await tx.query('UPDATE members SET member_training_plan_id = ? WHERE id = ? AND gym_id = ?', [mtpId, memberId, gymId]);
 
-  return { planId, mtpId, planName, supersededIds };
+  return { planId, mtpId, planName, status, activePlans, supersededIds };
 }

@@ -4,7 +4,8 @@ import { db } from '../infra/db';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
 import { resolveRequestActor } from '../domain/auditActor';
-import { createTrainingPlanTx } from './training-plan-creation';
+import { createTrainingPlanTx, trainingPlanErrorBody } from './training-plan-creation';
+import { assertStartsToday, gymLocalToday } from './training-plan-activation';
 import { planTreeSelect } from './training-plans';
 import { BASE_LOCALE, SUPPORTED_LOCALES, TRANSLATABLE_LOCALES, getRequestLocale } from '../infra/locale';
 import { trainingPlanTextColumns } from '../domain/trainingPlanTranslations';
@@ -174,7 +175,7 @@ gymTrainingPlansRouter.post('/', requireModuleWrite('TRAINING'), async (req, res
   const ctx = getTenantContext(req);
   const { gymId, gymMembershipId } = ctx;
   const actor = resolveRequestActor(ctx);
-  const { member_id, template_id, name, description, start_date, on_existing_active, confirm } = req.body;
+  const { member_id, template_id, name, description, start_date, on_existing_active, confirm, draft_if_active } = req.body;
 
   const memberId = Number(member_id);
   if (!Number.isInteger(memberId) || memberId <= 0) return res.status(400).json({ error: 'member_id is required' });
@@ -184,9 +185,6 @@ gymTrainingPlansRouter.post('/', requireModuleWrite('TRAINING'), async (req, res
   }
   if (!templateId && !name?.trim()) {
     return res.status(400).json({ error: 'name is required when creating a plan from scratch (no template_id)' });
-  }
-  if (!start_date || typeof start_date !== 'string' || !DATE_RE.test(start_date)) {
-    return res.status(400).json({ error: 'start_date is required (YYYY-MM-DD)' });
   }
   if (on_existing_active != null && !['keep', 'expire'].includes(on_existing_active)) {
     return res.status(400).json({ error: "on_existing_active must be 'keep' or 'expire'" });
@@ -199,15 +197,19 @@ gymTrainingPlansRouter.post('/', requireModuleWrite('TRAINING'), async (req, res
     );
     if (memberRows.length === 0) return res.status(404).json({ error: 'Member not found' });
 
+    const today = await gymLocalToday(gymId);
+    assertStartsToday(start_date, today);
     const result = await db.transaction(async (tx) => {
       const created = await createTrainingPlanTx(tx, {
         gymId, memberId, gymMembershipId, actor,
         templateId,
         name: name?.trim() || null,
         description,
-        startDate: start_date,
+        startDate: today,
         validTo: null,
         confirmReplace: confirm === true || on_existing_active === 'expire',
+        // #4723: the New Training Plan dialog keeps an unaccepted plan as a Draft.
+        draftIfActive: draft_if_active === true,
       });
       return { ...created, expiredIds: created.supersededIds };
     });
@@ -228,12 +230,14 @@ gymTrainingPlansRouter.post('/', requireModuleWrite('TRAINING'), async (req, res
     );
     recordAudit(req, {
       action: 'create', entityType: 'training_plan', entityId: result.planId,
-      next: { member_id: memberId, template_id: templateId, name: result.planName, start_date },
+      next: { member_id: memberId, template_id: templateId, name: result.planName, status: result.status, start_date: today },
     });
-    res.status(201).json(rows[0]);
+    // A Draft answers with the active plan its activation would complete, for the confirmation.
+    res.status(201).json(result.status === 'draft'
+      ? { ...rows[0], current_plan: result.activePlans[0], active_count: result.activePlans.length }
+      : rows[0]);
   } catch (err: any) {
-    if (err.status === 409 && err.code) return res.status(409).json({ error: err.message, code: err.code, current_plan: err.current_plan });
-    if (err.status) return res.status(err.status).json({ error: err.message });
+    if (err.status) return res.status(err.status).json(trainingPlanErrorBody(err));
     next(err);
   }
 });

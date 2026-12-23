@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
+import { gymToday } from '../domain/workoutProgress';
 import {
   TEST_AUTH_HEADER,
   cleanupTestGyms,
@@ -21,7 +22,8 @@ async function createMember(gymId: string): Promise<number> {
   return insertId;
 }
 
-const TODAY = new Date().toISOString().slice(0, 10);
+// The gym's day (Europe/Madrid by default), which is the only day a plan starts on (#4723).
+const TODAY = gymToday(new Date(), 'Europe/Madrid');
 
 describe('POST /training-plans (gym-level)', () => {
   let gymId: string;
@@ -189,7 +191,7 @@ describe('Assigned Training Plan Draft lifecycle (#3477)', () => {
     expect(p.body.current_plan).toEqual({ id: current, name: 'Current' });
 
     const res = await request.post(`/members/${memberB}/training-plans/${draft}/activate`)
-      .set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
+      .set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId).send({ confirm: true });
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('active');
     expect(res.body.previous_plan_id).toBe(current);

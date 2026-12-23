@@ -547,7 +547,7 @@ describe('POST /training-plan-templates/:id/assign', () => {
       .post(`/training-plan-templates/${basePlanId}/assign`)
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId)
-      .send({ member_id: memberId, name: 'Assigned Base Plan', start_date: new Date().toISOString().slice(0, 10) });
+      .send({ member_id: memberId, name: 'Assigned Base Plan' });
     expect(res.status).toBe(201);
     expect(res.body).toHaveProperty('id');
     expect(res.body.member_id).toBe(memberId);
@@ -558,7 +558,7 @@ describe('POST /training-plan-templates/:id/assign', () => {
       .post(`/training-plan-templates/${gymPlanId}/assign`)
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId)
-      .send({ member_id: memberId, name: 'Assigned Gym Plan', start_date: new Date().toISOString().slice(0, 10) , confirm: true });
+      .send({ member_id: memberId, name: 'Assigned Gym Plan' , confirm: true });
     // Either 201 or 409 are valid — the important thing is the endpoint is reachable.
     expect([201, 409]).toContain(res.status);
   });

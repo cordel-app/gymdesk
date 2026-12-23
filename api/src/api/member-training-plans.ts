@@ -3,7 +3,8 @@ import { db } from '../infra/db';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
 import { resolveRequestActor } from '../domain/auditActor';
-import { createTrainingPlanTx } from './training-plan-creation';
+import { createTrainingPlanTx, trainingPlanErrorBody } from './training-plan-creation';
+import { assertStartsToday, gymLocalToday } from './training-plan-activation';
 
 /**
  * #55: MemberTrainingPlan — assignment history (never overwritten) + the
@@ -12,9 +13,8 @@ import { createTrainingPlanTx } from './training-plan-creation';
  *
  * A trainer either clones a TrainingPlanTemplate fresh for this member
  * (template_id given) or creates a blank ad-hoc TrainingPlan (template_id
- * omitted) to be built out afterward via training-plans.ts. Per ticket
- * clarification a member can have several active plans at once, so there is
- * no conflict/409 handling here on assign. start_date/end_date (valid_from/
+ * omitted) to be built out afterward via training-plans.ts. A member has one
+ * active plan (#2573): an unconfirmed second one answers 409. start_date/end_date (valid_from/
  * valid_to until #3827) are system-managed on status transitions.
  */
 
@@ -64,13 +64,15 @@ memberTrainingPlansRouter.post('/', requireModuleWrite('TRAINING'), async (req, 
   }
 
   try {
+    const today = await gymLocalToday(gymId);
+    assertStartsToday(req.body.start_date, today);
     const result = await db.transaction(async (tx) =>
       createTrainingPlanTx(tx, {
         gymId, memberId, gymMembershipId, actor,
         templateId: template_id ?? null,
         name: name?.trim() || null,
         description,
-        startDate: null,
+        startDate: today,
         validTo: endDate,
         confirmReplace: confirm === true,
       }),
@@ -91,7 +93,7 @@ memberTrainingPlansRouter.post('/', requireModuleWrite('TRAINING'), async (req, 
     }
     res.status(201).json(rows[0]);
   } catch (err: any) {
-    if (err.status) return res.status(err.status).json(err.code ? { error: err.message, code: err.code, current_plan: err.current_plan } : { error: err.message });
+    if (err.status) return res.status(err.status).json(trainingPlanErrorBody(err));
     next(err);
   }
 });
@@ -111,13 +113,16 @@ memberTrainingPlansRouter.patch('/:id', requireModuleWrite('TRAINING'), async (r
     if (currentRows.length === 0) return res.status(404).json({ error: 'Assignment not found' });
     const current = currentRows[0];
 
-    const becomingActive = status === 'active' && current.status !== 'active';
+    // #4723: an ended assignment is not reopened here: a plan becomes active only through its
+    // Draft's activation, which completes the member's current plan on confirmation.
+    if (status === 'active' && current.status !== 'active') {
+      return res.status(409).json({ error: 'An ended assignment cannot be set to active; activate a Draft training plan instead', code: 'status_not_editable' });
+    }
     const leavingActive = status !== 'active' && current.status === 'active';
 
     await db.query(
       `UPDATE member_training_plans SET
         status = ?,
-        start_date = ${becomingActive ? 'CURRENT_DATE()' : 'start_date'},
         end_date = ${leavingActive ? 'CURRENT_DATE()' : 'end_date'}
        WHERE id = ? AND member_id = ? AND gym_id = ?`,
       [status, id, memberId, gymId],

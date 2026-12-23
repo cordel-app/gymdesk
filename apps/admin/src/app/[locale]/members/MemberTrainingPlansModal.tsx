@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { useToast } from '@/components/Toast';
+import { SupersedePlanDialog, supersedeConflictOf, type SupersededPlan } from '@/components/SupersedePlanDialog';
 import { StatusBadge } from '@/components/StatusBadge';
 import { btnSmall, modalStyle, overlayStyle, primaryBtnStyle, dangerBtnSmall } from '@/components/ui';
 import { TrainingPlanEditorModal } from './TrainingPlanEditorModal';
@@ -31,6 +32,7 @@ export function MemberTrainingPlansModal({ memberId, memberName, onClose }: { me
   const [description, setDescription] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [supersede, setSupersede] = useState<SupersededPlan | null>(null);
   const [editingPlan, setEditingPlan] = useState<Assignment | null>(null);
 
   const base = `/members/${memberId}/member-training-plans`;
@@ -48,7 +50,7 @@ export function MemberTrainingPlansModal({ memberId, memberName, onClose }: { me
   }
   useEffect(() => { load(); }, [memberId]);
 
-  async function assign() {
+  async function assign(confirm = false) {
     if (mode === 'template' && !templateId) { setError(t('member_training_plans.error_no_template')); return; }
     if (mode === 'scratch' && !name.trim()) { setError(t('member_training_plans.error_required')); return; }
     setSaving(true); setError(null);
@@ -56,18 +58,16 @@ export function MemberTrainingPlansModal({ memberId, memberName, onClose }: { me
       ? { template_id: parseInt(templateId, 10) }
       : { name: name.trim(), description: description.trim() || null };
     try {
-      try {
-        await apiFetch(base, { method: 'POST', body: JSON.stringify(body) });
-      } catch (err: any) {
-        // #2573: one active plan per member; the same confirmation as the New Training Plan dialog.
-        if (err.status === 409 && err.body?.code === 'active_plan_exists') {
-          if (!window.confirm(t('training_plans.conflict_message', { count: 1 }))) return;
-          await apiFetch(base, { method: 'POST', body: JSON.stringify({ ...body, confirm: true }) });
-        } else throw err;
-      }
+      await apiFetch(base, { method: 'POST', body: JSON.stringify({ ...body, confirm }) });
+      setSupersede(null);
       setTemplateId(''); setName(''); setDescription('');
       load();
-    } catch (err: any) { setError(err.message ?? t('member_training_plans.error_generic')); }
+    } catch (err: any) {
+      // #2573: one active plan per member; the same confirmation as the New Training Plan dialog.
+      const plan = supersedeConflictOf(err);
+      if (plan) setSupersede(plan);
+      else setError(err.message ?? t('member_training_plans.error_generic'));
+    }
     finally { setSaving(false); }
   }
 
@@ -143,7 +143,7 @@ export function MemberTrainingPlansModal({ memberId, memberName, onClose }: { me
           )}
 
           <div style={{ marginTop: 12 }}>
-            <button onClick={assign} style={primaryBtnStyle()} disabled={saving}>
+            <button onClick={() => assign()} style={primaryBtnStyle()} disabled={saving}>
               {saving ? t('member_training_plans.saving') : t('member_training_plans.assign')}
             </button>
           </div>
@@ -153,6 +153,9 @@ export function MemberTrainingPlansModal({ memberId, memberName, onClose }: { me
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 24 }}>
           <button onClick={onClose} style={secondaryBtnStyle}>{t('member_training_plans.close')}</button>
         </div>
+
+        <SupersedePlanDialog plan={supersede} busy={saving} error={error}
+          onAccept={() => assign(true)} onCancel={() => { setSupersede(null); setError(null); }} />
 
         {editingPlan && (
           <TrainingPlanEditorModal

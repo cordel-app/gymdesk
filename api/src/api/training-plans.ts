@@ -11,7 +11,8 @@ import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
 import { resolveRequestActor } from '../domain/auditActor';
 import { insertAndFetch } from '../infra/db-helpers';
-import { activateDraftTrainingPlanTx, gymLocalToday, loadActivationPreview } from './training-plan-activation';
+import { trainingPlanErrorBody } from './training-plan-creation';
+import { activateDraftTrainingPlanTx, assertStartsToday, gymLocalToday, loadActivationPreview } from './training-plan-activation';
 import { sameAssignedPlanContent } from '../domain/assignedPlanContent';
 import { loadTrainingPlanContent, loadTrainingPlanTexts } from './assigned-plan-content';
 import { localizedExerciseNameSql } from '../domain/exerciseTranslations';
@@ -1111,8 +1112,10 @@ async function activateRoute(req: any, res: any, next: any, versionOnly: boolean
   const { memberId, planId } = req.params as { memberId: string; planId: string };
   try {
     const today = await gymLocalToday(gymId);
+    assertStartsToday(req.body?.start_date, today);
+    // #4723: completing the member's active plan needs `confirm: true`; without it, 409.
     const result = await db.transaction((tx) =>
-      activateDraftTrainingPlanTx(tx, { gymId, memberId, planId, actor, today, versionOnly }));
+      activateDraftTrainingPlanTx(tx, { gymId, memberId, planId, actor, today, confirm: req.body?.confirm === true, versionOnly }));
     if (result.updatedInPlaceId != null) {
       // #3870: only metadata changed — the source plan was updated and the Draft discarded.
       const { rows } = await db.query(`${planTreeSelect(getRequestLocale(req))} WHERE tp.id = ?`, [result.updatedInPlaceId]);
@@ -1125,7 +1128,7 @@ async function activateRoute(req: any, res: any, next: any, versionOnly: boolean
       previous: { status: 'draft' }, next: { status: 'active', replaces: result.previousIds, start_date: result.startDate } });
     res.json({ ...rows[0], previous_plan_id: result.previousIds[0] ?? null, previous_plan_name: result.previousName });
   } catch (err: any) {
-    if (err.status) return res.status(err.status).json({ error: err.message, code: err.code });
+    if (err.status) return res.status(err.status).json(trainingPlanErrorBody(err));
     next(err);
   }
 }

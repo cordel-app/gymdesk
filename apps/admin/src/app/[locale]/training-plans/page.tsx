@@ -10,6 +10,7 @@ import { useGym } from '@/context/GymContext';
 import { useModuleAccess, useReadOnlyTitle } from '@/lib/useModuleAccess';
 import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { SupersedePlanDialog, supersedeConflictOf, supersededPlanOf, type SupersededPlan } from '@/components/SupersedePlanDialog';
 import { StatusBadge } from '@/components/StatusBadge';
 import { StatusToggle } from '@/components/StatusToggle';
 import { PLAN_STATUS_TOGGLE_VALUES, planStatusTransition } from './planStatusToggle';
@@ -189,9 +190,12 @@ export default function TrainingPlansPage() {
   const [editError, setEditError] = useState<string | null>(null);
   const [editSaving, setEditSaving] = useState(false);
   const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
-  // #3477: the one Activate confirmation, from ⋮ → Activate or from Save & Activate (#3547) on a
-  // Draft; `fromSave` saves the editor's changes before activating.
-  const [activation, setActivation] = useState<{ row: TrainingPlanRow; currentPlanName: string | null; fromSave: boolean; versionDraft: boolean } | null>(null);
+  // #3477: the dialog that starts an activation, from the Status toggle or from Save on a Draft;
+  // `fromSave` saves the editor's changes before activating.
+  const [activation, setActivation] = useState<{ row: TrainingPlanRow; fromSave: boolean } | null>(null);
+  // #4723: the Accept / Cancel confirmation, whenever activating would complete an active plan.
+  const [supersede, setSupersede] = useState<{ row: TrainingPlanRow; plan: SupersededPlan } | null>(null);
+  const [supersedeError, setSupersedeError] = useState<string | null>(null);
   const [activationBusy, setActivationBusy] = useState(false);
   // #3547: the Draft copy this Edit session created (not resumed) — the one Cancel discards.
   const [createdDraftId, setCreatedDraftId] = useState<number | null>(null);
@@ -378,19 +382,23 @@ export default function TrainingPlansPage() {
     setEditError(null);
   }
 
-  // #3477: what Activate would complete, for the confirmation's wording.
+  // #3477: Save on a Draft asks what to do with the changes; the Status toggle asks the API what
+  // activating would complete, and goes straight to the supersede confirmation when it is something.
   async function openActivation(row: TrainingPlanRow, fromSave: boolean) {
+    if (fromSave) { setActivation({ row, fromSave }); return; }
     try {
-      const preview = await apiFetch<{ current_plan: { id: number; name: string } | null; version_draft?: boolean }>(
-        `/members/${row.member_id}/training-plans/${row.id}/activation`);
-      // #3547: a Draft copy of a Completed plan is not a new version of the active plan — it
-      // replaces it as a plain Draft does; the API says which.
-      const versionDraft = preview.version_draft ?? !!row.draft_of_plan_id;
-      setActivation({ row, currentPlanName: preview.current_plan?.name ?? null, fromSave, versionDraft });
+      const plan = supersededPlanOf(await apiFetch<{ current_plan: { id: number; name: string } | null; active_count: number }>(
+        `/members/${row.member_id}/training-plans/${row.id}/activation`));
+      if (plan) openSupersede(row, plan);
+      else setActivation({ row, fromSave });
     } catch (err: any) {
-      if (fromSave) setEditError(err.message ?? t('training_plans.error_generic'));
-      else toast(err.message ?? t('training_plans.error_generic'));
+      toast(err.message ?? t('training_plans.error_generic'));
     }
+  }
+
+  function openSupersede(row: TrainingPlanRow, plan: SupersededPlan) {
+    setSupersedeError(null);
+    setSupersede({ row, plan });
   }
 
   async function putEdit(row: TrainingPlanRow) {
@@ -404,15 +412,15 @@ export default function TrainingPlansPage() {
         : {
             ...textsPayload(editForm),
             ...memberNotesPayload(editForm),
-            start_date: editForm.start_date || null,
+            // #4723: a Draft starts on the day it is activated, so it has no start date to edit.
+            ...(row.status === 'draft' ? {} : { start_date: editForm.start_date || null }),
             end_date: editForm.end_date || null,
           }),
     });
   }
 
   // Save on an Active plan: the changes are persisted and the plan keeps its status.
-  // #3477: Save on a Draft asks first — Cancel, Save Draft or Save and Activate — in one dialog
-  // that also says what activating would complete.
+  // #3477: Save on a Draft asks first — Cancel, Save Draft or Save and Activate.
   async function saveEdit() {
     if (!editForm.name.trim()) { setEditError(t('training_plans.error_required')); return; }
     const row = rows.find((r) => r.id === editingId)!;
@@ -452,25 +460,48 @@ export default function TrainingPlansPage() {
     }
   }
 
-  // #3477: Activate — from Save, the changes are saved first; then the one activation route.
+  // The one activation request. Without `confirm` the API refuses one that would complete an
+  // active plan (#4723), so no flow here can supersede without the confirmation.
+  async function activatePlan(row: TrainingPlanRow, confirm: boolean) {
+    const result = await apiFetch(
+      `/members/${row.member_id}/training-plans/${row.id}/activate`,
+      { method: 'POST', body: JSON.stringify({ confirm }) }) as { id: number; updated_in_place?: boolean } | null;
+    if (editingId === row.id) { setEditingId(null); setEditError(null); setCreatedDraftId(null); setSavedDraftId(null); }
+    // #3870: a version Draft that changed only metadata updated the plan in place and was discarded.
+    if (result?.updated_in_place) toast(t('training_plans.updated_in_place'), 'success');
+    load();
+    refetchHierarchy(result?.updated_in_place ? result.id : row.id);
+  }
+
+  // #3477: Activate — from Save, the changes are saved first, so they stay in the Draft whatever
+  // is answered next.
   async function confirmActivation() {
     if (!activation) return;
     const { row, fromSave } = activation;
     setActivationBusy(true);
     try {
-      if (fromSave) await putEdit(row);
-      const result = await apiFetch(
-        `/members/${row.member_id}/training-plans/${row.id}/activate`, { method: 'POST' }) as { id: number; updated_in_place?: boolean } | null;
+      if (fromSave) { await putEdit(row); setSavedDraftId(row.id); }
+      await activatePlan(row, false);
       setActivation(null);
-      if (fromSave || editingId === row.id) { setEditingId(null); setEditError(null); setCreatedDraftId(null); setSavedDraftId(null); }
-      // #3870: a version Draft that changed only metadata updated the plan in place and was discarded.
-      if (result?.updated_in_place) toast(t('training_plans.updated_in_place'), 'success');
-      load();
-      refetchHierarchy(result?.updated_in_place ? result.id : row.id);
     } catch (err: any) {
       setActivation(null);
-      if (fromSave) setEditError(err.message ?? t('training_plans.error_generic'));
+      const plan = supersedeConflictOf(err);
+      if (plan) { openSupersede(row, plan); load(); }
+      else if (fromSave) setEditError(err.message ?? t('training_plans.error_generic'));
       else toast(err.message ?? t('training_plans.error_generic'));
+    } finally {
+      setActivationBusy(false);
+    }
+  }
+
+  async function acceptSupersede() {
+    if (!supersede) return;
+    setActivationBusy(true); setSupersedeError(null);
+    try {
+      await activatePlan(supersede.row, true);
+      setSupersede(null);
+    } catch (err: any) {
+      setSupersedeError(err.message ?? t('training_plans.error_generic'));
     } finally {
       setActivationBusy(false);
     }
@@ -654,12 +685,7 @@ export default function TrainingPlansPage() {
       <ConfirmDialog
         open={activation !== null}
         title={activation?.fromSave ? t('training_plans.save_draft_title') : t('training_plans.activate_title')}
-        message={activation?.versionDraft
-          ? t('training_plans.version_confirm')
-          : activation?.currentPlanName
-            ? t('training_plans.activate_confirm_replace', { name: activation.currentPlanName })
-            : t('training_plans.activate_confirm')}
-        question={activation?.fromSave ? t('training_plans.save_draft_question') : undefined}
+        message={activation?.fromSave ? t('training_plans.save_draft_question') : t('training_plans.activate_confirm')}
         confirmLabel={activation?.fromSave ? t('training_plans.save_and_activate') : t('training_plans.activate')}
         cancelLabel={t('training_plans.cancel')}
         secondaryLabel={activation?.fromSave ? t('training_plans.save_draft') : undefined}
@@ -668,6 +694,14 @@ export default function TrainingPlansPage() {
         onCancel={() => setActivation(null)}
         busy={activationBusy}
         tone="primary"
+      />
+
+      <SupersedePlanDialog
+        plan={supersede?.plan ?? null}
+        busy={activationBusy}
+        error={supersedeError}
+        onAccept={acceptSupersede}
+        onCancel={() => { setSupersede(null); setSupersedeError(null); }}
       />
 
       <ConfirmDialog
@@ -813,11 +847,13 @@ function PlanCard({
               wide
             />
             {!row.draft_of_plan_id && (<>
+            {row.status !== 'draft' && (
             <div>
               <label style={formFieldLabelStyle}>{t('training_plans.label_start_date')}</label>
               <input type="date" value={editForm.start_date} onChange={(e) => onEditFormChange({ ...editForm, start_date: e.target.value })}
                 style={formControlStyle} />
             </div>
+            )}
             <div>
               <label style={formFieldLabelStyle}>{t('training_plans.label_end_date')}</label>
               <input type="date" value={editForm.end_date} onChange={(e) => onEditFormChange({ ...editForm, end_date: e.target.value })}

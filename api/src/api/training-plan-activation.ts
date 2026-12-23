@@ -1,7 +1,7 @@
 import { db, Tx } from '../infra/db';
 import { gymToday } from '../domain/workoutProgress';
 import { baseTrainingPlanName, previousDay, versionedTrainingPlanName } from '../domain/trainingPlanVersioning';
-import { supersedeActivePlansTx } from './training-plan-creation';
+import { activePlanExistsError, lockActivePlansTx, supersedeActivePlansTx } from './training-plan-creation';
 import { sameAssignedPlanContent } from '../domain/assignedPlanContent';
 import { loadTrainingPlanContent } from './assigned-plan-content';
 import { replaceTrainingPlanTranslationsFrom } from '../domain/trainingPlanTranslations';
@@ -13,14 +13,16 @@ import { replaceTrainingPlanTranslationsFrom } from '../domain/trainingPlanTrans
  * - a **version draft** (`draft_of_plan_id`, #1969): its source must still be active; the
  *   source is completed yesterday and renamed with its date range, the draft starts today
  *   with the `[today - Open End]` suffix (the rule `POST /publish-version` always had);
- * - a **plain draft** (Duplicate, #112): every active plan of the member is completed
- *   through #2573's `supersedeActivePlansTx()` (ends the day before the new start, never
- *   before its own start, history kept) and the draft starts on its own start date, or
- *   on the gym's today when that date has passed.
+ * - a **plain draft** (Duplicate, #112; New Training Plan not accepted, #4723): every active
+ *   plan of the member is completed through #2573's `supersedeActivePlansTx()` (ends
+ *   yesterday, never before its own start, history kept) and the draft starts today.
  *
  * - a **draft of a Completed plan** (#3547, `draft_of_plan_id` naming a `completed` plan):
  *   the Completed plan is history and is never touched; the draft is activated as a plain
  *   draft (it replaces the member's active plan) and loses its `draft_of_plan_id`.
+ *
+ * An activation that would complete an active plan needs `confirm` (#4723): without it the
+ * transaction refuses with `409 active_plan_exists` and nothing changes.
  *
  * Either way it runs under the member-row lock, writes the `member_training_plans` row and
  * re-points `members.member_training_plan_id`, so no two plans are left active.
@@ -48,15 +50,24 @@ export async function gymLocalToday(gymId: string): Promise<string> {
   return gymToday(new Date(), rows[0]?.time_zone ?? 'Europe/Madrid');
 }
 
+/**
+ * #4723: an assigned plan is only ever activated from the gym's today. The clients send no start
+ * date; one that names another day is refused rather than ignored.
+ */
+export function assertStartsToday(startDate: unknown, today: string): void {
+  if (startDate == null || startDate === '') return;
+  if (startDate !== today) fail(400, 'A training plan starts today, in the time zone of the gym', 'start_date_not_today');
+}
+
 function fail(status: number, message: string, code?: string): never {
   throw Object.assign(new Error(message), { status, code });
 }
 
 export async function activateDraftTrainingPlanTx(
-  tx: Tx, args: { gymId: string; memberId: string; planId: string; actor: string | null; today: string; versionOnly?: boolean },
+  tx: Tx, args: { gymId: string; memberId: string; planId: string; actor: string | null; today: string; confirm: boolean; versionOnly?: boolean },
 ): Promise<ActivationResult> {
   const { gymId, memberId, planId, actor, today } = args;
-  await tx.query('SELECT id FROM members WHERE id = ? AND gym_id = ? FOR UPDATE', [memberId, gymId]);
+  const activePlans = await lockActivePlansTx(tx, gymId, memberId);
   const { rows: draftRows } = await tx.query(
     `SELECT id, name, description, member_notes, status, draft_of_plan_id, template_id, start_date, end_date
      FROM training_plans WHERE id = ? AND member_id = ? AND gym_id = ? FOR UPDATE`,
@@ -103,6 +114,8 @@ export async function activateDraftTrainingPlanTx(
       );
       return { previousIds: [], previousName: null, startDate: origStart, updatedInPlaceId: Number(orig.id) };
     }
+    const others = activePlans.filter((p) => Number(p.id) !== Number(orig.id));
+    if (!args.confirm) throw activePlanExistsError([{ id: orig.id, name: orig.name }, ...others]);
     const previousName = versionedTrainingPlanName(orig.name, origStart, yesterday);
     await tx.query(
       `UPDATE training_plans SET status = 'completed', end_date = ?, name = ?, modified_at = UTC_TIMESTAMP(), modified_by = ?
@@ -113,6 +126,8 @@ export async function activateDraftTrainingPlanTx(
       "UPDATE member_training_plans SET status = 'completed', end_date = ? WHERE training_plan_id = ? AND gym_id = ? AND status = 'active'",
       [yesterday, orig.id, gymId],
     );
+    // #4723: any other active plan the member still held is completed too, so one stays active.
+    const otherIds = await supersedeActivePlansTx(tx, gymId, memberId, actor, today, true);
     const newName = versionedTrainingPlanName(draft.name, today, null);
     await tx.query(
       `UPDATE training_plans SET status = 'active', start_date = ?, end_date = NULL, draft_of_plan_id = NULL, name = ?,
@@ -121,26 +136,21 @@ export async function activateDraftTrainingPlanTx(
       [today, newName, actor, draft.id, gymId],
     );
     await insertAssignmentTx(tx, gymId, memberId, draft.id, draft.template_id, newName, draft.description, today, null, actor);
-    return { previousIds: [orig.id], previousName, startDate: today };
+    return { previousIds: [orig.id, ...otherIds], previousName, startDate: today };
   }
 
-  const ownStart = isoDay(draft.start_date);
-  const startDate = ownStart && ownStart > today ? ownStart : today;
+  const startDate = today;
   const endDate = isoDay(draft.end_date);
   if (endDate && endDate < startDate) fail(400, 'End Date cannot be before the start date the plan is activated on', 'end_before_start');
 
-  const { rows: activeRows } = await tx.query(
-    "SELECT id, name FROM training_plans WHERE member_id = ? AND gym_id = ? AND status = 'active' ORDER BY id",
-    [memberId, gymId],
-  );
-  const previousIds = await supersedeActivePlansTx(tx, gymId, memberId, actor, startDate, true);
+  const previousIds = await supersedeActivePlansTx(tx, gymId, memberId, actor, startDate, args.confirm);
   await tx.query(
     `UPDATE training_plans SET status = 'active', start_date = ?, draft_of_plan_id = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ?
      WHERE id = ? AND gym_id = ?`,
     [startDate, actor, draft.id, gymId],
   );
   await insertAssignmentTx(tx, gymId, memberId, draft.id, draft.template_id, draft.name, draft.description, startDate, endDate, actor);
-  return { previousIds, previousName: activeRows[0]?.name ?? null, startDate };
+  return { previousIds, previousName: activePlans[0]?.name ?? null, startDate };
 }
 
 async function insertAssignmentTx(
@@ -158,13 +168,13 @@ async function insertAssignmentTx(
 
 /**
  * #3477: what activating a Draft would do, for the confirmation: the plan it completes (a version
- * draft's source, else the member's active plan) and the day it would start. Reads only.
+ * draft's source, else the member's active plan) and the day it would start (always the gym's today, #4723). Reads only.
  */
 export async function loadActivationPreview(
   gymId: string, memberId: string, planId: string, today: string,
-): Promise<{ current_plan: { id: number; name: string } | null; start_date: string; version_draft: boolean } | null> {
+): Promise<{ current_plan: { id: number; name: string } | null; active_count: number; start_date: string; version_draft: boolean } | null> {
   const { rows } = await db.query(
-    "SELECT id, status, draft_of_plan_id, start_date FROM training_plans WHERE id = ? AND member_id = ? AND gym_id = ? AND status != 'deleted'",
+    "SELECT id, status, draft_of_plan_id FROM training_plans WHERE id = ? AND member_id = ? AND gym_id = ? AND status != 'deleted'",
     [planId, memberId, gymId],
   );
   const plan = rows[0];
@@ -175,13 +185,14 @@ export async function loadActivationPreview(
     ? await db.query('SELECT status FROM training_plans WHERE id = ? AND gym_id = ?', [plan.draft_of_plan_id, gymId])
     : { rows: [] as any[] };
   const versionDraft = !!plan.draft_of_plan_id && src[0]?.status !== 'completed';
-  const { rows: current } = versionDraft
-    ? await db.query("SELECT id, name FROM training_plans WHERE id = ? AND gym_id = ? AND status = 'active'", [plan.draft_of_plan_id, gymId])
-    : await db.query(
-      "SELECT id, name FROM training_plans WHERE member_id = ? AND gym_id = ? AND status = 'active' AND id != ? ORDER BY id LIMIT 1",
-      [memberId, gymId, planId],
-    );
-  const ownStart = isoDay(plan.start_date);
-  const start = versionDraft ? today : (ownStart && ownStart > today ? ownStart : today);
-  return { current_plan: current[0] ? { id: current[0].id, name: current[0].name } : null, start_date: start, version_draft: versionDraft };
+  const { rows: active } = await db.query(
+    "SELECT id, name FROM training_plans WHERE member_id = ? AND gym_id = ? AND status = 'active' ORDER BY created_at DESC, id DESC",
+    [memberId, gymId],
+  );
+  // The plan it names: a version draft's own source, else the member's latest active plan.
+  const current = versionDraft ? active.find((p: any) => Number(p.id) === Number(plan.draft_of_plan_id)) : active[0];
+  return {
+    current_plan: current ? { id: current.id, name: current.name } : null,
+    active_count: active.length, start_date: today, version_draft: versionDraft,
+  };
 }
