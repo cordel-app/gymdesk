@@ -143,14 +143,19 @@ is not an EFORGE member (#4629, #4636). Never give it a plan that schedules char
 EFORGE's member list. Center access comes from a plan, so without one it has none and the reviewer
 sees an almost empty app: decide whether it needs a plan paid in cash before submitting.
 
-**Pending: a way in.** It has no Clerk account yet, and the fixed code `424242` works only while
-Clerk's test mode is on. Pro's production instance has it **off** (`auth_config.test_mode` in
-`https://clerk.cordel.tech/v1/environment`, read on 2026-12-25), and password sign-in is not
-offered. The two Cordel Fitness reviewers depend on the same code, so settle this before
-submitting any version of either app. Clerk allows test mode on a production instance but highly
-discourages it: while it is on, anyone who knows a `+clerk_test` address of ours can sign in as it.
+**How the reviewer signs in** (decided 2026-12-25): the fixed code `424242`, with Clerk's test mode
+on in pro **only while a store is reviewing**. It is off today (`auth_config.test_mode` in
+`https://clerk.cordel.tech/v1/environment`). Clerk highly discourages it in production: while it is
+on, anyone who knows a `+clerk_test` address can sign in as it. The two Cordel Fitness reviewers
+use the same code, so the same steps apply to a new version of that app. For each submission:
 
-Notes, once the reviewer can sign in (steps 1 and 2 follow what is decided):
+1. Check that no staff or superadmin account of pro has a `+clerk_test` address.
+2. Turn test mode on (Clerk Dashboard, production instance, Settings).
+3. The first time only: create the reviewer's Clerk account, which does not exist yet.
+4. Sign in with the code on the app being submitted, then submit it.
+5. Turn test mode off as soon as the review ends, approved or rejected, and check it reads `false`.
+
+Notes for the reviewer:
 
 ```
 This is the members' app of one gym, EFORGE Training Club (Terrassa, Spain, https://eforge.es). It is published from the gym's own developer account. Members are registered by the gym, so there is no public sign-up.
@@ -186,7 +191,7 @@ Google's from Cordel Fitness's *Data safety* form in the Play Console.
 ## Still needed
 
 - From EFORGE: approval of these texts and its legal name.
-- From Cordel: a way for the reviewer to sign in, and everything below.
+- From Cordel: the reviewer's Clerk account, and everything below.
 - **Screenshots** of this app (Android, and iPhone 6.9"), taken with the reviewer member so that no
   real member appears. Cordel Fitness's cannot be reused: they show another brand.
 - **Google Play feature graphic**, 1024 × 500, from EFORGE's own artwork.
