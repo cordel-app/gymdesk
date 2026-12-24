@@ -92,6 +92,8 @@ Everything since September 2026 ran as individual issues rather than phases; `do
 
 **Status (2026-12-18): live on the App Store (iOS 1.0.0, build 58, Spain, since 2026-12-14) and on Google Play (production track); stage 1 is done.** Epic: [#1078](https://github.com/cordel-app/gymdesk/issues/1078). Stage 1 is one generic app ("Cordel Fitness"); per-gym apps are a later stage on request. Plan and design rules: `docs/mobile-app.md`; operation: `docs/mobile-runbook.md`; decision: `docs/decisions.md` #18. Every work package is closed: WP1–WP4 (#1072, #1073, #1074, #1076), WP3b (#1075, Sign in with Apple) and WP5 (#1077, release).
 
+**Stage 2, EFORGE's own app** (epic [#4628](https://github.com/cordel-app/gymdesk/issues/4628)): the API and Members App halves (#4629, #4636) and the app profile with its CI (#4631 stage 1) are merged, so a test APK can be built. Left on #4631: Google and Firebase registration, the gym's mapping on `pro`, and the Google client per app on iOS. #4630 (EFORGE's Apple and Google Play accounts) waits on the gym's company data and signed authorization.
+
 ## Critical path (2026-12-15)
 
 - **Make `pro` safe to change** before the next non-critical deploy: the Launch blockers in `docs/go-to-production.md` (missing variables, environment protection, a database backup before migrations, a `pro` deploy only from a green commit, the live payment check).
