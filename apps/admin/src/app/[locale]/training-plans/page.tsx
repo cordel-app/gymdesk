@@ -818,6 +818,7 @@ function PlanCard({
   const dates = assignedPlanDateTexts(row, gymFmt, t('training_plans.open_ended'));
   const isCompleted = isEndedTrainingPlan(row.status);
   const listedName = assignmentName(row.name);
+  const toggle = editing ? undefined : onToggleExpand;
   const workouts = editing ? draftWorkouts : hierarchy && (hierarchy.workouts ?? []);
   // A version draft (#1969) keeps the plan's dates.
   const editsDates = editing && !row.draft_of_plan_id;
@@ -871,11 +872,9 @@ function PlanCard({
     <div data-plan-id={row.id} style={rowContainerStyle(editing)}>
       {/* One cell per LIST_COLUMNS entry, same order. #4731: the same row in both modes, but while
           editing it neither collapses nor offers `⋮`: Save and Cancel are the ways out. */}
-      <div className={LIST_GRID_ROW_CLASS} style={editing ? { ...headerRowStyle, cursor: 'default' } : headerRowStyle}
-        {...(editing ? {} : {
-          onClick: onToggleExpand, role: 'button', tabIndex: 0,
-          onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') onToggleExpand(); },
-        })}>
+      <div onClick={toggle} className={LIST_GRID_ROW_CLASS} style={editing ? { ...headerRowStyle, cursor: 'default' } : headerRowStyle}
+        role={editing ? undefined : 'button'} tabIndex={editing ? undefined : 0}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') toggle?.(); }}>
         <span className={CELL_CLASS.expand} style={{ ...cellStyle, fontSize: 12, color: '#aaa', userSelect: 'none' }}>{expanded ? '▼' : '▶'}</span>
         <div className={CELL_CLASS.name} style={cellStyle} title={listedName}>
           <div style={nameCellStyle}>{listedName}</div>
