@@ -12,6 +12,9 @@ import { canWriteFeature, canWriteModule, gymRoles } from '@/config/permissions'
 import { MemberCommunicationModal, type CommunicationDraft } from '../members/MemberCommunicationModal';
 import { ClassCommunicationModal } from '../calendar/ClassCommunicationModal';
 import { MassCommunicationModal } from './MassCommunicationModal';
+import { ReminderDetailsModal, ReminderDueWarning, ReminderFormModal } from '@/components/home/ReminderModals';
+import { CommunicationIcon } from '@/components/communicationIcons';
+import type { StaffReminder } from '@/lib/staffReminders';
 import { MembershipTrendsModal } from '@/components/home/MembershipTrendsModal';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { useModuleAccess } from '@/lib/useModuleAccess';
@@ -28,7 +31,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { useToast } from '@/components/Toast';
 import { secondaryBtnSmall, cardMutedTextStyle as mutedTextStyle } from '@/components/formChrome';
 import { HomeClassAttendees, HomeClassCancel, type AttendeesMode } from '@/components/home/HomeClassAttendees';
-import { CalendarClockIcon, CheckIcon, ListIcon, XCircleIcon, ClipboardCheckIcon, ContactsIcon, LightningIcon, MegaphoneIcon, UserPlusIcon, WalletIcon, ArrowRightIcon } from '@/components/home/HomeIcons';
+import { CalendarClockIcon, CheckIcon, ListIcon, XCircleIcon, ClipboardCheckIcon, ContactsIcon, LightningIcon, MegaphoneIcon, PlusIcon, UserPlusIcon, WalletIcon, ArrowRightIcon } from '@/components/home/HomeIcons';
 import { CalendarIcon, CreditCardIcon, UsersIcon, DumbbellIcon, BuildingIcon } from '@/components/icons/NavIcons';
 import { DeliverModal, useMerchandiseDelivery } from '@/components/merchandise/MerchandiseDelivery';
 import { SortableItem, SortableItems } from '@/components/SortableItems';
@@ -60,7 +63,7 @@ const TASK_ICON: Record<HomeTaskKey, ReactNode> = {
 const QUICK_ICON: Record<QuickActionKey, ReactNode> = {
   add_member: <UserPlusIcon size={16} />,
   manage_member: <UsersIcon size={16} />,
-  new_class: <CalendarIcon size={16} />,
+  view_reminders: <ListIcon size={16} />,
   review_payments: <CreditCardIcon size={16} />,
 };
 
@@ -127,6 +130,10 @@ export default function HomePage() {
     || (activeGym?.role != null && canWriteFeature(gymRoles(activeGym), 'MEMBERS', 'membership.staff_communications')))
     && featureFlags['membership.staff_communications'] !== false;
   const [massOpen, setMassOpen] = useState(false);
+  const trm = useTranslations('reminders');
+  const [newReminder, setNewReminder] = useState(false);
+  const [reminderDetails, setReminderDetails] = useState<StaffReminder | null>(null);
+  const [closingReminder, setClosingReminder] = useState<number | null>(null);
   // #4281: the New members card opens the monthly membership trend.
   const [trendsOpen, setTrendsOpen] = useState(false);
   const closeTrends = useCallback(() => setTrendsOpen(false), []);
@@ -163,6 +170,23 @@ export default function HomePage() {
 
   useEffect(() => { load(); }, [activeGymId]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // #4746: Done and Delete act at once, with no confirmation. A 404 is a reminder
+  // another recipient closed first, so it leaves the card just the same.
+  async function closeReminder(id: number, action: 'done' | 'delete') {
+    if (closingReminder !== null) return;
+    setClosingReminder(id);
+    try {
+      if (action === 'done') await apiFetch(`/staff-reminders/${id}/done`, { method: 'POST' });
+      else await apiFetch(`/staff-reminders/${id}`, { method: 'DELETE' });
+      setData((d) => (d ? { ...d, reminders: d.reminders.filter((r) => r.id !== id) } : d));
+    } catch (err: any) {
+      if (err?.status === 404) setData((d) => (d ? { ...d, reminders: d.reminders.filter((r) => r.id !== id) } : d));
+      else toast(trm('error_action'));
+    } finally {
+      setClosingReminder(null);
+    }
+  }
+
   async function submitDelivery(body: object) {
     if (!delivering || deliveryBusy) return;
     setDeliveryBusy(true);
@@ -175,13 +199,21 @@ export default function HomePage() {
 
   const name = user?.firstName ?? user?.fullName ?? null;
   const tasks = data ? orderedTasks(data.tasks) : [];
+  const reminders = data?.reminders ?? [];
+  const taskCount = tasks.length + reminders.length;
   const c = data?.cards;
   const quickActions: { key: QuickActionKey }[] = [
     ...(data?.access.members && canWriteMembers ? [{ key: 'add_member' as const }] : []),
     ...(data?.access.members ? [{ key: 'manage_member' as const }] : []),
-    ...(data?.access.classes && canWriteCalendar ? [{ key: 'new_class' as const }] : []),
     ...(data?.access.payments ? [{ key: 'review_payments' as const }] : []),
   ];
+
+  const quickLink = (key: QuickActionKey) => (
+    <Link key={key} href={quickActionHref(key, locale)} data-testid={`home-quick-${key}`}
+      style={{ ...primaryBtnSmall(), textDecoration: 'none', textAlign: 'center', display: 'block', boxSizing: 'border-box', padding: '10px 12px' }}>
+      <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>{QUICK_ICON[key]}{t(`quick_${key}`)}</span>
+    </Link>
+  );
 
   const classMinutes = (k: { starts_at: string; ends_at: string }) =>
     Math.max(1, Math.round((new Date(k.ends_at).getTime() - new Date(k.starts_at).getTime()) / 60000));
@@ -208,8 +240,8 @@ export default function HomePage() {
     switch (key) {
       case 'tasks': return (
             <Panel handle={handle} title={t('tasks_title')} icon={<ClipboardCheckIcon size={18} />} ariaLabel={t('tasks_title')}
-              aside={<span data-testid="home-task-count"><CountBadge count={tasks.length} tone={tasks.length ? 'payments' : 'growth'} /><span style={{ ...mutedTextStyle, marginLeft: 8 }}>{t('tasks_count', { count: tasks.length })}</span></span>}>
-              {tasks.length === 0 ? (
+              aside={<span data-testid="home-task-count"><CountBadge count={taskCount} tone={taskCount ? 'payments' : 'growth'} /><span style={{ ...mutedTextStyle, marginLeft: 8 }}>{t('tasks_count', { count: taskCount })}</span></span>}>
+              {taskCount === 0 ? (
                 <p style={{ ...mutedTextStyle, margin: 0, display: 'flex', alignItems: 'center', gap: 10 }} data-testid="home-all-clear">
                   <ToneIcon tone="growth" size={32}><CheckIcon size={18} /></ToneIcon>{t('tasks_all_clear')}
                 </p>
@@ -266,6 +298,20 @@ export default function HomePage() {
                       <Link href={taskHref(task.key, locale)} className="gd-home-link" style={linkStyle}>{t(TASK_ACTION_KEY[task.key])} <ArrowRightIcon size={14} /></Link>
                     </div>
                   )}
+                </div>
+              ))}
+              {reminders.map((r) => (
+                <div key={`reminder-${r.id}`} className="gd-home-row" style={{ ...row, flexWrap: 'wrap' }} data-testid={`home-reminder-${r.id}`}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0, flex: 1 }}>
+                    <ToneIcon tone="neutral" size={32}>{r.icon ? <CommunicationIcon id={r.icon} size={18} /> : <ClipboardCheckIcon size={16} />}</ToneIcon>
+                    <button type="button" onClick={() => setReminderDetails(r)}
+                      style={{ minWidth: 0, padding: 0, border: 0, background: 'none', color: 'inherit', font: 'inherit', textAlign: 'left', cursor: 'pointer', overflowWrap: 'anywhere' }}>{r.summary}</button>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'flex-end' }}>
+                    <button type="button" style={primaryBtnSmall()} disabled={closingReminder !== null} onClick={() => closeReminder(r.id, 'done')}>{trm('done')}</button>
+                    <button type="button" style={secondaryBtnSmall} disabled={closingReminder !== null} onClick={() => closeReminder(r.id, 'delete')}>{trm('delete')}</button>
+                    {r.is_due && <ReminderDueWarning />}
+                  </div>
                 </div>
               ))}
             </Panel>
@@ -508,12 +554,12 @@ export default function HomePage() {
           <div style={{ marginBottom: 24 }}>
             <Panel title={t('quick_title')} icon={<LightningIcon size={18} />} testId="home-quick-actions">
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
-                {quickActions.map((qa) => (
-                  <Link key={qa.key} href={quickActionHref(qa.key, locale)} data-testid={`home-quick-${qa.key}`}
-                    style={{ ...primaryBtnSmall(), textDecoration: 'none', textAlign: 'center', display: 'block', boxSizing: 'border-box', padding: '10px 12px' }}>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>{QUICK_ICON[qa.key]}{t(`quick_${qa.key}`)}</span>
-                  </Link>
-                ))}
+                {quickActions.map((qa) => quickLink(qa.key))}
+                <button type="button" onClick={() => setNewReminder(true)} data-testid="home-quick-new_reminder"
+                  style={{ ...primaryBtnSmall(), textAlign: 'center', display: 'block', width: '100%', boxSizing: 'border-box', padding: '10px 12px' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}><PlusIcon size={16} />{t('quick_new_reminder')}</span>
+                </button>
+                {quickLink('view_reminders')}
                 {data.access.members && canMassMessage && (
                   <button type="button" onClick={() => setMassOpen(true)} data-testid="home-quick-mass_communication"
                     style={{ ...primaryBtnSmall(), textAlign: 'center', display: 'block', width: '100%', boxSizing: 'border-box', padding: '10px 12px' }}>
@@ -544,6 +590,11 @@ export default function HomePage() {
         onCancel={() => { if (!deliveryBusy) setDelivering(null); }}
         onConfirm={(body) => { void submitDelivery(body); }}
       />
+      {newReminder && (
+        <ReminderFormModal reminder={null} onClose={() => setNewReminder(false)}
+          onSaved={() => { setNewReminder(false); toast(trm('saved'), 'success'); load(); }} />
+      )}
+      {reminderDetails && <ReminderDetailsModal reminder={reminderDetails} onClose={() => setReminderDetails(null)} />}
       {massOpen && <MassCommunicationModal onClose={() => setMassOpen(false)} />}
       <MembershipTrendsModal open={trendsOpen} onClose={closeTrends} />
       {messageClass && (

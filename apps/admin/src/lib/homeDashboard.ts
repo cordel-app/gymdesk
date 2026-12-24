@@ -1,6 +1,7 @@
 // #1367 — the Home dashboard's pure UI rules: where each task and quick action
 // leads. JSX-free so it can be asserted without a browser.
 import { merchandisePurchaseHref, planGrantDeliveryPath, planMerchandiseHref, purchaseDeliveryPath, type MerchandiseOrigin } from './merchandiseDelivery';
+import type { StaffReminder } from './staffReminders';
 
 export type HomeTaskKey =
   | 'events_without_space'
@@ -31,14 +32,14 @@ export function nextHalfHour(now: Date): Date {
   return d;
 }
 
-/** The four Quick Actions and where each one lands (#1754). */
-export type QuickActionKey = 'add_member' | 'manage_member' | 'new_class' | 'review_payments';
+/** The Quick Actions that lead somewhere, and where each one lands (#1754, #4746). */
+export type QuickActionKey = 'add_member' | 'manage_member' | 'view_reminders' | 'review_payments';
 
 export function quickActionHref(key: QuickActionKey, locale: string): string {
   switch (key) {
     case 'add_member': return `/${locale}/members?add=1`;
     case 'manage_member': return `/${locale}/members`;
-    case 'new_class': return `/${locale}/calendar?new=1`;
+    case 'view_reminders': return `/${locale}/reminders`;
     case 'review_payments': return taskHref('payments_with_issues', locale);
   }
 }
@@ -224,6 +225,8 @@ export interface HomeData {
     }[];
   };
   tasks: HomeTask[];
+  /** #4746: the pending reminders addressed to the caller that today shows. */
+  reminders: StaffReminder[];
   classes?: { id: number; name: string; starts_at: string; ends_at: string; status: string; trainer_name: string | null; space_name: string | null; service_name: string | null; center_name: string | null; has_service: boolean; attendees: { member_id: number; name: string; image_url: string | null; last_attended: string | null }[]; capacity: number | null; booked_count: number; waitlist_count: number }[];
   /** #1984 stage 3: upcoming services with some, not all, places booked. */
   incomplete_classes?: {

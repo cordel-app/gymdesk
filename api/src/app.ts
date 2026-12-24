@@ -124,6 +124,7 @@ import { nutritionDashboardRouter } from './api/nutrition-dashboard';
 import { trainingDashboardRouter } from './api/training-dashboard';
 import { organizationDashboardRouter } from './api/organization-dashboard';
 import { homeDashboardRouter } from './api/home-dashboard';
+import { staffRemindersRouter } from './api/staff-reminders';
 import { calendarEventsRouter } from './api/calendar-events';
 import { sharedTrainingRequestsRouter } from './api/shared-training-requests';
 import { recycleBinRouter } from './api/recycle-bin';
@@ -491,6 +492,8 @@ app.use('/member-personal-goals', requireAuth(), tenantContext, requireFeatureAc
 // #809: mounted on the Nutrition group flag, so turning the Nutrition Plans page off leaves the Dashboard readable.
 // #1367: Home dashboard — any staff role; the router omits sections the role's modules do not allow.
 app.use('/dashboard', requireAuth(), tenantContext, homeDashboardRouter);
+// #4746: staff reminders are Home's, so any staff role; the router refuses a member.
+app.use('/staff-reminders', requireAuth(), tenantContext, staffRemindersRouter);
 app.use('/nutrition/dashboard', requireAuth(), tenantContext, requireModuleAccess('NUTRITION'), requireFeatureEnabled('nutrition'), nutritionDashboardRouter);
 // #2173: Training dashboard, read-only analytics over Assigned Training Plans.
 app.use('/organization/dashboard', requireAuth(), tenantContext, requireModuleAccess('ORGANIZATION'), requireFeatureEnabled('organization'), organizationDashboardRouter);
