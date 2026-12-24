@@ -485,8 +485,14 @@ it without push, with a warning.
 `eforge` profile from any other environment, and any other profile from `pro-eforge`: signed with
 another team, the app id would belong to the wrong account.
 
-**Open before an iOS release.** The Members App is built with **one** Google iOS client
-(`NEXT_PUBLIC_GOOGLE_IOS_CLIENT_ID`), the generic app's, and a Google iOS client is bound to one
-Bundle ID, so Google sign-in in EFORGE's iPhone app needs the client chosen by app. Sign in with
-Apple from a second Bundle ID against Clerk Production is not verified either. Android needs
-neither.
+**Google sign-in on iPhone.** A Google iOS client is bound to one Bundle ID and one Members App
+deployment serves every app, so a gym's own app gets its client from the variable
+`GOOGLE_IOS_CLIENT_IDS_BY_APP` of the environment that deploys the Members App (`pro`), as
+`es.eforge.app=<client id>` (comma separated for several). The same client id is the `pro-eforge`
+secret `NEXT_PUBLIC_GOOGLE_IOS_CLIENT_ID`, which registers its URL scheme in the app. Redeploy the
+Members App after setting it. Until then EFORGE's iPhone app shows no Google button. Android does
+not need this.
+
+**Open before an iOS release.** Sign in with Apple from a second Bundle ID against Clerk Production
+is not verified, and the Members App's Apple button is on for every iOS app: turn on
+`MOBILE_APPLE_SIGN_IN` in `pro-eforge` together with the capability on EFORGE's App ID.
