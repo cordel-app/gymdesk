@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
 import { gymToday } from '../domain/workoutProgress';
 import { previousDay } from '../domain/trainingPlanVersioning';
@@ -88,10 +88,12 @@ describe('assigned training plan versions (#1969)', () => {
     const today = gymToday(new Date(), 'Europe/Madrid');
     expect(dates[0].s).toBe(today);
     expect(dates[0].prev_end).toBe(previousDay(today));
-    expect(res.body.name).toMatch(/^Strength \[\d{4}-\d{2}-\d{2} - Open End\]$/);
+    // #4748: the dates live in start_date / end_date only; neither version is renamed.
+    expect(res.body.name).toBe('Strength');
+    expect(res.body.previous_plan_name).toBe('Strength');
     const orig = await auth(request.get(`${base()}/${planId}`));
     expect(orig.body.status).toBe('completed');
-    expect(orig.body.name).toMatch(/^Strength \[\d{4}-\d{2}-\d{2} - \d{4}-\d{2}-\d{2}\]$/);
+    expect(orig.body.name).toBe('Strength');
     expect((await auth(request.post(`${base()}/${draftId}/publish-version`))).status).toBe(409);
     // #3547: the completed version is edited through a Draft copy, never reopened.
     expect((await auth(request.post(`${base()}/${planId}/edit-draft`))).status).toBe(201);
@@ -208,5 +210,84 @@ describe('metadata-only edits of an assigned training plan create no version (#3
     expect(res.body.status).toBe('active');
     const { rows } = await db.query<any>('SELECT status FROM member_training_plans WHERE id = ?', [planId]);
     expect(rows[0].status).toBe('completed');
+  });
+});
+
+describe('publishing a version never renames the plan (#4748)', () => {
+  let gymId: string;
+  let memberId: number;
+  const base = () => `/members/${memberId}/training-plans`;
+  const auth = (r: any) => r.set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
+  const today = () => gymToday(new Date(), 'Europe/Madrid');
+
+  beforeAll(async () => {
+    gymId = await createTestGym('Version Names Gym');
+    await createTestMembership(gymId, 'admin');
+  });
+
+  beforeEach(async () => {
+    const m = await db.query(`INSERT INTO members (gym_id, name, email) VALUES (?, 'N Member', ?)`, [gymId, `vn-${Date.now()}-${Math.random()}@test.com`]);
+    memberId = m.insertId;
+  });
+
+  async function activePlan(name: string): Promise<number> {
+    const ins = await db.query(
+      `INSERT INTO member_training_plans (gym_id, member_id, name, status, start_date) VALUES (?, ?, ?, 'active', '2026-01-01')`,
+      [gymId, memberId, name],
+    );
+    return ins.insertId;
+  }
+
+  async function editDraft(planId: number): Promise<number> {
+    const draft = await auth(request.post(`${base()}/${planId}/edit-draft`));
+    expect(draft.status).toBe(201);
+    return draft.body.id;
+  }
+
+  async function publishChanged(planId: number): Promise<number> {
+    const draftId = await editDraft(planId);
+    expect((await auth(request.post(`${base()}/${draftId}/workouts`)).send({ name: 'Another day' })).status).toBe(201);
+    const res = await auth(request.post(`${base()}/${draftId}/publish-version`)).send({ confirm: true });
+    expect(res.status).toBe(200);
+    return draftId;
+  }
+
+  async function stored(planId: number) {
+    const { rows } = await db.query<any>(
+      `SELECT name, status, DATE_FORMAT(start_date, '%Y-%m-%d') AS start_date, DATE_FORMAT(end_date, '%Y-%m-%d') AS end_date
+       FROM member_training_plans WHERE id = ?`,
+      [planId],
+    );
+    return { ...rows[0] };
+  }
+
+  it('keeps the name over successive versions, the dates moving in their own fields', async () => {
+    const first = await activePlan('Strength');
+    const second = await publishChanged(first);
+    expect(await stored(first)).toEqual({ name: 'Strength', status: 'completed', start_date: '2026-01-01', end_date: previousDay(today()) });
+    expect(await stored(second)).toEqual({ name: 'Strength', status: 'active', start_date: today(), end_date: null });
+
+    // A plan that started today is edited in place (#3409): age it so the next edit is a version too.
+    await db.query("UPDATE member_training_plans SET start_date = '2026-02-01' WHERE id = ?", [second]);
+    const third = await publishChanged(second);
+    expect(await stored(second)).toEqual({ name: 'Strength', status: 'completed', start_date: '2026-02-01', end_date: previousDay(today()) });
+    expect(await stored(third)).toEqual({ name: 'Strength', status: 'active', start_date: today(), end_date: null });
+  });
+
+  it('drops the suffix an earlier publication left on the plan, from both versions', async () => {
+    const legacy = await activePlan('Strength [2026-01-01 - Open End]');
+    const next = await publishChanged(legacy);
+    expect((await stored(legacy)).name).toBe('Strength');
+    expect((await stored(next)).name).toBe('Strength');
+  });
+
+  it('a metadata-only edit of a plan with an old suffix stores the name without it', async () => {
+    const legacy = await activePlan('Strength [2026-01-01 - Open End]');
+    const draftId = await editDraft(legacy);
+    expect((await auth(request.put(`${base()}/${draftId}`)).send({ name: 'Strength', description: 'Notes' })).status).toBe(200);
+    const res = await auth(request.post(`${base()}/${draftId}/publish-version`));
+    expect(res.status).toBe(200);
+    expect(res.body.updated_in_place).toBe(true);
+    expect(await stored(legacy)).toEqual({ name: 'Strength', status: 'active', start_date: '2026-01-01', end_date: null });
   });
 });

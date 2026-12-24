@@ -1,6 +1,6 @@
 import { db, Tx } from '../infra/db';
 import { gymToday } from '../domain/workoutProgress';
-import { baseTrainingPlanName, previousDay, versionedTrainingPlanName } from '../domain/trainingPlanVersioning';
+import { baseTrainingPlanName, previousDay } from '../domain/trainingPlanVersioning';
 import { activePlanExistsError, lockActivePlansTx, pointMemberAtPlanTx, supersedeActivePlansTx } from './training-plan-creation';
 import { sameAssignedPlanContent } from '../domain/assignedPlanContent';
 import { loadTrainingPlanContent } from './assigned-plan-content';
@@ -11,8 +11,8 @@ import { replaceTrainingPlanTranslationsFrom } from '../domain/trainingPlanTrans
  * through it:
  *
  * - a **version draft** (`draft_of_plan_id`, #1969): its source must still be active; the
- *   source is completed yesterday and renamed with its date range, the draft starts today
- *   with the `[today - Open End]` suffix (the rule `POST /publish-version` always had);
+ *   source is completed yesterday and the draft starts today. Neither is renamed (#4748):
+ *   a date suffix an older publication left on a name is dropped, never written;
  * - a **plain draft** (Duplicate, #112; New Training Plan not accepted, #4723): every active
  *   plan of the member is completed through #2573's `supersedeActivePlansTx()` (ends
  *   yesterday, never before its own start, history kept) and the draft starts today.
@@ -37,7 +37,7 @@ export type ActivationResult = {
   startDate: string;
   /**
    * #3870: set when a version Draft changed only the plan's metadata. The source plan took the
-   * Draft's name and description in place (its own date suffix kept), the Draft was discarded
+   * Draft's name and description in place, the Draft was discarded
    * (soft-deleted) and no version was created: this is the id of the plan that stays active.
    */
   updatedInPlaceId?: number;
@@ -97,13 +97,10 @@ export async function activateDraftTrainingPlanTx(
     const origStart = isoDay(orig.start_date) as string;
     // #3870: a version Draft whose content is its source's changed only metadata — no new version.
     if (sameAssignedPlanContent(await loadTrainingPlanContent(tx, draft.id), await loadTrainingPlanContent(tx, orig.id))) {
-      const sourceName = baseTrainingPlanName(orig.name) !== orig.name && origStart
-        ? versionedTrainingPlanName(draft.name, origStart, null)
-        : baseTrainingPlanName(draft.name);
       await tx.query(
         `UPDATE member_training_plans SET name = ?, description = ?, member_notes = ?, modified_at = UTC_TIMESTAMP(), modified_by = ?
          WHERE id = ? AND gym_id = ?`,
-        [sourceName, draft.description ?? null, draft.member_notes ?? null, actor, orig.id, gymId],
+        [baseTrainingPlanName(draft.name), draft.description ?? null, draft.member_notes ?? null, actor, orig.id, gymId],
       );
       // #4011 stage 3: the Draft's texts in every language replace the plan's.
       await replaceTrainingPlanTranslationsFrom(tx, draft.id, orig.id);
@@ -115,7 +112,7 @@ export async function activateDraftTrainingPlanTx(
     }
     const others = activePlans.filter((p) => Number(p.id) !== Number(orig.id));
     if (!args.confirm) throw activePlanExistsError([{ id: orig.id, name: orig.name }, ...others]);
-    const previousName = versionedTrainingPlanName(orig.name, origStart, yesterday);
+    const previousName = baseTrainingPlanName(orig.name);
     await tx.query(
       `UPDATE member_training_plans SET status = 'completed', end_date = ?, name = ?, modified_at = UTC_TIMESTAMP(), modified_by = ?
        WHERE id = ? AND gym_id = ?`,
@@ -123,12 +120,11 @@ export async function activateDraftTrainingPlanTx(
     );
     // #4723: any other active plan the member still held is completed too, so one stays active.
     const otherIds = await supersedeActivePlansTx(tx, gymId, memberId, actor, today, true);
-    const newName = versionedTrainingPlanName(draft.name, today, null);
     await tx.query(
       `UPDATE member_training_plans SET status = 'active', start_date = ?, end_date = NULL, draft_of_plan_id = NULL, name = ?,
               modified_at = UTC_TIMESTAMP(), modified_by = ?
        WHERE id = ? AND gym_id = ?`,
-      [today, newName, actor, draft.id, gymId],
+      [today, baseTrainingPlanName(draft.name), actor, draft.id, gymId],
     );
     await pointMemberAtPlanTx(tx, gymId, memberId, draft.id);
     return { previousIds: [orig.id, ...otherIds], previousName, startDate: today };
