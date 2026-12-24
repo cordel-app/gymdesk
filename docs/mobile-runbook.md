@@ -479,6 +479,9 @@ it without push, with a warning.
 4. **`MOBILE_APP_ASSOCIATIONS`** on `pro`: an `es.eforge.app` entry with the signing SHA-256, and
    the Team ID when EFORGE's Apple account exists. Redeploy the Members App.
 
+**The store listings** (both stores, es/ca/en, with what is still pending) are
+`apps/mobile/store/eforge/listing.md`; EFORGE approves them before they are published.
+
 **To release it**, once EFORGE's own accounts exist (#4630), complete the GitHub environment
 **`pro-eforge`** (created, deployment branch `main` only, with `CORDEL_FITNESS_MEMBERS_URL` and
 `MOBILE_ALLOW_NAVIGATION` as in `pro`) with EFORGE's own `ANDROID_UPLOAD_*`,
