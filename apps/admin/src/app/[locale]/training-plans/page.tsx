@@ -869,9 +869,13 @@ function PlanCard({
 
   return (
     <div data-plan-id={row.id} style={rowContainerStyle(editing)}>
-      {/* One cell per LIST_COLUMNS entry, same order; #4731: the same row in both modes. */}
-      <div onClick={onToggleExpand} className={LIST_GRID_ROW_CLASS} style={headerRowStyle} role="button" tabIndex={0}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onToggleExpand(); }}>
+      {/* One cell per LIST_COLUMNS entry, same order. #4731: the same row in both modes, but while
+          editing it neither collapses nor offers `⋮`: Save and Cancel are the ways out. */}
+      <div className={LIST_GRID_ROW_CLASS} style={editing ? { ...headerRowStyle, cursor: 'default' } : headerRowStyle}
+        {...(editing ? {} : {
+          onClick: onToggleExpand, role: 'button', tabIndex: 0,
+          onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') onToggleExpand(); },
+        })}>
         <span className={CELL_CLASS.expand} style={{ ...cellStyle, fontSize: 12, color: '#aaa', userSelect: 'none' }}>{expanded ? '▼' : '▶'}</span>
         <div className={CELL_CLASS.name} style={cellStyle} title={listedName}>
           <div style={nameCellStyle}>{listedName}</div>
@@ -893,7 +897,7 @@ function PlanCard({
           <StatusBadge status={row.status} label={row.status} />
         </div>
         <div className={CELL_CLASS.actions} style={actionsCellStyle} onClick={(e) => e.stopPropagation()}>
-          <ContextMenu ariaLabel={t('training_plans.col_actions')} items={menuItems} />
+          {!editing && <ContextMenu ariaLabel={t('training_plans.col_actions')} items={menuItems} />}
         </div>
       </div>
 
