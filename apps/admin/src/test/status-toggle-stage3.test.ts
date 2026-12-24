@@ -57,19 +57,39 @@ describe('#4257 Training Plan Templates (gym and Base) — the shared card carri
     expect(card).not.toMatch(/value=\{editForm\.status\}/);
   });
 
-  it('sets the draft while editing, and otherwise hands the change to the page', () => {
-    expect(card).toContain('if (editing) onEditFormChange({ ...editForm, status: next as TemplateStatus });');
-    expect(card).toContain('else onStatusChange(next as TemplateStatus);');
+  // #4730: every change to a template belongs to its one edit session, the status included.
+  it('sets the draft in Edit mode, and changes nothing outside it', () => {
+    expect(card).toContain('onChange={(next) => session.setForm({ ...editForm, status: next as TemplateStatus })}');
+    expect(card).toContain('disabled={!editing || editSaving}');
+    for (const page of [gym, base]) expect(page).not.toContain('persistStatus');
+  });
+});
+
+describe('#4730 Training Plan Templates (gym and Base) — one edit session, one Save', () => {
+  const card = source('training-plan-templates/TemplateEditorRow.tsx');
+  const editor = card.slice(0, card.indexOf('export function InlineNewTemplateCard('));
+  const tree = source('training-plan-templates/TrainingPlanTree.tsx');
+  const session = source('training-plan-templates/useTemplateEditSession.ts');
+
+  it('draws one Save and one Cancel, below the workout tree', () => {
+    expect(editor.split('onClick={session.save}').length - 1).toBe(1);
+    expect(editor.split('onClick={onCancel}').length - 1).toBe(1);
+    expect(editor.indexOf('onClick={session.save}')).toBeGreaterThan(editor.indexOf('<TrainingPlanTree'));
   });
 
-  it('respects write permission', () => {
-    expect(card).toContain('disabled={!canWrite || statusSaving || (editing && editSaving)}');
+  it('lets the tree change workouts only in Edit mode, and write nothing itself', () => {
+    expect(editor).toContain('edit={editing ? { onChange: session.changeWorkouts, onAdd: session.addWorkout } : null}');
+    expect(tree).toContain('const canWrite = edit !== null;');
+    expect(tree).not.toContain('method:');
   });
 
-  it('both pages persist a status-only PUT through their own route', () => {
-    expect(gym).toContain("apiFetch(`/training-plan-templates/${id}`, { method: 'PUT', body: JSON.stringify({ status: next }) })");
-    expect(base).toContain("apiFetch(`${API_BASE}/${id}`, { method: 'PUT', body: JSON.stringify({ status: next }) })");
-    expect(gym).toContain('onStatusChange={(next) => persistStatus(row.id, next)}');
-    expect(base).toContain('onStatusChange={(next) => persistStatus(tpl.id, next)}');
+  it('sends the fields and the workouts in the session\'s only write', () => {
+    expect(session.split('method:').length - 1).toBe(1);
+    expect(session).toContain('body: JSON.stringify({ ...payload.body, workouts: draftWorkoutsPayload(workouts) })');
+  });
+
+  it('both pages run that session against their own routes', () => {
+    expect(source('training-plan-templates/page.tsx')).toMatch(/useTemplateEditSession\(\{\s*endpoints: GYM_TREE_ENDPOINTS/);
+    expect(source('cordel/training-plan-templates/page.tsx')).toMatch(/useTemplateEditSession\(\{\s*endpoints: BASE_TREE_ENDPOINTS/);
   });
 });

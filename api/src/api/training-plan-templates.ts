@@ -23,7 +23,8 @@ import { TEMPLATE_DAY_COUNT_SQL, templateResyncChanges, templateSource } from '.
 import { CascadeImportError, cascadeImportTrainingPlanTemplates, copyTemplateWorkoutsTx, planCascadingImport } from './training-plan-template-cascade';
 import { parseListSort } from '../domain/listSort';
 import { TRAINING_PLAN_TEMPLATE_SORT } from '../domain/trainingPlanTemplateSort';
-import { GYM_HIERARCHY_SCOPE, loadTemplateHierarchy } from './training-plan-template-hierarchy';
+import { GYM_HIERARCHY_SCOPE, inPositionOrder, loadTemplateHierarchy } from './training-plan-template-hierarchy';
+import { TemplateWorkoutsError, parseTemplateWorkoutsInput, saveTemplateWorkoutsTx } from './training-plan-template-workouts';
 
 /**
  * #55: TrainingPlanTemplate (reusable multi-day program) + the ordered
@@ -265,7 +266,7 @@ trainingPlanTemplatesRouter.get('/:id', async (req, res, next) => {
       [id, gymId],
     );
     if (rows.length === 0) return res.status(404).json({ error: 'Training plan template not found' });
-    res.json(withTrainingPlanTemplateTranslations(rows[0]));
+    res.json({ ...withTrainingPlanTemplateTranslations(rows[0]), workouts: inPositionOrder(rows[0].workouts) });
   } catch (err) {
     next(err);
   }
@@ -337,8 +338,11 @@ trainingPlanTemplatesRouter.put('/:id', requireModuleWrite('TRAINING'), async (r
   if (texts.error) return res.status(400).json({ error: texts.error });
   const memberNotes = parseMemberNotesInput(req.body);
   if (memberNotes.kind === 'error') return res.status(400).json({ error: memberNotes.error });
+  // #4730: the editor's one Save sends the workout list with the fields; absent leaves the workouts alone.
+  const workouts = parseTemplateWorkoutsInput(req.body);
+  if (workouts.kind === 'error') return res.status(400).json({ error: workouts.error });
   try {
-    const rowCount = await db.transaction(async (tx) => {
+    const saved = await db.transaction(async (tx) => {
       const { rowCount: n } = await tx.query(
       `UPDATE training_plan_templates SET
         name = COALESCE(?, name), description = IF(?, ?, description), status = COALESCE(?, status),
@@ -349,14 +353,21 @@ trainingPlanTemplatesRouter.put('/:id', requireModuleWrite('TRAINING'), async (r
         ...memberNotesSetParams(memberNotes),
         actor, id, gymId],
       );
-      if ((n ?? 0) > 0) await writeTrainingPlanTemplateTranslations(tx, id, texts);
-      return n ?? 0;
+      if ((n ?? 0) === 0) return null;
+      await writeTrainingPlanTemplateTranslations(tx, id, texts);
+      return workouts.kind === 'value'
+        ? await saveTemplateWorkoutsTx(tx, id, gymId, workouts.workouts)
+        : { created: [], updated: [], deleted: [] };
     });
-    if (rowCount === 0) return res.status(404).json({ error: 'Training plan template not found' });
+    if (!saved) return res.status(404).json({ error: 'Training plan template not found' });
     const row = await readListRow(id, getRequestLocale(req));
     recordAudit(req, { action: 'update', entityType: 'training_plan_template', entityId: id, next: row });
+    for (const linkId of saved.created) recordAudit(req, { action: 'create', entityType: 'training_plan_template_workout', entityId: linkId });
+    for (const linkId of saved.updated) recordAudit(req, { action: 'update', entityType: 'training_plan_template_workout', entityId: linkId });
+    for (const linkId of saved.deleted) recordAudit(req, { action: 'delete', entityType: 'training_plan_template_workout', entityId: linkId });
     res.json(row);
   } catch (err: any) {
+    if (err instanceof TemplateWorkoutsError) return res.status(err.status).json({ code: err.code, error: err.message });
     handleDupEntry(err, res, next, 'A template with this name already exists.');
   }
 });

@@ -9,6 +9,7 @@ import {
 import { BASE_LOCALE } from '../infra/locale';
 import type { Tx } from '../infra/db';
 import { isEndedPlan } from './training-plan-activation';
+import { inPositionOrder } from './training-plan-template-hierarchy';
 
 /**
  * #4731: the whole workout tree of an Assigned Training Plan, saved with the plan's own
@@ -370,16 +371,13 @@ export async function savePlanTreeTx(tx: Tx, ctx: Context, workouts: WorkoutInpu
   };
 }
 
-/**
- * `JSON_ARRAYAGG` over a pre-sorted derived table has no guaranteed order, and the editor saves
- * the order it was given, so every level of the tree is put in `position` order here.
- */
-export function inPlanOrder<T extends { workouts?: unknown }>(plan: T): T {
-  const sorted = (items: any) => (Array.isArray(items) ? [...items].sort((a, b) => a.position - b.position) : items);
+/** #4730's position order, at every level of a plan's tree: the editor saves the order it was given. */
+export function inPlanOrder<T extends { workouts?: any }>(plan: T): T {
   return {
     ...plan,
-    workouts: sorted(plan.workouts)?.map?.((w: any) => ({
-      ...w, blocks: sorted(w.blocks)?.map?.((b: any) => ({ ...b, exercises: sorted(b.exercises) })) ?? null,
-    })) ?? null,
+    workouts: inPositionOrder((plan.workouts as any[] | null)?.map((w) => ({
+      ...w,
+      blocks: inPositionOrder((w.blocks as any[] | null)?.map((b) => ({ ...b, exercises: inPositionOrder(b.exercises) })) ?? null),
+    })) ?? null),
   };
 }
