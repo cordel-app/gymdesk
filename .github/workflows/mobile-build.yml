@@ -30,7 +30,8 @@ on:
       environment:
         description: GitHub environment whose settings the build uses
         type: choice
-        options: [dev, pro]
+        # `pro-eforge` is the production backend with EFORGE's own store accounts and keys (#4631).
+        options: [dev, pro, pro-eforge]
         default: dev
       release:
         description: Also build the signed release AAB for Google Play
@@ -39,7 +40,7 @@ on:
       app:
         description: App profile to build (default = the environment's own app)
         type: choice
-        options: [default, cordel-fitness-dev, cordel-fitness]
+        options: [default, cordel-fitness-dev, cordel-fitness, eforge]
         default: default
   push:
     tags: ['mobile-v*']
@@ -62,10 +63,11 @@ env:
   # built against another environment's backend (the production app was built on
   # `dev` until `pro` existed); the environment still decides every URL, client id
   # and secret the build gets.
-  MOBILE_APP_PROFILE: ${{ (inputs.app && inputs.app != 'default') && inputs.app || ((inputs.environment || 'dev') == 'pro' && 'cordel-fitness' || 'cordel-fitness-dev') }}
-  # The artifact's file name: `cordel-fitness-<env>` for the environment's own app (as
-  # before), `<profile>-on-<env>` when the `app` input picked another one.
-  BUILD_NAME_PREFIX: ${{ (inputs.app && inputs.app != 'default' && inputs.app != ((inputs.environment || 'dev') == 'pro' && 'cordel-fitness' || 'cordel-fitness-dev')) && format('{0}-on-{1}', inputs.app, inputs.environment || 'dev') || format('cordel-fitness-{0}', inputs.environment || 'dev') }}
+  MOBILE_APP_PROFILE: ${{ (inputs.app && inputs.app != 'default') && inputs.app || ((inputs.environment || 'dev') == 'pro-eforge' && 'eforge' || (inputs.environment || 'dev') == 'pro' && 'cordel-fitness' || 'cordel-fitness-dev') }}
+  # The artifact's file name: `cordel-fitness-<env>` for the environment's own app
+  # (`eforge-pro` for `pro-eforge`), `<profile>-on-<env>` when the `app` input picked another one.
+  BUILD_NAME_PREFIX: ${{ (inputs.app && inputs.app != 'default' && inputs.app != ((inputs.environment || 'dev') == 'pro-eforge' && 'eforge' || (inputs.environment || 'dev') == 'pro' && 'cordel-fitness' || 'cordel-fitness-dev')) && format('{0}-on-{1}', inputs.app, inputs.environment || 'dev') || (inputs.environment || 'dev') == 'pro-eforge' && 'eforge-pro' || format('cordel-fitness-{0}', inputs.environment || 'dev') }}
+  BUILD_ENVIRONMENT: ${{ inputs.environment || 'dev' }}
 
 jobs:
   android:
@@ -169,8 +171,16 @@ jobs:
           # Android project; without it the shell has no push (MainActivity's placeholder).
           if [ -n "$GOOGLE_SERVICES_JSON_B64" ]; then
             mkdir -p "profiles/$MOBILE_APP_PROFILE"
-            echo "$GOOGLE_SERVICES_JSON_B64" | base64 --decode > "profiles/$MOBILE_APP_PROFILE/google-services.json"
-            echo "google-services.json written for $MOBILE_APP_PROFILE"
+            TARGET="profiles/$MOBILE_APP_PROFILE/google-services.json"
+            echo "$GOOGLE_SERVICES_JSON_B64" | base64 --decode > "$TARGET"
+            # A config that does not list this app fails the Gradle build, so an app
+            # Firebase does not know yet is built without push instead (#4631).
+            if node ../../.github/scripts/google-services-has-app.cjs "$TARGET" "profiles/$MOBILE_APP_PROFILE.json"; then
+              echo "google-services.json written for $MOBILE_APP_PROFILE"
+            else
+              rm "$TARGET"
+              echo "::warning::GOOGLE_SERVICES_JSON_B64 does not list this app: the app is built without push."
+            fi
           else
             echo "::warning::No GOOGLE_SERVICES_JSON_B64 in this environment: the app is built without push."
           fi
@@ -296,6 +306,13 @@ jobs:
 
       - name: Upload key
         run: |
+          # A gym's own app is released only with that gym's store accounts: signed with
+          # another team, its app id would be registered to the wrong owner for good (#4631).
+          if { [ "$MOBILE_APP_PROFILE" = eforge ] && [ "$BUILD_ENVIRONMENT" != pro-eforge ]; } ||
+             { [ "$MOBILE_APP_PROFILE" != eforge ] && [ "$BUILD_ENVIRONMENT" = pro-eforge ]; }; then
+            echo "::error::The '$MOBILE_APP_PROFILE' app cannot be released from the '$BUILD_ENVIRONMENT' environment: eforge is released from pro-eforge only, and pro-eforge releases nothing else."
+            exit 1
+          fi
           # A release build with no upload key would be an unsigned AAB that Play
           # refuses; fail here, before anything is built.
           for name in ANDROID_UPLOAD_KEYSTORE_B64 ANDROID_UPLOAD_STORE_PASSWORD ANDROID_UPLOAD_KEY_ALIAS ANDROID_UPLOAD_KEY_PASSWORD ANDROID_UPLOAD_KEY_SHA256; do
@@ -451,6 +468,13 @@ jobs:
       - name: Apple signing settings
         id: apple
         run: |
+          # A gym's own app is released only with that gym's store accounts: signed with
+          # another team, its app id would be registered to the wrong owner for good (#4631).
+          if { [ "$MOBILE_APP_PROFILE" = eforge ] && [ "$BUILD_ENVIRONMENT" != pro-eforge ]; } ||
+             { [ "$MOBILE_APP_PROFILE" != eforge ] && [ "$BUILD_ENVIRONMENT" = pro-eforge ]; }; then
+            echo "::error::The '$MOBILE_APP_PROFILE' app cannot be released from the '$BUILD_ENVIRONMENT' environment: eforge is released from pro-eforge only, and pro-eforge releases nothing else."
+            exit 1
+          fi
           missing=""
           for name in APPLE_TEAM_ID APP_STORE_CONNECT_API_KEY_ID APP_STORE_CONNECT_API_ISSUER_ID APP_STORE_CONNECT_API_KEY_P8_B64; do
             if [ -z "${!name}" ]; then missing="$missing $name"; fi

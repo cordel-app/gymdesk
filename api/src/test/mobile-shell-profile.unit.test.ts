@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync, readdirSync, statSync } from 'fs';
 import { join } from 'path';
 import { DEFAULT_APP_ID } from '../domain/deviceTokens';
+import { isValidMobileAppId, isValidMobileAppScheme } from '../domain/gymMobileApp';
 
 // #1074 (mobile app WP3) — the native shell declares no app identity of its
 // own, and the native projects in the repository carry the profile they were
@@ -125,6 +126,27 @@ describe('no app identity is hard-coded (docs/mobile-app.md design rule 1)', () 
     expect(production.allowNavigation).toContain(new URL(production.serverUrl).hostname);
     expect(production.allowNavigation).toContain('clerk.cordel.tech');
     expect(production.allowNavigation.filter((host) => host.endsWith('.clerk.accounts.dev'))).toEqual([]);
+  });
+
+  // #4631: a profile without artwork is built with the generic app's logo, which is
+  // right for the generic app's dev build and wrong for a gym's own app.
+  it('gives every gym’s own app its icon, its launch screen and an app id of its own', () => {
+    const ids = readdirSync(PROFILES).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -'.json'.length));
+    const gyms = ids.filter((id) => !id.startsWith(STAGE_1_PROFILE));
+    expect(gyms).toContain('eforge');
+    for (const id of gyms) {
+      for (const [file, side] of [['icon.png', 1024], ['splash.png', 2732]] as const) {
+        const png = readFileSync(join(PROFILES, id, file));
+        expect([png.readUInt32BE(16), png.readUInt32BE(20)], `${id}/${file}`).toEqual([side, side]);
+        // Colour type 2 is RGB: the App Store refuses an icon with transparency.
+        if (file === 'icon.png') expect(png[25], `${id}/${file} has an alpha channel`).toBe(2);
+      }
+      expect(isValidMobileAppId(profile(id).appId)).toBe(true);
+      expect(isValidMobileAppScheme(profile(id).appId)).toBe(true);
+      expect(profile(id).serverUrl).toBe(profile().serverUrl);
+      expect(profile(id).allowNavigation).toEqual(profile().allowNavigation);
+    }
+    expect(new Set(ids.map((id) => profile(id).appId)).size).toBe(ids.length);
   });
 
   it('keeps the profile the only place a Firebase config or a Google client id lives', () => {

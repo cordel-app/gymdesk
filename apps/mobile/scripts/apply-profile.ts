@@ -12,7 +12,7 @@
  * and how it is written is `src/nativeProjectFiles.ts`, both pure and both
  * asserted in the API suite. This file is the I/O — read, transform, write,
  * report — plus the Firebase config copy, which is a file move rather than a
- * transform.
+ * transform, and the icons and launch screens (`src/nativeArtwork.ts`, #4631).
  *
  * Run it after `cap add`, after switching `MOBILE_APP_PROFILE`, and before any
  * release build. It is idempotent: applying the profile a project already
@@ -22,9 +22,10 @@
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { AppProfileError } from '../src/appProfile';
+import { AppProfileError, DEFAULT_PROFILE_ID } from '../src/appProfile';
 import { loadAppProfile } from '../src/loadAppProfile';
 import { NativeIdentityError, androidIdentity, iosIdentity } from '../src/nativeIdentity';
+import { applyArtwork, artworkDir } from '../src/nativeArtwork';
 import {
   NativeProjectFileError,
   gradleNamespace,
@@ -57,7 +58,7 @@ function planFileEdit(path: string, transform: (text: string) => string): Edit |
   return next === current ? null : { path, next };
 }
 
-function main(): void {
+async function main(): Promise<void> {
   const profile = loadAppProfile(WORKSPACE);
   const gradlePath = join(WORKSPACE, 'android/app/build.gradle');
   const ios = iosIdentity(profile);
@@ -113,6 +114,13 @@ function main(): void {
 
   changed += copyFirebaseConfig(profile.id);
 
+  const artwork = artworkDir(WORKSPACE, profile.id, DEFAULT_PROFILE_ID);
+  const images = await applyArtwork(WORKSPACE, artwork);
+  if (images.length > 0) {
+    console.log(`  updated ${images.length} icon and launch screen file(s) from ${relative(WORKSPACE, artwork)}`);
+  }
+  changed += images.length;
+
   console.log(changed === 0 ? '  already up to date' : `  ${changed} file(s) written`);
   console.log('Run "npm run sync" to copy the configuration into both platforms.');
 }
@@ -154,9 +162,7 @@ function copyFirebaseConfig(profileId: string): number {
   return copied;
 }
 
-try {
-  main();
-} catch (err) {
+main().catch((err: unknown) => {
   if (
     err instanceof AppProfileError ||
     err instanceof NativeProjectFileError ||
@@ -166,4 +172,4 @@ try {
     process.exit(1);
   }
   throw err;
-}
+});

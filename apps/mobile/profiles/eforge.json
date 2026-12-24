@@ -1,0 +1,13 @@
+{
+  "id": "eforge",
+  "appName": "EFORGE",
+  "appId": "es.eforge.app",
+  "serverUrl": "https://members-fitness.cordel.tech",
+  "allowNavigation": [
+    "members-fitness.cordel.tech",
+    "clerk.cordel.tech",
+    "accounts.cordel.tech"
+  ],
+  "googleIosClientId": null,
+  "googleWebClientId": null
+}

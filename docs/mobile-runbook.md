@@ -57,7 +57,12 @@ It also copies the profile's Firebase config, if the profile directory has it:
 | `profiles/<id>/google-services.json` | `android/app/google-services.json` |
 | `profiles/<id>/GoogleService-Info.plist` | `ios/App/App/GoogleService-Info.plist` |
 
-Both are gitignored on both sides — they belong to a Firebase project, not to
+It writes the profile's **icon and launch screen** too (#4631, `src/nativeArtwork.ts`):
+`profiles/<id>/icon.png` and `splash.png` become every launcher icon and launch screen of both
+projects. The dev app has no artwork of its own and uses the generic app's; a gym's own app must
+have both files.
+
+Both Firebase files are gitignored on both sides — they belong to a Firebase project, not to
 this repository. Without them the app still builds and runs; it just receives no
 push (Gradle applies the google-services plugin only when the JSON is there, and
 the iOS `AppDelegate` calls `FirebaseApp.configure()` only when the plist is in
@@ -85,10 +90,9 @@ app-link host (`App.entitlements`' `applinks:…` and `@string/app_link_host`,
 These are configuration, not code, and each one is a `docs/go-to-production.md`
 §6 item:
 
-- **Icon and splash.** The committed projects carry Capacitor's placeholder
-  artwork. Put `icon.png` (1024×1024) and `splash.png` (2732×2732) in
-  `profiles/<id>/` and generate both platforms' assets:
-  `npx @capacitor/assets generate --assetPath profiles/cordel-fitness`.
+- **Icon and splash.** The committed projects carry the generic app's.
+  Put `icon.png` (1024×1024, no transparency) and `splash.png` (2732×2732) in
+  `profiles/<id>/`; `profile:apply` writes them into both platforms (#4631).
 - **Google OAuth clients.** An **iOS** client bound to the Bundle ID and the
   **web** client Clerk holds. Set both as `MOBILE_GOOGLE_IOS_CLIENT_ID` /
   `MOBILE_GOOGLE_WEB_CLIENT_ID` (or in the profile) and run `profile:apply`,
@@ -432,7 +436,7 @@ code change"* is checked like this — it needs no Mac:
 cd apps/mobile
 MOBILE_APP_ID=com.example.gymx MOBILE_APP_NAME="Gym X" \
   MOBILE_SERVER_URL=https://members.example.com npm run profile:apply
-git diff --stat apps/mobile                 # five files, no source file
+git diff --stat apps/mobile                 # the native projects only, no source file
 git checkout -- ios android && npm run profile:apply   # back to the stage-1 app
 ```
 
@@ -441,3 +445,48 @@ its own Google clients, its own Firebase app, its own signing identity, its own
 key in `MOBILE_APP_ASSOCIATIONS` (#1076) and its own store listing — and no change to any `.ts`, `.swift` or `.kt` in this
 workspace. Read `docs/mobile-app.md` §4's open risks (Apple guideline 4.2.6
 above all) before promising a gym its own app.
+
+## 7. A gym's own app (EFORGE, #4631)
+
+EFORGE's app is the `eforge` profile: **EFORGE** under the icon, *EFORGE Training Club* in the
+stores, app id `es.eforge.app` (never changed once published), loading the same `pro` Members App.
+
+**A test APK, before EFORGE has any store account:**
+
+```bash
+gh workflow run mobile-build.yml --ref main -f environment=pro -f app=eforge
+```
+
+The file is `eforge-on-pro-<version>-b<n>-<sha>.apk`, also listed in Cordel → Mobile builds on
+`pro`. Until the steps below are done it signs in by email only, receives no push, and shows no
+EFORGE branding before sign-in. An environment's Firebase config that does not list the app builds
+it without push, with a warning.
+
+**To complete it, in this order:**
+
+1. **Google Cloud** (the project of the other clients): an Android OAuth client for
+   `es.eforge.app` with the shared debug SHA-1 (the job summary prints it), later also with the
+   SHA-1 of EFORGE's upload key and of Play App Signing.
+2. **Firebase**, `pro` project: add the Android app `es.eforge.app` and download
+   `google-services.json` again (it lists every app of the project) into the `pro` secret
+   `GOOGLE_SERVICES_JSON_B64`. Add the app id to `FCM_SERVICE_ACCOUNTS` (same service account) and
+   redeploy the API.
+3. **Cordel → Gyms → EFORGE** on `pro`: app ID `es.eforge.app`, URL scheme `es.eforge.app`. From
+   then on the app is EFORGE's alone: its branding on the sign-in screen, and nobody who is not a
+   member gets in (#4629, #4636).
+4. **`MOBILE_APP_ASSOCIATIONS`** on `pro`: an `es.eforge.app` entry with the signing SHA-256, and
+   the Team ID when EFORGE's Apple account exists. Redeploy the Members App.
+
+**To release it**, once EFORGE's own accounts exist (#4630), complete the GitHub environment
+**`pro-eforge`** (created, deployment branch `main` only, with `CORDEL_FITNESS_MEMBERS_URL` and
+`MOBILE_ALLOW_NAVIGATION` as in `pro`) with EFORGE's own `ANDROID_UPLOAD_*`,
+`GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`, `APPLE_TEAM_ID`, `APP_STORE_CONNECT_*` and Firebase configs.
+`environment=pro-eforge` builds the `eforge` profile by default. The release jobs **refuse** the
+`eforge` profile from any other environment, and any other profile from `pro-eforge`: signed with
+another team, the app id would belong to the wrong account.
+
+**Open before an iOS release.** The Members App is built with **one** Google iOS client
+(`NEXT_PUBLIC_GOOGLE_IOS_CLIENT_ID`), the generic app's, and a Google iOS client is bound to one
+Bundle ID, so Google sign-in in EFORGE's iPhone app needs the client chosen by app. Sign in with
+Apple from a second Bundle ID against Clerk Production is not verified either. Android needs
+neither.
