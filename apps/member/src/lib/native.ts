@@ -231,6 +231,27 @@ export interface GoogleNativeConfig {
   webClientId?: string;
 }
 
+/** Which app the page runs in, and whether it is a gym's own app (#4631). */
+export interface RunningApp {
+  appId: string | null;
+  gymOwned: boolean;
+}
+
+/**
+ * The Google iOS client of the running app (#4631). Google binds an iOS client to
+ * one Bundle ID and one deployment serves several apps, so a gym's own app is named
+ * in `NEXT_PUBLIC_GOOGLE_IOS_CLIENT_IDS_BY_APP` (`<app id>=<client id>`, comma
+ * separated). The generic app uses `NEXT_PUBLIC_GOOGLE_IOS_CLIENT_ID`. A gym's app
+ * with no entry has none: another app's client would fail when tapped.
+ */
+export function googleIosClientId(env: Record<string, string | undefined>, app: RunningApp): string {
+  for (const entry of (env.NEXT_PUBLIC_GOOGLE_IOS_CLIENT_IDS_BY_APP ?? '').split(',')) {
+    const [id, client] = entry.split('=').map((part) => part.trim());
+    if (app.appId && id === app.appId && client) return client;
+  }
+  return app.gymOwned ? '' : (env.NEXT_PUBLIC_GOOGLE_IOS_CLIENT_ID ?? '').trim();
+}
+
 /**
  * The Google configuration for this platform, or `null` when the deployment has
  * not provided it.
@@ -244,8 +265,9 @@ export interface GoogleNativeConfig {
 export function googleNativeConfig(
   env: Record<string, string | undefined>,
   platform: NativePlatform | null | undefined,
+  app: RunningApp = { appId: null, gymOwned: false },
 ): GoogleNativeConfig | null {
-  const iosClientId = (env.NEXT_PUBLIC_GOOGLE_IOS_CLIENT_ID ?? '').trim();
+  const iosClientId = googleIosClientId(env, app);
   const webClientId = (env.NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID ?? '').trim();
 
   if (platform === 'ios') {

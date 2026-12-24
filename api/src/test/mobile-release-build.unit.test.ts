@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'fs';
+import { spawnSync } from 'child_process';
+import { readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
 
 // #1077: the signed Android release build (`android-release` in
@@ -117,6 +118,38 @@ describe('the iOS release job', () => {
 
   it('is a self-hosted-free job (it holds a signing key)', () => {
     expect(job).not.toContain('self-hosted');
+  });
+});
+
+describe('a gym’s own app (#4631)', () => {
+  /** Runs the guard of a release job for one profile and environment. */
+  function guardExit(jobName: string, profile: string, environment: string): number | null {
+    const script = runScripts(jobBlock(jobName));
+    const start = script.indexOf('if { [ "$MOBILE_APP_PROFILE" = eforge ]');
+    expect(start, `${jobName} has no guard`).toBeGreaterThan(-1);
+    const guard = script.slice(start, script.indexOf('fi\n', start) + 3);
+    return spawnSync('bash', ['-c', guard], {
+      env: { PATH: process.env.PATH, MOBILE_APP_PROFILE: profile, BUILD_ENVIRONMENT: environment },
+    }).status;
+  }
+
+  for (const name of ['android-release', 'ios-release']) {
+    it(`${name} releases it only from its own environment, and nothing else from there`, () => {
+      expect(guardExit(name, 'eforge', 'pro-eforge')).toBe(0);
+      expect(guardExit(name, 'cordel-fitness', 'pro')).toBe(0);
+      expect(guardExit(name, 'cordel-fitness-dev', 'dev')).toBe(0);
+      expect(guardExit(name, 'eforge', 'pro')).toBe(1);
+      expect(guardExit(name, 'eforge', 'dev')).toBe(1);
+      expect(guardExit(name, 'cordel-fitness', 'pro-eforge')).toBe(1);
+    });
+  }
+
+  it('is offered by the workflow, with every other profile', () => {
+    const options = workflow.match(/options: \[default, ([^\]]+)\]/)?.[1].split(', ') ?? [];
+    const profiles = readdirSync(join(ROOT, 'apps', 'mobile', 'profiles'))
+      .filter((name) => name.endsWith('.json'))
+      .map((name) => name.slice(0, -'.json'.length));
+    expect(options.sort()).toEqual(profiles.sort());
   });
 });
 
