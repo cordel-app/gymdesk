@@ -14,7 +14,7 @@ Check the character limits of both stores with
 | Price | Free, no in-app purchases |
 | Availability | Spain |
 | Website, support and marketing URL | https://eforge.es/ |
-| Support email | **Pending: EFORGE chooses it** (public on Google Play) |
+| Support email | support@cordel.tech, as Cordel Fitness (public on Google Play): Cordel supports the app |
 | Privacy Policy URL | https://fitness.cordel.tech/es/privacy (ca: `/ca/privacy`, en: `/en/privacy`) |
 | Account deletion URL | https://fitness.cordel.tech/es/privacy#delete-account |
 | Copyright | **Pending: EFORGE's legal name** |
@@ -140,8 +140,8 @@ To sign in you need to be a member of EFORGE Training Club: the gym registers yo
 the demo gym, and this app lets in nobody who is not an EFORGE member (#4629, #4636), so they
 cannot be reused. Create one per store as `apps/mobile/store/app-store/listing.md` describes for
 the existing two (a `+clerk_test` address, no password, code `424242`, default payment method
-cash), and **with no plan that schedules charges**. EFORGE has to agree: the reviewer appears in
-its member list, and can see and take places in its real sessions.
+cash), and **with no plan that schedules charges**. Cordel creates it; tell EFORGE beforehand,
+because the reviewer appears in its member list and can take places in its real sessions.
 
 **Try the code before relying on it**: the existing two were set up while pro used a Clerk
 *development* instance. Pro has since moved to a production one, where test addresses work only if
@@ -182,7 +182,8 @@ Google's from Cordel Fitness's *Data safety* form in the Play Console.
 
 ## Still needed
 
-- From EFORGE: approval of these texts, support email, legal name, and the reviewer member.
+- From EFORGE: approval of these texts and its legal name.
+- From Cordel: the reviewer member, and everything below.
 - **Screenshots** of this app (Android, and iPhone 6.9"), taken with the reviewer member so that no
   real member appears. Cordel Fitness's cannot be reused: they show another brand.
 - **Google Play feature graphic**, 1024 × 500, from EFORGE's own artwork.
