@@ -107,8 +107,7 @@ describe('The Assigned Training Plans card follows the Theme (#971 §1–§3)', 
 
   it('takes its field chrome and its Cancel from formChrome, not a local copy', () => {
     for (const name of [
-      'formControlStyle', 'formFieldLabelStyle', 'formFieldErrorStyle',
-      'formActionsRowStyle', 'secondaryBtnStyle',
+      'formControlStyle', 'formErrorStyle', 'formActionsRowStyle', 'secondaryBtnStyle',
     ]) {
       expect(plansSrc, `the page no longer uses ${name}`).toContain(name);
     }
@@ -136,11 +135,10 @@ describe('The Assigned Training Plans card follows the Theme (#971 §1–§3)', 
 
 describe('Expanding a plan reads; ⋮ → Edit writes (#971 §4, §5)', () => {
   it('gates every control in the tree on Edit mode', () => {
-    // One expression does it: the tree's `canWrite` — which each of `+ Add
+    // One expression does it: the tree's `edit` — which each of `+ Add
     // Workout`, the name input, the drag handle, the per-workout `⋮` and
-    // `WorkoutBlockBuilder` already keys off — now also requires `editing`.
-    expect(plansSrc).toContain('canWrite={canWrite && editing && !isCompleted}');
-    expect(plansSrc).not.toContain('canWrite={canWrite && !isCompleted}');
+    // `WorkoutBlockBuilder` keys off (#4731) — requires `editing`.
+    expect(plansSrc).toContain('edit={canWrite && editing && !isCompleted ? treeEdit : null}');
   });
 
   it('leaves the read-only tree able to show the whole structure', () => {

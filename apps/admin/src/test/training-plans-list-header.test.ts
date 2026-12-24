@@ -169,6 +169,8 @@ describe('Training Plans: filters and list header (#724)', () => {
       // #3932: the header band is the Nutrition Plan Templates one, so the page
       // no longer wears the grey band.
       if (token === 'listHeaderRowStyle') continue;
+      // #4731: an expanded plan sits on the card's own background, not the recessed page one.
+      if (token === 'listExpandedStyle') continue;
       expect(pageSrc, `Training Plans no longer uses ${token}`).toContain(token);
     }
     // The header band's colour and the row divider live in one place only —

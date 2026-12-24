@@ -12,9 +12,8 @@ import { CardDetailRow } from './CardDetailRow';
 export function AssignedPlanDateFields({ startLabel, endLabel, start, end }: {
   startLabel: string;
   endLabel: string;
-  /** The date as text, or the control that edits it, in the same place (#4731). */
-  start: React.ReactNode;
-  end: React.ReactNode;
+  start: string;
+  end: string;
 }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '10px 20px' }}>

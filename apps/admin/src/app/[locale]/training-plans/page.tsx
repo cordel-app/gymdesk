@@ -33,7 +33,8 @@ import {
 } from '@/components/listChrome';
 import { primaryBtnStyle, readOnlyStyle } from '@/components/ui';
 import {
-  formActionsRowStyle, formControlStyle, formErrorStyle, inputFocusBorderColor, secondaryBtnStyle,
+  formActionsRowStyle, formControlStyle, formErrorStyle, formFieldLabelStyle, formValueStyle,
+  inputFocusBorderColor, secondaryBtnStyle,
 } from '@/components/formChrome';
 import { NewTrainingPlanDialog } from './NewTrainingPlanDialog';
 import { PlanWorkoutTree, type PlanWorkoutTreeEdit } from './PlanWorkoutTree';
@@ -820,10 +821,15 @@ function PlanCard({
   const workouts = editing ? draftWorkouts : hierarchy && (hierarchy.workouts ?? []);
   // A version draft (#1969) keeps the plan's dates.
   const editsDates = editing && !row.draft_of_plan_id;
-  const dateInput = (field: 'start_date' | 'end_date', label: string) => (
-    <input type="date" aria-label={label} value={editForm[field]}
-      onChange={(e) => onEditFormChange({ ...editForm, [field]: e.target.value })}
-      style={{ ...formControlStyle, width: 'auto', maxWidth: '100%' }} />
+  /** `fixed` is a date Edit cannot change, shown as text. */
+  const dateField = (field: 'start_date' | 'end_date', label: string, fixed: string | null = null) => (
+    <label style={{ display: 'block' }}>
+      <span style={formFieldLabelStyle}>{label}</span>
+      {fixed !== null ? <span style={{ ...formValueStyle, display: 'block' }}>{fixed}</span> : (
+        <input type="date" value={editForm[field]} style={formControlStyle}
+          onChange={(e) => onEditFormChange({ ...editForm, [field]: e.target.value })} />
+      )}
+    </label>
   );
 
   const roTitle = useReadOnlyTitle(canWrite);
@@ -841,7 +847,7 @@ function PlanCard({
   // disabled, since the lifecycle is one-way. #4731: it is an action of its own, not a field of
   // the edit session, so it waits until the session is saved or cancelled.
   const statusToggleRow = (
-    <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '12px 16px 0' }}>
+    <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '0 16px 12px' }}>
       <StatusToggle
         tone="theme"
         ariaLabel={t('training_plans.label_status')}
@@ -896,13 +902,19 @@ function PlanCard({
       {/* Expanded content, on the card's own surface; Edit puts its controls where the values were. */}
       {expanded && (
         <div style={listRowDividerStyle}>
-          <AssignedPlanDateFields
-            startLabel={t('training_plans.label_start_date')}
-            endLabel={t('training_plans.label_end_date')}
-            start={editsDates && row.status !== 'draft'
-              ? dateInput('start_date', t('training_plans.label_start_date')) : dates.start}
-            end={editsDates ? dateInput('end_date', t('training_plans.label_end_date')) : dates.end}
-          />
+          {editsDates ? (
+            <div style={editDatesStyle}>
+              {dateField('start_date', t('training_plans.label_start_date'), row.status === 'draft' ? dates.start : null)}
+              {dateField('end_date', t('training_plans.label_end_date'))}
+            </div>
+          ) : (
+            <AssignedPlanDateFields
+              startLabel={t('training_plans.label_start_date')}
+              endLabel={t('training_plans.label_end_date')}
+              start={dates.start}
+              end={dates.end}
+            />
+          )}
           {isCompleted && (
             <div style={{ padding: '8px 20px', fontSize: 13, color: '#888' }}>
               {t('training_plans.completed_read_only')}
@@ -1028,6 +1040,9 @@ function formatDate(value: string, settings: GymFormatSettings): string {
 /** One column, so the Name has the card's whole width; it may shrink on a phone. */
 const editFieldsStyle: React.CSSProperties = {
   display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12, padding: '10px 20px',
+};
+const editDatesStyle: React.CSSProperties = {
+  display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 240px))', gap: 12, padding: '10px 20px',
 };
 const modalInputStyle: React.CSSProperties = { ...formControlStyle, padding: '10px 12px', fontSize: 15 };
 const pagerStyle = (disabled: boolean): React.CSSProperties => ({
