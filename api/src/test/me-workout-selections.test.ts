@@ -159,6 +159,17 @@ describe('GET /me/training-progress with numbered workouts', () => {
     expect((await progress(NEXT_MON)).numbered.plans[0].options.map((o: any) => o.done)).toEqual([false, false, false]);
   });
 
+  it('reports the week\'s saved selections from any of its days (#4744)', async () => {
+    await select(MON, push.id).expect(200);
+    const saved = { workout_id: push.id, date: MON };
+    const { numbered } = await progress(THU);
+    expect(numbered.plans[0].selected_workout_id).toBeNull();
+    expect(numbered.selections).toEqual([expect.objectContaining(saved)]);
+    expect((await progress(NEXT_MON)).numbered.selections).toEqual([]);
+    await select(THU, pull.id).expect(200); // Monday's was never started, so the week drops it
+    expect((await progress(THU)).numbered.selections).toEqual([expect.objectContaining({ workout_id: pull.id, date: THU })]);
+  });
+
   it('counts a day from the workout selected for it alone', async () => {
     expect((await progress(MON)).day).toEqual({ completed: 0, total: 0, percent: 0 });
     await select(MON, push.id).expect(200);
