@@ -1180,7 +1180,7 @@ function PlanCard({
         loadingPlan || !plan ? (
           <p style={{ color: '#888', fontSize: 14, margin: '10px 0 0' }}>{t('training_plans.loading')}</p>
         ) : (
-          <PlanWorkoutTree plan={plan} canWrite={false} apiFetch={apiFetch} toast={toast} onChanged={() => {}} />
+          <PlanWorkoutTree memberId={plan.member_id} workouts={plan.workouts ?? []} />
         )
       )}
     </div>

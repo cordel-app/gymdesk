@@ -60,6 +60,7 @@ import { resultTypesRouter } from './api/result-types';
 import { workoutTemplatesRouter } from './api/workout-templates';
 import { trainingPlanTemplatesRouter } from './api/training-plan-templates';
 import { trainingPlansRouter } from './api/training-plans';
+import { TRAINING_PLAN_SAVE_PATH, trainingPlanSaveBodyParser } from './api/training-plan-tree';
 import { gymTrainingPlansRouter } from './api/gym-training-plans';
 import { memberTrainingPlansRouter } from './api/member-training-plans';
 import { exerciseLogsRouter, workoutBlockLogsRouter } from './api/exercise-logs';
@@ -247,6 +248,12 @@ app.use((req, res, next) => {
   }
   return next();
 });
+
+// #4731: the one Save of an Assigned Training Plan carries its whole workout tree, which a long
+// plan takes past the 100 kB default.
+app.use((req, res, next) => (
+  req.method === 'PUT' && TRAINING_PLAN_SAVE_PATH.test(req.path) ? trainingPlanSaveBodyParser(req, res, next) : next()
+));
 
 app.use(express.json());
 

@@ -12,16 +12,17 @@ import { baseTrainingPlanName } from '../domain/trainingPlanVersioning';
 
 type Exec = Pick<Tx, 'query'>;
 
+/** #4731: a removed workout, block or exercise (soft-deleted) is not content: removing one is a content change. */
 export async function loadTrainingPlanContent(exec: Exec, planId: number | string): Promise<unknown> {
-  const { rows: workouts } = await exec.query('SELECT * FROM workouts WHERE training_plan_id = ?', [planId]);
+  const { rows: workouts } = await exec.query('SELECT * FROM workouts WHERE training_plan_id = ? AND deleted_at IS NULL', [planId]);
   const tree: unknown[] = [];
   for (const w of canonicalRows(workouts, TRAINING_CONTENT_COLUMNS.workouts)) {
     const { rows: names } = await exec.query('SELECT * FROM workout_translations WHERE workout_id = ?', [w.row.id]);
     const { rows: descriptions } = await exec.query('SELECT * FROM workout_description_translations WHERE workout_id = ?', [w.row.id]);
-    const { rows: blocks } = await exec.query('SELECT * FROM workout_blocks WHERE workout_id = ?', [w.row.id]);
+    const { rows: blocks } = await exec.query('SELECT * FROM workout_blocks WHERE workout_id = ? AND deleted_at IS NULL', [w.row.id]);
     const blockTree: unknown[] = [];
     for (const b of canonicalRows(blocks, TRAINING_CONTENT_COLUMNS.blocks)) {
-      const { rows: exercises } = await exec.query('SELECT * FROM workout_exercises WHERE workout_block_id = ?', [b.row.id]);
+      const { rows: exercises } = await exec.query('SELECT * FROM workout_exercises WHERE workout_block_id = ? AND deleted_at IS NULL', [b.row.id]);
       blockTree.push([b.values, canonicalRows(exercises, TRAINING_CONTENT_COLUMNS.exercises).map((e) => e.values)]);
     }
     tree.push([w.values, canonicalTranslations(names), canonicalTranslations(descriptions), blockTree]);

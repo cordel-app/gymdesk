@@ -7,6 +7,7 @@ import { resolveRequestActor } from '../domain/auditActor';
 import { createTrainingPlanTx, trainingPlanErrorBody } from './training-plan-creation';
 import { assertStartsToday, gymLocalToday } from './training-plan-activation';
 import { planTreeSelect } from './training-plans';
+import { inPlanOrder } from './training-plan-tree';
 import { BASE_LOCALE, SUPPORTED_LOCALES, TRANSLATABLE_LOCALES, getRequestLocale } from '../infra/locale';
 import { trainingPlanTextColumns } from '../domain/trainingPlanTranslations';
 
@@ -155,7 +156,7 @@ gymTrainingPlansRouter.get('/:id', async (req, res, next) => {
       [id, gymId],
     );
     if (rows.length === 0) return res.status(404).json({ error: 'Training plan not found' });
-    const plan = rows[0];
+    const plan = inPlanOrder(rows[0]);
     const { rows: nameRows } = await db.query(
       `SELECT m.name AS member_name, tpt.name AS template_name
        FROM member_training_plans tp

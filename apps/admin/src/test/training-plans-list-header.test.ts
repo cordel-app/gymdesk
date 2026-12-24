@@ -69,7 +69,7 @@ const filterBarUsageSrc = pageSrc.match(/<FilterBar>[\s\S]*?<\/FilterBar>/)?.[0]
 
 /** The collapsed row — one cell per LIST_COLUMNS entry. */
 const collapsedRowSrc = pageSrc.match(
-  /<div onClick=\{onToggleExpand\} className=\{LIST_GRID_ROW_CLASS\} style=\{headerRowStyle\}[\s\S]*?\n {8}<\/div>\n/,
+  /<div onClick=\{toggle\} className=\{LIST_GRID_ROW_CLASS\} style=\{[\s\S]*?\n {6}<\/div>\n/,
 )?.[0] ?? '';
 
 const locales = Object.fromEntries(
@@ -169,6 +169,8 @@ describe('Training Plans: filters and list header (#724)', () => {
       // #3932: the header band is the Nutrition Plan Templates one, so the page
       // no longer wears the grey band.
       if (token === 'listHeaderRowStyle') continue;
+      // #4731: an expanded plan sits on the card's own background, not the recessed page one.
+      if (token === 'listExpandedStyle') continue;
       expect(pageSrc, `Training Plans no longer uses ${token}`).toContain(token);
     }
     // The header band's colour and the row divider live in one place only —
@@ -252,7 +254,7 @@ describe('Training Plans: filters and list header (#724)', () => {
       expect(collapsedRowSrc, `the row no longer renders ${marker}`).toContain(marker);
     }
     // Expand/collapse and the unsaved-changes guard are untouched.
-    expect(collapsedRowSrc).toMatch(/onClick=\{onToggleExpand\}/);
+    expect(collapsedRowSrc).toMatch(/onClick=\{toggle\}/);
     expect(collapsedRowSrc).toMatch(/\{expanded \? '▼' : '▶'\}/);
     expect(collapsedRowSrc).toMatch(/onClick=\{\(e\) => e\.stopPropagation\(\)\}/);
     expect(pageSrc).toMatch(/onToggleExpand=\{\(\) => guardUnsaved\(\(\) => toggleExpand\(row\)\)\}/);
