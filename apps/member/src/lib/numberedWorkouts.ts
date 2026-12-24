@@ -32,9 +32,19 @@ export function withoutUnselected<W extends { id: number; numbered_day?: number 
     || selections.some((s) => s.workout_id === w.id && s.date === date));
 }
 
-/** #4744: the workouts of a plan saved for another date of the week `date` is in; `date`'s own choice is the selector's value. */
-export function assignedOnOtherDates(selections: NumberedSelection[], planId: number, date: string): Set<number> {
-  return new Set(selections.filter((s) => s.training_plan_id === planId && s.date !== date).map((s) => s.workout_id));
+/**
+ * #4744: the other dates of the week a plan's workout is saved for, in order. `date`'s own
+ * choice is the selector's value, so it is not one of them.
+ */
+export function otherAssignedDates(selections: NumberedSelection[], planId: number, workoutId: number, date: string): string[] {
+  return selections
+    .filter((s) => s.training_plan_id === planId && s.workout_id === workoutId && s.date !== date)
+    .map((s) => s.date).sort();
+}
+
+/** Names as the language lists them: "Monday", "Monday and Wednesday". */
+export function joinedList(names: string[], locale: string): string {
+  return new Intl.ListFormat(locale, { type: 'conjunction' }).format(names);
 }
 
 /** A workout's name, from the plans the page loaded; `null` when it is not among them. */
