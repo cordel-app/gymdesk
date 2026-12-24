@@ -172,6 +172,7 @@ export const AUDITED_TABLES: readonly string[] = [
   'professional_services',
   'spaces',
   'staff',
+  'staff_reminders',
   'tax_rates',
   'themes',
   'training_plan_templates',

@@ -12,6 +12,7 @@
  * response simply omits what the caller may not read.
  */
 import { recordedPayerSql } from './payer-resolution';
+import { loadHomeReminders } from './staff-reminders';
 import { isFeatureEnabled } from '../infra/featureFlags';
 import { loadMerchandiseAwaitingDelivery } from './merchandise-deliveries';
 import { loadPlanMerchandiseAwaitingDelivery } from './plan-merchandise-grants';
@@ -622,6 +623,8 @@ homeDashboardRouter.get('/home', async (req, res, next) => {
 
     out.cards = cards;
     out.tasks = visibleTasks(tasks);
+    // #4746: addressed to the caller, so no module gates them.
+    out.reminders = await loadHomeReminders(getTenantContext(req), today);
     res.json(out);
   } catch (err) {
     next(err);
