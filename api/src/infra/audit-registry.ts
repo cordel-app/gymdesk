@@ -110,6 +110,9 @@ export const AUDIT_ENTITY_REGISTRY: Record<string, EntityMeta> = {
   nutrition_plan_template:        { kind: 'simple',   label: 'Nutrition Plan Templates', table: 'nutrition_plan_templates', nameColumn: 'name' },
   member_nutrition_plan:          { kind: 'simple',   label: 'Nutrition Plans',          table: 'member_nutrition_plans',  nameColumn: 'name' },
 
+  // #4746
+  staff_reminder:                 { kind: 'simple',   label: 'Staff Reminders',          table: 'staff_reminders',         nameColumn: 'summary' },
+
   staff: {
     kind: 'composed', label: 'Staff',
     resolve: async (id) => {

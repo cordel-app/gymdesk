@@ -28,7 +28,7 @@ describe('quick actions', () => {
   it('lead to the existing screens with the view state they need', () => {
     expect(quickActionHref('add_member', 'en')).toBe('/en/members?add=1');
     expect(quickActionHref('manage_member', 'es')).toBe('/es/members');
-    expect(quickActionHref('new_class', 'ca')).toBe('/ca/calendar?new=1');
+    expect(quickActionHref('view_reminders', 'ca')).toBe('/ca/reminders');
     expect(quickActionHref('review_payments', 'en')).toBe('/en/payments/billing-events?status=failed');
   });
   it('Start opens that class and only a scheduled one', () => {
