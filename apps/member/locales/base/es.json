@@ -71,7 +71,7 @@
     "numbered_select": "Entrenamiento del día",
     "numbered_choose": "Elige un entrenamiento",
     "numbered_done": "Hecho",
-    "numbered_assigned": "Asignado esta semana",
+    "numbered_assigned_on": "Asignado el {days}",
     "numbered_locked": "Ya has registrado progreso en este entrenamiento, así que se queda en este día.",
     "numbered_missing": "{workout} no se ha completado esta semana.",
     "no_plan_today": "No hay plan para este día.",
