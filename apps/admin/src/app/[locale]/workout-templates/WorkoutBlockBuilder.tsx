@@ -24,18 +24,43 @@ import {
   treeSeparatorTextStyle, treeSummaryTextStyle, treeTableStyle, treeTdStyle, treeThStyle, treeEmptyTextStyle,
 } from '@/components/workoutChrome';
 import { HierBlock, HierExercise } from './summaries';
+import type { ExerciseOption, ExerciseValues, WorkoutBlockStore } from './blockStore';
 import { ExerciseCombobox } from '@/components/ExerciseCombobox';
 import {
   BLOCK_TYPES, BLOCK_TYPE_MAX_EXERCISES,
   blockConfigInput, blockConfigPatch, getBlockConfig, resultUnitAfterTypeChange, resultUnitsFor,
 } from './blockFieldConfig';
 
-interface ExerciseOption {
-  id: number; name: string;
-  /** #967: the name in the user's language, and the stored translations a search also matches. */
-  display_name?: string | null; translations?: Record<string, string> | null;
-  min_reps_default: number | null; max_reps_default: number | null;
-  sets_default: number | null; rest_default_seconds: number | null;
+/**
+ * #4731: where the builder's changes go. By default each one is a request to the block routes
+ * under `blocksUrl`; the Assigned Training Plan editor hands in a store over its unsaved draft
+ * instead (`planWorkoutDraft.ts`), so nothing is written until its one Save.
+ */
+function restBlockStore(apiFetch: ReturnType<typeof useApiClient>['apiFetch'], blocksUrl: string): WorkoutBlockStore {
+  const send = (path: string, method: string, body?: unknown) =>
+    apiFetch(`${blocksUrl}${path}`, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  return {
+    addBlock: () => send('', 'POST', { type: 'Standard' }),
+    updateBlock: (block, patch) => send(`/${block.id}`, 'PUT', {
+      name: block.name, description: block.description,
+      type: block.type,
+      rounds: block.rounds, duration_seconds: block.duration_seconds,
+      work_seconds: block.work_seconds, rest_seconds: block.rest_seconds,
+      is_optional: block.is_optional, notes: block.notes,
+      result_unit: block.result_unit ?? null,
+      ...patch,
+    }),
+    duplicateBlock: (blockId) => send(`/${blockId}/duplicate`, 'POST'),
+    deleteBlock: (blockId) => send(`/${blockId}`, 'DELETE'),
+    reorderBlocks: (order) => send('/reorder', 'PUT', { order }),
+    addExercise: (blockId, values) => send(`/${blockId}/exercises`, 'POST', values),
+    updateExercise: (blockId, exId, values) => send(`/${blockId}/exercises/${exId}`, 'PUT', values),
+    duplicateExercise: (blockId, exId) => send(`/${blockId}/exercises/${exId}/duplicate`, 'POST'),
+    deleteExercise: (blockId, exId) => send(`/${blockId}/exercises/${exId}`, 'DELETE'),
+    reorderExercises: (blockId, order) => send(`/${blockId}/exercises/reorder`, 'PUT', { order }),
+    moveExercise: (blockId, exId, targetBlockId) =>
+      send(`/${blockId}/exercises/${exId}/move`, 'PUT', { target_block_id: targetBlockId }),
+  };
 }
 
 // DnD ID helpers — workoutKey scopes IDs to avoid collisions between concurrent builder instances
@@ -68,9 +93,9 @@ const useExDragId = () => {
 const DuplicatesContext = React.createContext<boolean>(true);
 
 /* ---- Block row ---- */
-function BlockRow({ workoutKey, blocksUrl, block, canWrite, exercises, onDuplicate, onDelete, onDeleteExercise, onChanged }: {
+function BlockRow({ workoutKey, store, block, canWrite, exercises, onDuplicate, onDelete, onDeleteExercise, onChanged }: {
   workoutKey: string | number;
-  blocksUrl: string;
+  store: WorkoutBlockStore;
   block: HierBlock;
   canWrite: boolean;
   exercises: ExerciseOption[];
@@ -82,7 +107,6 @@ function BlockRow({ workoutKey, blocksUrl, block, canWrite, exercises, onDuplica
   const blockDragId = useBlockDragId();
   const t = useTranslations();
   const allowDuplicate = React.useContext(DuplicatesContext);
-  const { apiFetch } = useApiClient();
   const { toast } = useToast();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: blockDragId(workoutKey, block.id),
@@ -103,20 +127,9 @@ function BlockRow({ workoutKey, blocksUrl, block, canWrite, exercises, onDuplica
   const maxEx = BLOCK_TYPE_MAX_EXERCISES[type];
   const atLimit = maxEx !== null && blockExercises.length >= maxEx;
 
-  async function patchBlock(patch: Record<string, unknown>) {
+  async function patchBlock(patch: Partial<HierBlock>) {
     try {
-      await apiFetch(`${blocksUrl}/${block.id}`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          name: block.name, description: block.description,
-          type: block.type,
-          rounds: block.rounds, duration_seconds: block.duration_seconds,
-          work_seconds: block.work_seconds, rest_seconds: block.rest_seconds,
-          is_optional: block.is_optional, notes: block.notes,
-          result_unit: block.result_unit ?? null,
-          ...patch,
-        }),
-      });
+      await store.updateBlock(block, patch);
       await onChanged();
     } catch (err: any) {
       toast(err.message ?? t('workout_template_blocks.error_generic'));
@@ -237,7 +250,7 @@ function BlockRow({ workoutKey, blocksUrl, block, canWrite, exercises, onDuplica
       <div style={{ marginTop: 8, paddingLeft: canWrite ? 26 : 0 }}>
         <ExerciseTable
           workoutKey={workoutKey}
-          blocksUrl={blocksUrl}
+          store={store}
           block={block}
           canWrite={canWrite}
           exercises={exercises}
@@ -251,9 +264,9 @@ function BlockRow({ workoutKey, blocksUrl, block, canWrite, exercises, onDuplica
 }
 
 /* ---- Exercise table ---- */
-function ExerciseTable({ workoutKey, blocksUrl, block, canWrite, exercises, atLimit, onDeleteExercise, onChanged }: {
+function ExerciseTable({ workoutKey, store, block, canWrite, exercises, atLimit, onDeleteExercise, onChanged }: {
   workoutKey: string | number;
-  blocksUrl: string;
+  store: WorkoutBlockStore;
   block: HierBlock;
   canWrite: boolean;
   exercises: ExerciseOption[];
@@ -263,7 +276,6 @@ function ExerciseTable({ workoutKey, blocksUrl, block, canWrite, exercises, atLi
 }) {
   const exDragId = useExDragId();
   const t = useTranslations();
-  const { apiFetch } = useApiClient();
   const { toast } = useToast();
   const blockExercises = block.exercises ?? [];
   const [pendingRows, setPendingRows] = useState<number[]>([]);
@@ -271,16 +283,13 @@ function ExerciseTable({ workoutKey, blocksUrl, block, canWrite, exercises, atLi
   async function commitPending(key: number, opt: ExerciseOption) {
     setPendingRows((prev) => prev.filter((k) => k !== key));
     try {
-      await apiFetch(`${blocksUrl}/${block.id}/exercises`, {
-        method: 'POST',
-        body: JSON.stringify({
-          exercise_id: opt.id,
-          sets: opt.sets_default ?? null,
-          min_reps: opt.min_reps_default ?? null,
-          max_reps: opt.max_reps_default ?? null,
-          rest_seconds: opt.rest_default_seconds ?? null,
-        }),
-      });
+      await store.addExercise(block.id, {
+        exercise_id: opt.id,
+        sets: opt.sets_default ?? null,
+        min_reps: opt.min_reps_default ?? null,
+        max_reps: opt.max_reps_default ?? null,
+        rest_seconds: opt.rest_default_seconds ?? null,
+      }, opt);
       await onChanged();
     } catch (err: any) {
       toast(err.message ?? t('block_exercises.error_generic'));
@@ -289,7 +298,7 @@ function ExerciseTable({ workoutKey, blocksUrl, block, canWrite, exercises, atLi
 
   async function duplicateExercise(ex: HierExercise) {
     try {
-      await apiFetch(`${blocksUrl}/${block.id}/exercises/${ex.id}/duplicate`, { method: 'POST' });
+      await store.duplicateExercise(block.id, ex.id);
       await onChanged();
     } catch (err: any) {
       toast(err.message ?? t('block_exercises.error_generic'));
@@ -334,7 +343,7 @@ function ExerciseTable({ workoutKey, blocksUrl, block, canWrite, exercises, atLi
               <ExerciseRow
                 key={ex.id}
                 workoutKey={workoutKey}
-                blocksUrl={blocksUrl}
+                store={store}
                 block={block}
                 exercise={ex}
                 canWrite={canWrite}
@@ -391,9 +400,9 @@ function PendingExerciseRow({ exercises, placeholder, cancelLabel, onCommit, onC
 }
 
 /* ---- Existing exercise row (always-editable) ---- */
-function ExerciseRow({ workoutKey, blocksUrl, block, exercise, canWrite, exercises, onDelete, onDuplicate, onChanged }: {
+function ExerciseRow({ workoutKey, store, block, exercise, canWrite, exercises, onDelete, onDuplicate, onChanged }: {
   workoutKey: string | number;
-  blocksUrl: string;
+  store: WorkoutBlockStore;
   block: HierBlock;
   exercise: HierExercise;
   canWrite: boolean;
@@ -405,7 +414,6 @@ function ExerciseRow({ workoutKey, blocksUrl, block, exercise, canWrite, exercis
   const exDragId = useExDragId();
   const t = useTranslations();
   const allowDuplicate = React.useContext(DuplicatesContext);
-  const { apiFetch } = useApiClient();
   const { toast } = useToast();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: exDragId(workoutKey, block.id, exercise.id),
@@ -442,12 +450,9 @@ function ExerciseRow({ workoutKey, blocksUrl, block, exercise, canWrite, exercis
     ...overrides,
   }), [exerciseId, sets, minReps, maxReps, restMin, exercise.result_type_id, targetValue, unit, exercise.tempo]);
 
-  async function persist(body: Record<string, unknown>) {
+  async function persist(body: ExerciseValues, opt?: ExerciseOption) {
     try {
-      await apiFetch(`${blocksUrl}/${block.id}/exercises/${exercise.id}`, {
-        method: 'PUT',
-        body: JSON.stringify(body),
-      });
+      await store.updateExercise(block.id, exercise.id, body, opt);
       await onChanged();
     } catch (err: any) {
       toast(err.message ?? t('block_exercises.error_generic'));
@@ -471,7 +476,7 @@ function ExerciseRow({ workoutKey, blocksUrl, block, exercise, canWrite, exercis
       target_value: targetValue ? parseFloat(targetValue) : null,
       unit: unit || null,
       tempo: exercise.tempo,
-    });
+    }, opt);
   }
 
   const rowStyle: React.CSSProperties = {
@@ -612,7 +617,7 @@ function ExerciseRow({ workoutKey, blocksUrl, block, exercise, canWrite, exercis
 
 /* ---- Main builder ---- */
 export function WorkoutBlockBuilder({
-  workoutKey, blocksUrl, blocks, canWrite, onChanged, dragScheme = 'builder',
+  workoutKey, blocksUrl = '', store: ownStore, blocks, canWrite, onChanged, dragScheme = 'builder',
   exercisesUrl = '/exercises?status=active', allowDuplicate = true,
 }: {
   /** 'page' = drag-and-drop is handled by an enclosing DndContext (no context of its own). */
@@ -622,7 +627,10 @@ export function WorkoutBlockBuilder({
   /** #3485: false hides `⋮ → Duplicate` on blocks and exercises (Base templates have no such routes). */
   allowDuplicate?: boolean;
   workoutKey: number | string;
-  blocksUrl: string;
+  /** The block routes the default store writes to; unused with a `store` of the caller's. */
+  blocksUrl?: string;
+  /** #4731: where changes go instead of `blocksUrl`'s routes. */
+  store?: WorkoutBlockStore;
   blocks: HierBlock[];
   canWrite: boolean;
   onChanged: () => void | Promise<void>;
@@ -630,6 +638,8 @@ export function WorkoutBlockBuilder({
   const t = useTranslations();
   const { apiFetch } = useApiClient();
   const { toast } = useToast();
+
+  const store = ownStore ?? restBlockStore(apiFetch, blocksUrl);
 
   const [localBlocks, setLocalBlocks] = useState<HierBlock[]>(blocks);
   const [exercises, setExercises] = useState<ExerciseOption[]>([]);
@@ -662,10 +672,7 @@ export function WorkoutBlockBuilder({
       const reordered = arrayMove(localBlocks, oldI, newI);
       setLocalBlocks(reordered);
       try {
-        await apiFetch(`${blocksUrl}/reorder`, {
-          method: 'PUT',
-          body: JSON.stringify({ order: reordered.map((b) => b.id) }),
-        });
+        await store.reorderBlocks(reordered.map((b) => b.id));
         await onChanged();
       } catch (err: any) {
         toast(err.message ?? t('workout_template_blocks.error_generic'));
@@ -694,10 +701,7 @@ export function WorkoutBlockBuilder({
           prev.map((b, i) => i === blockIdx ? { ...b, exercises: reordered } : b),
         );
         try {
-          await apiFetch(`${blocksUrl}/${srcBlockId}/exercises/reorder`, {
-            method: 'PUT',
-            body: JSON.stringify({ order: reordered.map((ex) => ex.id) }),
-          });
+          await store.reorderExercises(srcBlockId, reordered.map((ex) => ex.id));
           await onChanged();
         } catch (err: any) {
           toast(err.message ?? t('block_exercises.error_generic'));
@@ -706,10 +710,7 @@ export function WorkoutBlockBuilder({
       } else {
         // Cross-block exercise move
         try {
-          await apiFetch(`${blocksUrl}/${srcBlockId}/exercises/${srcExId}/move`, {
-            method: 'PUT',
-            body: JSON.stringify({ target_block_id: tgtBlockId }),
-          });
+          await store.moveExercise(srcBlockId, srcExId, tgtBlockId);
           await onChanged();
         } catch (err: any) {
           toast(err.message ?? t('block_exercises.error_generic'));
@@ -720,7 +721,7 @@ export function WorkoutBlockBuilder({
 
   async function addBlock() {
     try {
-      await apiFetch(blocksUrl, { method: 'POST', body: JSON.stringify({ type: 'Standard' }) });
+      await store.addBlock();
       await onChanged();
     } catch (err: any) {
       toast(err.message ?? t('workout_template_blocks.error_generic'));
@@ -729,7 +730,7 @@ export function WorkoutBlockBuilder({
 
   async function duplicateBlock(block: HierBlock) {
     try {
-      await apiFetch(`${blocksUrl}/${block.id}/duplicate`, { method: 'POST' });
+      await store.duplicateBlock(block.id);
       await onChanged();
     } catch (err: any) {
       toast(err.message ?? t('workout_template_blocks.error_generic'));
@@ -739,7 +740,7 @@ export function WorkoutBlockBuilder({
   async function deleteBlock() {
     if (!deletingBlock) return;
     try {
-      await apiFetch(`${blocksUrl}/${deletingBlock.id}`, { method: 'DELETE' });
+      await store.deleteBlock(deletingBlock.id);
       setDeletingBlock(null);
       await onChanged();
     } catch (err: any) {
@@ -751,10 +752,7 @@ export function WorkoutBlockBuilder({
   async function deleteExercise() {
     if (!deletingExercise) return;
     try {
-      await apiFetch(
-        `${blocksUrl}/${deletingExercise.block.id}/exercises/${deletingExercise.item.id}`,
-        { method: 'DELETE' },
-      );
+      await store.deleteExercise(deletingExercise.block.id, deletingExercise.item.id);
       setDeletingExercise(null);
       await onChanged();
     } catch (err: any) {
@@ -782,7 +780,7 @@ export function WorkoutBlockBuilder({
             <BlockRow
               key={b.id}
               workoutKey={workoutKey}
-              blocksUrl={blocksUrl}
+              store={store}
               block={b}
               canWrite={canWrite}
               exercises={exercises}

@@ -23,15 +23,17 @@ describe('Draft Save dialog (#3477)', () => {
     expect(page).not.toMatch(/keep_draft/);
   });
 
-  it('Save Draft persists, keeps the editor open and activates nothing', () => {
+  // #4731: a successful Save returns the card to read-only mode, a Draft's too.
+  it('Save Draft persists, ends the edit session and activates nothing', () => {
     const body = page.slice(page.indexOf('async function saveDraftFromDialog'), page.indexOf('async function activatePlan'));
     expect(body).toMatch(/await putEdit\(row\)/);
     expect(body).not.toMatch(/\/activate/);
-    expect(body).not.toMatch(/setEditingId\(null\)/);
+    expect(body).toMatch(/await putEdit\(row\);\s*endEdit\(\);/);
   });
 
-  it('a Draft saved in this session is not discarded by a later Cancel', () => {
-    expect(page).toMatch(/draftRow\.id !== savedDraftId/);
+  it('Cancel deletes only the Draft this Edit created, never one that was already there', () => {
+    expect(page).toMatch(/setCreatedDraftId\(draft\.draft_created \? draft\.id : null\)/);
+    expect(page).toMatch(/const discard = draftRow !== undefined && draftRow\.id === createdDraftId;/);
   });
 
   it('the dialog follows the theme: no blue or red button in the primary tone', () => {

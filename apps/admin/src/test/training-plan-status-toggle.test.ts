@@ -53,8 +53,10 @@ describe('#4022 Assigned Training Plans page', () => {
     expect(page).not.toMatch(/<span style=\{formFieldLabelStyle\}>\{t\('training_plans\.label_status'\)\}<\/span>/);
   });
   it('shows the toggle only on an expanded card', () => {
-    expect(page).toContain('{editing && statusToggleRow}');
-    expect(page).toContain('{!editing && expanded && statusToggleRow}');
+    expect(page).toContain('{expanded && statusToggleRow}');
+  });
+  it('waits for the edit session to end (#4731)', () => {
+    expect(page).toContain('disabled={!canWrite || editing}');
   });
   it('has the unavailable-option tooltip in every locale', () => {
     for (const l of ['en', 'es', 'ca']) {
