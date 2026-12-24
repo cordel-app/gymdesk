@@ -136,24 +136,25 @@ To sign in you need to be a member of EFORGE Training Club: the gym registers yo
 
 ## Reviewer access and notes (both stores)
 
-**Pending: a reviewer member in EFORGE's own gym on pro.** The Cordel Fitness reviewers belong to
-the demo gym, and this app lets in nobody who is not an EFORGE member (#4629, #4636), so they
-cannot be reused. Create one per store as `apps/mobile/store/app-store/listing.md` describes for
-the existing two (a `+clerk_test` address, no password, code `424242`, default payment method
-cash), and **with no plan that schedules charges**. Cordel creates it; tell EFORGE beforehand,
-because the reviewer appears in its member list and can take places in its real sessions.
+The reviewer is the member *App Store Review (prueba)* of EFORGE's own gym on pro, created on
+2026-12-25: `eforge-review+clerk_test@cordel.tech`, cash as default payment method, no plan. The
+Cordel Fitness reviewers belong to the demo gym and cannot be reused: this app lets in nobody who
+is not an EFORGE member (#4629, #4636). Never give it a plan that schedules charges. It appears in
+EFORGE's member list and can take places in its real sessions.
 
-**Try the code before relying on it**: the existing two were set up while pro used a Clerk
-*development* instance. Pro has since moved to a production one, where test addresses work only if
-test mode is on. Check that `424242` still signs in; if not, the reviewer needs another way in.
+**Pending: a way in.** It has no Clerk account yet, and the fixed code `424242` works only while
+Clerk's test mode is on. Pro's production instance has it **off** (`auth_config.test_mode` in
+`https://clerk.cordel.tech/v1/environment`, read on 2026-12-25), and password sign-in is not
+offered. The two Cordel Fitness reviewers depend on the same code, so settle this before
+submitting any version of either app.
 
-Notes, once the account exists:
+Notes, once the reviewer can sign in (steps 1 and 2 follow what is decided):
 
 ```
 This is the members' app of one gym, EFORGE Training Club (Terrassa, Spain, https://eforge.es). It is published from the gym's own developer account. Members are registered by the gym, so there is no public sign-up.
 
 DEMO ACCOUNT
-1. On the sign-in screen enter the email <REVIEWER EMAIL> and tap Continue.
+1. On the sign-in screen enter the email eforge-review+clerk_test@cordel.tech and tap Continue.
 2. When asked for the verification code, enter 424242 (a fixed test code; no email is sent).
 
 WHAT TO TRY
@@ -183,7 +184,7 @@ Google's from Cordel Fitness's *Data safety* form in the Play Console.
 ## Still needed
 
 - From EFORGE: approval of these texts and its legal name.
-- From Cordel: the reviewer member, and everything below.
+- From Cordel: a way for the reviewer to sign in, and everything below.
 - **Screenshots** of this app (Android, and iPhone 6.9"), taken with the reviewer member so that no
   real member appears. Cordel Fitness's cannot be reused: they show another brand.
 - **Google Play feature graphic**, 1024 × 500, from EFORGE's own artwork.
