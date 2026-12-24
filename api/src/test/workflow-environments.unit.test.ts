@@ -13,6 +13,12 @@ import { join } from 'path';
 /** The repository's GitHub environments (Settings → Environments). */
 const GITHUB_ENVIRONMENTS = ['dev', 'pro'];
 
+/**
+ * A gym's own app has an environment of its own (#4631): its store accounts and keys,
+ * and no server, so only the mobile build may offer it.
+ */
+const MOBILE_ENVIRONMENTS = [...GITHUB_ENVIRONMENTS, 'pro-eforge'];
+
 const WORKFLOWS = join(__dirname, '..', '..', '..', '.github', 'workflows');
 const files = readdirSync(WORKFLOWS).filter((f) => f.endsWith('.yml'));
 const sources = files.map((file) => ({ file, text: readFileSync(join(WORKFLOWS, file), 'utf8') }));
@@ -26,7 +32,7 @@ describe('workflows name only GitHub environments that exist', () => {
       for (const match of text.matchAll(/^\s*environment:\s*\n(?:\s+(?!options:).*\n)*?\s+options:\s*\[([^\]]*)\]/gm)) {
         const options = match[1].split(',').map((o) => o.trim().replace(/^['"]|['"]$/g, ''));
         for (const option of options) {
-          expect(GITHUB_ENVIRONMENTS, `${file}: option '${option}'`).toContain(option);
+          expect(file === 'mobile-build.yml' ? MOBILE_ENVIRONMENTS : GITHUB_ENVIRONMENTS, `${file}: option '${option}'`).toContain(option);
         }
         checked++;
       }

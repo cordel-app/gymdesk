@@ -477,9 +477,9 @@ it without push, with a warning.
 4. **`MOBILE_APP_ASSOCIATIONS`** on `pro`: an `es.eforge.app` entry with the signing SHA-256, and
    the Team ID when EFORGE's Apple account exists. Redeploy the Members App.
 
-**To release it**, once EFORGE's own accounts exist (#4630), create the GitHub environment
-**`pro-eforge`** (deployment branch `main` only): the variables `CORDEL_FITNESS_MEMBERS_URL` and
-`MOBILE_ALLOW_NAVIGATION` as in `pro`, and EFORGE's own `ANDROID_UPLOAD_*`,
+**To release it**, once EFORGE's own accounts exist (#4630), complete the GitHub environment
+**`pro-eforge`** (created, deployment branch `main` only, with `CORDEL_FITNESS_MEMBERS_URL` and
+`MOBILE_ALLOW_NAVIGATION` as in `pro`) with EFORGE's own `ANDROID_UPLOAD_*`,
 `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`, `APPLE_TEAM_ID`, `APP_STORE_CONNECT_*` and Firebase configs.
 `environment=pro-eforge` builds the `eforge` profile by default. The release jobs **refuse** the
 `eforge` profile from any other environment, and any other profile from `pro-eforge`: signed with
