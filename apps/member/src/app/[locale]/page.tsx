@@ -48,6 +48,7 @@ import { mealsCompletionStatus, mealsStatusKey, mealsStatusTone, type MealLog } 
 import { deviceToday } from '@/lib/trainingWeek';
 import { showsTodaysNutritionPlanHome } from '@/lib/membersAppFeatures';
 import { publicAppBrand } from '@/lib/appTitle';
+import { GymAppHeader } from '@/components/GymAppHeader';
 
 interface UpcomingBooking {
   id: number;
@@ -130,7 +131,7 @@ export default function HomePage() {
   const eventFormat = useEventFormatSettings();
   const hasProductsImage = useSectionImageUrl('membership') !== null;
   const { apiFetch } = useApiClient();
-  const { isLinked, loading: appLoading, member, supportMode, membersAppFeatures } = useApp();
+  const { isLinked, loading: appLoading, member, supportMode, membersAppFeatures, appBranding, appBrandingResolved } = useApp();
   const { isImpersonating } = useImpersonation();
   const { flags: featureFlags } = useFeatureFlags();
   // Superadmins bypass member_web.* flags only in their native capacity — while
@@ -254,6 +255,12 @@ export default function HomePage() {
     return <main style={styles.container}><p style={styles.hint}>…</p></main>;
   }
 
+  // Which app this is decides whose brand the landing shows; a gym's own app must
+  // not flash the platform's first (#4631).
+  if (!isSignedIn && !appBrandingResolved) {
+    return <main style={styles.container}><p style={styles.hint}>…</p></main>;
+  }
+
   // Not signed in — show landing
   if (!isSignedIn && !appLoading) {
     const landingBrand = publicAppBrand();
@@ -261,8 +268,15 @@ export default function HomePage() {
       <main style={styles.center}>
         <div style={styles.landingCard}>
           {/* The brand the deployment configures (#1114), never a locale literal. */}
-          {landingBrand && <h1 style={styles.landingTitle}>{landingBrand}</h1>}
-          <p style={styles.landingSubtitle}>{t('home.subtitle')}</p>
+          {/* In a gym's own app the brand is the gym's (#4631). */}
+          {appBranding ? (
+            <div style={{ marginBottom: 24 }}><GymAppHeader branding={appBranding} subtitle={t('home.subtitle')} /></div>
+          ) : (
+            <>
+              {landingBrand && <h1 style={styles.landingTitle}>{landingBrand}</h1>}
+              <p style={styles.landingSubtitle}>{t('home.subtitle')}</p>
+            </>
+          )}
           <button style={styles.btnPrimary} onClick={() => router.push(`/${locale}/sign-in`)}>
             {t('home.sign_in')}
           </button>

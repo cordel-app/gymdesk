@@ -471,9 +471,11 @@ it without push, with a warning.
    `google-services.json` again (it lists every app of the project) into the `pro` secret
    `GOOGLE_SERVICES_JSON_B64`. Add the app id to `FCM_SERVICE_ACCOUNTS` (same service account) and
    redeploy the API.
-3. **Cordel → Gyms → EFORGE** on `pro`: app ID `es.eforge.app`, URL scheme `es.eforge.app`. From
-   then on the app is EFORGE's alone: its branding on the sign-in screen, and nobody who is not a
-   member gets in (#4629, #4636).
+3. **Cordel → Gyms → EFORGE** on `pro`: app ID `es.eforge.app`. From then on the app is EFORGE's
+   alone: its branding on the welcome and sign-in screens, and nobody who is not a member gets in
+   (#4629, #4636). Leave the **URL scheme empty until EFORGE's app is in the stores**: the scheme
+   makes *Open in the app* on every EFORGE invitation open EFORGE's app, which members do not have
+   yet; empty, it keeps opening Cordel Fitness. Then set it to `es.eforge.app`.
 4. **`MOBILE_APP_ASSOCIATIONS`** on `pro`: an `es.eforge.app` entry with the signing SHA-256, and
    the Team ID when EFORGE's Apple account exists. Redeploy the Members App.
 

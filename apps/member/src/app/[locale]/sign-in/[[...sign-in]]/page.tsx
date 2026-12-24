@@ -3,7 +3,7 @@
 import { useEffect } from 'react';
 import { SignIn, useAuth } from '@clerk/nextjs';
 import { useApp } from '@/context/AppContext';
-import { brandingLogo, brandingShowsName } from '@/lib/mobileApp';
+import { GymAppHeader } from '@/components/GymAppHeader';
 import { useNativeAppleSignIn } from '@/lib/useNativeAppleSignIn';
 import { useNativeGoogleSignIn } from '@/lib/useNativeGoogleSignIn';
 import { memberTheme, noticeStyle, safeArea } from '@/lib/memberChrome';
@@ -69,7 +69,6 @@ export default function SignInPage() {
   // #4636: in a gym's own app the screen is the gym's — its logo and name above
   // the card, in place of Clerk's own logo and "Sign in to …" title.
   const { appBranding } = useApp();
-  const logo = brandingLogo(appBranding);
   const elements = appBranding
     ? { ...(native ? nativeElements : {}), ...GYM_APP_HEADER_ELEMENTS }
     : (native ? nativeElements : undefined);
@@ -114,20 +113,7 @@ export default function SignInPage() {
       }}
     >
       <div style={{ display: 'contents' }} onClickCapture={swapForNative}>
-        {appBranding && (
-          <header style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, textAlign: 'center' }}>
-            {logo && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={logo} alt={appBranding.gymName} style={{ maxWidth: 220, maxHeight: 96, objectFit: 'contain' }} />
-            )}
-            {brandingShowsName(appBranding) && (
-              <h1 style={{ margin: 0, fontSize: 22, color: memberTheme.title1, fontFamily: memberTheme.title1Font }}>
-                {appBranding.gymName}
-              </h1>
-            )}
-            <p style={{ margin: 0, fontSize: 15, color: memberTheme.textMuted }}>{tApp('sign_in_subtitle')}</p>
-          </header>
-        )}
+        {appBranding && <GymAppHeader branding={appBranding} subtitle={tApp('sign_in_subtitle')} />}
         <SignIn appearance={elements ? { elements } : undefined} />
       </div>
       {isSignedIn && (

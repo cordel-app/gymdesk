@@ -135,6 +135,8 @@ interface AppContextValue {
    * Known before anyone signs in (the sign-in screen is branded with it).
    */
   appBranding: MobileAppBranding | null;
+  /** Whether `appBranding` is known, null included: until then no brand is shown (#4631). */
+  appBrandingResolved: boolean;
   centers: MemberCenter[];
   activeCenterId: number | null;
   setActiveCenterId: (id: number) => void;
@@ -186,6 +188,7 @@ const AppContext = createContext<AppContextValue>({
   accessRevoked: null,
   gymMaintenance: null,
   appBranding: null,
+  appBrandingResolved: false,
   centers: [],
   activeCenterId: null,
   setActiveCenterId: () => {},
@@ -229,11 +232,16 @@ export function AppProvider({ children }: { children: ReactNode; gymId?: string 
   const [accessRevoked, setAccessRevoked] = useState<MemberAccessRevocation | null>(null);
   const [gymMaintenance, setGymMaintenance] = useState<GymMaintenance | null>(null);
   const [appBranding, setAppBranding] = useState<MobileAppBranding | null>(null);
+  const [appBrandingResolved, setAppBrandingResolved] = useState(false);
 
   // #4636: which gym's app this is, read once and before any sign-in.
   useEffect(() => {
     let cancelled = false;
-    loadMobileAppBranding().then((branding) => { if (!cancelled) setAppBranding(branding); });
+    loadMobileAppBranding().then((branding) => {
+      if (cancelled) return;
+      setAppBranding(branding);
+      setAppBrandingResolved(true);
+    });
     return () => { cancelled = true; };
   }, []);
   const [reloadKey, setReloadKey] = useState(0);
@@ -552,7 +560,7 @@ export function AppProvider({ children }: { children: ReactNode; gymId?: string 
   }
 
   return (
-    <AppContext.Provider value={{ gymId, gymName, gyms, switchGym, member, updateMember: setMember, isLinked, loading, loadError, rateLimited, reload, accessRevoked, gymMaintenance, appBranding, centers, activeCenterId, setActiveCenterId, theme, membersAppFeatures, termsConditionsUrl, isSuperadmin, supportMode, memberMode, enterMemberMode, memberModeEligible, exitMemberMode, unreadNotifications, refreshUnreadCount: fetchUnreadCount }}>
+    <AppContext.Provider value={{ gymId, gymName, gyms, switchGym, member, updateMember: setMember, isLinked, loading, loadError, rateLimited, reload, accessRevoked, gymMaintenance, appBranding, appBrandingResolved, centers, activeCenterId, setActiveCenterId, theme, membersAppFeatures, termsConditionsUrl, isSuperadmin, supportMode, memberMode, enterMemberMode, memberModeEligible, exitMemberMode, unreadNotifications, refreshUnreadCount: fetchUnreadCount }}>
       {children}
     </AppContext.Provider>
   );
