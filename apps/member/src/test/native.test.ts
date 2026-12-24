@@ -228,6 +228,22 @@ describe('googleNativeConfig()', () => {
     expect(googleNativeConfig({}, 'ios')).toBeNull();
   });
 
+  // #4631: one deployment serves several apps, and Google binds an iOS client to one
+  // Bundle ID.
+  it('gives a gym’s own iOS app its own client, and none rather than the generic app’s', () => {
+    const env = {
+      NEXT_PUBLIC_GOOGLE_IOS_CLIENT_ID: ios,
+      NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID: web,
+      NEXT_PUBLIC_GOOGLE_IOS_CLIENT_IDS_BY_APP: 'com.gym.one=one-client, com.gym.two=two-client',
+    };
+    const client = (appId: string, gymOwned: boolean) => googleNativeConfig(env, 'ios', { appId, gymOwned })?.iOSClientId;
+    expect(client('com.gym.two', true)).toBe('two-client');
+    expect(client('com.generic.app', false)).toBe(ios);
+    expect(client('com.gym.three', true)).toBeUndefined();
+    // Android asks for the web client, whichever app it is.
+    expect(googleNativeConfig(env, 'android', { appId: 'com.gym.three', gymOwned: true })).toEqual({ webClientId: web });
+  });
+
   it('asks Android for the web client alone', () => {
     expect(googleNativeConfig({ NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID: web }, 'android')).toEqual({ webClientId: web });
     expect(googleNativeConfig({ NEXT_PUBLIC_GOOGLE_IOS_CLIENT_ID: ios }, 'android')).toBeNull();
