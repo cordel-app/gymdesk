@@ -18,6 +18,15 @@ export const GYM_HIERARCHY_SCOPE = (gymId: string): HierarchyScope => ({
 });
 export const BASE_HIERARCHY_SCOPE: HierarchyScope = { sql: 'tpt.gym_id IS NULL', params: [] };
 
+/**
+ * #4730: `JSON_ARRAYAGG` over a pre-sorted derived table has no guaranteed order (the
+ * optimiser may drop the inner ORDER BY and follow an index), and the editor saves the
+ * order it was given, so each level is put in `position` order here.
+ */
+export function inPositionOrder<T extends { position: number }>(items: T[] | null): T[] | null {
+  return items && [...items].sort((a, b) => a.position - b.position);
+}
+
 export async function loadTemplateHierarchy(id: string, scope: HierarchyScope, locale: SupportedLocale): Promise<unknown | null> {
   const { rows } = await db.query(
       `SELECT tpt.id, tpt.name, tpt.status, ${TEMPLATE_DAY_COUNT_SQL} AS num_days,
@@ -59,5 +68,12 @@ export async function loadTemplateHierarchy(id: string, scope: HierarchyScope, l
        FROM training_plan_templates tpt WHERE tpt.id = ? AND ${scope.sql} AND tpt.status != 'deleted'`,
       [id, ...scope.params],
   );
-  return rows[0] ?? null;
+  if (!rows[0]) return null;
+  return {
+    ...rows[0],
+    workouts: inPositionOrder((rows[0].workouts as any[] | null)?.map((w) => ({
+      ...w,
+      blocks: inPositionOrder((w.blocks as any[] | null)?.map((b) => ({ ...b, exercises: inPositionOrder(b.exercises) })) ?? null),
+    })) ?? null),
+  };
 }

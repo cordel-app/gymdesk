@@ -9,7 +9,7 @@ import {
 } from '@dnd-kit/core';
 import {
   SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy,
-  arrayMove, useSortable,
+  useSortable,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { useApiClient } from '@/lib/apiClient';
@@ -17,13 +17,14 @@ import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ContextMenu } from '@/components/ContextMenu';
 import { primaryBtnStyle } from '@/components/ui';
-import { workoutDayBody, workoutDayLabel, workoutDayOptions, workoutDayValue } from '@/lib/workoutDay';
+import { workoutDayLabel, workoutDayOptions, workoutDayValue } from '@/lib/workoutDay';
 import {
   weekdayChipStyle, treeBlockCardStyle, treeDragHandleStyle, treeEmptyTextStyle, treeNestedEmptyTextStyle,
 } from '@/components/workoutChrome';
 import { inputControlColors } from '@/components/formChrome';
 import type { HierBlock } from '../workout-templates/summaries';
 import { WorkoutBlockBuilder } from '../workout-templates/WorkoutBlockBuilder';
+import { moveDraftWorkout, setDraftDay, type DraftWorkout } from './templateWorkoutDraft';
 
 /* Shapes returned by GET /training-plan-templates/:id/hierarchy */
 export type { HierExercise, HierBlock } from '../workout-templates/summaries';
@@ -75,13 +76,20 @@ export function workoutOptionsFrom(res: WorkoutTemplateOption[] | { items: Worko
   return Array.isArray(res) ? res : res.items ?? [];
 }
 
+/**
+ * #4730: the tree writes nothing itself. Without `edit` it reads; with it, every
+ * change goes to the edit session's draft, which the card's one Save sends.
+ */
+export interface TrainingPlanTreeEdit {
+  onChange: (change: (draft: DraftWorkout[]) => DraftWorkout[]) => void;
+  onAdd: (workout: { id: number; name: string }, dayValue: string) => void;
+}
+
 export function TrainingPlanTree({
-  templateId, hierarchy, canWrite, onChanged, endpoints = GYM_TREE_ENDPOINTS,
+  workouts, edit = null, endpoints = GYM_TREE_ENDPOINTS,
 }: {
-  templateId: number;
-  hierarchy: Hierarchy;
-  canWrite: boolean;
-  onChanged: () => Promise<void> | void;
+  workouts: DraftWorkout[];
+  edit?: TrainingPlanTreeEdit | null;
   endpoints?: TrainingPlanTreeEndpoints;
 }) {
   const t = useTranslations();
@@ -89,19 +97,12 @@ export function TrainingPlanTree({
   const router = useRouter();
   const { apiFetch } = useApiClient();
   const { toast } = useToast();
-
-  const base = `${endpoints.templatesRoot}/${templateId}/workouts`;
-
-  // Local copy for smooth optimistic drag reordering; resynced whenever the
-  // cached hierarchy prop changes (after a branch refetch).
-  const [workouts, setWorkouts] = useState<HierWorkout[]>(hierarchy.workouts ?? []);
-  useEffect(() => { setWorkouts(hierarchy.workouts ?? []); }, [hierarchy]);
+  const canWrite = edit !== null;
 
   const [options, setOptions] = useState<WorkoutTemplateOption[]>([]);
   const [addWorkoutId, setAddWorkoutId] = useState('');
   const [addWeekday, setAddWeekday] = useState('');
-  const [adding, setAdding] = useState(false);
-  const [removing, setRemoving] = useState<HierWorkout | null>(null);
+  const [removing, setRemoving] = useState<DraftWorkout | null>(null);
 
   useEffect(() => {
     if (!canWrite) return;
@@ -115,65 +116,20 @@ export function TrainingPlanTree({
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
-  async function onDragEnd(e: DragEndEvent) {
-    const { active, over } = e;
-    if (!over || active.id === over.id) return;
-    const oldIndex = workouts.findIndex((w) => w.id === active.id);
-    const newIndex = workouts.findIndex((w) => w.id === over.id);
-    if (oldIndex < 0 || newIndex < 0) return;
-    const reordered = arrayMove(workouts, oldIndex, newIndex);
-    setWorkouts(reordered);
-    try {
-      await apiFetch(`${base}/reorder`, { method: 'PUT', body: JSON.stringify({ order: reordered.map((w) => w.id) }) });
-      await onChanged();
-    } catch (err: any) {
-      toast(err.message ?? t('training_plan_templates.error_generic'));
-      await onChanged(); // resync from server on failure
-    }
+  function onDragEnd({ active, over }: DragEndEvent) {
+    if (over) edit?.onChange((draft) => moveDraftWorkout(draft, Number(active.id), Number(over.id)));
   }
 
-  async function addWorkout() {
-    if (!addWorkoutId) { toast(t('training_plan_templates.tree_error_pick_workout')); return; }
-    setAdding(true);
-    try {
-      await apiFetch(base, {
-        method: 'POST',
-        body: JSON.stringify({
-          workout_template_id: parseInt(addWorkoutId, 10),
-          ...workoutDayBody(addWeekday),
-        }),
-      });
-      setAddWorkoutId(''); setAddWeekday('');
-      await onChanged();
-    } catch (err: any) {
-      toast(err.message ?? t('training_plan_templates.error_generic'));
-    } finally {
-      setAdding(false);
-    }
+  function addWorkout() {
+    const option = options.find((o) => String(o.id) === addWorkoutId);
+    if (!option) { toast(t('training_plan_templates.tree_error_pick_workout')); return; }
+    edit?.onAdd(option, addWeekday);
+    setAddWorkoutId(''); setAddWeekday('');
   }
 
-  async function changeWeekday(link: HierWorkout, value: string) {
-    try {
-      await apiFetch(`${base}/${link.id}`, {
-        method: 'PUT',
-        body: JSON.stringify(workoutDayBody(value)),
-      });
-      await onChanged();
-    } catch (err: any) {
-      toast(err.message ?? t('training_plan_templates.error_generic'));
-    }
-  }
-
-  async function removeWorkout() {
-    if (!removing) return;
-    try {
-      await apiFetch(`${base}/${removing.id}`, { method: 'DELETE' });
-      setRemoving(null);
-      await onChanged();
-    } catch (err: any) {
-      setRemoving(null);
-      toast(err.message ?? t('training_plan_templates.error_generic'));
-    }
+  function removeWorkout() {
+    if (removing) edit?.onChange((draft) => draft.filter((w) => w.id !== removing.id));
+    setRemoving(null);
   }
 
   return (
@@ -187,8 +143,8 @@ export function TrainingPlanTree({
           <select value={addWeekday} onChange={(e) => setAddWeekday(e.target.value)} style={selectStyle}>
             {workoutDayOptions(t).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
-          <button onClick={addWorkout} disabled={adding} style={primaryBtnStyle()}>
-            {adding ? t('training_plan_templates.saving') : t('training_plan_templates.tree_add_workout')}
+          <button onClick={addWorkout} style={primaryBtnStyle()}>
+            {t('training_plan_templates.tree_add_workout')}
           </button>
         </div>
       )}
@@ -203,7 +159,7 @@ export function TrainingPlanTree({
                 key={w.id}
                 workout={w}
                 canWrite={canWrite}
-                onChangeWeekday={(v) => changeWeekday(w, v)}
+                onChangeWeekday={(v) => edit?.onChange((draft) => setDraftDay(draft, w.id, v))}
                 onOpenTemplate={() => router.push(`/${locale}${endpoints.workoutTemplatesPage}`)}
                 workoutTemplatesRoot={endpoints.workoutTemplatesRoot}
                 onRemove={() => setRemoving(w)}
@@ -228,7 +184,7 @@ export function TrainingPlanTree({
 function WorkoutRow({
   workout, canWrite, onChangeWeekday, onOpenTemplate, onRemove, workoutTemplatesRoot,
 }: {
-  workout: HierWorkout;
+  workout: DraftWorkout;
   workoutTemplatesRoot: string;
   canWrite: boolean;
   onChangeWeekday: (value: string) => void;
@@ -263,7 +219,7 @@ function WorkoutRow({
             ⠿
           </span>
         )}
-        {editingWeekday && canWrite ? (
+        {canWrite ? (editingWeekday ? (
           <select
             autoFocus
             defaultValue={workoutDayValue(workout)}
@@ -275,27 +231,33 @@ function WorkoutRow({
           </select>
         ) : (
           <button
-            onClick={() => canWrite && setEditingWeekday(true)}
-            title={canWrite ? t('training_plan_templates.tree_edit_weekday') : undefined}
-            style={{ ...weekdayChipStyle, cursor: canWrite ? 'pointer' : 'default' }}
+            onClick={() => setEditingWeekday(true)}
+            title={t('training_plan_templates.tree_edit_weekday')}
+            style={{ ...weekdayChipStyle, cursor: 'pointer' }}
           >
             🗓 {workoutDayLabel(t, workout)}
           </button>
+        )) : (
+          <span style={{ ...weekdayChipStyle, cursor: 'default' }}>🗓 {workoutDayLabel(t, workout)}</span>
         )}
         <span style={{ fontWeight: 600, fontSize: 15 }}>{workout.workout_template_name}</span>
         <span style={{ flex: 1 }} />
         <ContextMenu
           ariaLabel={t('training_plan_templates.col_actions')}
-          items={[
-            { label: t('training_plan_templates.tree_open_workout_template'), onClick: onOpenTemplate },
-            ...(canWrite ? [{ label: t('training_plan_templates.tree_remove_from_plan'), onClick: onRemove, danger: true }] : []),
-          ]}
+          /* #4730: opening the Workout Template leaves the page, and the draft with it, so Edit mode does not offer it. */
+          items={canWrite
+            ? [{ label: t('training_plan_templates.tree_remove_from_plan'), onClick: onRemove, danger: true }]
+            : [{ label: t('training_plan_templates.tree_open_workout_template'), onClick: onOpenTemplate }]}
         />
       </div>
 
       <div style={{ marginTop: blocks.length ? 10 : 0, paddingLeft: canWrite ? 26 : 0 }}>
         {blocks.length === 0 ? (
-          <p style={{ ...treeNestedEmptyTextStyle, fontSize: 13, margin: '2px 0' }}>{t('training_plan_templates.tree_no_blocks')}</p>
+          <p style={{ ...treeNestedEmptyTextStyle, fontSize: 13, margin: '2px 0' }}>
+            {t(workout.blocksState === 'loading' ? 'training_plan_templates.loading'
+              : workout.blocksState === 'error' ? 'training_plan_templates.tree_blocks_error'
+              : 'training_plan_templates.tree_no_blocks')}
+          </p>
         ) : (
           /* #2226: the one shared workout renderer, read-only — the blocks belong to
            * the Workout Template this plan links to, edited from its own page. */
