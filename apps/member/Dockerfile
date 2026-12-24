@@ -23,7 +23,10 @@ ARG NEXT_PUBLIC_CLERK_SIGN_UP_FALLBACK_REDIRECT_URL=/en
 # all rather than one that fails when tapped.
 ARG NEXT_PUBLIC_GOOGLE_IOS_CLIENT_ID=
 ARG NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID=
+# #4631: the iOS client of each gym's own app, `<app id>=<client id>`, comma separated.
+ARG NEXT_PUBLIC_GOOGLE_IOS_CLIENT_IDS_BY_APP=
 ENV NEXT_PUBLIC_GOOGLE_IOS_CLIENT_ID=$NEXT_PUBLIC_GOOGLE_IOS_CLIENT_ID \
+    NEXT_PUBLIC_GOOGLE_IOS_CLIENT_IDS_BY_APP=$NEXT_PUBLIC_GOOGLE_IOS_CLIENT_IDS_BY_APP \
     NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID=$NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID
 # #1076: the app's custom URL scheme, for the invitation page's "Open in the app".
 # Empty by default: no scheme, no offer, the page behaves as before.

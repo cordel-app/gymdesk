@@ -471,9 +471,11 @@ it without push, with a warning.
    `google-services.json` again (it lists every app of the project) into the `pro` secret
    `GOOGLE_SERVICES_JSON_B64`. Add the app id to `FCM_SERVICE_ACCOUNTS` (same service account) and
    redeploy the API.
-3. **Cordel → Gyms → EFORGE** on `pro`: app ID `es.eforge.app`, URL scheme `es.eforge.app`. From
-   then on the app is EFORGE's alone: its branding on the sign-in screen, and nobody who is not a
-   member gets in (#4629, #4636).
+3. **Cordel → Gyms → EFORGE** on `pro`: app ID `es.eforge.app`. From then on the app is EFORGE's
+   alone: its branding on the welcome and sign-in screens, and nobody who is not a member gets in
+   (#4629, #4636). Leave the **URL scheme empty until EFORGE's app is in the stores**: the scheme
+   makes *Open in the app* on every EFORGE invitation open EFORGE's app, which members do not have
+   yet; empty, it keeps opening Cordel Fitness. Then set it to `es.eforge.app`.
 4. **`MOBILE_APP_ASSOCIATIONS`** on `pro`: an `es.eforge.app` entry with the signing SHA-256, and
    the Team ID when EFORGE's Apple account exists. Redeploy the Members App.
 
@@ -485,8 +487,14 @@ it without push, with a warning.
 `eforge` profile from any other environment, and any other profile from `pro-eforge`: signed with
 another team, the app id would belong to the wrong account.
 
-**Open before an iOS release.** The Members App is built with **one** Google iOS client
-(`NEXT_PUBLIC_GOOGLE_IOS_CLIENT_ID`), the generic app's, and a Google iOS client is bound to one
-Bundle ID, so Google sign-in in EFORGE's iPhone app needs the client chosen by app. Sign in with
-Apple from a second Bundle ID against Clerk Production is not verified either. Android needs
-neither.
+**Google sign-in on iPhone.** A Google iOS client is bound to one Bundle ID and one Members App
+deployment serves every app, so a gym's own app gets its client from the variable
+`GOOGLE_IOS_CLIENT_IDS_BY_APP` of the environment that deploys the Members App (`pro`), as
+`es.eforge.app=<client id>` (comma separated for several). The same client id is the `pro-eforge`
+secret `NEXT_PUBLIC_GOOGLE_IOS_CLIENT_ID`, which registers its URL scheme in the app. Redeploy the
+Members App after setting it. Until then EFORGE's iPhone app shows no Google button. Android does
+not need this.
+
+**Open before an iOS release.** Sign in with Apple from a second Bundle ID against Clerk Production
+is not verified, and the Members App's Apple button is on for every iOS app: turn on
+`MOBILE_APPLE_SIGN_IN` in `pro-eforge` together with the capability on EFORGE's App ID.

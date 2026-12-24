@@ -1,10 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useClerk } from '@clerk/nextjs';
 import { useLocale } from 'next-intl';
 import { signInLandingPath } from '@/lib/signInLanding';
-import { googleIdToken, googleNativeConfig, googleSignInNonce, nativePlatform, signInErrorDetail } from '@/lib/native';
+import { googleIdToken, googleNativeConfig, googleSignInNonce, nativePlatform, signInErrorDetail, type RunningApp } from '@/lib/native';
+import { loadMobileAppBranding, resolveMobileAppId } from '@/lib/mobileAppIdentity';
 import { loadSocialLogin } from '@/lib/nativePlugins';
 import { useIsNative } from '@/lib/useIsNative';
 
@@ -50,12 +51,27 @@ export function useNativeGoogleSignIn() {
   const [failed, setFailed] = useState(false);
   const [detail, setDetail] = useState<string | null>(null);
 
-  const config = googleNativeConfig(
+  // #4631: the iOS client depends on which app this is, so it is known a moment
+  // after the page renders. Until then the button is not offered on iOS.
+  const [app, setApp] = useState<RunningApp | null>(null);
+  useEffect(() => {
+    if (!native) return;
+    let cancelled = false;
+    void Promise.all([resolveMobileAppId(), loadMobileAppBranding()]).then(([appId, branding]) => {
+      if (!cancelled) setApp({ appId, gymOwned: branding !== null });
+    });
+    return () => { cancelled = true; };
+  }, [native]);
+
+  const platform = native ? nativePlatform() : null;
+  const config = platform === 'ios' && !app ? null : googleNativeConfig(
     {
       NEXT_PUBLIC_GOOGLE_IOS_CLIENT_ID: process.env.NEXT_PUBLIC_GOOGLE_IOS_CLIENT_ID,
+      NEXT_PUBLIC_GOOGLE_IOS_CLIENT_IDS_BY_APP: process.env.NEXT_PUBLIC_GOOGLE_IOS_CLIENT_IDS_BY_APP,
       NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID: process.env.NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID,
     },
-    native ? nativePlatform() : null,
+    platform,
+    app ?? undefined,
   );
   const available = native && config !== null;
 
