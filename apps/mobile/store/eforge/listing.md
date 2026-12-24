@@ -1,6 +1,7 @@
 # Store listings — EFORGE Training Club (`es.eforge.app`)
 
-**Draft, to be approved by EFORGE before it is published** (#4630). The text for both stores, in
+**Texts, screenshots and feature graphic approved on 2026-12-25** (#4630); a later change to them
+needs approval again. The text for both stores, in
 the three languages of the Members App. It names only what the app does for any gym; prices,
 schedules and guarantees stay on eforge.es, because they change without an app release.
 Check the character limits of both stores with
@@ -194,12 +195,11 @@ Google's from Cordel Fitness's *Data safety* form in the Play Console.
 
 ## Still needed
 
-- From EFORGE: approval of these texts and its legal name.
+- From EFORGE: its legal name.
 - From Cordel: everything below.
 - **Screenshots**: a first set is in `screenshots/` (`app-store/` 1320 × 2868, `google-play/`
   1236 × 2196, since Play refuses a side over twice the other), in Spanish, taken on 2026-12-25 from the
   Members website at phone size, signed in as the reviewer. Compare them with the app on a phone
   before uploading: they have no status bar.
 - **Google Play feature graphic**: `feature-graphic.png` (1024 × 500), the gym's emblem with its name
-  in a plain typeface, because we do not have EFORGE's lettering. EFORGE has to approve it, or send
-  its full logo.
+  in a plain typeface, because we do not have EFORGE's lettering.
