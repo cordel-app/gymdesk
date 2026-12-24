@@ -143,8 +143,9 @@ is not an EFORGE member (#4629, #4636). Never give it a plan that schedules char
 EFORGE's member list. It has a training plan, a
 nutrition plan and a goal, and its profile is complete (fictitious phone and ID), so the app does not
 stop it at *Complete your profile*. It has **no membership plan, on purpose** (decided 2026-12-25):
-nothing that creates a payment is added to a real gym, and without a plan it has no center access,
-so it cannot book.
+nothing that creates a payment is added to a real gym. It cannot book either: both of EFORGE's
+activities require sessions of a Professional Service and it holds none. An activity that names no
+service is open to every member, so check this again if the gym adds one.
 
 **How the reviewer signs in** (decided 2026-12-25): the fixed code `424242`, with Clerk's test mode
 on in pro **only while a store is reviewing**. It is off today (`auth_config.test_mode` in
@@ -168,7 +169,7 @@ DEMO ACCOUNT
 
 WHAT TO TRY
 Home: the member's next bookings, plans, goals and training.
-Calendar: the gym's real sessions. Booking needs an active membership plan, which this demo account does not have, so a booking is refused by design.
+Calendar: the gym's real sessions. Booking needs sessions bought from the gym, which this demo account does not have, so a booking is refused by design.
 My Products: this is a real gym's live catalogue. Please do not complete a purchase: it would be a real charge.
 My Training and My Nutrition: the plans the gym's trainers assigned.
 My Goals: add a reading and see the progress chart.
