@@ -31,7 +31,7 @@ import { MY_TRAINING_TAB_FLAGS, TRAINING_TABS, resolveFlaggedTab, visibleFlagged
 import {
   EMPTY_PROGRESS, TrainingProgress, deviceToday, mondayIndex, monthCardLabel, stepWeek, swipeWeekDelta, weekDates, weekStart,
 } from '@/lib/trainingWeek';
-import { EMPTY_NUMBERED, withoutUnselected, workoutNameById, type NumberedWeek } from '@/lib/numberedWorkouts';
+import { EMPTY_NUMBERED, assignedOnOtherDates, withoutUnselected, workoutNameById, type NumberedWeek } from '@/lib/numberedWorkouts';
 import { NumberedWorkoutSelect } from '@/components/NumberedWorkoutSelect';
 import { resultUnitKey, resultValueForPayload } from '@/lib/blockResult';
 import {
@@ -406,8 +406,12 @@ export default function TrainingPage() {
             ? `${t('training.numbered_select')} · ${plans.find((x) => x.id === p.training_plan_id)?.name ?? ''}`
             : t('training.numbered_select')}
           placeholder={t('training.numbered_choose')} doneLabel={t('training.numbered_done')}
+          assignedLabel={t('training.numbered_assigned')}
           lockedHint={t('training.numbered_locked')}
-          options={p.options.map((o) => ({ id: o.workout_id, label: numberedLabel(o.numbered_day, o.workout_id), done: o.done }))}
+          options={p.options.map((o) => ({
+            id: o.workout_id, label: numberedLabel(o.numbered_day, o.workout_id), done: o.done,
+            assigned: assignedOnOtherDates(numbered.selections, p.training_plan_id, selectedDate).has(o.workout_id),
+          }))}
           value={p.selected_workout_id} locked={p.locked} busy={selecting || pending || savingLog}
           onSelect={(workoutId) => selectNumbered(p.training_plan_id, workoutId)} />
       ))}

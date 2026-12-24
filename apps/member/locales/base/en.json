@@ -71,6 +71,7 @@
     "numbered_select": "Workout of the day",
     "numbered_choose": "Choose a workout",
     "numbered_done": "Done",
+    "numbered_assigned": "Assigned this week",
     "numbered_locked": "You already recorded progress on this workout, so it stays on this day.",
     "numbered_missing": "{workout} has not been completed this week.",
     "no_plan_today": "No plan for this day.",
