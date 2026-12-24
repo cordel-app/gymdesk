@@ -31,7 +31,7 @@ import { MY_TRAINING_TAB_FLAGS, TRAINING_TABS, resolveFlaggedTab, visibleFlagged
 import {
   EMPTY_PROGRESS, TrainingProgress, deviceToday, mondayIndex, monthCardLabel, stepWeek, swipeWeekDelta, weekDates, weekStart,
 } from '@/lib/trainingWeek';
-import { EMPTY_NUMBERED, assignedOnOtherDates, withoutUnselected, workoutNameById, type NumberedWeek } from '@/lib/numberedWorkouts';
+import { EMPTY_NUMBERED, otherAssignedDates, joinedList, withoutUnselected, workoutNameById, type NumberedWeek } from '@/lib/numberedWorkouts';
 import { NumberedWorkoutSelect } from '@/components/NumberedWorkoutSelect';
 import { resultUnitKey, resultValueForPayload } from '@/lib/blockResult';
 import {
@@ -101,6 +101,11 @@ interface ExerciseLog {
 /** #1297: how many existing logs the inline table shows under the entry row. */
 const INLINE_LOG_LIMIT = 5;
 
+
+/** A calendar date's weekday (and day), in the app's language. */
+function dayText(locale: string, date: string, options: Intl.DateTimeFormatOptions): string {
+  return new Intl.DateTimeFormat(locale, { ...options, timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
+}
 
 export default function TrainingPage() {
   const t = useTranslations();
@@ -286,6 +291,12 @@ export default function TrainingPage() {
     day, name: workoutNameById(plans, workoutId) ?? '',
   });
 
+  // #4744: the weekday(s) of this week the workout is already saved for, other than the date on screen.
+  const numberedAssignedLabel = (planId: number, workoutId: number) => {
+    const dates = otherAssignedDates(numbered.selections, planId, workoutId, selectedDate);
+    return dates.length > 0 ? t('training.numbered_assigned_on', { days: joinedList(dates.map((d) => dayText(locale, d, { weekday: 'long' })), locale) }) : null;
+  };
+
   async function selectNumbered(planId: number, workoutId: number | null) {
     setSelecting(true);
     setMessage(null);
@@ -368,7 +379,7 @@ export default function TrainingPage() {
             const status = dayStatus(date, mondayIndex(date), today, workoutsOn(date), allBlockLogs);
             // #3494: the circle's green share is the day's completion (a future day keeps its colour).
             const completion = dayCompletion(date, mondayIndex(date), workoutsOn(date), allBlockLogs);
-            const longDate = new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
+            const longDate = dayText(locale, date, { weekday: 'long', day: 'numeric', month: 'long' });
             return (
               <div key={date} style={styles.dayCell}>
                 <button type="button" onClick={() => setSelectedDate(date)}
@@ -376,7 +387,7 @@ export default function TrainingPage() {
                         aria-label={longDate}
                         title={isTodayCell ? t('training.today_marker') : undefined}
                         style={{ ...styles.dayBtn, ...(isTodayCell && !selected ? styles.dayBtnToday : {}), ...(selected ? styles.dayBtnActive : {}) }}>
-                  <span style={styles.dayName}>{new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`))}</span>
+                  <span style={styles.dayName}>{dayText(locale, date, { weekday: 'short' })}</span>
                   <span style={styles.dayNum}>{Number(date.slice(8, 10))}</span>
                 </button>
                 <button type="button" onClick={() => setLegendOpen(true)}
@@ -406,11 +417,10 @@ export default function TrainingPage() {
             ? `${t('training.numbered_select')} · ${plans.find((x) => x.id === p.training_plan_id)?.name ?? ''}`
             : t('training.numbered_select')}
           placeholder={t('training.numbered_choose')} doneLabel={t('training.numbered_done')}
-          assignedLabel={t('training.numbered_assigned')}
           lockedHint={t('training.numbered_locked')}
           options={p.options.map((o) => ({
             id: o.workout_id, label: numberedLabel(o.numbered_day, o.workout_id), done: o.done,
-            assigned: assignedOnOtherDates(numbered.selections, p.training_plan_id, selectedDate).has(o.workout_id),
+            assignedLabel: numberedAssignedLabel(p.training_plan_id, o.workout_id),
           }))}
           value={p.selected_workout_id} locked={p.locked} busy={selecting || pending || savingLog}
           onSelect={(workoutId) => selectNumbered(p.training_plan_id, workoutId)} />

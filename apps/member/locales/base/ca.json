@@ -71,7 +71,7 @@
     "numbered_select": "Entrenament del dia",
     "numbered_choose": "Tria un entrenament",
     "numbered_done": "Fet",
-    "numbered_assigned": "Assignat aquesta setmana",
+    "numbered_assigned_on": "Assignat {days}",
     "numbered_locked": "Ja has registrat progrés en aquest entrenament, així que es queda en aquest dia.",
     "numbered_missing": "{workout} no s'ha completat aquesta setmana.",
     "no_plan_today": "No hi ha pla per aquest dia.",
