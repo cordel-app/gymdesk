@@ -3735,6 +3735,12 @@
     "save_and_activate": "Desa i activa",
     "save_draft_title": "Desa l'esborrany",
     "save_draft_question": "Vols desar els canvis com a esborrany, o desar-los i activar el pla?",
+    "save_draft_effect": "<b>Desa l’esborrany</b>: el pla es queda com a esborrany i no s’activa.",
+    "save_draft_effect_active": "<b>Desa l’esborrany</b>: el pla es queda com a esborrany i el pla actiu del membre no canvia.",
+    "save_and_activate_effect": "<b>Desa i activa</b>: el pla comença avui i passa a ser el pla d’entrenament actiu del membre.",
+    "save_and_activate_replaces": "<b>Desa i activa</b>: el pla comença avui i passa a ser el pla d’entrenament actiu del membre. {count, plural, one {El pla actiu actual, \"{name}\", passarà a Completat amb data de fi d’ahir, conservant-ne l’historial.} other {Els # plans actius del membre, l’últim \"{name}\", passaran tots a Completat amb data de fi d’ahir, conservant-ne l’historial.}}",
+    "save_and_activate_texts_only": "Si només han canviat el nom, la descripció o les notes, s’actualitza el pla actiu i continua actiu.",
+    "saved_not_activated": "Els canvis s’han desat com a esborrany, però el pla no s’ha activat: el membre té ara un altre pla actiu, \"{name}\".",
     "draft_saved": "Esborrany desat.",
     "updated_in_place": "Canvis desats. Només han canviat les dades del pla, així que no s'ha creat cap versió nova."
   },

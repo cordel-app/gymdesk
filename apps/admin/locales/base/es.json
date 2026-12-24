@@ -3735,6 +3735,12 @@
     "save_and_activate": "Guardar y activar",
     "save_draft_title": "Guardar el borrador",
     "save_draft_question": "¿Guardar los cambios como borrador, o guardarlos y activar el plan?",
+    "save_draft_effect": "<b>Guardar borrador</b>: el plan se queda como borrador y no se activa.",
+    "save_draft_effect_active": "<b>Guardar borrador</b>: el plan se queda como borrador y el plan activo del miembro no cambia.",
+    "save_and_activate_effect": "<b>Guardar y activar</b>: el plan empieza hoy y pasa a ser el plan de entrenamiento activo del miembro.",
+    "save_and_activate_replaces": "<b>Guardar y activar</b>: el plan empieza hoy y pasa a ser el plan de entrenamiento activo del miembro. {count, plural, one {El plan activo actual, \"{name}\", pasará a Completado con fecha de fin de ayer, conservando su historial.} other {Los # planes activos del miembro, el último \"{name}\", pasarán todos a Completado con fecha de fin de ayer, conservando su historial.}}",
+    "save_and_activate_texts_only": "Si solo han cambiado el nombre, la descripción o las notas, se actualiza el plan activo y sigue activo.",
+    "saved_not_activated": "Los cambios se han guardado como borrador, pero el plan no se ha activado: el miembro tiene ahora otro plan activo, \"{name}\".",
     "draft_saved": "Borrador guardado.",
     "updated_in_place": "Cambios guardados. Solo han cambiado los datos del plan, así que no se ha creado una nueva versión."
   },
