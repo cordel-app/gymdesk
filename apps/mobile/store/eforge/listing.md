@@ -140,13 +140,15 @@ The reviewer is the member *App Store Review (prueba)* of EFORGE's own gym on pr
 2026-12-25: `eforge-review+clerk_test@cordel.tech`, cash as default payment method, no plan. The
 Cordel Fitness reviewers belong to the demo gym and cannot be reused: this app lets in nobody who
 is not an EFORGE member (#4629, #4636). Never give it a plan that schedules charges. It appears in
-EFORGE's member list and can take places in its real sessions.
+EFORGE's member list. Center access comes from a plan, so without one it has none and the reviewer
+sees an almost empty app: decide whether it needs a plan paid in cash before submitting.
 
 **Pending: a way in.** It has no Clerk account yet, and the fixed code `424242` works only while
 Clerk's test mode is on. Pro's production instance has it **off** (`auth_config.test_mode` in
 `https://clerk.cordel.tech/v1/environment`, read on 2026-12-25), and password sign-in is not
 offered. The two Cordel Fitness reviewers depend on the same code, so settle this before
-submitting any version of either app.
+submitting any version of either app. Clerk allows test mode on a production instance but highly
+discourages it: while it is on, anyone who knows a `+clerk_test` address of ours can sign in as it.
 
 Notes, once the reviewer can sign in (steps 1 and 2 follow what is decided):
 
