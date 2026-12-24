@@ -200,4 +200,6 @@ Google's from Cordel Fitness's *Data safety* form in the Play Console.
   1236 × 2196, since Play refuses a side over twice the other), in Spanish, taken on 2026-12-25 from the
   Members website at phone size, signed in as the reviewer. Compare them with the app on a phone
   before uploading: they have no status bar.
-- **Google Play feature graphic**, 1024 × 500, from EFORGE's own artwork.
+- **Google Play feature graphic**: `feature-graphic.png` (1024 × 500), the gym's emblem with its name
+  in a plain typeface, because we do not have EFORGE's lettering. EFORGE has to approve it, or send
+  its full logo.
