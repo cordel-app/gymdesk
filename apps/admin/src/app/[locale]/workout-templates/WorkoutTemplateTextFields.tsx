@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
+import { useGym } from '@/context/GymContext';
 import { localeLabel } from '@/lib/localeLabels';
 import { FieldTranslationsModal, GlobeButton } from '@/components/exercises/FieldTranslationsModal';
 import { formControlStyle, formFieldLabelStyle } from '@/components/formChrome';
@@ -15,18 +16,22 @@ import {
  * #3604 stage 3: the languages a Workout Template is written in, from the
  * router the page already talks to (`/workout-templates/locales` for a gym,
  * `/platform/workout-templates/locales` for Cordel). `null` until it resolves,
- * which renders the fields without a globe, as Base Exercises does.
+ * which renders the fields without a globe, as Base Exercises does. It waits for
+ * the gyms: on a page reload the session is not ready before them, and a request
+ * sent then has no token.
  */
 export function useWorkoutTemplateLocales(path: string): WorkoutTemplateLocales | null {
   const { apiFetch } = useApiClient();
+  const { loading } = useGym();
   const [locales, setLocales] = useState<WorkoutTemplateLocales | null>(null);
   useEffect(() => {
+    if (loading) return;
     let live = true;
     apiFetch<{ base_locale: string; translatable: string[] }>(path)
       .then((r) => { if (live) setLocales({ base: r.base_locale, translatable: r.translatable ?? [] }); })
       .catch(() => {});
     return () => { live = false; };
-  }, [path]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [path, loading]); // eslint-disable-line react-hooks/exhaustive-deps
   return locales;
 }
 
