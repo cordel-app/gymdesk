@@ -3748,6 +3748,12 @@
     "save_and_activate": "Save and Activate",
     "save_draft_title": "Save the Draft",
     "save_draft_question": "Save the changes as a Draft, or save them and activate the plan?",
+    "save_draft_effect": "<b>Save Draft</b>: the plan stays a Draft and is not activated.",
+    "save_draft_effect_active": "<b>Save Draft</b>: the plan stays a Draft and the member's active plan does not change.",
+    "save_and_activate_effect": "<b>Save and Activate</b>: the plan starts today and becomes the member's active training plan.",
+    "save_and_activate_replaces": "<b>Save and Activate</b>: the plan starts today and becomes the member's active training plan. {count, plural, one {The current active plan, \"{name}\", will be marked Completed with yesterday as its end date, and its history is kept.} other {The member's # active plans, the latest one \"{name}\", will all be marked Completed with yesterday as their end date, and their history is kept.}}",
+    "save_and_activate_texts_only": "If only the name, description or notes changed, the active plan is updated instead and stays active.",
+    "saved_not_activated": "Your changes were saved as a Draft, but the plan was not activated: the member now has another active plan, \"{name}\".",
     "draft_saved": "Draft saved.",
     "updated_in_place": "Changes saved. Only the plan's details changed, so no new version was created."
   },

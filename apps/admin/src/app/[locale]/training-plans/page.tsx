@@ -10,6 +10,7 @@ import { useGym } from '@/context/GymContext';
 import { useModuleAccess, useReadOnlyTitle } from '@/lib/useModuleAccess';
 import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { SaveTrainingPlanDialog, type SavePlanConsequences } from '@/components/SaveTrainingPlanDialog';
 import { SupersedePlanDialog, supersedeConflictOf, supersededPlanOf, type SupersededPlan } from '@/components/SupersedePlanDialog';
 import { StatusBadge } from '@/components/StatusBadge';
 import { StatusToggle } from '@/components/StatusToggle';
@@ -193,10 +194,12 @@ export default function TrainingPlansPage() {
   const [editError, setEditError] = useState<string | null>(null);
   const [editSaving, setEditSaving] = useState(false);
   const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
-  // #3477: the dialog that starts an activation, from the Status toggle or from Save on a Draft;
-  // `fromSave` saves the editor's changes before activating.
-  const [activation, setActivation] = useState<{ row: TrainingPlanRow; fromSave: boolean } | null>(null);
-  // #4723: the Accept / Cancel confirmation, whenever activating would complete an active plan.
+  // #4747: the one dialog of Save on a Draft; it says what activating would complete, so its
+  // Save and Activate is the confirmation of that too.
+  const [saveChoice, setSaveChoice] = useState<{ row: TrainingPlanRow; consequences: SavePlanConsequences } | null>(null);
+  // #3477: the Status toggle's confirmation of an activation that completes no other plan.
+  const [activation, setActivation] = useState<TrainingPlanRow | null>(null);
+  // #4723: the toggle's Accept / Cancel confirmation, when activating would complete an active plan.
   const [supersede, setSupersede] = useState<{ row: TrainingPlanRow; plan: SupersededPlan } | null>(null);
   const [supersedeError, setSupersedeError] = useState<string | null>(null);
   const [activationBusy, setActivationBusy] = useState(false);
@@ -386,15 +389,19 @@ export default function TrainingPlansPage() {
     endEdit();
   }
 
-  // #3477: Save on a Draft asks what to do with the changes; the Status toggle asks the API what
-  // activating would complete, and goes straight to the supersede confirmation when it is something.
-  async function openActivation(row: TrainingPlanRow, fromSave: boolean) {
-    if (fromSave) { setActivation({ row, fromSave }); return; }
+  /** What activating the Draft would do, as the API sees it now. */
+  async function loadConsequences(row: TrainingPlanRow): Promise<SavePlanConsequences> {
+    const preview = await apiFetch<{ current_plan: { id: number; name: string } | null; active_count: number; version_draft: boolean }>(
+      `/members/${row.member_id}/training-plans/${row.id}/activation`);
+    return { supersedes: supersededPlanOf(preview), versionDraft: preview.version_draft };
+  }
+
+  // #3477: the Status toggle goes straight to the supersede confirmation when activating completes a plan.
+  async function openActivation(row: TrainingPlanRow) {
     try {
-      const plan = supersededPlanOf(await apiFetch<{ current_plan: { id: number; name: string } | null; active_count: number }>(
-        `/members/${row.member_id}/training-plans/${row.id}/activation`));
-      if (plan) openSupersede(row, plan);
-      else setActivation({ row, fromSave });
+      const { supersedes } = await loadConsequences(row);
+      if (supersedes) openSupersede(row, supersedes);
+      else setActivation(row);
     } catch (err: any) {
       toast(err.message ?? t('training_plans.error_generic'));
     }
@@ -437,14 +444,25 @@ export default function TrainingPlansPage() {
   }
 
   // Save on an Active plan: the changes are persisted and the plan keeps its status.
-  // #3477: Save on a Draft asks first — Cancel, Save Draft or Save and Activate.
+  // #3477, #4747: Save on a Draft asks first, in one dialog — Cancel, Save Draft or Save and Activate.
   async function saveEdit() {
     if (!editForm.name.trim()) { setEditError(t('training_plans.error_required')); return; }
     if (workoutDraft.workouts === null) return;
     if (workoutDraft.workouts.some((w) => !w.name.trim())) { setEditError(t('training_plans.error_workout_name_required')); return; }
     const row = rows.find((r) => r.id === editingId)!;
-    if (row.status === 'draft') { setEditError(null); await openActivation(row, true); return; }
     setEditSaving(true); setEditError(null);
+    if (row.status === 'draft') {
+      workoutDraft.freeze(true); // the session cannot end or change under the dialog being opened
+      try {
+        setSaveChoice({ row, consequences: await loadConsequences(row) });
+      } catch (err: any) {
+        setEditError(saveErrorText(err));
+      } finally {
+        workoutDraft.freeze(false);
+        setEditSaving(false);
+      }
+      return;
+    }
     try {
       await putEdit(row);
       endEdit();
@@ -460,8 +478,8 @@ export default function TrainingPlansPage() {
   // #3477: Save Draft from the Save dialog — the changes are persisted, the plan stays a Draft and
   // (#4731) the card goes back to reading. Nothing is activated.
   async function saveDraftFromDialog() {
-    if (!activation) return;
-    const { row } = activation;
+    if (!saveChoice) return;
+    const { row } = saveChoice;
     setActivationBusy(true);
     try {
       await putEdit(row);
@@ -472,7 +490,7 @@ export default function TrainingPlansPage() {
     } catch (err: any) {
       setEditError(saveErrorText(err));
     } finally {
-      setActivation(null);
+      setSaveChoice(null);
       setActivationBusy(false);
     }
   }
@@ -489,27 +507,44 @@ export default function TrainingPlansPage() {
     refetchHierarchy(result?.updated_in_place ? result.id : row.id);
   }
 
-  // #3477: Activate — from Save, the changes are saved first, so they stay in the Draft whatever
-  // is answered next. #4731: that save ends the edit session, so what follows is reported apart.
-  async function confirmActivation() {
-    if (!activation) return;
-    const { row, fromSave } = activation;
+  // #4747: Save and Activate — the changes are saved first, so they stay in the Draft whatever is
+  // answered next. The dialog named the plan it replaces, so the activation goes confirmed; when it
+  // named none, it goes unconfirmed, and a plan activated meanwhile is reported, not replaced.
+  // #4731: the save ends the edit session, so what follows is reported apart.
+  async function saveAndActivateFromDialog() {
+    if (!saveChoice) return;
+    const { row, consequences } = saveChoice;
     setActivationBusy(true);
     try {
-      if (fromSave) {
-        try {
-          await putEdit(row);
-        } catch (err: any) {
-          setEditError(saveErrorText(err));
-          return;
-        }
-        endEdit();
-        refetchHierarchy(row.id);
+      try {
+        await putEdit(row);
+      } catch (err: any) {
+        setEditError(saveErrorText(err));
+        return;
       }
-      await activatePlan(row, false);
+      endEdit();
+      refetchHierarchy(row.id);
+      await activatePlan(row, consequences.supersedes !== null);
     } catch (err: any) {
       const plan = supersedeConflictOf(err);
-      if (plan) openSupersede(row, plan);
+      toast(plan
+        ? t('training_plans.saved_not_activated', { name: plan.name })
+        : err.message ?? t('training_plans.error_generic'));
+      load();
+    } finally {
+      setSaveChoice(null);
+      setActivationBusy(false);
+    }
+  }
+
+  async function confirmActivation() {
+    if (!activation) return;
+    setActivationBusy(true);
+    try {
+      await activatePlan(activation, false);
+    } catch (err: any) {
+      const plan = supersedeConflictOf(err);
+      if (plan) openSupersede(activation, plan);
       else toast(err.message ?? t('training_plans.error_generic'));
       load();
     } finally {
@@ -674,7 +709,7 @@ export default function TrainingPlansPage() {
                   onEdit={() => guardUnsaved(() => beginEdit(row))}
                   onDetails={() => guardUnsaved(() => setDetailsPlan(row))}
                   onDuplicate={() => guardUnsaved(() => handleDuplicate(row))}
-                  onActivate={() => guardUnsaved(() => openActivation(row, false))}
+                  onActivate={() => guardUnsaved(() => openActivation(row))}
                   onComplete={() => guardUnsaved(() => { setCompletingPlan(row); setCompleteEndDate(new Date().toISOString().slice(0, 10)); })}
                   onDelete={() => guardUnsaved(() => setDeleting(row))}
                   onEditFormChange={(next) => { if (!workoutDraft.isFrozen()) setEditForm(next); }}
@@ -707,16 +742,22 @@ export default function TrainingPlansPage() {
 
       <ConfirmDialog
         open={activation !== null}
-        title={activation?.fromSave ? t('training_plans.save_draft_title') : t('training_plans.activate_title')}
-        message={activation?.fromSave ? t('training_plans.save_draft_question') : t('training_plans.activate_confirm')}
-        confirmLabel={activation?.fromSave ? t('training_plans.save_and_activate') : t('training_plans.activate')}
+        title={t('training_plans.activate_title')}
+        message={t('training_plans.activate_confirm')}
+        confirmLabel={t('training_plans.activate')}
         cancelLabel={t('training_plans.cancel')}
-        secondaryLabel={activation?.fromSave ? t('training_plans.save_draft') : undefined}
-        onSecondary={activation?.fromSave ? saveDraftFromDialog : undefined}
         onConfirm={confirmActivation}
         onCancel={() => setActivation(null)}
         busy={activationBusy}
         tone="primary"
+      />
+
+      <SaveTrainingPlanDialog
+        consequences={saveChoice?.consequences ?? null}
+        busy={activationBusy}
+        onSaveDraft={saveDraftFromDialog}
+        onActivate={saveAndActivateFromDialog}
+        onCancel={() => setSaveChoice(null)}
       />
 
       <SupersedePlanDialog
