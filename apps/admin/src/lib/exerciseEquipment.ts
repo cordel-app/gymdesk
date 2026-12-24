@@ -19,9 +19,10 @@ export const EQUIPMENT_VALUES = [
   'machine',
   'medicine ball',
   'other',
-  // #4065: a System value no Free Exercise DB row carries; listed here so the
-  // exercise editors offer it (`editorEquipmentChoices()`) before any exercise holds it.
+  // #4065, #4739: System values no Free Exercise DB row carries; listed here so the
+  // exercise editors offer them (`editorEquipmentChoices()`) before any exercise holds one.
   'smith machine',
+  'bench',
 ] as const;
 
 export function equipmentLabelKey(value: string | null | undefined): string | null {

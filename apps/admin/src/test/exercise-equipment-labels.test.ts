@@ -42,3 +42,15 @@ describe('Smith Machine (#4065)', () => {
     expect(choices).toContain('sled');
   });
 });
+
+describe('Bench (#4739)', () => {
+  it('is one stored equipment value the editor offers, labelled in en/es/ca in both apps', () => {
+    expect(editorEquipmentChoices([]).filter((v) => v === 'bench')).toHaveLength(1);
+    const names: Record<string, string> = { en: 'Bench', es: 'Banco', ca: 'Banc' };
+    for (const l of ['en', 'es', 'ca']) {
+      const admin = read(`apps/admin/locales/base/${l}.json`).exercises;
+      expect(equipmentLabel('bench', (k) => admin[k], (v) => `unlabelled:${v}`)).toBe(names[l]);
+      expect(read(`apps/member/locales/base/${l}.json`).exercise_media.equipment_bench).toBe(names[l]);
+    }
+  });
+});
