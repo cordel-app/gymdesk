@@ -40,7 +40,7 @@ export const TEST_PLAN_APPLICATION_GRANTS = (kind: 'session' | 'oneoff' | 'perio
   SELECT g.id, g.plan_promotion_snapshot_id AS user_membership_promotion_id, ${GRANT_COLUMNS}
     FROM plan_promotion_${kind}_product_snapshots g
   UNION ALL
-  SELECT g.id, COALESCE(pp.source_application_id, pp.id), g.${GRANT_COLUMNS.split(', ').join(', g.').replace('g.`action`', 'g.`action`')}
+  SELECT g.id, COALESCE(pp.source_application_id, pp.id), g.${GRANT_COLUMNS.split(', ').join(', g.')}
     FROM product_promotion_grant_snapshots g
     JOIN product_promotion_snapshots pp ON pp.id = g.product_promotion_snapshot_id
    WHERE g.grant_kind = '${kind}' AND pp.product_periodical_snapshot_id IS NOT NULL)`;
