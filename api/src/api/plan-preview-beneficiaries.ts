@@ -31,11 +31,10 @@ export async function loadPreviewBeneficiaries(
 }
 
 /**
- * The `beneficiary_member_ids` value (`1,2`) of a query: `undefined` when absent, `null` when malformed.
+ * The `beneficiary_member_ids` query value (`1,2`): `undefined` when absent, `null` when malformed.
  * Order is kept (it is the card's), duplicates dropped.
  */
-export function parsePreviewBeneficiaryIds(query: Record<string, unknown>): number[] | null | undefined {
-  const raw = query.beneficiary_member_ids;
+export function parsePreviewBeneficiaryIds(raw: unknown): number[] | null | undefined {
   if (raw === undefined) return undefined;
   if (typeof raw !== 'string') return null;
   const ids: number[] = [];

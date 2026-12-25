@@ -399,7 +399,7 @@ meMembershipPlansRouter.get('/:id/overview', localizeCatalogueNames(), async (re
     }
   }
   // #4329 — which members the card ticked, so a One per Member Product is shown per member.
-  const beneficiaryIds = parsePreviewBeneficiaryIds(req.query);
+  const beneficiaryIds = parsePreviewBeneficiaryIds(req.query.beneficiary_member_ids);
   if (beneficiaryIds === null) {
     return res.status(400).json({ error: 'beneficiary_member_ids must be a comma-separated list of member ids' });
   }
