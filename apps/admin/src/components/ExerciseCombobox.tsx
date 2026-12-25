@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useAnchoredPanel } from '@/lib/useAnchoredPanel';
 import { exerciseMatchesQuery, exerciseName } from '@/lib/exerciseNames';
 import {
   TREE_COMBO_ITEM_SELECTED_BG, treeComboCaretStyle, treeComboDropdownStyle, treeComboItemEmptyStyle,
@@ -15,10 +16,6 @@ export interface ExerciseComboOption {
   display_name?: string | null; translations?: Record<string, string> | null;
 }
 
-const PANEL_MIN_WIDTH = 220;
-const PANEL_MAX_HEIGHT = 280; // search field + the list's 220px
-const GAP = 2;
-const EDGE = 8;
 const leadingRowStyle: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 };
 const leadingNameStyle: React.CSSProperties = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
 
@@ -54,7 +51,6 @@ export function ExerciseCombobox<T extends ExerciseComboOption>({
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [pos, setPos] = useState<React.CSSProperties | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -67,47 +63,8 @@ export function ExerciseCombobox<T extends ExerciseComboOption>({
   // name, the base name and every stored translation.
   const filtered = query ? options.filter((o) => exerciseMatchesQuery(o, query)) : options;
 
-  const place = useCallback(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const width = Math.max(PANEL_MIN_WIDTH, r.width);
-    const left = Math.max(EDGE, Math.min(r.left, vw - width - EDGE));
-    const below = vh - r.bottom - GAP - EDGE;
-    const above = r.top - GAP - EDGE;
-    const openUp = below < PANEL_MAX_HEIGHT && above > below;
-    const room = Math.max(120, openUp ? above : below);
-    setPos({
-      position: 'fixed', left, width,
-      ...(openUp ? { bottom: vh - r.top + GAP, top: 'auto' } : { top: r.bottom + GAP, bottom: 'auto' }),
-      maxHeight: room, display: 'flex', flexDirection: 'column', marginTop: 0,
-    });
-  }, []);
-
-  useLayoutEffect(() => {
-    if (open) place();
-  }, [open, place]);
-
-  useEffect(() => {
-    if (!open) return;
-    function handleClick(e: MouseEvent) {
-      const n = e.target as Node;
-      if (containerRef.current?.contains(n) || panelRef.current?.contains(n)) return;
-      setOpen(false);
-      setQuery('');
-    }
-    document.addEventListener('mousedown', handleClick);
-    // capture: scrolling any ancestor (not just the window) moves the trigger.
-    window.addEventListener('scroll', place, true);
-    window.addEventListener('resize', place);
-    return () => {
-      document.removeEventListener('mousedown', handleClick);
-      window.removeEventListener('scroll', place, true);
-      window.removeEventListener('resize', place);
-    };
-  }, [open, place]);
+  const dismiss = useCallback(() => { setOpen(false); setQuery(''); }, []);
+  const pos = useAnchoredPanel(open, containerRef, panelRef, dismiss);
 
   function handleOpen() {
     setOpen(true);

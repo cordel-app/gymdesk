@@ -7709,5 +7709,11 @@
     "menu": "Acciones del recordatorio",
     "confirm_delete": "¿Eliminar el recordatorio «{summary}»? Desaparecerá para todos sus destinatarios.",
     "saved": "Recordatorio guardado."
+  },
+  "staff_select": {
+    "placeholder": "Selecciona personas del equipo",
+    "count": "{count} personas seleccionadas",
+    "search": "Buscar por nombre…",
+    "no_match": "Nadie del equipo coincide con la búsqueda."
   }
 }

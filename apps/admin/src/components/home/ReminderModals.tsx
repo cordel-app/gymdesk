@@ -8,6 +8,7 @@ import { formatGymDateOnly, formatGymDateTime, type GymFormatSettings } from '@/
 import { CrudModal } from '@/components/CrudModal';
 import { CommunicationIcon } from '@/components/communicationIcons';
 import { CommunicationIconPicker } from '@/components/CommunicationIconPicker';
+import { StaffMultiSelect } from '@/components/StaffMultiSelect';
 import { DetailsModalField, detailsModalGridStyle } from '@/components/DetailsModalFields';
 import {
   cardHintStyle, errorTextColor, formCheckboxLabelStyle, formControlStyle, formFieldLabelStyle, themedCheckboxStyle,
@@ -122,17 +123,10 @@ export function ReminderFormModal({ reminder, onClose, onSaved }: {
                 </label>
               ))}
             </div>
-            <div style={formFieldLabelStyle}>{t('group_staff')}</div>
+            <div id="reminder-staff-label" style={formFieldLabelStyle}>{t('group_staff')}</div>
             {staff.length === 0 ? <p style={cardHintStyle}>{t('no_staff')}</p> : (
-              <div style={optionsBoxStyle}>
-                {staff.map((s) => (
-                  <label key={s.id} style={formCheckboxLabelStyle}>
-                    <input type="checkbox" style={themedCheckboxStyle} checked={form.staff.includes(s.id)}
-                      onChange={(e) => patch({ staff: e.target.checked ? [...form.staff, s.id] : form.staff.filter((id) => id !== s.id) })} />
-                    {s.name}
-                  </label>
-                ))}
-              </div>
+              <StaffMultiSelect labelledBy="reminder-staff-label" options={staff} selected={form.staff}
+                onChange={(ids) => patch({ staff: ids })} disabled={saving} />
             )}
           </>
         )}

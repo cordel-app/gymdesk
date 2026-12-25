@@ -7736,5 +7736,11 @@
     "menu": "Accions del recordatori",
     "confirm_delete": "Vols eliminar el recordatori «{summary}»? Desapareixerà per a tots els seus destinataris.",
     "saved": "Recordatori desat."
+  },
+  "staff_select": {
+    "placeholder": "Selecciona persones de l’equip",
+    "count": "{count} persones seleccionades",
+    "search": "Cerca per nom…",
+    "no_match": "Ningú de l’equip coincideix amb la cerca."
   }
 }

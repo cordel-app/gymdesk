@@ -7722,5 +7722,11 @@
     "menu": "Reminder actions",
     "confirm_delete": "Delete the reminder “{summary}”? It disappears for all its recipients.",
     "saved": "Reminder saved."
+  },
+  "staff_select": {
+    "placeholder": "Select staff members",
+    "count": "{count} staff members selected",
+    "search": "Search by name…",
+    "no_match": "No staff member matches the search."
   }
 }
