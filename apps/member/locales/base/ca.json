@@ -28,6 +28,8 @@
     "view_booking": "Veure reserva",
     "alerts_view_all": "Veure alertes",
     "reminder_trainer": "Entrenador: {name}",
+    "week_progress": "La meva setmana",
+    "week_progress_item": "{section}: {percent} % completat aquesta setmana",
     "nutrition_today": "Nutrició d'avui",
     "nutrition_open": "Obrir La Meva Nutrició",
     "goals": "Objectius",
