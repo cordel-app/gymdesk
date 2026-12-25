@@ -431,6 +431,9 @@ export function useBillingEventActions<R extends BillingEventHeaderRow>(opts: {
       const result = await apiFetch<RetryResult>(`/payments/billing-events/${id}/retry`, { method: 'POST' });
       if (result.new_status === 'paid') {
         toast(t('billing_events_page.retry_success'), 'success');
+      } else if (result.new_status === 'pending') {
+        // In flight or unanswered: it may have been collected, so it is never shown as a rejection.
+        toast(t('billing_events_page.pay_now_automated_pending'));
       } else if (result.membership_paused) {
         toast(t('billing_events_page.retry_failed_paused', { attempts: result.attempts.length }));
       } else {
