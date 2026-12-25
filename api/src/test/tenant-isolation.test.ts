@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
 import {
   TEST_AUTH_HEADER,
+  TEST_USER_ID,
   cleanupTestGyms,
   createTestGym,
   createTestMembership,
@@ -79,5 +80,57 @@ describe('Tenant isolation', () => {
     expect(res.status).toBe(200);
     const ids: number[] = res.body.map((m: any) => m.id);
     expect(ids).not.toContain(memberIdInA);
+  });
+});
+
+// `/gyms/:gymId/memberships` authorized the gym of the `x-gym-id` header and wrote to the gym of
+// the path. The routes are gone: a login is managed through `/staff/:id/access`.
+describe('Gym logins are not reachable through another gym', () => {
+  const VICTIM_USER_ID = 'user-of-gym-d';
+  let gymC: string;
+  let gymD: string;
+
+  const loginsOfD = async () => {
+    const { rows } = await db.query<{ user_id: string; role: string }>(
+      'SELECT user_id, role FROM gym_memberships WHERE gym_id = ?', [gymD]);
+    return rows;
+  };
+
+  beforeAll(async () => {
+    gymC = await createTestGym('Gym C');
+    gymD = await createTestGym('Gym D');
+    await createTestMembership(gymC, 'admin', TEST_USER_ID);
+    await createTestMembership(gymD, 'admin', VICTIM_USER_ID);
+  });
+
+  it('an admin of gym C cannot list the logins of gym D', async () => {
+    const res = await request
+      .get(`/gyms/${gymD}/memberships`)
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymC);
+
+    expect(res.status).toBe(404);
+    expect(JSON.stringify(res.body)).not.toContain(VICTIM_USER_ID);
+  });
+
+  it('an admin of gym C cannot give themselves a login in gym D', async () => {
+    const res = await request
+      .post(`/gyms/${gymD}/memberships`)
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymC)
+      .send({ user_id: TEST_USER_ID, role: 'admin' });
+
+    expect(res.status).toBe(404);
+    expect(await loginsOfD()).toEqual([{ user_id: VICTIM_USER_ID, role: 'admin' }]);
+  });
+
+  it('an admin of gym C cannot remove a login of gym D', async () => {
+    const res = await request
+      .delete(`/gyms/${gymD}/memberships/${VICTIM_USER_ID}`)
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymC);
+
+    expect(res.status).toBe(404);
+    expect(await loginsOfD()).toEqual([{ user_id: VICTIM_USER_ID, role: 'admin' }]);
   });
 });
