@@ -27,7 +27,6 @@ import {
   isBenefitActionAllowed,
   isRetiredBenefitAction,
   isStoredBenefitAction,
-  keepsRetiredBenefit,
   parseProductBenefitInput,
   storedBenefitActionsFor,
   shapeProductBenefitRow,

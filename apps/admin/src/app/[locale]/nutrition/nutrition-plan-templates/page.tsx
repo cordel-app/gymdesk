@@ -14,7 +14,7 @@ import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { StatusBadge } from '@/components/StatusBadge';
 import { StatusFilter } from '@/components/StatusFilter';
-import { ContextMenu, type ContextMenuItem } from '@/components/ContextMenu';
+import { type ContextMenuItem } from '@/components/ContextMenu';
 import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
 import { CardGrid } from '@/components/CardGrid';
 import { ExerciseViewToggle, useExerciseViewMode } from '@/components/exercises/ExerciseViewToggle';
@@ -84,7 +84,7 @@ export default function NutritionPlanTemplatesPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { apiFetch } = useApiClient();
-  const { activeGymId, activeGym, loading: gymLoading } = useGym();
+  const { activeGymId, loading: gymLoading } = useGym();
   const { toast } = useToast();
   // #4014: the languages the Name, Description and Member Notes globes offer.
   const textLocales = useWorkoutTemplateLocales('/nutrition-plan-templates/locales');

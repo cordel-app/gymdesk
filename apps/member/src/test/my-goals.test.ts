@@ -731,7 +731,7 @@ describe('#1115 creating and editing are inline (§2, §3)', () => {
     expect(fn).toContain("goals.add_reading");
     // The reading is saved against the goal the dialog was opened for.
     expect(pageSrc).toContain('submitReading(editing.goal, editing.reading)');
-    expect(pageSrc).toContain('`/me/personal-goals/${goal.id}/${READING_ENDPOINTS[kind]}`');
+    expect(pageSrc).toContain(`\`/me/personal-goals/\${goal.id}/\${READING_ENDPOINTS[kind]}\``);
   });
 
   it('has its two new strings in all three languages', () => {

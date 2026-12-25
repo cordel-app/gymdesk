@@ -3,7 +3,6 @@ import { db } from '../infra/db';
 import { cleanupTestGyms, createTestGym } from './helpers';
 import { createDraft, addCoverage } from '../api/product-sets';
 import { activateWithEvents, addPlanSnapshotToProductSet } from '../api/product-set-configuration';
-import { ensureRecurringDraft } from '../api/recurring-purchase-draft';
 import { runPlanAllowanceRenewals } from '../api/plan-allowance-renewals';
 import { loadMemberProfessionalServiceGrants } from '../domain/memberProfessionalServices';
 

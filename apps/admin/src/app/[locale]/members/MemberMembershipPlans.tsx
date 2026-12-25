@@ -51,7 +51,7 @@ import { viewBillingEventsPath } from '@/components/assignedPlan/assignedPlanBil
 import { useApiClient } from '@/lib/apiClient';
 import type { AssignablePlan } from '../plans/AssignPlanToMembersEditor';
 import { apiErrorMessage } from '@/lib/apiClient';
-import { formControlStyle, formErrorStyle, inlineEditorStyle, secondaryBtnSmall } from '@/components/formChrome';
+import { formErrorStyle, inlineEditorStyle, secondaryBtnSmall } from '@/components/formChrome';
 import { addPurchaseAction, PENDING_PURCHASE_BLOCKED_KEY } from './pendingPurchaseBlock';
 import type { ContextMenuItem } from '@/components/ContextMenu';
 import { AssignPlanToMembersEditor } from '../plans/AssignPlanToMembersEditor';
@@ -148,7 +148,6 @@ export function MemberMembershipPlans({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [adding]);
 
-  const live = plans.filter((p) => p.is_live);
   // #1538: one version at a time — a Draft replaces the Active snapshot in the view.
   const visible = visiblePlans(plans);
   // #2887/#3086: the Past list and its count come from one decision. Cancelled

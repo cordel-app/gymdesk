@@ -1,5 +1,5 @@
 import { moveCheckoutAssignments, type CheckoutMover } from './plan-assignment-sync';
-import { db, Tx } from '../infra/db';
+import { Tx } from '../infra/db';
 import { restorePendingCancellations } from './plan-pending-cancellation';
 import { restorePendingReactivations } from './plan-pending-reactivation';
 import { restorePendingImmediateCancellations } from './plan-pending-immediate-cancellation';

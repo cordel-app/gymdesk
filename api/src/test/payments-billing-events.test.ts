@@ -309,7 +309,6 @@ describe('GET /payments/billing-events — created_at / next_payment_date (#639)
   let nextBillingDateStr: string;
 
   const ISO_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
-  const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
   beforeAll(async () => {
     gymId = await createTestGym('BE Timestamps Gym');

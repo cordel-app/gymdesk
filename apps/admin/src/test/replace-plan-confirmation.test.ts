@@ -124,7 +124,6 @@ describe('What the dialog says about a conflict (#956 Q4, UI considerations)', (
 
   it('picks the plural wording from the number of plans being cancelled', () => {
     const one = assignment();
-    const two = assignment({ id: 12 });
     expect(conflictWording({ current: one, conflicts: [one], message: '' })).toEqual({
       titleKey: 'replace_plan_title', bodyKey: 'replace_plan_body', count: 1,
     });

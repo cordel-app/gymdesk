@@ -265,10 +265,9 @@ export default function ActivityTypesPage() {
   };
   const router = useRouter();
   const { apiFetch, uploadFetch } = useApiClient();
-  const { activeGymId, activeGym, loading: gymLoading, isSuperadmin } = useGym();
+  const { activeGymId, loading: gymLoading } = useGym();
   const { toast } = useToast();
 
-  const isAdmin = isSuperadmin || activeGym?.role === 'admin';
   const { canRead, canWrite, readOnlyTitle } = useModuleAccess('ORGANIZATION');
 
   const [rows, setRows] = useState<ActivityType[]>([]);

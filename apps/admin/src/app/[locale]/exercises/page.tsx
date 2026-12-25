@@ -162,7 +162,7 @@ export default function ExercisesPage() {
   const locale = useLocale();
   const router = useRouter();
   const { apiFetch } = useApiClient();
-  const { activeGymId, activeGym, loading: gymLoading } = useGym();
+  const { activeGymId, loading: gymLoading } = useGym();
   const { toast } = useToast();
 
   const [rows, setRows] = useState<Exercise[]>([]);

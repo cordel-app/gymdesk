@@ -134,7 +134,7 @@ export function ServiceParticipantsEditor({ sessionId, services, bookedMemberIds
     if (selection.some((s) => s.id === m.id)) { setNotice({ title: t('ps_not_added_title'), message: t('ps_already_selected', { name: m.name }) }); return; }
     setChecking(true);
     try {
-      let holds = true;
+      let holds: boolean;
       try {
         const wallet = await apiFetch<{ professional_service_id: number; available_items: number }[]>(`/members/${m.id}/professional-services/wallet`);
         holds = holdsAvailableUnit(wallet, service.id);

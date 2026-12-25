@@ -169,7 +169,7 @@ describe('which plans are history', () => {
     // #1113's rule: `db.query` is a prepared statement and MySQL refuses a
     // bound `LIMIT ?`, so the constant is written into the statement. (The
     // repo-wide gate is `bound-limit-placeholder.unit.test.ts`.)
-    expect(me).toContain('LIMIT ${MEMBER_PLAN_HISTORY_LIMIT}');
+    expect(me).toContain(`LIMIT \${MEMBER_PLAN_HISTORY_LIMIT}`);
   });
 
   it('excludes a Draft through the same two halves the current plan does', () => {

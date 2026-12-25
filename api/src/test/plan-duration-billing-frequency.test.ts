@@ -69,19 +69,6 @@ const uniq = () => `${Date.now()}-${(seq += 1)}-${Math.random().toString(36).sli
 
 const auth = (req: any) => req.set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
 
-async function createMember(): Promise<number> {
-  const { insertId } = await db.query(
-    'INSERT INTO members (gym_id, name, email) VALUES (?, ?, ?)',
-    [gymId, 'Frequency Member', `bfd-${uniq()}@test.com`],
-  );
-  await db.query(
-    `INSERT INTO payment_methods (gym_id, member_id, provider, payment_token, sequence_id)
-     VALUES (?, ?, 'monei', ?, ?)`,
-    [gymId, insertId, `tok_${insertId}`, `seq_${insertId}`],
-  );
-  return insertId;
-}
-
 /** A Plan with a €50 price, the given cadence and the given period counts. */
 async function createPlan(
   cadence: { interval: number; unit: string },
@@ -110,38 +97,6 @@ async function createPlan(
     [gymId, planId, cadence.interval, cadence.unit, autoRenew ? 1 : 0],
   );
   return planId;
-}
-
-/**
- * An assignment carrying its own snapshot of that Plan — the cadence included,
- * which is what `ASSIGNMENT_CADENCE` reads the durations' unit from.
- */
-async function createAssignment(params: {
-  memberId: number; planId: number; startsAt: string; nextBillingDate: string;
-  cadence: { interval: number; unit: string };
-  durations: { free?: number | null; paid?: number | null; bonus?: number | null; prepaid?: number | null };
-}): Promise<number> {
-  const { free = null, paid = null, bonus = null, prepaid = null } = params.durations;
-  const { insertId } = await legacyAssignmentQuery(
-    `INSERT INTO user_memberships
-       (gym_id, member_id, membership_plan_id, status, starts_at, base_price,
-        membership_fee_price,
-        recurring_billing_interval, recurring_billing_unit,
-        free_periods, paid_periods, bonus_periods, pay_beforehand_periods)
-     VALUES (?, ?, ?, 'active', ?, 0, 50, ?, ?, ?, ?, ?, ?)`,
-    [
-      gymId, params.memberId, params.planId, params.startsAt,
-      params.cadence.interval, params.cadence.unit, free, paid, bonus, prepaid,
-    ],
-  );
-  return insertId;
-}
-
-const runBilling = () => request.post('/billing/run').set('x-internal-secret', SECRET);
-
-async function chargeFor(umId: number) {
-  const rows = await billingEventsOfAssignment(gymId, umId, 'event_type, amount, notes');
-  return rows;
 }
 
 /* ── what the nightly run charges ────────────────────────────────────────── */

@@ -139,10 +139,6 @@ async function createFailedEvent(
   return { memberId, membershipId, billingEventId };
 }
 
-function asAdmin(gym: string) {
-  return { auth: TEST_AUTH_HEADER, gym };
-}
-
 async function transactionsOf(billingEventId: number) {
   const { rows } = await db.query<any>(
     'SELECT * FROM payment_requests WHERE billing_event_id = ? ORDER BY id ASC',

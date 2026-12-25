@@ -1,5 +1,5 @@
 import { allocateGymFoodSlug } from './entity-slugs';
-import express, { Router } from 'express';
+import { Router } from 'express';
 import { db } from '../infra/db';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
@@ -30,7 +30,6 @@ import {
   storeNutritionImagePair,
   sweepReplacedNutritionImage,
 } from './nutrition-image-storage';
-import { logger } from '../lib/logger';
 
 import { parseListSort } from '../domain/listSort';
 import { NUTRITION_LIBRARY_SORT } from '../domain/nutritionLibrarySort';

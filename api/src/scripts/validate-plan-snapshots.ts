@@ -10,7 +10,6 @@
  */
 import 'dotenv/config';
 import { db } from '../infra/db';
-import { productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
 
 interface Check { name: string; expected: number; actual: number }
 

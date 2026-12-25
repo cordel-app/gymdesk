@@ -1,4 +1,4 @@
-import { AppRole, AppModule, RoleSet, canAccessModule } from './permissions';
+import { AppModule, RoleSet, canAccessModule } from './permissions';
 import type { NavIconName } from '@/components/icons/navIconNames';
 import { MEMBER_TABS } from '@/app/[locale]/members/memberTabs';
 import { LIBRARY_TABS } from '@/components/goalLibrary/goalProfile';

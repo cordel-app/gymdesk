@@ -105,14 +105,6 @@ async function pay(paymentRequestId: number) {
 
 const base = (memberId: number) => `/members/${memberId}/product-purchases`;
 const mset = (id: number) => `/product-sets/${id}`;
-async function activePlan(m: number, price = 40, startsAt = TODAY): Promise<number> {
-  const planId = await plan(price);
-  const created = await auth(request.post('/product-sets')).send({ member_id: m, membership_plan_id: planId, starts_at: startsAt });
-  expect(created.status).toBe(201);
-  const paid = await withMemberPay(await auth(request.post(`${mset(created.body.id)}/save-and-pay`)).send({}));
-  expect((await pay(paid.body.payment_request_id)).status).toBe(200);
-  return created.body.id as number;
-}
 const openLines = async (setId: number) => (await db.query<any>(
   // #2126 stage 5c-2c-2: a set's lines are its links (a new version links its predecessor's lines).
   `SELECT s.source_id AS id, s.product_id, s.quantity FROM product_set_periodical_snapshots lnk

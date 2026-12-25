@@ -5,16 +5,12 @@ import { loadPromotionApplications, regularMembershipFee } from './user-membersh
 import {
   BillingSimulationResult,
   BillingUnit,
-  ProductFrequency,
   SimulationAssignment,
-  SimulationGrant,
   SimulationPromotion,
   computeBillingSimulation,
 } from '../domain/billingSimulation';
 import { toPersonalFeeBenefit } from '../domain/personalFeeBenefit';
-import { toProductBenefit } from '../domain/productBenefitActions';
 import { PlanDuration, toPlanDuration, toPlanDurationCadence } from '../domain/planDuration';
-import { ProductBenefitCategory } from '../domain/productClassification';
 import { loadServicesForSimulation } from './user-membership-services';
 import { GYM_ASSIGNMENT_ROWS_SQL } from '../domain/planAssignments';
 import {

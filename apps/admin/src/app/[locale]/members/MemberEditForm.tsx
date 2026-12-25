@@ -220,19 +220,6 @@ export function MemberEditForm({
  */
 const panel: React.CSSProperties = { padding: '16px 24px 0' };
 
-/** The Assigned Centers checkbox list: scrolls rather than growing the card. */
-const centerListStyle: React.CSSProperties = {
-  display: 'flex',
-  flexDirection: 'column',
-  gap: 6,
-  maxHeight: 140,
-  overflowY: 'auto',
-  border: '1px solid var(--gd-input-border, #d1d5db)',
-  borderRadius: 6,
-  padding: 10,
-  background: 'var(--gd-input-bg, #ffffff)',
-};
-
 /** #4026 — a document number typed but invalid; empty is allowed. */
 export function documentIdShowsError(value: string): boolean {
   return value !== '' && !validateDocumentId(value).valid;

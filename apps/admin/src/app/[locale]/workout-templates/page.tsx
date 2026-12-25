@@ -109,7 +109,7 @@ export default function WorkoutTemplatesPage() {
   const locale = useLocale();
   const router = useRouter();
   const { apiFetch } = useApiClient();
-  const { activeGymId, activeGym, loading: gymLoading } = useGym();
+  const { activeGymId, loading: gymLoading } = useGym();
   const { toast } = useToast();
 
   // #613: impersonation-aware; read-only roles see controls disabled.

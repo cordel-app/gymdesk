@@ -32,20 +32,6 @@ function transparentPng(size = 512): Buffer {
   return encodePngRgba(size, size, Buffer.alloc(size * size * 4));
 }
 
-/**
- * A header-only PNG with an arbitrary IHDR. The validator reads the IHDR and
- * stops, so this is enough to stand in for "an opaque truecolour PNG" or "a PNG
- * of the wrong size" without encoding pixels for it.
- */
-function pngHeader(width: number, height: number, colorType: number): Buffer {
-  const png = transparentPng(1);
-  const copy = Buffer.from(png);
-  copy.writeUInt32BE(width, 16);
-  copy.writeUInt32BE(height, 20);
-  copy[25] = colorType;
-  return copy;
-}
-
 /** Decodes a filter-0, colour-type-6 PNG back to its RGBA bytes. */
 function decodeRgba(png: Buffer, size: number): Buffer {
   const chunks: Buffer[] = [];

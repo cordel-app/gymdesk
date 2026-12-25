@@ -11,7 +11,7 @@ import { refuseWhilePurchasePending } from './pending-purchase-guard';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
 import { computeAssignmentBillingEventSimulation, sharedCycleHorizon } from '../domain/assignmentBillingEventSimulation';
-import { emptyBillingEventSimulation, BillingEventLine } from '../domain/billingEventSimulation';
+import { emptyBillingEventSimulation } from '../domain/billingEventSimulation';
 import { composeDraftSimulation, toBillingEventLine, type DraftSimulationInput } from '../domain/draftBillingSimulation';
 import { commitCharge } from './product-set-checkout';
 import { ProductBenefitCategory } from '../domain/productClassification';
@@ -318,7 +318,7 @@ productSetDraftRouter.put('/plans/:planSnapshotId/fee-benefit', requireModuleWri
 });
 
 productSetDraftRouter.post('/promotions', requireModuleWrite('PAYMENTS'), (req, res, next) => {
-  const { gymId, userId } = getTenantContext(req);
+  const { gymId } = getTenantContext(req);
   const promotionId = Number(req.body?.promotion_id);
   if (!Number.isInteger(promotionId) || promotionId <= 0) return res.status(400).json({ error: 'promotion_id must be a positive integer' });
   return edit(req, res, 'update', async (tx, draft) => {

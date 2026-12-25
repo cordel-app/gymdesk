@@ -8,7 +8,6 @@ import { db } from '../infra/db';
 import {
   TEST_AUTH_HEADER, cleanupTestGyms, createTestDraftAssignment, createTestGym, createTestMembership, request,
 } from './helpers';
-import { testAssignmentWrite } from './assignmentFixture';
 
 
 let gymId: string;

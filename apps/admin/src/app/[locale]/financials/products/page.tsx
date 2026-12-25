@@ -15,7 +15,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { DependencyDialog, type DependencyReference, type ReferenceReport } from '@/components/DependencyDialog';
 import { StaffOnlyMandatoryConflictDialog } from '@/components/StaffOnlyMandatoryConflictDialog';
 import { staffOnlyMandatoryConflictsOf, type StaffOnlyMandatoryConflict } from '@/lib/promotionEnrollment';
-import { ContextMenu, ContextMenuItem } from '@/components/ContextMenu';
+import { ContextMenuItem } from '@/components/ContextMenu';
 import { CrudModal } from '@/components/CrudModal';
 import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
 import { DetailsModalField as ModalField, DetailsModalSection as ModalSection } from '@/components/DetailsModalFields';
@@ -41,7 +41,6 @@ import {
   formHelpTextStyle,
   inlineActionsRowStyle,
   secondaryBtnSmall,
-  secondaryBtnStyle,
 } from '@/components/formChrome';
 import {
   ProductLayout,
@@ -70,7 +69,6 @@ import {
   type ProductTextField,
   type ProductTextLocales,
   shownProductText,
-  PRODUCT_TRANSLATION_LOCALES,
   visibleProductSections,
   newProductFormValues,
   productFormErrorKey,

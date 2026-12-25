@@ -11,7 +11,6 @@ import { CANCELS_AT_PERIOD_END_STATUS } from '../domain/assignmentStatus';
 
 // The migration that gives Active sets activated before #2659 stage 3 their entitlement links.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-import { settlePlanAssignmentLifecycles } from '../api/plan-assignment-settle';
 import { testAssignmentWrite } from './assignmentFixture';
 
 let gymId: string;

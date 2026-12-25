@@ -4,7 +4,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { db } from '../infra/db';
 import {
   TEST_AUTH_HEADER,
-  TEST_USER_ID,
   cleanupTestGyms,
   createTestGym,
   createTestMembership,

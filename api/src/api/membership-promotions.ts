@@ -5,14 +5,12 @@ import { confirmProductPromotionReferences, insertProductPromotionReference, sta
 import {
   confirmPlanPromotionReferences, insertPlanPromotionReference,
 } from './plan-promotion-writer';
-import { activeProductSetIdForMember, productSetIdForAssignment } from './product-set-bridge';
 import { resolveRequestActor } from '../domain/auditActor';
 import { applyPromotionMutator, revokePromotionMutator } from './product-set-bridge';
 import { Router } from 'express';
 import { db, Tx } from '../infra/db';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
-import { recordAudit } from '../infra/audit';
-import { applyPeriodBenefit, PromotionBenefitAction } from '../domain/promotionBenefits';
+import { PromotionBenefitAction } from '../domain/promotionBenefits';
 import { resolveMembershipFee } from '../domain/billingSimulation';
 import { toPersonalFeeBenefit } from '../domain/personalFeeBenefit';
 import { toPlanDuration, toPlanDurationCadence } from '../domain/planDuration';
@@ -36,14 +34,12 @@ import {
   isNewMemberForNewAssignment,
   NEW_MEMBERS_ONLY_ERROR,
 } from './new-member-eligibility';
-import { recordBillingEventCreatedAudit } from './billing-event-audit';
 import {
   CATALOGUE_MEMBERSHIP_FEE_DURATION_UNIT, toMembershipFeeDurationUnit, type MembershipFeeDurationUnit,
 } from '../domain/membershipFeeBenefitWindow';
 import { promotionWindowSql } from '../domain/promotionWindow';
 import { planNameSql } from '../domain/planDisplayName';
 import { productItemNameSql } from '../domain/productDisplayName';
-import { payerForNewEvent } from './payer-resolution';
 
 /**
  * P4.4: apply/revoke promotions on a user_membership.
@@ -296,34 +292,6 @@ async function withSnapshot(row: any) {
 }
 
 /**
- * Which `(application, duration_months)` pairs are still inside their window,
- * as MySQL itself decides it: `applied_at + INTERVAL n MONTH > NOW()`.
- *
- * The durations come out of each application's snapshot JSON, so the check
- * cannot be a plain join any more (#635 stage 7) — but it stays in SQL rather
- * than being re-derived in JS, because `applied_at` is a database timestamp
- * and month arithmetic clamps at end of month. One round trip for the whole
- * set; a benefit with no duration never reaches here (it never expires).
- */
-async function effectiveDurations(
-  tx: Tx, pairs: { applicationId: number; months: number }[],
-): Promise<Set<string>> {
-  if (pairs.length === 0) return new Set();
-  const { rows } = await tx.query(
-    pairs.map(() => `
-      SELECT ? AS application_id, ? AS months,
-             (applied_at + INTERVAL ? MONTH > NOW()) AS in_effect
-      FROM plan_promotion_snapshots WHERE id = ?`).join(' UNION ALL '),
-    pairs.flatMap((p) => [p.applicationId, p.months, p.months, p.applicationId]),
-  );
-  return new Set(
-    (rows as any[])
-      .filter((r) => Number(r.in_effect) === 1)
-      .map((r) => `${r.application_id}:${r.months}`),
-  );
-}
-
-/**
  * Every application still standing on this assignment, as the shared fee rule
  * needs it — read inside the caller's transaction, because the fee resolution
  * runs immediately after the apply/revoke that changed the set (the `db`-scoped
@@ -442,38 +410,6 @@ async function currentMembershipFeeInTx(tx: Tx, gymId: string, userMembershipId:
     promotions: await loadStandingApplicationsForPricing(tx, gymId, userMembershipId),
   });
   return { price: Math.round(Math.max(0, charge.amount) * 100) / 100, member_id: um.member_id as number };
-}
-
-/**
- * The ledger entry for a change in what an assignment pays: an `adjustment`
- * event for the difference, written only when there is one.
- *
- * `before` is the fee resolved for the same cycle *before* the application was
- * inserted or revoked — the two calls bracket the write, which is what used to
- * be read off the stored `final_price` either side of an UPDATE. `null` means
- * the assignment could not be priced then (it did not exist yet), so there is no
- * difference to record.
- */
-async function recordFeeAdjustment(tx: Tx, params: {
-  gymId: string; umId: number; memberId: number; source: string; actor: string | null;
-  before: number | null; after: number; note: string;
-}): Promise<void> {
-  const { gymId, umId, memberId, source, actor, before, after, note } = params;
-  if (before === null || Math.abs(after - before) <= 0.001) return;
-  // #1325 PR 3b: an adjustment belongs to the assignment's ProductSet — the one
-  // linked to it, else the member's Active one. A Draft assignment of a member
-  // with no set bills nothing yet, so there is no ledger to adjust.
-  const setId = (await productSetIdForAssignment(tx, gymId, umId)) ?? (await activeProductSetIdForMember(tx, gymId, memberId));
-  if (setId == null) return;
-  const { rows: ctRows } = await tx.query("SELECT id FROM charge_types WHERE code = 'membership_fee'");
-  const chargeTypeId = ctRows[0]?.id ?? null;
-  const { insertId } = await tx.query(
-    `INSERT INTO billing_events
-     (gym_id, product_set_id, member_id, payer_member_id, event_type, charge_type_id, source, created_by, amount, notes)
-     VALUES (?, ?, ?, ?, 'adjustment', ?, ?, ?, ?, ?)`,
-    [gymId, setId, memberId, await payerForNewEvent(tx, gymId, memberId), chargeTypeId, source, actor, after - before, note],
-  );
-  await recordBillingEventCreatedAudit(tx, gymId, Number(insertId));
 }
 
 /**
@@ -1207,7 +1143,7 @@ membershipPromotionsRouter.get('/', async (req, res) => {
 });
 
 membershipPromotionsRouter.post('/', requireModuleWrite('PAYMENTS'), async (req, res, next) => {
-  const { gymId, userId, role } = getTenantContext(req);
+  const { gymId } = getTenantContext(req);
   const umId = parseInt((req.params as any).id, 10);
   const { promotion_id } = req.body;
   if (!promotion_id) return res.status(400).json({ error: 'promotion_id is required' });
@@ -1231,7 +1167,7 @@ membershipPromotionsRouter.post('/', requireModuleWrite('PAYMENTS'), async (req,
 });
 
 membershipPromotionsRouter.delete('/:promotionId', requireModuleWrite('PAYMENTS'), async (req, res, next) => {
-  const { gymId, userId, role } = getTenantContext(req);
+  const { gymId } = getTenantContext(req);
   const umId = parseInt((req.params as any).id, 10);
   const promotionId = parseInt(String(req.params.promotionId), 10);
   if (await redirectEditToProductSet(req, res, {

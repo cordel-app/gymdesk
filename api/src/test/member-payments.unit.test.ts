@@ -50,16 +50,6 @@ function line(over: Partial<ForecastLine> = {}): ForecastLine {
   };
 }
 
-function forecast(dates: { date: string; total: number }[]): BillingEventForecast {
-  return {
-    ...EMPTY_FORECAST,
-    available: true,
-    anchor_date: dates[0]?.date ?? null,
-    dates: dates.map((d) => ({ date: d.date, total: d.total, lines: [line()] })),
-    total: dates.reduce((sum, d) => sum + d.total, 0),
-  };
-}
-
 function event(over: Partial<MemberBillingEvent> = {}): MemberBillingEvent {
   return {
     id: 1,

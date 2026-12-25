@@ -1,7 +1,7 @@
 // #1849: Cordel's Base Personal Goals CRUD writes base_personal_goals alone (the 2b
 // legacy mirror is gone since 2f-1); new ids come from the gym-owned goals' sequence.
 
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { db } from '../infra/db';
 import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, deleteTestSystemPersonalGoals, request } from './helpers';
 

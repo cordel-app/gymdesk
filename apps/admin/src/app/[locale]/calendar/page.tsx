@@ -110,7 +110,7 @@ function CalendarPageContent() {
   const { apiFetch, uploadFetch } = useApiClient();
   const gymFormat = useGymFormatSettings();
   const gymZone = gymFormat.time_zone;
-  const { activeGymId, activeGym, loading: gymLoading, isSuperadmin } = useGym();
+  const { activeGymId, loading: gymLoading } = useGym();
   // #930 — the Center filter lives in this page's filter bar now, over the same
   // center context the header dropdown used to drive. Reading it here is what
   // makes the selection narrow the calendar, which it never did before.
@@ -156,7 +156,6 @@ function CalendarPageContent() {
   const [sessionPanelId, setSessionPanelId] = useState<number | null>(null);
   const [sessionStartInEdit, setSessionStartInEdit] = useState(false);
 
-  const role = activeGym?.role ?? 'member';
   // #613: impersonation-aware (isSuperadmin stays true while impersonating).
   const { canWrite } = useModuleAccess('CALENDAR');
 

@@ -60,10 +60,6 @@ async function reservations(bookingId: number): Promise<number> {
     "SELECT COUNT(*) AS n FROM professional_service_reservations WHERE calendar_event_booking_id = ? AND status = 'reserved'", [bookingId]);
   return Number(rows[0].n);
 }
-async function wallet(memberId: number) {
-  const res = must(await auth(request.get(`/members/${memberId}/professional-services/wallet`)), 'wallet');
-  return (res.body as any[]).find((w) => w.professional_service_id === serviceId);
-}
 
 beforeAll(async () => {
   gymId = await createTestGym('Prebooking Release Gym');

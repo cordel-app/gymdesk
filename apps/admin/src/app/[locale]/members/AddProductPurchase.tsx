@@ -560,7 +560,7 @@ export function AddProductDetails({ form: f }: { form: AddProductForm }) {
 
 export function AddProductPurchase(props: Parameters<typeof useAddProductForm>[0]) {
   const form = useAddProductForm(props);
-  const { t, quote, product } = form;
+  const { t, quote } = form;
   const cells = addProductDraftCells(form, null);
   return (
     <div style={{ ...innerCardStyle, marginBottom: 12 }} data-add-product-form>

@@ -16,7 +16,7 @@ import {
   ReadOnlyTranslatedValue, WorkoutTemplateTranslationsModal, useWorkoutTemplateLocales,
 } from '../workout-templates/WorkoutTemplateTextFields';
 import {
-  descriptionInLocale, setDescriptionInLocale, textsFromRow, textsPayload,
+  descriptionInLocale, setDescriptionInLocale, textsFromRow,
   type WorkoutTemplateLocales, type WorkoutTemplateTextField,
 } from '../workout-templates/workoutTemplateTranslations';
 import {

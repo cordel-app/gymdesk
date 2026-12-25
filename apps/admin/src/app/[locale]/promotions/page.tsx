@@ -352,7 +352,7 @@ export default function PromotionsPage() {
   const locale = useLocale();
   const router = useRouter();
   const { apiFetch, uploadFetch } = useApiClient();
-  const { activeGymId, activeGym, loading: gymLoading, isSuperadmin } = useGym();
+  const { activeGymId, loading: gymLoading } = useGym();
   const { toast } = useToast();
 
   const [rows, setRows] = useState<Promo[]>([]);
@@ -455,7 +455,6 @@ export default function PromotionsPage() {
   const [timeline, setTimeline] = useState<PromotionTimelineResponse | null>(null);
   const [timelineError, setTimelineError] = useState<string | null>(null);
 
-  const isAdmin = isSuperadmin || activeGym?.role === 'admin';
   const { canRead, canWrite, readOnlyTitle } = useModuleAccess('FINANCIALS');
 
   const membershipFeeName = chargeTypes.find((c) => c.code === 'membership_fee')?.name ?? 'Membership Fee';
@@ -2005,14 +2004,9 @@ export default function PromotionsPage() {
   }
 
   function renderMainView(promo: Promo) {
-    const associatedPlans = cachedPlans[promo.id] ?? [];
     const target = promotionTargetOrDefault(promo.applies_to);
     const targetLabelKey = PROMOTION_TARGET_OPTIONS.find((o) => o.value === target)!.labelKey;
 
-    const free = promo.free_months ?? 0;
-    const paid = promo.paid_months ?? 0;
-    const payBeforehand = promo.pay_beforehand_months ?? 0;
-    const bonus = promo.bonus_months ?? 0;
 
     return (
       <>

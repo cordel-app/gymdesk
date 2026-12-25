@@ -7,7 +7,7 @@ import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ExerciseMediaThumbnails } from '@/components/ExerciseMediaThumbnails';
 import { btnSmall, modalStyle, overlayStyle, primaryBtnStyle, dangerBtnSmall } from '@/components/ui';
-import { exerciseMatchesQuery, exerciseName } from '@/lib/exerciseNames';
+import { exerciseName } from '@/lib/exerciseNames';
 import { inputControlColors, secondaryBtnSmall, secondaryBtnStyle } from '@/components/formChrome';
 
 interface ExerciseOption {

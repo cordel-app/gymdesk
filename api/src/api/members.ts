@@ -5,7 +5,7 @@ import {
   listPendingInvitations, lookupClerkInvitation, resendClerkInvitation, resendWarning, revokeInvitations,
 } from '../infra/clerk-invitation-resend';
 import {
-  pendingInvitationIdsFor, reconcileMemberInvitation,
+  reconcileMemberInvitation,
   type ClerkInvitationLookup, type ReconciledInvitation,
 } from '../domain/memberInvitationState';
 import { createSoloFamily } from './family-membership';

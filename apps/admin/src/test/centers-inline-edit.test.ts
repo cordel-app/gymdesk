@@ -5,7 +5,6 @@ import {
   CENTER_EDITABLE_FIELDS,
   CENTER_PROFILE_FIELDS,
   CENTER_PROFILE_SECTIONS,
-  CENTER_STATUSES,
   EMPTY_VALUE,
   formatCenterField,
   formatCenterTheme,

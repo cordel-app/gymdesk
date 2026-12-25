@@ -17,7 +17,7 @@ import { SAFE_IMAGE_SRC } from '@/lib/exerciseImageUpload';
 import { ProgressExerciseDetailsModal } from './ProgressExerciseDetailsModal';
 import { ExerciseInfoModal } from '@/components/exercises/ExerciseInfoModal';
 import {
-  addReadingFieldsOf, addReadingPayload, combinedChartSeries, dayFlagLines, focusChartSeries, toggleFocus, draftFromReading, formatValue, groupReadingsByDate, metricLabelKey, progressChartPoints, readingChartX, readingFieldsOf, readingPayload, resultUnitKey, setRange,
+  addReadingFieldsOf, addReadingPayload, combinedChartSeries, dayFlagLines, focusChartSeries, toggleFocus, draftFromReading, formatValue, groupReadingsByDate, metricLabelKey, readingChartX, readingFieldsOf, readingPayload, resultUnitKey, setRange,
   type AddReadingDraft, type ProgressDetail, type ProgressReading, type ProgressSummary, type ReadingDraft,
 } from './progressView';
 

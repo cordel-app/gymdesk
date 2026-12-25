@@ -116,7 +116,7 @@ import { themeLogoSymbolUrl } from '../domain/themeLogoSymbol';
 import { memberImageUrls, type MemberImageRow } from '../domain/themeMemberImages';
 import { loadMemberImagesByTheme } from './theme-member-images';
 import { ASSIGNMENT_AUTO_RENEW, ASSIGNMENT_ENDS_AFTER_CYCLE, ASSIGNMENT_CADENCE, loadPlanBenefitsForSimulation } from './assigned-plan-snapshot';
-import { ASSIGNMENT_CONFIG_JOIN, assignmentConfig, assignmentVersionId } from './assignment-config';
+import { ASSIGNMENT_CONFIG_JOIN, assignmentConfig } from './assignment-config';
 import { LIFECYCLE_STATUS_SQL, loadPromotionApplications, regularMembershipFee } from './user-memberships';
 import { currentCycleDate, currentMembershipFee } from './membership-fee-pricing';
 import {
@@ -2692,9 +2692,9 @@ meRouter.get('/membership', requireRole('member'), requireFeatureEnabled('member
       // #2779: each past plan carries the Product lines and Promotions it was agreed
       // with, read from its snapshots only (`attachPastPlanDetails()`).
       const past_memberships = await attachPastPlanDetails(gymId, withCancelledPlanSets(assignmentHistory, cancelledSetRows));
-      return { mships, current, liveOthers, past_memberships };
+      return { current, liveOthers, past_memberships };
     };
-    const { mships, current, liveOthers, past_memberships: ownPast } = await planHistoryOf(memberId);
+    const { current, liveOthers, past_memberships: ownPast } = await planHistoryOf(memberId);
     const viewOwnerId = await familyViewOwnerId(db, gymId, memberId);
     const past_memberships = viewOwnerId == null ? ownPast
       : [...ownPast, ...(await planHistoryOf(viewOwnerId)).past_memberships];

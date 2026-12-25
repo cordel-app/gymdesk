@@ -19,8 +19,6 @@ import { useFeatureFlags } from '@/context/FeatureFlagsContext';
 import { useModuleAccess } from '@/lib/useModuleAccess';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { gymInputValue } from '@/lib/gymZoneTime';
-import { formatGymDate, formatGymTime, type GymFormatSettings } from '@/lib/gymFormat';
-import { CalendarStatusBadge } from '@/components/CalendarStatusBadge';
 import { WAITLIST_MODES, waitlistModeClosesQueue, type WaitlistMode } from '@/lib/waitlistModes';
 import { EventImageControl } from './EventImageControl';
 import { EventParticipantsSection, useEventBookings } from './EventParticipantsSection';
@@ -176,15 +174,6 @@ const SLOT_CONFLICT_CODES = [
 // The execution statuses with a `calendar.status_*` translation. next-intl has
 // no locale fallback and no `defaultValue` option, so the label is decided
 // before `t()` is called (CLAUDE.md) and anything else shows its raw value.
-const EXECUTION_STATUS_KEYS = ['scheduled', 'not_used', 'completed', 'cancelled', 'draft'];
-
-function fmt(iso: string, s: GymFormatSettings) {
-  return formatGymDate(iso, s);
-}
-
-function fmtTime(iso: string, s: GymFormatSettings) {
-  return formatGymTime(iso, s);
-}
 
 
 export function ClassSessionDetailPanel({
@@ -625,9 +614,6 @@ export function ClassSessionDetailPanel({
 
   const canMarkCompleted = canWrite && hasEnded
     && (executionStatus === 'scheduled' || executionStatus === 'not_used');
-  const statusLabel = EXECUTION_STATUS_KEYS.includes(executionStatus)
-    ? t(`status_${executionStatus}` as any)
-    : executionStatus.toUpperCase();
 
   // #980 §6/§7 — what each lookup offers. A space is offered when it belongs
   // to this occurrence's own center and is active, which is the rule the route

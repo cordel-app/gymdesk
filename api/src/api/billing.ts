@@ -1,4 +1,3 @@
-import { SYSTEM_ACTOR } from '../domain/auditActor';
 import { Router, Request, Response } from 'express';
 import { db } from '../infra/db';
 import { ClaimResult, RunLogTable, claimRun, finishRun } from '../infra/run-log';

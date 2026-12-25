@@ -8,7 +8,6 @@ import { recordAudit } from '../infra/audit';
 import { withGenderMediaCompanions } from '../domain/exerciseGenderMedia';
 import { createExerciseGenderMedia } from './exercise-gender-media';
 import {
-  exerciseNameSearchSql,
   exerciseTranslationsExpr,
   localizedExerciseNameExpr,
   parseExerciseTranslations,
@@ -16,7 +15,6 @@ import {
   withExerciseTranslations,
 } from '../domain/exerciseTranslations';
 import {
-  copyExerciseDescriptionTranslations,
   descriptionTranslationsExpr,
   localizedDescriptionExprs,
   parseDescriptionTranslations,

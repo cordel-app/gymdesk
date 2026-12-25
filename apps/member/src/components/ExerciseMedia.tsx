@@ -65,16 +65,14 @@ export function ExerciseMedia({ exercise, size = 52, fill = false }: {
     );
   }
 
-  const tile: React.CSSProperties = fill
-    ? { ...styles.tile, ...styles.tileFill, width: '100%', height: '100%' }
-    : { ...styles.tile, width: size, height: size };
-  const boxSize: React.CSSProperties = fill ? { width: '100%', aspectRatio: '1 / 1' } : { width: size, height: size };
+  const tile: React.CSSProperties = { ...styles.tile, width: size, height: size };
+  const boxSize: React.CSSProperties = { width: size, height: size };
   const playIndicator = (
     <span aria-hidden="true" style={{ ...styles.play, fontSize: Math.round(size * 0.4) }}>▶</span>
   );
 
   return (
-    <span style={fill ? { ...styles.row, display: 'flex', width: '100%' } : styles.row}>
+    <span style={styles.row}>
       {thumbSrc && (
         <button
           type="button"

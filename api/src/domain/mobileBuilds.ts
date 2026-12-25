@@ -129,7 +129,7 @@ export function keyFromBuildId(id: string): string | null {
   }
   const parts = relative.split('/');
   if (parts.length !== 3) return null;
-  const [app, platform, file] = parts;
+  const [, platform, file] = parts;
   if (!parts.every((p) => SAFE_SEGMENT.test(p) && p !== '.' && p !== '..' && !p.includes('..'))) return null;
   if (!(MOBILE_BUILD_PLATFORMS as readonly string[]).includes(platform)) return null;
   if (file.endsWith(SIDECAR_SUFFIX)) return null;

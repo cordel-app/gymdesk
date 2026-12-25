@@ -60,7 +60,7 @@ function planLegacyFamilies(rows) {
     }
   }
   const bad = new Set();
-  for (const [mk, owners] of appearances) {
+  for (const owners of appearances.values()) {
     if (owners.size > 1) owners.forEach((o) => bad.add(o));
   }
   const families = [];

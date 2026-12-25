@@ -36,7 +36,6 @@ import { useTranslations } from 'next-intl';
 import { BILLING_FREQUENCY_NAMESPACE, cadenceFrequencyLabel, planBillingFrequencyOf } from '@/lib/billingFrequency';
 import { prepaidBreakdownLabel, type PrepaidBreakdownGroup } from '@/lib/prepaidBreakdown';
 import { useApiClient } from '@/lib/apiClient';
-import { useToast } from '@/components/Toast';
 import { CardSection } from '@/components/CardSection';
 import { BillingDurationExplanations } from '@/components/BillingDurationExplanations';
 import { BillingDurationSummary, billingDurationItems } from '@/components/BillingDurationSummary';
@@ -54,7 +53,6 @@ import {
 import { membershipFeeScopeLabelKey } from '@/lib/membershipFeeScope';
 import {
   formControlStyle,
-  formFieldLabelStyle,
   formHelpTextStyle,
   mutedTextColor,
 } from '@/components/formChrome';
@@ -346,7 +344,6 @@ export function AssignedPlanConfiguration({
   const tp = useTranslations('promotions');
   const tPlans = useTranslations('plans');
   const { apiFetch } = useApiClient();
-  const { toast } = useToast();
 
   // #2483 — which applied Promotions grant each Product, and which touch the
   // Membership Fee. Names only: every amount stays the server's.
@@ -491,7 +488,6 @@ export function AssignedPlanConfiguration({
   // In Cart included. The API refuses the change too (`403 direct_adjustment_admin_only`).
   const { activeGym, isSuperadmin } = useGym();
   const isGymManager = isSuperadmin || (activeGym != null && gymRoles(activeGym).includes('admin'));
-  const editTitle = canWrite ? undefined : readOnlyTitle;
   // #4338 stage 2: the Direct Adjustments are a Gym Manager's to change.
   const adjustmentsEditable = editable && isGymManager;
 
@@ -954,8 +950,5 @@ export function AssignedPlanConfiguration({
   );
 }
 
-// #929: the card's chrome is `components/formChrome.ts`, so this page restates
-// no field label, no control box and no hint sentence of its own.
-const labelSt = formFieldLabelStyle;
 const inputSt = formControlStyle;
 const hintSt: React.CSSProperties = { ...formHelpTextStyle, margin: '8px 0 0' };

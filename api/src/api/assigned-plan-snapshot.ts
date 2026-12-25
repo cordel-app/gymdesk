@@ -3,7 +3,6 @@ import { ASSIGNMENT_CONFIG_JOIN, assignmentConfig, assignmentConfigSnapshotId } 
 import { GYM_ASSIGNMENT_ROWS_SQL } from '../domain/planAssignments';
 import { db, Tx } from '../infra/db';
 import { toPlanBenefitMandatory } from '../domain/planBenefitMandatory';
-import { coveredMemberCount } from '../domain/assignedBenefitQuantity';
 import { PersonalFeeBenefit, toPersonalFeeBenefit } from '../domain/personalFeeBenefit';
 import {
   directAdjustmentView, planLineAdjustmentColumnsSql, planLineAdjustmentFromRow, toDirectAdjustment,
@@ -72,7 +71,6 @@ import { productDescriptionSql, productItemNameSql } from '../domain/productDisp
  * fallback.
  */
 const ITEM_NAME_EXPR = productItemNameSql();
-const ITEM_TYPE_EXPR = "COALESCE(gc.type, 'other')";
 
 /**
  * #2125 stage 11 — the plan snapshot tables an assignment's included Products are read from

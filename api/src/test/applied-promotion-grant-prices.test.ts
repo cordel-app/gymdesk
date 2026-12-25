@@ -23,7 +23,7 @@ import {
   cleanupTestGyms,
   createTestGym,
   createTestMembership,
-  request, legacyAssignmentQuery, legacyChildQuery, createTestDraftAssignment, confirmTestDraftPromotions } from './helpers';
+  request, legacyChildQuery, createTestDraftAssignment, confirmTestDraftPromotions } from './helpers';
 
 afterAll(async () => {
   await cleanupTestGyms();

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { readProductsPageSource } from './productsSource';
-import { readFileSync } from 'fs';
 import { join } from 'path';
 
 // #1832 — Products gets the Cards view of Exercises, Activities and Promotions.

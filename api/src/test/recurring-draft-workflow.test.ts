@@ -57,22 +57,6 @@ async function product(opts: {
   return insertId;
 }
 
-async function promotion(opts: { name: string; stackable?: 0 | 1; newMembersOnly?: 0 | 1 }): Promise<number> {
-  const { insertId } = await db.query(
-    `INSERT INTO promotions
-       (gym_id, name, starts_at, ends_at, lifecycle_status, applies_to, stackable,
-        only_applicable_for_new_members, free_months, paid_months, bonus_months)
-     VALUES (?, ?, '2026-01-01', '2099-12-31', 'active', 'product', ?, ?, 0, 6, 0)`,
-    [gymId, opts.name, opts.stackable ?? 1, opts.newMembersOnly ?? 0]);
-  return insertId;
-}
-
-async function grant(promotionId: number, productId: number, category: 'oneoff' | 'periodical', action = 'percentage_discount', value: number | null = 50) {
-  await db.query(
-    `INSERT INTO promotion_${category} (gym_id, promotion_id, product_id, quantity, \`action\`, \`value\`)
-     VALUES (?, ?, ?, 1, ?, ?)`, [gymId, promotionId, productId, action, value]);
-}
-
 async function plan(price: number): Promise<number> {
   const { insertId } = await db.query(
     `INSERT INTO membership_plans (gym_id, name, lifecycle_status, enrollment_status, member_limit,

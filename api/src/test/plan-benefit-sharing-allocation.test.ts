@@ -94,14 +94,6 @@ async function activeLines(section: Section, owner: number, productId: number) {
   return shape(rows.map((r: any) => ({ ...r, product_id: productId })), productId);
 }
 
-/** A one-time purchase of `productId` the member already holds (#2607's ownership rule). */
-async function bought(memberId: number, productId: number): Promise<void> {
-  await insertTestPurchase(
-    `INSERT INTO member_products_oneoff_snapshot
-       (gym_id, member_id, product_id, status, product_name, product_type, billing_frequency, amount, currency, created_by)
-     VALUES (?, ?, ?, 'active', 'Owned OPM', 'merchandise', 'once', 20, 'EUR', 'test')`, [gymId, memberId, productId]);
-}
-
 const sorted = (xs: { member: number | null; quantity: number }[]) => [...xs].sort((a, b) => (a.member ?? 0) - (b.member ?? 0));
 
 beforeAll(async () => {

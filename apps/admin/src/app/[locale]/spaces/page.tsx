@@ -179,10 +179,9 @@ export default function SpacesPage() {
     profileFallbackText(textValues(texts, field), textLocale);
   const router = useRouter();
   const { apiFetch } = useApiClient();
-  const { activeGymId, activeGym, loading: gymLoading, isSuperadmin } = useGym();
+  const { activeGymId, loading: gymLoading } = useGym();
   const { toast } = useToast();
 
-  const isAdmin = isSuperadmin || activeGym?.role === 'admin';
   const { canRead, canWrite, readOnlyTitle } = useModuleAccess('ORGANIZATION');
 
   const [view, setView] = useExerciseViewMode();

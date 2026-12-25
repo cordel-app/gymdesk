@@ -48,7 +48,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { useModuleAccess } from '@/lib/useModuleAccess';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
-import { formatGymDate, formatGymDateOnly, type GymFormatSettings } from '@/lib/gymFormat';
+import { formatGymDateOnly, type GymFormatSettings } from '@/lib/gymFormat';
 import { StatusBadge } from '@/components/StatusBadge';
 import { ContextMenu, type ContextMenuItem } from '@/components/ContextMenu';
 import { DataTable, type Column } from '@/components/DataTable';

@@ -12,7 +12,6 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { DataTable, Column } from '@/components/DataTable';
 import { cardSurfaceStyle, primaryBtnStyle } from '@/components/ui';
 import { itemDescriptionTextStyle, secondaryTextColor, mutedTextColor } from '@/components/formChrome';
-import { listNameBadgeStyle } from '@/components/listChrome';
 import { ExerciseGenderMedia } from '@/components/exercises/ExerciseGenderMedia';
 import {
   type GenderMediaKey,

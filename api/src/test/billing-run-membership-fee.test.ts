@@ -146,13 +146,6 @@ async function applyPromotion(umId: number, opts: {
   return promotionId;
 }
 
-const runBilling = () => request.post('/billing/run').set('x-internal-secret', SECRET);
-
-async function chargeFor(umId: number) {
-  const rows = await billingEventsOfAssignment(gymId, umId, 'event_type, amount, notes');
-  return rows;
-}
-
 /* ── what the run charges ────────────────────────────────────────────────── */
 
 // #1325 PR 3: the run no longer prices an assignment's cycle (the obligations are
