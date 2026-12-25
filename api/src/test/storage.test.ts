@@ -5,11 +5,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const sendMock = vi.hoisted(() => vi.fn().mockResolvedValue({}));
 
 vi.mock('@aws-sdk/client-s3', () => ({
-  S3Client: vi.fn().mockImplementation(() => ({ send: sendMock })),
-  PutObjectCommand: vi.fn().mockImplementation((input) => ({ input })),
-  GetObjectCommand: vi.fn().mockImplementation((input) => ({ input })),
-  DeleteObjectCommand: vi.fn().mockImplementation((input) => ({ input })),
-  CopyObjectCommand: vi.fn().mockImplementation((input) => ({ input })),
+  S3Client: vi.fn().mockImplementation(function () { return { send: sendMock }; }),
+  PutObjectCommand: vi.fn().mockImplementation(function (input) { return { input }; }),
+  GetObjectCommand: vi.fn().mockImplementation(function (input) { return { input }; }),
+  DeleteObjectCommand: vi.fn().mockImplementation(function (input) { return { input }; }),
+  CopyObjectCommand: vi.fn().mockImplementation(function (input) { return { input }; }),
 }));
 
 const ENV_KEYS = [

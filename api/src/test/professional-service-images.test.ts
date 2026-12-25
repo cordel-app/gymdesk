@@ -17,11 +17,11 @@ import { memberImageMaxBytes } from '../domain/memberImages';
 const sendMock = vi.hoisted(() => vi.fn());
 
 vi.mock('@aws-sdk/client-s3', () => ({
-  S3Client: vi.fn().mockImplementation(() => ({ send: sendMock })),
-  PutObjectCommand: vi.fn().mockImplementation((input) => ({ __type: 'put', input })),
-  GetObjectCommand: vi.fn().mockImplementation((input) => ({ __type: 'get', input })),
-  DeleteObjectCommand: vi.fn().mockImplementation((input) => ({ __type: 'delete', input })),
-  CopyObjectCommand: vi.fn().mockImplementation((input) => ({ __type: 'copy', input })),
+  S3Client: vi.fn().mockImplementation(function () { return { send: sendMock }; }),
+  PutObjectCommand: vi.fn().mockImplementation(function (input) { return { __type: 'put', input }; }),
+  GetObjectCommand: vi.fn().mockImplementation(function (input) { return { __type: 'get', input }; }),
+  DeleteObjectCommand: vi.fn().mockImplementation(function (input) { return { __type: 'delete', input }; }),
+  CopyObjectCommand: vi.fn().mockImplementation(function (input) { return { __type: 'copy', input }; }),
 }));
 
 const R2_ENV_KEYS = [
