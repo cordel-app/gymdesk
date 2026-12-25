@@ -227,7 +227,7 @@ describe('user_memberships is being retired (#2125 M6b-3)', () => {
     // The bulk assign's INSERT, the last statement left there after M6b-29, went to the writer in M6b-51d-1.
     expect(LEGACY_STATEMENTS['api/membership-plans.ts']).toBeUndefined();
     const plans = readFileSync(join(API_SRC, 'api/membership-plans.ts'), 'utf8');
-    expect(plans.split('FROM ${GYM_ASSIGNMENT_ROWS_SQL} um').length - 1).toBe(5);
+    expect(plans.split('FROM ${GYM_ASSIGNMENT_ROWS_SQL} um').length - 1).toBe(4);
     expect(plans).toContain("isCurrentAssignmentSnapshotSql('pa')");
   });
 
