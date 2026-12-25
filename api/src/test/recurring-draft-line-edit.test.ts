@@ -30,8 +30,6 @@ const SECRET = 'test-2856-webhook';
 let gymId: string;
 let seq = 0;
 const uniq = () => `${Date.now()}-${(seq += 1)}-${Math.random().toString(36).slice(2, 6)}`;
-const day = (n: number) => { const d = new Date(); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
-const TODAY = day(0);
 
 const auth = (r: any) => r.set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
 
@@ -69,20 +67,6 @@ async function grant(promotionId: number, productId: number, category: 'oneoff' 
   await db.query(
     `INSERT INTO promotion_${category} (gym_id, promotion_id, product_id, quantity, \`action\`, \`value\`)
      VALUES (?, ?, ?, 1, ?, ?)`, [gymId, promotionId, productId, action, value]);
-}
-
-async function plan(price: number): Promise<number> {
-  const { insertId } = await db.query(
-    `INSERT INTO membership_plans (gym_id, name, lifecycle_status, enrollment_status, member_limit,
-        free_periods, paid_periods, bonus_periods, pay_beforehand_periods)
-     VALUES (?, ?, 'active', 'public', '1', NULL, NULL, 0, 0)`, [gymId, `SB-Plan-${uniq()}`]);
-  await db.query(
-    `INSERT INTO membership_plan_prices (gym_id, membership_plan_id, price, valid_from, status) VALUES (?, ?, ?, ?, 'active')`,
-    [gymId, insertId, price, day(-365)]);
-  await db.query(
-    `INSERT INTO billing_policies (gym_id, membership_plan_id, recurring_billing_interval, recurring_billing_unit) VALUES (?, ?, 1, 'month')`,
-    [gymId, insertId]);
-  return insertId;
 }
 
 function webhook(payload: unknown) {

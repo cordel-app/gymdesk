@@ -28,7 +28,7 @@ import {
   cleanupTestGyms,
   createTestGym,
   createTestMembership,
-  request, billingEventsOfAssignment, legacyAssignmentQuery, onDate, calendarDayFromToday
+  request, onDate, calendarDayFromToday
 } from './helpers';
 
 // #4378 — a catalogue Plan's projections join the billing calendar from today.

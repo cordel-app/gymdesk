@@ -6,7 +6,6 @@
 // items cancelled, the plan its checkout marked restored); a settled payment refuses both; an event
 // with no cart keeps #2480's cancel. Only the provider is stubbed.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import crypto from 'crypto';
 
 const lookups = new Map<string, string>();
 vi.mock('../payments', async (importOriginal) => {
@@ -48,14 +47,6 @@ const auth = (r: any, gym = gymId) => r.set('Authorization', TEST_AUTH_HEADER).s
 const one = async (sql: string, params: unknown[]) => (await db.query<any>(sql, params)).rows[0];
 const cancelEvent = (eventId: number, body: Record<string, unknown> = {}, gym = gymId) =>
   auth(request.post(`/payments/billing-events/${eventId}/cancel`), gym).send(body);
-
-function signed(payload: unknown) {
-  const raw = JSON.stringify(payload);
-  const t = String(Math.floor(Date.now() / 1000));
-  const v1 = crypto.createHmac('sha256', SECRET).update(`${t}.${raw}`).digest('hex');
-  return request.post('/webhooks/payment').set({ 'monei-signature': `t=${t},v1=${v1}` })
-    .set('Content-Type', 'application/json').send(raw);
-}
 
 async function member(): Promise<number> {
   const { insertId } = await db.query('INSERT INTO members (gym_id, name, email) VALUES (?, ?, ?)',

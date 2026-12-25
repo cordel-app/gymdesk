@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '../infra/db';
-import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request, billingEventsOfAssignment, legacyAssignmentQuery, legacyChildQuery } from './helpers';
+import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request, legacyAssignmentQuery, legacyChildQuery } from './helpers';
 
 /**
  * #635 stages 12 and 15 — one rule decides what the Membership Fee costs on a
