@@ -10,7 +10,7 @@
 // thread cap and a timeout, so a burst of uploads cannot take the host.
 
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, open, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
@@ -98,7 +98,13 @@ export async function transcodeToMp4(
       const inputPath = path.join(dir, `input${INPUT_EXTENSION[container]}`);
       const outputPath = path.join(dir, 'output.mp4');
       const framePath = path.join(dir, 'frame.png');
-      await writeFile(inputPath, input, { mode: 0o600 });
+      // `wx`: the file is always a new one, never something already at that path.
+      const inputFile = await open(inputPath, 'wx', 0o600);
+      try {
+        await inputFile.writeFile(input);
+      } finally {
+        await inputFile.close();
+      }
 
       const probed = await run(ffprobeBin(), ffprobeArgs(inputPath), remaining());
       if (probed.missing) return { ok: false, failure: 'transcoder_unavailable' };
