@@ -32,6 +32,13 @@ const clerkClient = createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY!
 
 const MEMBER_APP_LOCALES = ['en', 'es', 'ca'] as const;
 
+/** The invitation metadata each language gives the Clerk email template. */
+const TEMPLATE_LANGUAGE_FLAGS: Record<(typeof MEMBER_APP_LOCALES)[number], { lang?: Record<string, true> }> = {
+  es: {},
+  en: { lang: { en: true } },
+  ca: { lang: { ca: true } },
+};
+
 const envLimit = (name: string, fallback: number) => () => {
   const n = Number(process.env[name]);
   return Number.isFinite(n) && n > 0 ? n : fallback;
@@ -168,7 +175,7 @@ publicRegistrationsRouter.post('/', ipLimiter as any, requireWebsiteApiKey, regi
     const redirectUrl = `${process.env.CORDEL_FITNESS_MEMBERS_URL ?? ''}/${locale}/link?gym_id=${gymId}`;
     // The template picks Catalan / English from these flags and falls back to
     // Spanish, so Spanish needs none (Handlebars `#if` can't compare strings).
-    const lang = locale === 'es' ? {} : { lang: { [locale]: true } };
+    const lang = TEMPLATE_LANGUAGE_FLAGS[locale];
 
     // members.email is unique platform-wide, so look the address up across gyms.
     const { rows: existing } = await db.query<{

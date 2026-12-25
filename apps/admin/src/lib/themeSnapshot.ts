@@ -44,4 +44,4 @@ export function saveThemeSnapshot(gymId: string): void {
  * gym's colours are never shown. Plain ES5 string: it executes before any
  * bundle, and must match `isThemeVariable()`.
  */
-export const THEME_SNAPSHOT_SCRIPT = `(function(){try{var s=JSON.parse(localStorage.getItem(${JSON.stringify(THEME_SNAPSHOT_KEY)})||'null');var g=localStorage.getItem(${JSON.stringify(ACTIVE_GYM_KEY)});if(!s||!s.vars||!g||s.gymId!==g)return;var st=document.documentElement.style;for(var k in s.vars){if(k.indexOf('--gd-')===0||k==='--brand'||k==='--chrome'||k==='--accent')st.setProperty(k,s.vars[k]);}}catch(e){}})();`;
+export const THEME_SNAPSHOT_SCRIPT = `(function(){try{var s=JSON.parse(localStorage.getItem('${THEME_SNAPSHOT_KEY}')||'null');var g=localStorage.getItem('${ACTIVE_GYM_KEY}');if(!s||!s.vars||!g||s.gymId!==g)return;var st=document.documentElement.style;for(var k in s.vars){if(k.indexOf('--gd-')===0||k==='--brand'||k==='--chrome'||k==='--accent')st.setProperty(k,s.vars[k]);}}catch(e){}})();`;
