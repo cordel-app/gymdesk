@@ -6,13 +6,17 @@ import { SYSTEM_ACTOR } from './auditActor';
 import { eventAssignmentSql, eventCarriedAssignmentsSql } from './billingEventOwnership';
 import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL, assignmentOfAnchorSql, assignmentOfLegacyIdSql } from './planAssignments';
 import { chargeGuard } from './chargeGuard';
-import { providerErrorStatusOf } from './providerCallError';
+import { classifyProviderStatus, normaliseProviderStatus } from './providerPaymentStatus';
+import { billingAuditState, recordPaymentOutcomeAudit } from '../api/billing-event-audit';
+import { recordProviderCallError } from '../api/provider-call-error';
 import { AttemptMethod, ManualPaymentMethod } from './paymentAttemptMethod';
 import crypto from 'crypto';
 import { Tx, db } from '../infra/db';
+import { logger } from '../lib/logger';
 import { recordStatusChange } from '../api/billing-events';
 import { writeAssignmentLifecycle } from '../api/assignment-lifecycle-writer';
 import { getPaymentProvider } from '../payments';
+import type { ExecuteRecurringResult } from '../payments/types';
 import { toMinorUnits } from '../payments/money';
 import {
   BillingEventStatus,
@@ -46,7 +50,8 @@ export interface ActionFailure {
 export interface PaymentAttempt {
   payment_request_id: number;
   attempt: number;
-  status: 'completed' | 'failed';
+  /** `pending`: in flight, or an unknown outcome the webhook or the read-back settles. */
+  status: 'completed' | 'failed' | 'pending';
   provider_ref: string | null;
   failure_code: string | null;
   failure_message: string | null;
@@ -71,7 +76,7 @@ export interface ManualPaymentResult {
   notes: string | null;
 }
 
-/** Q3 (#640): a Retry fires the charge and, if it is rejected, once more. */
+/** Q3 (#640): a Retry fires the charge and, only if the provider definitively refuses it, once more. */
 const MAX_RETRY_ATTEMPTS = 2;
 
 interface EventContext {
@@ -212,7 +217,7 @@ async function insertTransaction(params: {
   ev: EventContext;
   chargeTypeId: number;
   amount: number;
-  status: 'completed' | 'failed';
+  status: 'completed' | 'failed' | 'pending';
   source: 'retry' | 'manual';
   /** #1459: how the attempt was made; defaults from `source` (manual → cash, retry → provider). */
   method?: AttemptMethod;
@@ -263,6 +268,12 @@ async function insertTransaction(params: {
  * rejection is retried once more; if that also fails the assigned plan is
  * paused, which in turn flips every covered member's payment status (derived
  * from their latest transaction — see `members.ts`).
+ *
+ * Each attempt is staged like Pay now's (`payNowAutomated()`): the eligibility, `chargeGuard()` and
+ * the `pending` row under the event's row lock, then the provider outside any transaction, then its
+ * answer. An answer that is not a definitive refusal (in flight, unknown, or a call that threw) may
+ * have collected the money: the attempt stays `pending` for the webhook, nothing else is charged and
+ * nothing is paused.
  */
 export async function retryBillingEventPayment(
   gymId: string,
@@ -280,19 +291,6 @@ export async function retryBillingEventPayment(
 
   const chargeTypeId = await resolveChargeTypeId(event);
   if (!chargeTypeId) return { failure: { status: 500, error: 'charge_type membership_fee not configured' } };
-
-  // #1325: the duplicate-charge rule, over the raw status of every earlier
-  // attempt — a settled, in-flight, unknown or refunded one refuses the retry.
-  const { rows: earlier } = await db.query<any>(
-    `SELECT id, method, provider_status, provider_ref, status FROM payment_requests WHERE billing_event_id = ?`,
-    [event.id]);
-  const guarded = chargeGuard(earlier.map((a: any) => ({
-    id: Number(a.id), method: (a.method ?? 'provider') as AttemptMethod,
-    providerStatus: a.provider_status ?? null, providerRef: a.provider_ref ?? null, status: String(a.status),
-  })));
-  if (!guarded.allowed) {
-    return { failure: { status: 409, error: `This charge cannot be retried (${guarded.reason}); reconcile the earlier attempt first.` } };
-  }
 
   // #2123: the card is the payer's — the Family Owner's for a family obligation.
   const payer = event.member_id != null
@@ -324,21 +322,39 @@ export async function retryBillingEventPayment(
   const previousStatus = persistedStatusOf(event.persisted_status);
   const amount = parseFloat(event.amount!);
   const attempts: PaymentAttempt[] = [];
-  let succeeded = false;
-  const baseAttempt = Number(event.last_attempt ?? 0);
 
-  for (let i = 0; i < MAX_RETRY_ATTEMPTS && !succeeded; i++) {
-    const attempt = baseAttempt + i + 1;
+  while (attempts.length < MAX_RETRY_ATTEMPTS && attempts.every((a) => a.status === 'failed')) {
     const orderId = `RETRY-${gymId.slice(0, 8)}-${event.id}-${crypto.randomUUID().slice(0, 8)}`;
 
-    let status: 'completed' | 'failed' = 'failed';
-    let providerRef: string | null = null;
-    let responseCode: string | null = null;
-    let responseMessage: string | null = null;
-    let rawProviderStatus: string | null = null;
+    const staged = await db.transaction(async (tx): Promise<{ failure: ActionFailure } | { id: number; attempt: number }> => {
+      await tx.query('SELECT id FROM billing_events WHERE id = ? AND gym_id = ? FOR UPDATE', [event.id, gymId]);
+      const now = await loadEventContext(gymId, event.id, tx);
+      const refused = guardActionable(now);
+      if (refused) return { failure: refused };
+      // #1325: the duplicate-charge rule, over the raw status of every earlier
+      // attempt — a settled, in-flight, unknown or refunded one refuses the retry.
+      const guarded = chargeGuard(await loadEarlierAttempts(tx, event.id));
+      if (!guarded.allowed) {
+        return { failure: { status: 409, error: `This charge cannot be retried (${guarded.reason}); reconcile the earlier attempt first.` } };
+      }
+      const attempt = Number(now!.last_attempt ?? 0) + 1;
+      const id = await insertTransaction({
+        ev: event, chargeTypeId, amount, status: 'pending', source: 'retry', attempt,
+        provider: pm.provider, providerOrder: orderId, providerRef: null,
+        responseCode: null, responseMessage: null, notes: null, actor,
+        payerMemberId: payer.payerMemberId, exec: tx,
+      });
+      return { id: Number(id), attempt };
+    });
+    if ('failure' in staged) {
+      // Somebody else dealt with the event after the first refusal: this retry ends there.
+      if (attempts.length > 0) break;
+      return staged;
+    }
 
+    let answer: ExecuteRecurringResult;
     try {
-      const result = await getPaymentProvider().executeRecurring({
+      answer = await getPaymentProvider().executeRecurring({
         orderId,
         amount: toMinorUnits(amount),
         currency: 'EUR',
@@ -347,38 +363,30 @@ export async function retryBillingEventPayment(
         // #3727: a retry carries its Billing Event's name as MONEI's description.
         ...(event.name ? { description: event.name } : {}),
       });
-      providerRef = result.providerRef ?? null;
-      rawProviderStatus = result.providerStatus ?? null;
-      // #4694: the provider's code and message are kept on success as on failure.
-      ({ code: responseCode, message: responseMessage } = providerResponseOf(result));
-      if (result.success) status = 'completed';
     } catch (err) {
-      // A provider/transport error is a failed attempt like any other: it is
-      // recorded as a transaction so the Details view can explain the gap.
-      responseCode = 'provider_error';
-      responseMessage = (err as Error).message?.slice(0, 500) ?? null;
-      // #4140: the provider's own error status, when it answered the call with one.
-      rawProviderStatus = providerErrorStatusOf(err);
+      const failure = await recordProviderCallError({
+        gymId, paymentRequestId: staged.id, billingEventId: event.id, orderId, err,
+        secrets: [paymentToken, pm.sequence_id], actor, context: 'retry payment',
+      });
+      attempts.push({
+        payment_request_id: staged.id, attempt: staged.attempt, status: 'pending', provider_ref: null,
+        failure_code: failure.code, failure_message: failure.message,
+      });
+      break;
     }
 
-    const paymentRequestId = await insertTransaction({
-      ev: event, chargeTypeId, amount, status, source: 'retry', attempt,
-      provider: pm.provider, providerOrder: orderId, providerRef,
-      responseCode, responseMessage, notes: null, actor,
-      providerStatus: rawProviderStatus, payerMemberId: payer.payerMemberId,
-    });
-
+    const status = await recordRetryAnswer(event, staged.id, answer, actor);
+    const response = providerResponseOf(answer);
     attempts.push({
-      payment_request_id: paymentRequestId, attempt, status,
-      provider_ref: providerRef,
-      failure_code: status === 'failed' ? responseCode : null, failure_message: status === 'failed' ? responseMessage : null,
+      payment_request_id: staged.id, attempt: staged.attempt, status,
+      provider_ref: answer.providerRef ?? null,
+      failure_code: status === 'failed' ? response.code : null, failure_message: status === 'failed' ? response.message : null,
     });
-    if (status === 'completed') succeeded = true;
   }
 
+  const last = attempts[attempts.length - 1].status;
   let membershipPaused = false;
-  await db.transaction((tx) => closeScheduledEvent(tx, event, succeeded ? 'paid' : 'failed', actor));
-  if (!succeeded) {
+  if (attempts.length === MAX_RETRY_ATTEMPTS && last === 'failed') {
     // Q3: two consecutive rejections pause the assigned plans. The status flip
     // goes through the same append-only ledger row every other transition
     // writes (`recordStatusChange`), so the pause is explicable from the ledger.
@@ -417,15 +425,63 @@ export async function retryBillingEventPayment(
 
   await stampEventModified(gymId, event.id, actor);
 
+  // Stopped after one refusal because the event moved on meanwhile: its own status is the answer.
+  const stopped = last === 'failed' && attempts.length < MAX_RETRY_ATTEMPTS
+    ? persistedStatusOf((await loadEventContext(gymId, event.id))?.persisted_status ?? null) : null;
+
   return {
     result: {
       billing_event_id: event.id,
       previous_status: previousStatus,
-      new_status: succeeded ? 'paid' : 'failed',
+      new_status: stopped ?? (last === 'completed' ? 'paid' : last),
       attempts,
       membership_paused: membershipPaused,
     },
   };
+}
+
+/**
+ * Writes the provider's answer onto a Retry's staged attempt and closes its event with it, answering
+ * the status the attempt was left in. Only a definitive refusal is `failed`; an answer the webhook got
+ * to first stands. A write that fails leaves the attempt `pending`, which `chargeGuard()` keeps unresolved.
+ */
+async function recordRetryAnswer(
+  ev: EventContext, paymentRequestId: number, answer: ExecuteRecurringResult, actor: string | null,
+): Promise<PaymentAttempt['status']> {
+  // #3289: only the provider's own status is stored; an answer with none is decided by its success flag.
+  const raw = normaliseProviderStatus(answer.providerStatus ?? null);
+  const cls = classifyProviderStatus(raw ?? (answer.success ? 'SUCCEEDED' : 'FAILED'));
+  const status = answer.success && cls === 'settled' ? 'completed' : cls === 'unsuccessful' ? 'failed' : 'pending';
+  const response = providerResponseOf(answer);
+  try {
+    return await db.transaction(async (tx) => {
+      await tx.query('SELECT id FROM billing_events WHERE id = ? AND gym_id = ? FOR UPDATE', [ev.id, ev.gym_id]);
+      const before = await billingAuditState(tx, paymentRequestId);
+      const { rowCount } = await tx.query(
+        `UPDATE payment_requests SET status = ?, provider_ref = ?, provider_status = ?, failure_code = ?, failure_message = ?,
+                completed_at = ${status === 'completed' ? 'UTC_TIMESTAMP()' : 'NULL'},
+                modified_at = UTC_TIMESTAMP(), modified_by = ?
+          WHERE id = ? AND gym_id = ? AND status = 'pending'`,
+        [status, answer.providerRef ?? null, raw, response.code, response.message, actor, paymentRequestId, ev.gym_id]);
+      if (!rowCount) {
+        const { rows } = await tx.query<{ status: string }>(
+          'SELECT status FROM payment_requests WHERE id = ? AND gym_id = ?', [paymentRequestId, ev.gym_id]);
+        return rows[0]?.status === 'completed' ? 'completed' : rows[0]?.status === 'pending' ? 'pending' : 'failed';
+      }
+      // #2480: cancelled meanwhile, so the money is recorded and the event stays as staff left it.
+      const { rows: cancelled } = await tx.query(
+        'SELECT id FROM billing_events WHERE id = ? AND gym_id = ? AND cancelled_at IS NOT NULL', [ev.id, ev.gym_id]);
+      if (status !== 'pending' && !cancelled[0]) {
+        await closeScheduledEvent(tx, ev, status === 'completed' ? 'paid' : 'failed', actor);
+      }
+      await recordPaymentOutcomeAudit(tx, paymentRequestId, before);
+      return status;
+    });
+  } catch (err) {
+    logger.error({ gymId: ev.gym_id, paymentRequestId, billingEventId: ev.id, err: (err as Error).message },
+      'retry payment: recording the provider answer failed');
+    return 'pending';
+  }
 }
 
 /**

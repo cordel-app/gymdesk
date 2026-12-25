@@ -6,6 +6,7 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '../infra/db';
+import { settlePaymentRequest } from '../api/payment-settlement';
 import {
   TEST_AUTH_HEADER,
   cleanupTestGyms,
@@ -248,21 +249,6 @@ describe('POST /payments/billing-events/:id/retry', () => {
     expect(executeRecurring).toHaveBeenCalledWith(expect.objectContaining({ description: name }));
   });
 
-  it('records a provider transport error as a failed attempt rather than a 500', async () => {
-    executeRecurring = vi.fn().mockRejectedValue(new Error('connection reset'));
-    const f = await createFailedEvent(gymId);
-
-    const res = await request
-      .post(`/payments/billing-events/${f.billingEventId}/retry`)
-      .set('Authorization', TEST_AUTH_HEADER)
-      .set('x-gym-id', gymId);
-
-    expect(res.status).toBe(200);
-    expect(res.body.new_status).toBe('failed');
-    const tx = await transactionsOf(f.billingEventId);
-    expect(tx.some((r: any) => r.failure_code === 'provider_error')).toBe(true);
-  });
-
   it('returns 400 when the member has no stored payment method', async () => {
     const f = await createFailedEvent(gymId, { withPaymentMethod: false });
     const res = await request
@@ -295,6 +281,123 @@ describe('POST /payments/billing-events/:id/retry', () => {
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId);
     expect(res.status).toBe(409);
+  });
+});
+
+// A second charge is made only after the provider definitively refused the first one.
+
+describe('Retry never charges twice for one obligation', () => {
+  const retry = (id: number) => request.post(`/payments/billing-events/${id}/retry`)
+    .set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
+  const planStatus = async (membershipId: number) => (await db.query<any>(
+    'SELECT assignment_status FROM plan_snapshots WHERE id = ?', [membershipId])).rows[0].assignment_status;
+  const answer = (success: boolean, providerStatus: string | null, extra: object = {}) =>
+    ({ success, providerRef: `pay_${Math.random().toString(36).slice(2, 8)}`, providerStatus, errorCode: null, errorMessage: null, ...extra });
+  const settle = async (attempt: any, status: 'completed' | 'failed', providerStatus: string) => settlePaymentRequest(
+    { orderId: attempt.provider_order, providerRef: attempt.provider_ref ?? 'pay_late', status, providerStatus } as any,
+    { via: 'webhook', log: { info() {}, warn() {}, error() {} } } as any);
+
+  it.each(['PENDING', 'AUTHORIZED', 'SOMETHING_NEW'])(
+    'leaves a charge the provider answers %s pending, without a second one', async (providerStatus) => {
+      executeRecurring = vi.fn().mockImplementation(async () => answer(false, providerStatus));
+      const f = await createFailedEvent(gymId);
+
+      const res = await retry(f.billingEventId);
+      expect(res.status).toBe(200);
+      expect(res.body.new_status).toBe('pending');
+      expect(res.body.membership_paused).toBe(false);
+      expect(executeRecurring).toHaveBeenCalledTimes(1);
+      const [, attempt, ...more] = await transactionsOf(f.billingEventId);
+      expect(more).toHaveLength(0);
+      expect(attempt).toMatchObject({ status: 'pending', provider_status: providerStatus, source: 'retry' });
+      expect(await planStatus(f.membershipId)).toBe('active');
+    });
+
+  it('leaves a call that never answered pending, since it may have collected the money', async () => {
+    executeRecurring = vi.fn().mockRejectedValue(new Error('connection reset'));
+    const f = await createFailedEvent(gymId);
+
+    const res = await retry(f.billingEventId);
+    expect(res.status).toBe(200);
+    expect(res.body.new_status).toBe('pending');
+    expect(executeRecurring).toHaveBeenCalledTimes(1);
+    const [, attempt] = await transactionsOf(f.billingEventId);
+    expect(attempt.status).toBe('pending');
+    expect(attempt.failure_message).toMatch(/connection reset/);
+    expect(await planStatus(f.membershipId)).toBe('active');
+  });
+
+  it('refuses another retry while one is unresolved, and the late confirmation settles the event', async () => {
+    executeRecurring = vi.fn().mockImplementation(async () => answer(false, 'PENDING'));
+    const f = await createFailedEvent(gymId);
+    await retry(f.billingEventId);
+
+    const again = await retry(f.billingEventId);
+    expect(again.status).toBeGreaterThanOrEqual(400);
+    expect(again.status).toBeLessThan(500);
+    expect(executeRecurring).toHaveBeenCalledTimes(1);
+
+    const [, attempt] = await transactionsOf(f.billingEventId);
+    await settle(attempt, 'completed', 'SUCCEEDED');
+    const { rows } = await db.query<any>('SELECT status FROM billing_events WHERE id = ?', [f.billingEventId]);
+    expect(rows[0].status).toBe('paid');
+  });
+
+  it('charges once when two staff members retry at the same time', async () => {
+    executeRecurring = vi.fn().mockImplementation(async () => {
+      await new Promise((r) => setTimeout(r, 200));
+      return answer(true, 'SUCCEEDED');
+    });
+    const f = await createFailedEvent(gymId);
+
+    const results = await Promise.all([retry(f.billingEventId), retry(f.billingEventId)]);
+    expect(executeRecurring).toHaveBeenCalledTimes(1);
+    expect(results.filter((r) => r.status === 200)).toHaveLength(1);
+    expect((await transactionsOf(f.billingEventId)).filter((r: any) => r.status === 'completed')).toHaveLength(1);
+  });
+
+  it('keeps the webhook\'s answer when it arrives before the provider call returns', async () => {
+    const f = await createFailedEvent(gymId);
+    executeRecurring = vi.fn().mockImplementation(async () => {
+      const rows = await transactionsOf(f.billingEventId);
+      await settle(rows[rows.length - 1], 'completed', 'SUCCEEDED');
+      return answer(false, 'PENDING');
+    });
+
+    const res = await retry(f.billingEventId);
+    expect(res.body.new_status).toBe('paid');
+    expect(executeRecurring).toHaveBeenCalledTimes(1);
+    const [, attempt] = await transactionsOf(f.billingEventId);
+    expect(attempt).toMatchObject({ status: 'completed', provider_status: 'SUCCEEDED' });
+  });
+
+  it('tries a second time after a refusal, and records both attempts', async () => {
+    executeRecurring = vi.fn()
+      .mockResolvedValueOnce(answer(false, 'FAILED', { errorCode: 'E1', errorMessage: 'declined' }))
+      .mockResolvedValueOnce(answer(true, 'SUCCEEDED'));
+    const f = await createFailedEvent(gymId);
+
+    const res = await retry(f.billingEventId);
+    expect(res.body.new_status).toBe('paid');
+    expect(res.body.attempts.map((a: any) => a.status)).toEqual(['failed', 'completed']);
+    const rows = (await transactionsOf(f.billingEventId)).slice(1);
+    expect(rows.map((r: any) => r.status)).toEqual(['failed', 'completed']);
+    expect(rows[1].attempt).toBe(rows[0].attempt + 1);
+    expect(await planStatus(f.membershipId)).toBe('active');
+  });
+
+  it('pauses the plan after two refusals, but not when the second one is unresolved', async () => {
+    executeRecurring = vi.fn().mockImplementation(async () => answer(false, 'FAILED'));
+    const refused = await createFailedEvent(gymId);
+    const both = await retry(refused.billingEventId);
+    expect(both.body).toMatchObject({ new_status: 'failed', membership_paused: true });
+    expect(await planStatus(refused.membershipId)).toBe('paused');
+
+    executeRecurring = vi.fn().mockResolvedValueOnce(answer(false, 'FAILED')).mockResolvedValueOnce(answer(false, 'PENDING'));
+    const open = await createFailedEvent(gymId);
+    const half = await retry(open.billingEventId);
+    expect(half.body).toMatchObject({ new_status: 'pending', membership_paused: false });
+    expect(await planStatus(open.membershipId)).toBe('active');
   });
 });
 
