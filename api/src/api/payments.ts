@@ -143,8 +143,8 @@ paymentsRouter.get('/', async (req, res) => {
   if (q.from) { where.push('be.created_at >= ?'); params.push(q.from.length === 10 ? `${q.from} 00:00:00` : q.from); }
   if (q.to) { where.push('be.created_at <= ?'); params.push(q.to.length === 10 ? `${q.to} 23:59:59` : q.to); }
 
-  const limit = q.limit;
-  const offset = q.offset;
+  const limit = Math.trunc(q.limit);
+  const offset = Math.trunc(q.offset);
   const whereSql = where.join(' AND ');
 
   const { rows: countRows } = await db.query(
@@ -274,8 +274,8 @@ paymentsRouter.get('/member/:memberId', async (req, res) => {
     offset: z.coerce.number().int().min(0).default(0),
   }));
   if (!pq) return;
-  const limit = pq.limit;
-  const offset = pq.offset;
+  const limit = Math.trunc(pq.limit);
+  const offset = Math.trunc(pq.offset);
 
   const { rows: countRows } = await db.query(
     "SELECT COUNT(*) AS total FROM billing_events be WHERE be.gym_id = ? AND be.member_id = ? AND be.event_type != 'status_changed'",
