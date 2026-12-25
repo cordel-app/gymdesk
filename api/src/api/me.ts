@@ -7,7 +7,6 @@ import { storedTermsConditionsUrl } from '../domain/gymTermsConditionsUrl';
 import { holdsPlace } from '../domain/bookingStatus';
 import { sharesFamilyUnit } from '../domain/serviceSharingType';
 import { effectiveEventCapacitySql } from '../domain/eventCapacity';
-import { paymentDescriptionForEvent } from './purchases';
 import { BASE_MEAL_JOIN_SQL, baseMealColumnsSql } from './base-meal-reference';
 import { RUNNING_ASSIGNMENT_STATUSES_SQL } from '../domain/assignmentStatus';
 import { splitPastBookingAttendees, type PastBookingAttendees } from '../domain/pastBookingAttendees';
@@ -29,7 +28,7 @@ import { missingMemberProfileFields, parseMemberProfileCompletion, MEMBER_PHONE_
 import { maskDocumentId } from '../domain/documentId';
 import { CartCheckoutRefused as HandOffRefused, payHandedOffPurchase, retryPurchaseCheckout } from './cart-checkout';
 import { savedMethodChoiceOfCaller, savedMethodView } from './saved-method-payment';
-import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL, OWNED_ASSIGNMENTS_FROM_SQL, OWNED_ASSIGNMENT_IS_CURRENT_SQL, OWNED_ASSIGNMENT_ROWS_SQL, assignmentOfLegacyIdSql, assignmentCoversMemberSql, entitlingAssignmentSql } from '../domain/planAssignments';
+import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL, OWNED_ASSIGNMENTS_FROM_SQL, OWNED_ASSIGNMENT_IS_CURRENT_SQL, OWNED_ASSIGNMENT_ROWS_SQL, assignmentOfLegacyIdSql, assignmentCoversMemberSql, entitlingAssignmentSql, productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
 import { primaryPlanSnapshotSql, promotionHolderSql } from './plan-snapshot-lines';
 import { localizeSnapshotPlanNames } from './plan-snapshot-names';
 import { resolveMemberProfessionalServices } from '../domain/memberProfessionalServices';
@@ -3178,13 +3177,23 @@ meRouter.post('/payment-requests', requireRole('member'), memberPaymentRateLimit
     // #1325 PR 3a: a Pending Payment ProductSet is what Pay now is for, ahead of
     // any assignment. Its checkout reuses the initial event Save & Pay wrote
     // (a new attempt on it), and the webhook that settles it activates the set.
-    if (requestedId === null) {
+    // Naming a plan of that set (`user_membership_id`) pays the same whole checkout: the payment
+    // activates every plan the set carries, so it is never asked for the named plan's fee alone.
+    const namesPendingPlan = requestedId !== null && (await db.query(
+      `SELECT um.id FROM ${OWNED_ASSIGNMENT_ROWS_SQL} um WHERE um.id = ? AND um.status = 'pending_payment'`,
+      [gymId, memberId, requestedId])).rows.length > 0;
+    // #2533 stage 2: staff cancelled that payment; no new attempt on it.
+    if (namesPendingPlan && (await openInitialEventForAssignment(db, gymId, requestedId!))?.cancelled) {
+      return res.status(409).json({ error: 'billing_event_cancelled', message: 'The payment of this membership was cancelled.' });
+    }
+    if (requestedId === null || namesPendingPlan) {
       const { rows: pendingSets } = await db.query<any>(
         `SELECT ps.id, ps.starts_at, ps.previous_product_set_id, m.email AS member_email
            FROM product_sets ps JOIN members m ON m.id = ps.owner_member_id
           WHERE ps.gym_id = ? AND ps.owner_member_id = ? AND ps.status = 'pending_payment'
+            ${namesPendingPlan ? `AND ${productSetOfLegacyAssignmentSql('?')}` : ''}
           ORDER BY ps.id DESC LIMIT 1`,
-        [gymId, memberId],
+        namesPendingPlan ? [gymId, memberId, requestedId] : [gymId, memberId],
       );
       if (pendingSets[0]) {
         // #4121: an Admin hand-off to the Members App wrote no initial event, so this Pay prices the
@@ -3236,14 +3245,6 @@ meRouter.post('/payment-requests', requireRole('member'), memberPaymentRateLimit
     if (payer.viaFamily) {
       return res.status(403).json({ error: 'family_owner_pays', message: 'Your family owner pays for this membership' });
     }
-    // #1288: a row awaiting its first payment already has its Billing Event
-    // (written at Save & Pay); a retry links to it so the webhook settles that
-    // one event instead of adding a second for the same charge.
-    const openEvent = um.status === 'pending_payment' ? await openInitialEventForAssignment(db, gymId, um.id) : null;
-    // #2533 stage 2: staff cancelled that payment; no new attempt on it.
-    if (openEvent?.cancelled) {
-      return res.status(409).json({ error: 'billing_event_cancelled', message: 'The payment of this membership was cancelled.' });
-    }
     const amount = toMinorUnits(fee);
     const orderId = crypto.randomUUID();
     const pageToken = crypto.randomUUID();
@@ -3256,8 +3257,7 @@ meRouter.post('/payment-requests', requireRole('member'), memberPaymentRateLimit
       orderId,
       amount,
       currency: 'EUR',
-      // #3288: a retry of a checkout sends the purchase name its first attempt sent.
-      description: await paymentDescriptionForEvent(db, gymId, openEvent?.eventId, 'Membership fee'),
+      description: 'Membership fee',
       memberEmail: um.member_email,
       okUrl: process.env.PAYMENT_OK_URL ?? '',
       koUrl: process.env.PAYMENT_KO_URL ?? '',
@@ -3268,14 +3268,13 @@ meRouter.post('/payment-requests', requireRole('member'), memberPaymentRateLimit
 
     req.log.info({ orderId, providerOrderId: result.providerOrderId }, 'Provider API call succeeded');
 
-    const openEventId = openEvent?.eventId ?? null;
     const { insertId } = await db.query(
       `INSERT INTO payment_requests
-         (gym_id, anchor_plan_snapshot_id, member_id, payer_member_id, amount, currency, charge_type_id, billing_event_id,
+         (gym_id, anchor_plan_snapshot_id, member_id, payer_member_id, amount, currency, charge_type_id,
           status, provider, provider_order, provider_ref, page_token, page_token_expires,
           consent_given_at, source, created_by)
-       VALUES (?, ${ANCHOR_PLAN_SNAPSHOT_VALUE_SQL}, ?, ?, ?, 'EUR', ?, ?, 'pending', 'monei', ?, ?, ?, ?, UTC_TIMESTAMP(), 'customer', ?)`,
-      [gymId, um.id, gymId, memberId, payer.payerMemberId, fee.toFixed(2), ctRows[0].id, openEventId, orderId, result.providerOrderId, pageToken, pageTokenExpires, resolveRequestActor(ctx)],
+       VALUES (?, ${ANCHOR_PLAN_SNAPSHOT_VALUE_SQL}, ?, ?, ?, 'EUR', ?, 'pending', 'monei', ?, ?, ?, ?, UTC_TIMESTAMP(), 'customer', ?)`,
+      [gymId, um.id, gymId, memberId, payer.payerMemberId, fee.toFixed(2), ctRows[0].id, orderId, result.providerOrderId, pageToken, pageTokenExpires, resolveRequestActor(ctx)],
     );
 
     await recordPaymentAttempt(db, insertId);
