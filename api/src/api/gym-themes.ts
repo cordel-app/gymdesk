@@ -5,6 +5,7 @@ import { db } from '../infra/db';
 import { getTenantContext, requireRole } from '../infra/tenantContext';
 import { resolveRequestActor } from '../domain/auditActor';
 import { recordAudit } from '../infra/audit';
+import { svgUploadProblem, SVG_PROBLEM_MESSAGES } from '../domain/svgSafety';
 import { validateTokens } from '../domain/themeTokens';
 import { buildThemeLogoKey, themeLogoFolderKeys, themeLogoUrl } from '../domain/themeLogo';
 import { themeLogoSymbolUrl } from '../domain/themeLogoSymbol';
@@ -694,6 +695,8 @@ gymThemesRouter.post(
         const body: Buffer = raw;
         if (body.length === 0) return res.status(400).json({ error: 'Request body is empty', cause: 'invalid_file' });
         if (body.length > LOGO_MAX_BYTES) return res.status(413).json({ error: 'Logo exceeds 512 KB limit', cause: 'invalid_file' });
+        const svgProblem = mime === 'image/svg+xml' ? svgUploadProblem(body) : null;
+        if (svgProblem) return res.status(400).json({ error: SVG_PROBLEM_MESSAGES[svgProblem], cause: 'invalid_file' });
 
         // The theme's slug names its folder (#3917), so a rename moves nothing; a
         // key the row still holds from another layout or file type is cleaned up

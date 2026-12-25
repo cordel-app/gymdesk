@@ -551,3 +551,68 @@ describe('staff access (#592)', () => {
     });
   });
 });
+
+// The invitation e-mail carries the role it was sent with; the gym's own placeholder row is what
+// counts when it is accepted, because staff can change or withdraw it in the meantime.
+describe('POST /staff/link follows the gym\'s record, not the role stored in the invitation', () => {
+  const rowsOf = async (gym: string, userId: string) => (await db.query<any>(
+    'SELECT id, role, status FROM gym_memberships WHERE gym_id = ? AND user_id = ?', [gym, userId])).rows;
+  const accept = async (gym: string, emails: string[], role: string, extra: object = {}) => {
+    clerk.getUser.mockResolvedValue({
+      ...REGULAR_USER,
+      publicMetadata: { gym_invite: { gym_id: gym, role } },
+      emailAddresses: emails.map((emailAddress, i) => ({ id: `e${i}`, emailAddress, verification: { status: 'verified' }, ...extra })),
+    });
+    return request.post('/staff/link').set('Authorization', TEST_AUTH_HEADER);
+  };
+  const invite = async (gym: string, email: string, role: string) => Number((await db.query(
+    `INSERT INTO gym_memberships (user_id, gym_id, role, status, email, invitation_id) VALUES (?, ?, ?, 'invited', ?, 'inv-old')`,
+    [`invited_${Date.now()}_${++seq}`, gym, role, email])).insertId);
+
+  it('gives the role staff changed the invitation to', async () => {
+    const gym = await createTestGym('Invite Role Changed');
+    const email = uniqueEmail('downgraded');
+    const placeholder = await invite(gym, email, 'front_desk');
+
+    const res = await accept(gym, [email], 'admin');
+
+    expect(res.status).toBe(200);
+    expect(await rowsOf(gym, TEST_USER_ID)).toEqual([{ id: placeholder, role: 'front_desk', status: 'active' }]);
+  });
+
+  it('gives a Member the changed role too, on their own row', async () => {
+    const gym = await createTestGym('Invite Role Changed Member');
+    const email = uniqueEmail('downgraded-member');
+    await db.query("INSERT INTO gym_memberships (user_id, gym_id, role, status) VALUES (?, ?, 'member', 'active')", [TEST_USER_ID, gym]);
+    await invite(gym, email, 'front_desk');
+
+    expect((await accept(gym, [email], 'admin')).status).toBe(200);
+    const rows = await rowsOf(gym, TEST_USER_ID);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].role).toBe('front_desk');
+  });
+
+  it('gives nothing when the invitation was withdrawn, even if Clerk still delivered it', async () => {
+    const gym = await createTestGym('Invite Withdrawn');
+    const res = await accept(gym, [uniqueEmail('withdrawn')], 'admin');
+    expect(res.status).toBe(404);
+    expect(await rowsOf(gym, TEST_USER_ID)).toEqual([]);
+  });
+
+  it('keeps a Member a Member when the invitation was withdrawn', async () => {
+    const gym = await createTestGym('Invite Withdrawn Member');
+    await db.query("INSERT INTO gym_memberships (user_id, gym_id, role, status) VALUES (?, ?, 'member', 'active')", [TEST_USER_ID, gym]);
+    await accept(gym, [uniqueEmail('withdrawn-member')], 'admin');
+    expect((await rowsOf(gym, TEST_USER_ID)).map((r: any) => r.role)).toEqual(['member']);
+  });
+
+  it('finds the invitation by any verified address of the account, never by an unverified one', async () => {
+    const gym = await createTestGym('Invite Second Address');
+    const invited = uniqueEmail('second');
+    await invite(gym, invited, 'front_desk');
+
+    expect((await accept(gym, [uniqueEmail('primary'), invited], 'front_desk', { verification: { status: 'unverified' } })).status).toBe(404);
+    expect((await accept(gym, [uniqueEmail('primary'), invited.toUpperCase()], 'front_desk')).status).toBe(200);
+    expect((await rowsOf(gym, TEST_USER_ID))[0].role).toBe('front_desk');
+  });
+});

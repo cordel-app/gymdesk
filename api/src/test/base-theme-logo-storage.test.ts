@@ -238,6 +238,14 @@ describe('POST /platform/themes/:id/logo', () => {
     }
   });
 
+  it('refuses an SVG with code in it, and stores nothing', async () => {
+    const res = await upload(baseThemeId, 'image/svg+xml',
+      Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'));
+    expect(res.status).toBe(400);
+    expect(res.body.cause).toBe('invalid_file');
+    expect(sendMock).not.toHaveBeenCalled();
+  });
+
   it('takes the extension from the validated mime type, never from a file name', async () => {
     const res = await request
       .post(`/platform/themes/${baseThemeId}/logo`)

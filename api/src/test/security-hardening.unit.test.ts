@@ -33,8 +33,12 @@ describe.each(['admin', 'member'])('the %s app', (app) => {
     const source = readFileSync(join(ROOT, 'apps', app, 'next.config.js'), 'utf8');
     const module = { exports: {} as any };
     new Function('require', 'module', 'process', source)(() => () => (c: unknown) => c, module, { env: {} });
-    const [rule, ...rest] = await module.exports.headers();
+    const [rule, proxy, ...rest] = await module.exports.headers();
     expect(rest).toEqual([]);
+    // Last, so it wins: what the API answers, an SVG logo included, runs nothing when opened as a page.
+    expect(proxy.source).toBe('/api/proxy/:path*');
+    expect(proxy.headers[0].key).toBe('Content-Security-Policy');
+    expect(proxy.headers[0].value).toMatch(/default-src 'none'.*sandbox/);
     expect(rule.source).toBe('/:path*');
     const headers = Object.fromEntries(rule.headers.map((h: any) => [h.key, h.value]));
     expect(headers).toMatchObject({

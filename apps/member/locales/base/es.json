@@ -28,6 +28,8 @@
     "view_booking": "Ver reserva",
     "alerts_view_all": "Ver alertas",
     "reminder_trainer": "Entrenador: {name}",
+    "week_progress": "Mi semana",
+    "week_progress_item": "{section}: {percent} % completado esta semana",
     "nutrition_today": "Nutrición de hoy",
     "nutrition_open": "Abrir Mi Nutrición",
     "goals": "Objetivos",
