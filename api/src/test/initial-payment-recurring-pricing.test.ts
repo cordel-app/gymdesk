@@ -89,9 +89,12 @@ describe('Initial Payment of a recurring Product (#3360)', () => {
     // #3381 — the Unit price column: one unit's charge, and how a prorated one is made up.
     expect(line.charged_unit_price).toBe(r2(line.amount / 2));
     if (line.proration) {
-      expect(line.charged_unit_breakdown).toEqual({
-        quantity: 2, unit_price: 13.5, days: line.proration.days, period_days: line.proration.period_days,
-      });
+      const { days, period_days } = line.proration;
+      expect(line.charged_unit_breakdown).toEqual({ quantity: 2, unit_price: expect.any(Number), days, period_days });
+      // The unit price is read back from the charge, already rounded to the cent, so it is 13.50 give or
+      // take that half cent scaled back to a whole month (13.51 with 7 of 31 days left), plus its own rounding.
+      const tolerance = (0.005 / 2) * (period_days / days) + 0.005 + 1e-9;
+      expect(Math.abs(line.charged_unit_breakdown.unit_price - 13.5)).toBeLessThanOrEqual(tolerance);
     } else {
       expect(line.charged_unit_breakdown).toBeNull();
     }
