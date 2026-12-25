@@ -2,13 +2,13 @@
 
 What the product does today, what is still open, and the decisions that shape the next work. Every ticket is a GitHub issue in `cordel-app/gymdesk`; the issue body holds the scope and the acceptance criteria, this file is the map.
 
-The record of how each ticket landed is `docs/changelog.md` — one entry per shipped ticket, by month. Nothing in this file is a diary: the Status table below is rewritten by area when an area's open item closes, never appended to.
+The record of how each ticket landed is its pull request; `docs/changelog.md` is the archive of the tickets shipped until 2026-12-25. Nothing in this file is a diary: the Status table below is rewritten by area when an area's open item closes, never appended to.
 
 ## Status (2026-12-18)
 
 **`pro` is live.** The first real gym (EFORGE) has run on `pro` since 2026-12-12. Since then only critical fixes go to `pro`; everything else ships to `dev` and waits for the next agreed `pro` deploy. *Open work* below lists **7 open issues**: 4 are `pro` launch steps done by hand, 3 are product tickets. The mobile app is live on both stores.
 
-| Area | State | Since October (see `docs/changelog.md`) | Open |
+| Area | State | Since October | Open |
 |---|---|---|---|
 | Platform: gyms, centers, staff, roles, flags, audit, Clerk, deploy | Live on `pro` | Multiple profiles per staff member, gym Maintenance status, Terms & Conditions URL, Default Language, tab-level feature flags, system jobs with Debug/Sandbox runs, Cordel Export/Import, Member mode for superadmins, member self-deletion | `pro` hardening (#3898, #3901; Launch blockers in `docs/go-to-production.md`) |
 | Membership Plans, assignments & Product Sets | Live | `user_memberships` replaced by plan snapshots (#2125 finished), several plans per member with Add/Replace, carts and purchases, families and payers, pending cancellation and reactivation, per-member fee scope, Direct Adjustments | #4435 (live Final Price, PR #4457) |
@@ -86,7 +86,7 @@ The original phase plan, derived from the target ER model, is complete. One line
 | Member app follow-ups | #105–#107 | 2026-07-19 | Home dashboard, class packages, profile — the gaps found by spike #85 |
 | 8 — MONEI payments | #179–#185, #204, #205, #306 | 2026-08-17 → 2026-09-03 | Provider abstraction, payment requests and webhooks, the isolated `fitness-pay` page, recurring MIT run, cash payments and receipts, IP allowlist. Process documentation: `docs/payments.md` (#791). Old Stripe tickets #42–#44 superseded. |
 
-Everything since September 2026 ran as individual issues rather than phases; `docs/changelog.md` lists them and the Status table above says where each area stands.
+Everything since September 2026 ran as individual issues rather than phases; `docs/changelog.md` lists them until 2026-12-25, later ones are in their pull requests, and the Status table above says where each area stands.
 
 ## Mobile app (Capacitor shell)
 

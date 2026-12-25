@@ -13,12 +13,13 @@ Read these files first — they contain the full context needed to implement cor
 - `docs/architecture.md` — starts with a TL;DR; full codebase structure, auth, roles, DB conventions below it
 - `docs/feature-patterns.md` — step-by-step checklist and code templates for new features
 - `docs/roadmap.md` — what each area of the product does today, the open issues and what is left on each, the settled decisions and the shipped phases. Short, by design: it is rewritten, never appended to
-- `docs/changelog.md` — one entry per shipped ticket, by month; the record of how the product got here. The only doc a ticket appends to
 - `docs/constraints/` — the hard constraints, one file per area (indexed under *Hard constraints* below). Read the file for the area you change
 - `docs/rules.md` — the business rules stated for a person: one plain entry per rule with its ticket and the module that enforces it. A view of the hard constraints, kept in step by the Finishing-a-task checklist; read it to learn what the product does, read the constraint to implement against it
 - `docs/decisions.md` — settled architectural choices (MySQL, Clerk, no ORM, etc.) — don't re-litigate these
 - `docs/payments.md` — **required reading for anything that touches money**: the first-payment (CIT) and recurring-charge (MIT) processes end to end, the data model with its CHECK sets, the provider boundary, and the manual test runbook. `docs/constraints/billing-and-payments.md` holds the rules; that document is how the two processes actually run.
 - `docs/mobile-app.md` — **required reading for anything that touches the iOS/Android app** (Capacitor shell, native sign-in, push tokens, universal links): the plan, what the 2026-10-04 spike proved, and the design rules that keep per-gym apps (stage 2) a configuration of the generic app (stage 1) rather than a fork.
+
+**How a past ticket was done** is in its pull request (`gh pr list --state merged --search "<issue number>"`). `docs/changelog.md` is an archive of the tickets shipped until 2026-12-25: search it with `grep`, never read it whole, never add to it.
 
 Use **Members** as the reference implementation for staff-level CRUD with soft-delete.
 Use **Plans** (`api/src/api/membership-plans.ts` + `apps/admin/src/app/[locale]/plans/`) as the reference implementation for an admin-only CRUD API and its Inline row CRUD frontend (expandable rows, no modals — see `docs/feature-patterns.md`). For the Modal CRUD frontend shape, see Class Types.
@@ -47,24 +48,17 @@ git merge origin/main   # always merge, never rebase
 If conflicts occur:
 - Resolve them carefully — preserve valid changes from **both** sides.
 - Never blindly choose "ours" or "theirs".
-- Pay particular attention to `docs/changelog.md` and `docs/roadmap.md` (see below).
+- Pay particular attention to `docs/roadmap.md` (see below).
 - Run tests after resolving conflicts.
 - Confirm the working tree is clean before marking the feature done.
 
 Use `/finish-feature` to run through the full sync + test + status checklist automatically.
 
-### Special handling of docs/changelog.md and docs/roadmap.md
+### Special handling of docs/roadmap.md
 
-Both are shared files modified by multiple parallel agents, and they answer two different questions (split on 2026-10-09, after the application-status review found the roadmap's Status section a month stale).
+It is a shared file modified by multiple parallel agents. When resolving merge conflicts in it, keep both sides' changes rather than picking one side.
 
-`docs/changelog.md` is the **record**: one `- **Done**: #N (…)` entry per shipped ticket (one per stage for a staged ticket), under the month heading of the day it merges, newest month first. A ticket appends its entry once and never edits it afterwards; an entry is never written as *In progress* — the PR that merges the work is the one that adds it, so by the time it exists the work is done.
-
-- Add your entry at the **top** of the current month's section; create the month heading if it is the first entry of the month.
-- Do not reformat, reorder or remove another agent's entries.
-- When resolving merge conflicts, keep both sides' entries — merge the section manually rather than picking one side.
-- Always sync with `origin/main` before the final commit if it was modified.
-
-`docs/roadmap.md` is the **state**: a Status table with one row per area and an *Open work* list naming every open issue with what has merged and what is left. It is rewritten in place, never appended to, and a ticket touches it only when it changes the state of an area: closing an open issue removes that issue's bullet and updates the row (and the open-issue count in the header); opening a new stage of an open issue updates the bullet; a ticket that closes nothing open leaves the file alone. Do not add a per-ticket paragraph to it — that is the changelog's — and do not leave an item reading *in progress* after its issue closes.
+`docs/roadmap.md` is the **state**: a Status table with one row per area and an *Open work* list naming every open issue with what has merged and what is left. It is rewritten in place, never appended to, and a ticket touches it only when it changes the state of an area: closing an open issue removes that issue's bullet and updates the row (and the open-issue count in the header); opening a new stage of an open issue updates the bullet; a ticket that closes nothing open leaves the file alone. Do not add a per-ticket paragraph to it — that belongs in the pull request's description — and do not leave an item reading *in progress* after its issue closes.
 
 ## Hard constraints
 
@@ -101,7 +95,7 @@ The hard constraints are binding rules that code must not break. They live in `d
 
 ### Writing a constraint
 
-A new rule goes in its area file as one bullet, stated as the **current** rule: what is true, the module that enforces it, the ticket, and what not to do. When a rule changes, rewrite its bullet instead of appending "since #N …" history; the history belongs in `docs/changelog.md`. Keep `CLAUDE.md` for cross-cutting rules only.
+A new rule goes in its area file as one bullet, stated as the **current** rule: what is true, the module that enforces it, the ticket, and what not to do. When a rule changes, rewrite its bullet instead of appending "since #N …" history; the history belongs in the pull request. Keep `CLAUDE.md` for cross-cutting rules only.
 
 - The **Member entity is called a Member on screen, in every language** (#1026): `Member`/`Members` in English, **`Miembro`/`Miembros`** in Spanish, **`Membre`/`Membres`** in Catalan. `Socio`/`Socios` and `Soci`/`Socis` are retired as user-facing terms — new copy never reaches for them, and `api/src/test/member-terminology.unit.test.ts` fails the build if either appears in a locale **value** of either app or in the privacy policy's own prose (in the API suite, because CI runs `npm test` in `api/` only). It is a copy rule and nothing else: the locale **keys** are English identifiers, and `members`, `Member`, `MEMBERS`, the `member` role, `/members`, `member-centers` and every other technical identifier are the domain's own names and stay as they are — renaming one to match a label is the thing the ticket forbids. Two things are deliberately not drift. The compound name of another entity keeps that entity's wording rather than the Member's: the **Membership Fee** is `cuota de membresía` / `quota de membresia` and the **Membership Plan** is `plan de membresía` / `pla de membresia`, which is what these files already said everywhere else, so removing the retired word renamed no second entity. And `api/src/lib/receipt-pdf.ts`'s `'Socio'` is the placeholder printed where a person's *name* goes on a Spanish fiscal receipt, not a label of this domain, so it is out of the gate and out of the rule. Do not reintroduce the retired words, translate the entity a fourth way, or add a second place that decides its name.
 - **Training Plan Templates** and **Assigned Training Plans** are two different things, and the UI says which (#970): the reusable, gym-wide definitions are *Training Plan Templates* (`/{locale}/training-plan-templates`, and Cordel's *Base Training Plan Templates*, whose nav label names the templates its page is headed after), while the plans a member holds are *Assigned Training Plans* — the sidebar item, the `/{locale}/training-plans` heading, the Member card's section and their empty states. It is a wording rule and nothing else: the locale **keys** (`nav.training_plans`, `training_plans.title`, `members.section_training_plans`, `member_training_plans.title`), the routes, the `training.training_plans` feature key and every API field stay as they are, so do not rename an identifier to match a label; singular entity strings (`+ New Training Plan`, *From a Training Plan Template*) name one plan rather than the section and keep their wording; and the Members App's own page stays *My Training Plan*, which already says whose plan it is.
@@ -180,7 +174,6 @@ Before opening the PR, run these checks in order:
 2. **Test files** — follow the *Testing policy* above: integration tests first (for every new router, run the `test-writer` agent to generate `api/src/test/<router>.test.ts`), unit tests only for complex business logic, algorithms and edge cases that pay for themselves, and a regression test for every bug fix. Do not add tests to raise coverage or that merely mirror the implementation. Run `npm test` inside `api/` to confirm all pass.
 
 3. **Doc updates** — check whether the changes warrant updating any `.md` files:
-   - `docs/changelog.md` — add the ticket's one `- **Done**: #N (…)` entry at the top of the current month (always).
    - `docs/roadmap.md` — only if the ticket closes or advances an issue listed under *Open work*: update that bullet, the area's Status row, and the open-issue count and date in the Status header. Never append a ticket paragraph here.
    - `docs/architecture.md` — update if new tables, routers, middleware, or patterns were introduced.
    - `docs/feature-patterns.md` — update if a new pattern or template emerged that future tickets should follow.
@@ -192,4 +185,4 @@ Before opening the PR, run these checks in order:
 
 4. **Sync with origin/main** — run `/finish-feature` (or manually: `git fetch origin && git merge origin/main`). Resolve any conflicts carefully (see the Parallel agents section above). Re-run tests if any conflicts touched API code. The working tree must be clean before opening the PR.
 
-5. **Open the PR** — commit doc changes together with the feature and run `gh pr create --base main` on a branch named `feat/<slug>-<issue-number>`. Include the issue number in the PR title and body (`Closes #N`).
+5. **Open the PR** — commit doc changes together with the feature and run `gh pr create --base main` on a branch named `feat/<slug>-<issue-number>`. Include the issue number in the PR title and body (`Closes #N`). The description is the permanent record of the ticket: say what changed, the decisions taken, any migration, and how it was tested.
