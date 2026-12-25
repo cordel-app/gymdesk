@@ -12,11 +12,11 @@ import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership,
 const sendMock = vi.hoisted(() => vi.fn());
 
 vi.mock('@aws-sdk/client-s3', () => ({
-  S3Client: vi.fn().mockImplementation(() => ({ send: sendMock })),
-  PutObjectCommand: vi.fn().mockImplementation((input) => ({ __type: 'put', input })),
-  GetObjectCommand: vi.fn().mockImplementation((input) => ({ __type: 'get', input })),
-  DeleteObjectCommand: vi.fn().mockImplementation((input) => ({ __type: 'delete', input })),
-  CopyObjectCommand: vi.fn().mockImplementation((input) => ({ __type: 'copy', input })),
+  S3Client: vi.fn().mockImplementation(function () { return { send: sendMock }; }),
+  PutObjectCommand: vi.fn().mockImplementation(function (input) { return { __type: 'put', input }; }),
+  GetObjectCommand: vi.fn().mockImplementation(function (input) { return { __type: 'get', input }; }),
+  DeleteObjectCommand: vi.fn().mockImplementation(function (input) { return { __type: 'delete', input }; }),
+  CopyObjectCommand: vi.fn().mockImplementation(function (input) { return { __type: 'copy', input }; }),
 }));
 
 const R2_ENV_KEYS = ['CLOUDFLARE_R2_ENDPOINT', 'CLOUDFLARE_R2_ACCESS_KEY_ID', 'CLOUDFLARE_R2_SECRET_ACCESS_KEY', 'CLOUDFLARE_R2_BUCKET'] as const;
