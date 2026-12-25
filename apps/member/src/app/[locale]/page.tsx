@@ -9,6 +9,7 @@ import { useImpersonation } from '@/context/ImpersonationContext';
 import { useApiClient } from '@/lib/apiClient';
 import { useFeatureFlags, isFeatureEnabled } from '@/context/FeatureFlagsContext';
 import { MemberCart } from '@/components/MemberCart';
+import { HomeWeekProgress } from '@/components/HomeWeekProgress';
 import { MembersSectionCard, useSectionImageUrl } from '@/components/MembersSectionCard';
 import {
   memberTheme,
@@ -44,6 +45,7 @@ import type { MealImageFields } from '@/lib/mealThumbnail';
 import { isCardNavigationClick } from '@/lib/homeNutritionSummary';
 import { mealsCompletionStatus, mealsStatusKey, mealsStatusTone, type MealLog } from '@/lib/homeMealsStatus';
 import { deviceToday } from '@/lib/trainingWeek';
+import { homeWeekDonuts, type SectionWeekProgress } from '@/lib/homeWeekProgress';
 import { showsTodaysNutritionPlanHome } from '@/lib/membersAppFeatures';
 import { publicAppBrand } from '@/lib/appTitle';
 import { GymAppHeader } from '@/components/GymAppHeader';
@@ -150,6 +152,8 @@ export default function HomePage() {
   const [nutritionPlan, setNutritionPlan] = useState<NutritionPlan | null>(null);
   // #3545: the member's meal logs, read fresh on every visit so the Meals chip follows My Nutrition.
   const [mealLogs, setMealLogs] = useState<MealLog[]>([]);
+  // #4762: each section's own progress answer, read on every visit so a donut follows what was just marked.
+  const [weekProgress, setWeekProgress] = useState<{ training: SectionWeekProgress | null; nutrition: SectionWeekProgress | null }>({ training: null, nutrition: null });
   const [alert, setAlert] = useState<NotificationItem | null>(null);
   const [loading, setLoading] = useState(true);
   // The server renders this page with Clerk not loaded (`isLoaded` false), but by
@@ -169,13 +173,15 @@ export default function HomePage() {
       const to = new Date();
       to.setDate(to.getDate() + 7);
 
-      const [sessions, mship, notifs, nutrition, requests, logs] = await Promise.all([
+      const [sessions, mship, notifs, nutrition, requests, logs, trainingWeek, nutritionWeek] = await Promise.all([
         apiFetch<UpcomingBooking[]>(`/me/schedule?to=${to.toISOString()}`),
         apiFetch<{ membership: Membership | null; active_products_count?: number; professional_service_sessions?: number; pending_membership?: PendingMembership | null }>('/me/membership').catch(() => ({ membership: null, active_products_count: 0, professional_service_sessions: 0, pending_membership: null })),
         apiFetch<{ items: NotificationItem[] }>('/me/notifications?limit=5').catch(() => ({ items: [] })),
         apiFetch<{ plan: NutritionPlan | null }>('/me/nutrition-plan').catch(() => ({ plan: null })),
         apiFetch<PendingRequest[]>('/me/payment-requests').catch(() => []),
         apiFetch<MealLog[]>('/me/nutrition-logs').catch(() => [] as MealLog[]),
+        apiFetch<SectionWeekProgress>('/me/training-progress').catch(() => null),
+        apiFetch<SectionWeekProgress>('/me/nutrition-progress').catch(() => null),
       ]);
 
       const booked = sessions.filter(
@@ -194,6 +200,7 @@ export default function HomePage() {
       setAlert(notifs.items.find((n) => n.read_at === null) ?? null);
       setNutritionPlan(nutrition.plan);
       setMealLogs(logs);
+      setWeekProgress({ training: trainingWeek, nutrition: nutritionWeek });
     } catch {
       // non-fatal: dashboard degrades gracefully
     } finally {
@@ -530,6 +537,9 @@ export default function HomePage() {
           onConfirm={cancelNextBooking}
         />
       )}
+
+      {/* #4762 — this week's progress, one donut per plan in force; nothing when there is none. */}
+      {!loading && <HomeWeekProgress donuts={homeWeekDonuts(weekProgress, featureEnabled)} />}
 
       {/* Today's Nutrition Plan — omitted entirely when there's nothing to show.
           #3490: one shared panel (no per-item cards, no dividers). Each meal is a

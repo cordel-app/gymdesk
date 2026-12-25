@@ -290,6 +290,10 @@ export async function revokeAccess(
  * Shared by the admin-app self-heal (POST /staff/link) and the Clerk
  * `user.created` webhook, so activation happens whichever path fires first.
  * Idempotent: once the metadata is cleared, subsequent calls return null.
+ *
+ * The metadata only says which gym invited the person. The role, and whether the invitation still
+ * stands, are the gym's placeholder row: staff may have changed the role or withdrawn the invitation
+ * after Clerk sent it, and Clerk's copy keeps what was sent. No placeholder grants nothing.
  */
 export async function linkGymInvite(userId: string): Promise<any | null> {
   const clerkUser = await clerkClient.users.getUser(userId);
@@ -298,16 +302,18 @@ export async function linkGymInvite(userId: string): Promise<any | null> {
   if (!gymInvite) return null;
 
   const { gym_id: gymId } = gymInvite;
-  // #4060: an invitation sent before migration 549 may still carry the retired
-  // combined role; its placeholder row now holds the trainer's role.
-  const role = gymInvite.role === 'trainer_perf_nutrition' ? 'trainer_performance' : gymInvite.role;
   // Placeholder rows store the email lowercased at invite time.
-  const userEmail = clerkUser.emailAddresses?.[0]?.emailAddress ?? (clerkUser as any).email;
+  const emails = (clerkUser.emailAddresses ?? [])
+    .filter((e: any) => !e.verification || e.verification.status === 'verified')
+    .map((e: any) => String(e.emailAddress).toLowerCase());
 
-  const { rows: existingInvited } = await db.query<{ id: number }>(
-    'SELECT id FROM gym_memberships WHERE gym_id = ? AND role = ? AND status = ? AND LOWER(email) = LOWER(?)',
-    [gymId, role, 'invited', userEmail],
+  const { rows: existingInvited } = emails.length === 0 ? { rows: [] } : await db.query<{ id: number; role: AppRole }>(
+    `SELECT id, role FROM gym_memberships
+      WHERE gym_id = ? AND status = 'invited' AND LOWER(email) IN (${emails.map(() => '?').join(',')})
+      ORDER BY id DESC LIMIT 1`,
+    [gymId, ...emails],
   );
+  const role = existingInvited[0]?.role;
 
   const { rows: ownRow } = await db.query<{ id: number }>(
     'SELECT id FROM gym_memberships WHERE user_id = ? AND gym_id = ?',
@@ -325,19 +331,11 @@ export async function linkGymInvite(userId: string): Promise<any | null> {
       await tx.query('UPDATE staff SET gym_membership_id = ? WHERE gym_membership_id = ?', [ownRow[0].id, existingInvited[0].id]);
       await tx.query('DELETE FROM gym_memberships WHERE id = ?', [existingInvited[0].id]);
     });
-  } else if (ownRow[0]) {
-    // Only a Member's row is turned into staff; an existing staff row keeps its role.
-    await db.query("UPDATE gym_memberships SET role = ?, status = 'active' WHERE id = ? AND role = 'member'", [role, ownRow[0].id]);
   } else if (existingInvited.length > 0) {
     // Flip the placeholder to the real user — staff.gym_membership_id keeps pointing here.
     await db.query(
       'UPDATE gym_memberships SET user_id = ?, status = ?, email = NULL WHERE id = ?',
       [userId, 'active', existingInvited[0].id],
-    );
-  } else {
-    await db.query(
-      'INSERT IGNORE INTO gym_memberships (user_id, gym_id, role, status) VALUES (?, ?, ?, ?)',
-      [userId, gymId, role, 'active'],
     );
   }
 
@@ -349,6 +347,10 @@ export async function linkGymInvite(userId: string): Promise<any | null> {
   await clerkClient.users.updateUserMetadata(userId, {
     publicMetadata: { ...meta, gym_invite: null },
   });
+
+  // Nothing pending: either another call linked the account first (its staff row is the answer), or
+  // the invitation was withdrawn.
+  if (!role) return rows[0] && rows[0].role !== 'member' ? rows[0] : null;
 
   recordAudit(
     // No HTTP request reaches here from the webhook: give the audit an empty header set

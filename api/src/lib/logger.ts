@@ -4,6 +4,12 @@ import pino from 'pino';
 export const LOG_REDACT_PATHS = [
   'req.headers.authorization',
   'req.headers["x-api-key"]',
+  // The scheduled jobs' shared secret, sessions, and what webhooks are signed with.
+  'req.headers["x-internal-secret"]',
+  'req.headers.cookie',
+  'req.headers["monei-signature"]',
+  'req.headers["svix-signature"]',
+  'res.headers["set-cookie"]',
   'body.password',
   'req.params.token',
   'req.query.token',

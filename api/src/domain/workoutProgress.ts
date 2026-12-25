@@ -101,6 +101,17 @@ export function trainingWeekStart(date: string): string {
   return plusDays(date, -workoutWeekdayOf(date));
 }
 
+/**
+ * #4762 — whether any of these plans is in force on some day of the date's week, Monday to
+ * Sunday. Both bounds are inclusive and null is unbounded. Home draws a section's weekly donut
+ * only then; the percentage is the section's own `week`, never counted again.
+ */
+export function anyPlanInWeek(plans: { from?: string | null; to?: string | null }[], date: string): boolean {
+  const monday = trainingWeekStart(date);
+  const sunday = plusDays(monday, 6);
+  return plans.some((p) => (!p.from || p.from <= sunday) && (!p.to || p.to >= monday));
+}
+
 /** A workout's credit on one date, 0..1: the mean of its blocks' credit. */
 export type WorkoutCredit = (w: WorkoutDef, date: string) => number;
 

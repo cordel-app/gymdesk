@@ -12,6 +12,8 @@ import { TEST_ASSIGNMENTS } from './assignmentReads';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { verifyToken } from '@clerk/backend';
 import { db } from '../infra/db';
+import { settlePaymentRequest } from '../api/payment-settlement';
+import { commitCharge } from '../api/product-set-checkout';
 
 // The provider is stubbed so no HTTP reaches Monei (#1288: Save & Pay now
 // creates the hosted-page payment request itself).
@@ -399,5 +401,109 @@ describe('a ProductSet plan paid through the webhook is the member\'s plan', () 
     expect(after.body.pending_membership).toBeNull();
     expect(after.body.membership).not.toBeNull();
     expect(Number(after.body.membership.membership_fee)).toBe(40);
+  });
+});
+
+// ─── Naming the plan of a pending checkout pays the whole checkout ───────────
+
+describe('POST /me/payment-requests naming the plan of a pending ProductSet', () => {
+  const payNow = (userId: string, body: Record<string, unknown>) => {
+    asMember(userId); return request.post('/me/payment-requests').set(h()).send(body);
+  };
+  const requestRow = async (id: number) => {
+    const { rows } = await db.query<any>(
+      `SELECT pr.amount, pr.billing_event_id, pr.attempt, be.amount AS event_amount, be.product_set_id
+         FROM payment_requests pr LEFT JOIN billing_events be ON be.id = pr.billing_event_id WHERE pr.id = ?`, [id]);
+    return rows[0];
+  };
+  /** A cart staff filled with two plans (40 and 700) and moved to Pending Payment for the member to pay. */
+  const staffPendingCart = async () => {
+    const member = await createMember();
+    const covered = await createMember();
+    const { insertId: familyId } = await db.query('INSERT INTO families (gym_id, name) VALUES (?, ?)', [gymId, `F-${uniq()}`]);
+    await db.query('INSERT INTO family_members (gym_id, family_id, member_id, is_owner) VALUES (?, ?, ?, 1), (?, ?, ?, 0)',
+      [gymId, familyId, member.id, gymId, familyId, covered.id]);
+    const add = async (price: number, beneficiary: number) => {
+      const res = await request.post(`/membership-plans/${await createPlan({ price })}/assign`).set(h()).send({
+        owner_member_id: member.id, beneficiary_member_ids: [beneficiary],
+        starts_at: new Date().toISOString().slice(0, 10), promotion_ids: [],
+      });
+      expect(res.status, JSON.stringify(res.body)).toBe(201);
+      return Number(res.body.id);
+    };
+    const first = await add(40, member.id);
+    const second = await add(700, covered.id);
+    const saved = await request.post(`/user-memberships/${first}/save-and-pay`).set(h()).send({});
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    expect([await status(first), await status(second)]).toEqual(['pending_payment', 'pending_payment']);
+    const { rows } = await db.query<any>(
+      "SELECT * FROM product_sets WHERE gym_id = ? AND owner_member_id = ? AND status = 'pending_payment'", [gymId, member.id]);
+    expect(rows).toHaveLength(1);
+    const owed = (await commitCharge(gymId, rows[0])).charge!.amount;
+    expect(owed).toBeCloseTo(proratedToNextFirst(40) + proratedToNextFirst(700), 2);
+    return { member, first, second, setId: Number(rows[0].id), owed };
+  };
+
+  it('asks for everything the checkout owes, not the named plan alone', async () => {
+    const { member, first, setId, owed } = await staffPendingCart();
+    const res = await payNow(member.userId, { user_membership_id: first });
+    expect(res.status).toBe(201);
+    const row = await requestRow(res.body.id);
+    expect(Number(row.amount)).toBe(owed);
+    expect(Number(row.product_set_id)).toBe(setId);
+    expect(Number(row.event_amount)).toBe(owed);
+  });
+
+  it('asks for what the initial Billing Event owes once the member already started to pay', async () => {
+    const { member, second, owed } = await staffPendingCart();
+    const opened = await payNow(member.userId, {});
+    expect(opened.status).toBe(201);
+    const eventId = Number((await requestRow(opened.body.id)).billing_event_id);
+    // The first hosted page was opened, so this is a new attempt on the same event.
+    await db.query('UPDATE payment_requests SET page_token = NULL WHERE id = ?', [opened.body.id]);
+
+    const res = await payNow(member.userId, { user_membership_id: second });
+    expect(res.status).toBe(201);
+    const row = await requestRow(res.body.id);
+    expect(Number(row.billing_event_id)).toBe(eventId);
+    expect(Number(row.amount)).toBe(owed);
+    expect(Number(row.attempt)).toBe(2);
+  });
+
+  it('answers 409 when staff cancelled the payment of that checkout', async () => {
+    const { member, first } = await staffPendingCart();
+    const opened = await payNow(member.userId, {});
+    const eventId = Number((await requestRow(opened.body.id)).billing_event_id);
+    await db.query('UPDATE billing_events SET cancelled_at = UTC_TIMESTAMP() WHERE id = ?', [eventId]);
+
+    const res = await payNow(member.userId, { user_membership_id: first });
+    expect(res.status).toBe(409);
+    expect(res.body.error).toBe('billing_event_cancelled');
+  });
+
+  it('answers 404 for the pending plan of another member', async () => {
+    const other = await staffPendingCart();
+    const { member } = await staffPendingCart();
+    const res = await payNow(member.userId, { user_membership_id: other.first });
+    expect(res.status).toBe(404);
+  });
+
+  it('settles the whole checkout, so every plan it activates has been paid for', async () => {
+    const { member, first, second, owed } = await staffPendingCart();
+    const res = await payNow(member.userId, { user_membership_id: first });
+    expect(res.status).toBe(201);
+    const { rows: [pr] } = await db.query<any>(
+      'SELECT provider_order FROM payment_requests WHERE id = ?', [res.body.id]);
+    await settlePaymentRequest(
+      { orderId: pr.provider_order, providerRef: 'ch_whole', status: 'completed', providerStatus: 'SUCCEEDED' } as any,
+      { via: 'webhook', log: { info() {}, warn() {}, error() {} } } as any);
+
+    expect([await status(first), await status(second)]).toEqual(['active', 'active']);
+    const { rows: [money] } = await db.query<any>(
+      `SELECT be.status, be.amount, (SELECT SUM(p.amount) FROM payment_requests p
+          WHERE p.billing_event_id = be.id AND p.status = 'completed') AS collected
+         FROM billing_events be WHERE be.id = (SELECT billing_event_id FROM payment_requests WHERE id = ?)`, [res.body.id]);
+    expect({ status: money.status, amount: Number(money.amount), collected: Number(money.collected) })
+      .toEqual({ status: 'paid', amount: owed, collected: owed });
   });
 });

@@ -24,6 +24,12 @@ const nextConfig = {
           { key: 'Strict-Transport-Security', value: 'max-age=15552000' },
         ],
       },
+      {
+        // What the API answers is data, never a page: an SVG logo opened directly runs nothing. Set here
+        // because the rule above replaces a policy the API or the proxy route sends.
+        source: '/api/proxy/:path*',
+        headers: [{ key: 'Content-Security-Policy', value: "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; sandbox; frame-ancestors 'self'" }],
+      },
     ];
   },
   // `next build` type checks the tests too since Next 16, and some of them import API
