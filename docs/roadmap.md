@@ -4,25 +4,25 @@ What the product does today, what is still open, and the decisions that shape th
 
 The record of how each ticket landed is its pull request; `docs/changelog.md` is the archive of the tickets shipped until 2026-12-25. Nothing in this file is a diary: the Status table below is rewritten by area when an area's open item closes, never appended to.
 
-## Status (2026-12-18)
+## Status (2026-12-25)
 
-**`pro` is live.** The first real gym (EFORGE) has run on `pro` since 2026-12-12. Since then only critical fixes go to `pro`; everything else ships to `dev` and waits for the next agreed `pro` deploy. *Open work* below lists **7 open issues**: 4 are `pro` launch steps done by hand, 3 are product tickets. The mobile app is live on both stores.
+**`pro` is live.** The first real gym (EFORGE) has run on `pro` since 2026-12-12. Since then only critical fixes go to `pro`; everything else ships to `dev` and waits for the next agreed `pro` deploy. *Open work* below lists **7 open issues**: 4 are `pro` launch steps done by hand, 3 are EFORGE's own mobile app. The mobile app is live on both stores.
 
 | Area | State | Since October | Open |
 |---|---|---|---|
 | Platform: gyms, centers, staff, roles, flags, audit, Clerk, deploy | Live on `pro` | Multiple profiles per staff member, gym Maintenance status, Terms & Conditions URL, Default Language, tab-level feature flags, system jobs with Debug/Sandbox runs, Cordel Export/Import, Member mode for superadmins, member self-deletion | `pro` hardening (#3898, #3901; Launch blockers in `docs/go-to-production.md`) |
-| Membership Plans, assignments & Product Sets | Live | `user_memberships` replaced by plan snapshots (#2125 finished), several plans per member with Add/Replace, carts and purchases, families and payers, pending cancellation and reactivation, per-member fee scope, Direct Adjustments | #4435 (live Final Price, PR #4457) |
-| Billing, payments & fiscal documents | Live (real money not yet verified on `pro`) | Persisted Billing Event status, Pay now, refunds and Refund Receipts, saved-card payments, cancel in every state, VERI*FACTU (records, AEAT submission, Anulación, F3 replacement), invoices per line tax, Payment Provider commission settings (stored only) | #3902 (live Monei check), #4453 (Payments Dashboard KPIs), #4454 (Payment Providers theme) |
+| Membership Plans, assignments & Product Sets | Live | `user_memberships` replaced by plan snapshots (#2125 finished), several plans per member with Add/Replace, carts and purchases, families and payers, pending cancellation and reactivation, per-member fee scope, Direct Adjustments with a live Final Price (#4435) | — |
+| Billing, payments & fiscal documents | Live (real money not yet verified on `pro`) | Persisted Billing Event status, Pay now, refunds and Refund Receipts, saved-card payments, cancel in every state, VERI*FACTU (records, AEAT submission, Anulación, F3 replacement), invoices per line tax, Payment Provider commission settings (stored only), Payments Dashboard money KPIs and member debt ranking (#4453) | #3902 (live Monei check) |
 | Products & Promotions | Live | Merchandise delivery, One per Member / One-time purchase, Online products, Mandatory Products register, Apply by default, Public/Staff Only Promotions | — |
 | Calendar, bookings & Professional Services | Live | Family wallets, reservations, Pre-booked status, recurring slots with schedule rules, Buffer Time, holidays in schedules, Online events, Sharing Type on the Professional Service (#4493), staff book a Professional Services event the Members App's way with one Save (#4542) | — |
 | Members (admin) | Live | Families and Viewer role, Access Rights lock-out, account links for existing Clerk accounts, Default Payment Method, First / Last Name synced with Clerk (#4451), payer attribution across Owner changes and Viewer financial access (#4645) | — |
 | Members App (web) | Live | Cart and checkout, Purchases and Payments tabs, Add Plan overview, past plans, device-clock event times, gym feature toggles | — (#4452 shipped; its Clerk template and device checks are `docs/go-to-production.md` items) |
-| Mobile app | Live on the App Store (iOS 1.0.0, build 58, Spain) and Google Play (production track) | Sign in with Apple, Xcode 27 builds, account deletion in-app | — |
+| Mobile app | Live on the App Store (iOS 1.0.0, build 58, Spain) and Google Play (production track) | Sign in with Apple, Xcode 27 builds, account deletion in-app | EFORGE's own app (#4628, #4630, #4631) |
 | Nutrition & Goals | Live | Base Meals, template imports, immutable active plans with versions | — |
 | Training & exercises | Live | Template imports with cascading Exercises, MOV/WebM video upload, standalone exercises, staff Progress tab | — |
 | Docs & process | — | Hard constraints moved to `docs/constraints/` (2026-12-15) | — |
 
-## Open work (2026-12-18)
+## Open work (2026-12-25)
 
 Every open issue, with what is left. An issue appears once.
 
@@ -33,9 +33,9 @@ Every open issue, with what is left. An issue appears once.
 - [#3902](https://github.com/cordel-app/gymdesk/issues/3902) A real payment end to end on the live Monei account.
 
 **Product**
-- [#4435](https://github.com/cordel-app/gymdesk/issues/4435) Live Final Price while editing a manual adjustment. PR #4457 open.
-- [#4453](https://github.com/cordel-app/gymdesk/issues/4453) Payments Dashboard money KPIs, drill-down, member debt ranking.
-- [#4454](https://github.com/cordel-app/gymdesk/issues/4454) Cordel → Payment Providers follows the theme.
+- [#4628](https://github.com/cordel-app/gymdesk/issues/4628) EFORGE's own mobile app, the epic of the two below. What is left is under *Mobile app* further down.
+- [#4631](https://github.com/cordel-app/gymdesk/issues/4631) App profile, Google and Firebase clients, CI environment.
+- [#4630](https://github.com/cordel-app/gymdesk/issues/4630) Store accounts, brand material and publication.
 
 ## Decisions
 
@@ -94,8 +94,7 @@ Everything since September 2026 ran as individual issues rather than phases; `do
 
 **Stage 2, EFORGE's own app** (epic [#4628](https://github.com/cordel-app/gymdesk/issues/4628)): the API and Members App halves (#4629, #4636) and the app profile with its CI (#4631 stage 1) are merged, so a test APK can be built. The gym's mapping on `pro` and the Android Google and Firebase registrations are done. Left on #4631: trying sign-in and push on an Android phone, the iPhone registrations and `MOBILE_APP_ASSOCIATIONS`. #4630: the store listings, the reviewer member, a first set of screenshots and the Play feature graphic are ready and approved (`apps/mobile/store/eforge/listing.md`); EFORGE's Apple and Google Play accounts wait on the gym's company data and signed authorization.
 
-## Critical path (2026-12-15)
+## Critical path (2026-12-25)
 
 - **Make `pro` safe to change** before the next non-critical deploy: the Launch blockers in `docs/go-to-production.md` (missing variables, environment protection, a database backup before migrations, a `pro` deploy only from a green commit, the live payment check).
-- **iOS approval** closes the mobile epic.
-- **Product tickets** (#4435, #4453, #4454) are independent of each other.
+- **EFORGE's own app** (#4628) waits on the gym's company data and signed authorization for its store accounts.
