@@ -146,34 +146,6 @@ export const swaggerSpec = swaggerJsdoc({
           },
         },
       },
-      '/gyms/{gymId}/memberships': {
-        get: {
-          tags: ['Gyms'],
-          summary: 'List memberships for a gym',
-          parameters: [{ $ref: '#/components/parameters/gymId' }, { in: 'path', name: 'gymId', required: true, schema: { type: 'string', format: 'uuid' } }],
-          responses: {
-            '200': { description: 'List of memberships', content: { 'application/json': { schema: { type: 'array', items: { $ref: '#/components/schemas/Membership' } } } } },
-          },
-        },
-        post: {
-          tags: ['Gyms'],
-          summary: 'Add a member to a gym (admin)',
-          parameters: [{ $ref: '#/components/parameters/gymId' }, { in: 'path', name: 'gymId', required: true, schema: { type: 'string', format: 'uuid' } }],
-          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['user_id', 'role'], properties: { user_id: { type: 'string' }, role: { type: 'string', enum: ['admin', 'trainer_performance', 'front_desk', 'accountant', 'nutritionist'] } } } } } },
-          responses: {
-            '201': { description: 'Membership created', content: { 'application/json': { schema: { $ref: '#/components/schemas/Membership' } } } },
-            '409': { description: 'User already a member', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
-          },
-        },
-      },
-      '/gyms/{gymId}/memberships/{userId}': {
-        delete: {
-          tags: ['Gyms'],
-          summary: 'Remove a member from a gym (admin)',
-          parameters: [{ $ref: '#/components/parameters/gymId' }, { in: 'path', name: 'gymId', required: true, schema: { type: 'string', format: 'uuid' } }, { in: 'path', name: 'userId', required: true, schema: { type: 'string' } }],
-          responses: { '204': { description: 'Removed' }, '404': { description: 'Not found' } },
-        },
-      },
       '/platform/gyms': {
         get: {
           tags: ['Platform'],
