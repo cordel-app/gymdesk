@@ -7,10 +7,8 @@ import { allocateGlobalSlug } from './entity-slugs';
 import { Request, Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import { db } from '../infra/db';
-import { tenantContext, requireRole, requireSuperadmin } from '../infra/tenantContext';
+import { requireSuperadmin } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
-import { insertAndFetch } from '../infra/db-helpers';
-import { ASSIGNABLE_ROLES, AppRole } from '../infra/permissions';
 import {
   buildGymFolderPrefix,
   describeStorageError,
@@ -198,45 +196,6 @@ gymsRouter.get('/', async (req, res) => {
     return { ...gym, roles: membershipRoles(gym.role, staff_profiles) };
   }).filter((g: any) => g.roles.some((role: string) => role !== 'member'));
   res.json(gyms.map((g: any) => attachTheme(g)));
-});
-
-// ─── Gym membership management (admin only within a gym) ─────────────────────
-
-gymsRouter.get('/:gymId/memberships', tenantContext, requireRole('admin'), async (req, res) => {
-  const { rows } = await db.query(
-    'SELECT * FROM gym_memberships WHERE gym_id = ? ORDER BY created_at ASC',
-    [req.params.gymId],
-  );
-  res.json(rows);
-});
-
-gymsRouter.post('/:gymId/memberships', tenantContext, requireRole('admin'), async (req, res) => {
-  const { user_id, role } = req.body;
-  if (!user_id || !role) return res.status(400).json({ error: 'user_id and role are required' });
-  if (!ASSIGNABLE_ROLES.includes(role as AppRole)) {
-    return res.status(400).json({ error: `role must be one of: ${ASSIGNABLE_ROLES.join(', ')}` });
-  }
-  try {
-    const row = await insertAndFetch(
-      'INSERT INTO gym_memberships (user_id, gym_id, role) VALUES (?, ?, ?)',
-      [user_id, req.params.gymId, role],
-      'SELECT * FROM gym_memberships WHERE id = ?',
-      (id) => [id],
-    );
-    res.status(201).json(row);
-  } catch (err: any) {
-    if (err.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: 'User already a member of this gym' });
-    throw err;
-  }
-});
-
-gymsRouter.delete('/:gymId/memberships/:userId', tenantContext, requireRole('admin'), async (req, res) => {
-  const { rowCount } = await db.query(
-    'DELETE FROM gym_memberships WHERE gym_id = ? AND user_id = ?',
-    [req.params.gymId, req.params.userId],
-  );
-  if ((rowCount ?? 0) === 0) return res.status(404).json({ error: 'Membership not found' });
-  res.status(204).send();
 });
 
 // ─── Platform (superadmin only) ───────────────────────────────────────────────
