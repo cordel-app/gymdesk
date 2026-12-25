@@ -1,12 +1,11 @@
-# Gymdesk changelog
+# Gymdesk changelog (archived)
 
-One entry per ticket, written by the ticket's own PR at merge time and never edited afterwards. Newest month first. The entries up to 2026-09-07 are the roadmap's original Status list (one item per ticket); everything after it was moved here from that section on 2026-10-09, when each heading was checked against the GitHub issue state — the entries that still read *In progress* are the ones whose issue is still open.
+**Closed on 2026-12-25: do not add entries.** This is the record of the tickets shipped until then, newest month first, kept as it was written. The record of a later ticket is the description of its pull request: `gh pr list --state merged --search "<issue number>"`.
 
-What the product does today and what is still open is `docs/roadmap.md`; this file is the record of how it got there. A ticket's entry goes under the month its issue was closed in, as a `- **Done**: #N (…)` bullet; a ticket shipped in stages keeps one bullet per stage.
+What the product does today and what is still open is `docs/roadmap.md`.
 
 ## December 2026
 
-- **Done**: no ticket (maintenance, **the last 12 quality alerts of CodeQL are closed**: names in eight API test files that the clean-up of the 251 alerts (#4775) left without a use, plus the two that removing those uncovered. The API's type check leaves its tests out, so only the scan of `main` showed them. Tests only.)
 - **Done**: no ticket (maintenance, **the 251 open quality alerts of CodeQL are cleaned up**: unused imports, variables, helpers and state are removed across the API, the Admin and the Members App, with their calls kept wherever the call itself mattered. One of them hid a fault: when a member could not take a Product out of the cart, the Members App kept the reason and never showed it; it now reads beside that Product's Cancel. The Membership page no longer requests `GET /me/promotions`, whose answer it never used; the route stays. Four tests that asserted on removed code now check the code that draws the screen. No API or migration change.)
 - **Done**: no ticket (maintenance, **a Member's first payment is always for the whole checkout**: `POST /me/payment-requests` with a `user_membership_id` of a plan awaiting its first payment asked for that plan's fee, while the payment settles the whole Pending Payment ProductSet. It now asks for the amount the set owes, on the set's initial Billing Event, exactly as the request without the id does. The Members App never sends the id, so no screen changes. No migration.)
 - **Done**: #4762 (**Home shows how the member's week is going**: between My Bookings and the section tiles, one donut for My Training and one for My Nutrition, each only while the member has a plan of that kind in force on some day of the current week (Monday to Sunday, gym's time zone). The percentage is the section's own *This Week* figure, read again on every visit to Home, and a donut opens its section. `GET /me/training-progress` and `GET /me/nutrition-progress` now also answer `plan_in_week`. No migration. Tests: `me-week-progress.test.ts`, `home-week-progress.test.ts`.)

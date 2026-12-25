@@ -37,11 +37,11 @@ So look, cheaply: does `main` already carry a commit for this PR's ticket and st
 
 ## Strictly one PR at a time: sync, wait for CI, merge, then the next
 
-This routine exists to get every open PR merged without a person in the loop. Work the **oldest** PR until it is merged, and only then touch the next one. Never sync or push to several PRs in parallel: every merge moves `main` and the changelog, so a second PR synced early is conflicted again by the time the first one lands.
+This routine exists to get every open PR merged without a person in the loop. Work the **oldest** PR until it is merged, and only then touch the next one. Never sync or push to several PRs in parallel: every merge moves `main`, so a second PR synced early is out of date again by the time the first one lands.
 
 For the PR at the head of the queue:
 
-1. Fetch `main` and the PR branch, check the branch out, `git merge origin/main` (never rebase) and resolve every conflict. A conflict in `docs/changelog.md` or `docs/roadmap.md` is the normal case: keep both sides' entries and delete only the conflict markers.
+1. Fetch `main` and the PR branch, check the branch out, `git merge origin/main` (never rebase) and resolve every conflict. In `docs/roadmap.md`, keep both sides' changes. `docs/changelog.md` is closed: if a PR still adds an entry to it, take `main`'s version of the file and make sure the PR's description says what the entry said.
 2. Validate (typecheck and fast tests of the touched workspaces), then push the merge to the PR branch.
 3. Wait for CI on that head. If `main` moved while CI ran and the merge answers 405 with conflicts, go back to step 1 for the same PR. Keep looping on this PR; do not move on.
 4. When CI is green, squash-merge with `expectedHeadSha`.
@@ -76,7 +76,7 @@ A squash-merge needs **every** check on the head commit to be `SUCCESS`: one `FA
 A failure the PR did not cause is still your problem, because **every open PR inherits it and none can merge** (2026-11-09: commit 7b22880e removed the 403 for unassigned centers but left three tests asserting it, `main`'s CI went red, and eight PRs sat blocked while each run called the failure "pre-existing" and moved on). Nobody else fixes it, so do not park and do not wait:
 
 1. Before working the queue, and whenever a PR's red check is outside its own diff, look at the latest `CI` run on `main` (`gh run list --branch main --workflow CI --limit 3`). `main` is tested once a night and on demand, not on every merge, so that run may be older than `main`: if it is red, first check whether a commit after its `headSha` already fixed it, and if so start a new run (`gh workflow run ci.yml --ref main`) instead of fixing it again. If it is still broken, read which tests fail and `git log` the files they cover.
-2. Decide which side is stale. A commit that **deliberately** changed behaviour (its changelog entry and docs say so) means the old tests are outdated: update them to the new behaviour, as that commit's own tests already did. A commit that changed behaviour **by accident** means the code is wrong: fix the code. When it is unclear which, the commit's ticket decides; if it still is not, that is the one case to park with a comment naming the commit.
+2. Decide which side is stale. A commit that **deliberately** changed behaviour (its pull request and docs say so) means the old tests are outdated: update them to the new behaviour, as that commit's own tests already did. A commit that changed behaviour **by accident** means the code is wrong: fix the code. When it is unclear which, the commit's ticket decides; if it still is not, that is the one case to park with a comment naming the commit.
 3. Branch from `origin/main` (`claude/fix-main-ci-<short sha>`), fix, run the failing files locally, open a PR titled `Fix main CI: <what>`, wait for green and squash-merge it **first**, ahead of every other PR. Check first that no open PR already carries the same fix (another run may be on it), and re-fetch `main` before pushing, because someone else may have fixed it meanwhile. Once it is merged, start a run on `main` (`gh workflow run ci.yml --ref main`), so the next iteration does not read the old red one.
 4. Then merge `main` into each open PR as usual: their red checks are gone. A PR whose red check is *still* there after that is its own failure, back to the previous section.
 
