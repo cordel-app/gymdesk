@@ -56,7 +56,7 @@ import rateLimit from 'express-rate-limit';
 import { DateTime } from 'luxon';
 import { createClerkClient } from '@clerk/backend';
 import { parseBlockLogResult } from '../domain/blockResultUnits';
-import { calendarMonthRange, gymToday, parseBlockLevelInput, trainingProgress, trainingWeekStart, ROLLING_WEEK_DAYS } from '../domain/workoutProgress';
+import { anyPlanInWeek, calendarMonthRange, gymToday, parseBlockLevelInput, trainingProgress, trainingWeekStart, ROLLING_WEEK_DAYS } from '../domain/workoutProgress';
 import { applySelections, assertNumberedWorkoutSelectedTx, loadWorkoutSelections, numberedWorkoutsView, type PlannedWorkout } from './me-workout-selections';
 import { canCompleteOn, inWindow, isMealScheduledOn, nutritionProgress, type PlanRequirements } from '../domain/nutritionProgress';
 import { planMeals, planWindows } from './nutrition-plan-history';
@@ -1819,6 +1819,7 @@ meRouter.get('/training-plans', requireRole('member'), requireFeatureEnabled('tr
 /**
  * #1370: Day / Last 7 Days / Last 30 Days completed-over-scheduled workouts, in the gym's zone.
  * #4719: `numbered` carries the numbered workouts of the selected date's week.
+ * #4762: `plan_in_week` says whether a plan counted here is in force in that week (Home's donut).
  */
 meRouter.get('/training-progress', requireRole('member'), requireFeatureEnabled('training'), requireFeatureEnabled('member_web.my_products'), async (req: Request, res: Response, next: NextFunction) => {
   const ctx = getTenantContext(req);
@@ -1862,13 +1863,18 @@ meRouter.get('/training-progress', requireRole('member'), requireFeatureEnabled(
     const weekTo = DateTime.fromISO(trainingWeekStart(selected)).plus({ days: 6 }).toISODate() as string;
     const from = monthWeek < weekFrom ? monthWeek : weekFrom;
     const to = monthTo > weekTo ? monthTo : weekTo;
-    const [{ rows: logRows }, selections] = await Promise.all([
+    const [{ rows: logRows }, selections, { rows: planRows }] = await Promise.all([
       db.query(
         `SELECT workout_block_id, DATE_FORMAT(logged_date, '%Y-%m-%d') AS d, level FROM workout_block_logs
          WHERE gym_id = ? AND member_id = ? AND logged_date BETWEEN ? AND ?`,
         [gymId, memberId, from, to],
       ),
       loadWorkoutSelections(gymId, memberId, from, to),
+      db.query(
+        `SELECT DATE_FORMAT(start_date, '%Y-%m-%d') AS from_date, DATE_FORMAT(end_date, '%Y-%m-%d') AS to_date
+         FROM member_training_plans WHERE gym_id = ? AND member_id = ? AND status = 'active'`,
+        [gymId, memberId],
+      ),
     ]);
     const workouts = [...byWorkout.values()];
     applySelections(workouts, selections);
@@ -1877,6 +1883,7 @@ meRouter.get('/training-progress', requireRole('member'), requireFeatureEnabled(
     res.json({
       ...progress,
       today,
+      plan_in_week: anyPlanInWeek((planRows as any[]).map((r) => ({ from: r.from_date, to: r.to_date })), selected),
       numbered: await numberedWorkoutsView({
         gymId, memberId, workouts, logs, selections, selected, today, weekCompleted: progress.week.completed,
       }),
@@ -2014,7 +2021,8 @@ async function planRequirements(gymId: string, memberId: number): Promise<PlanRe
 /**
  * #1580: Today / This Week / This Month meal-completion progress plus the status
  * of each day of the selected date's Monday-first week. Same windows as
- * `/training-progress`; future meals are never in a denominator.
+ * `/training-progress`; future meals are never in a denominator. `plan_in_week` (#4762)
+ * says whether an assignment counted here is in force in that week (Home's donut).
  */
 meRouter.get('/nutrition-progress', requireRole('member'), requireFeatureEnabled('nutrition.nutrition_plans'), requireFeatureEnabled('member_web.my_nutrition'), async (req: Request, res: Response, next: NextFunction) => {
   const ctx = getTenantContext(req);
@@ -2051,6 +2059,7 @@ meRouter.get('/nutrition-progress', requireRole('member'), requireFeatureEnabled
           itemId: l.goal_id ?? l.restriction_id, date: l.d, level: l.level,
         }))),
       today,
+      plan_in_week: anyPlanInWeek(requirements.plans ?? [], selected),
     });
   } catch (err: any) {
     if (err.status) return res.status(err.status).json({ error: err.message });
