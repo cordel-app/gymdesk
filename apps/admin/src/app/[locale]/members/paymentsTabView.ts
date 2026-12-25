@@ -16,19 +16,9 @@ export interface PaymentsTabEvent {
   event_type: string;
   /** #3332: null when the event type records no payment. */
   status: string | null;
+  /** #4761: the API's own answer, whether the event still awaits a payment. */
+  is_unresolved: boolean;
   plan_name: string | null;
-}
-
-/**
- * Statuses of an actual event that still awaits a settlement. Every other
- * status is resolved and listed under Past — `cancelled` included (#3435
- * stage 2): the API reports a cancelled event as `cancelled` even when it was
- * a persisted obligation (`ledgerEventStatus()`), and the tab hides none.
- */
-export const UNRESOLVED_STATUSES = ['scheduled', 'failed', 'overdue', 'pending'] as const;
-
-export function isUnresolvedEvent(status: string | null): boolean {
-  return status != null && (UNRESOLVED_STATUSES as readonly string[]).includes(status);
 }
 
 /** Only persisted ledger rows are shown; a projected one (no id) never is. */
@@ -38,7 +28,10 @@ export function isActualEvent(ev: Pick<PaymentsTabEvent, 'id' | 'type'>): boolea
 
 /**
  * Unresolved events first (failed, then pending, then the scheduled ones soonest
- * first), everything else under Past Payments, newest first (#3573).
+ * first), everything else under Past Payments, newest first (#3573). Which is
+ * which is the API's `is_unresolved` (`isUnresolvedBillingEvent()`, #4761): a
+ * cancelled event (#3435 stage 2) and a failed payment of 0 are resolved, so they
+ * are listed under Past, and the tab hides none.
  */
 export function splitPaymentsTabEvents(events: readonly PaymentsTabEvent[]): {
   unresolved: PaymentsTabEvent[];
@@ -47,10 +40,10 @@ export function splitPaymentsTabEvents(events: readonly PaymentsTabEvent[]): {
   const actual = events.filter(isActualEvent);
   const rank = (s: string | null) => (s === 'failed' || s === 'overdue' ? 0 : s === 'pending' ? 1 : 2);
   const unresolved = actual
-    .filter((e) => isUnresolvedEvent(e.status))
+    .filter((e) => e.is_unresolved)
     .sort((a, b) => rank(a.status) - rank(b.status) || (a.billing_date < b.billing_date ? -1 : a.billing_date > b.billing_date ? 1 : 0));
   const past = actual
-    .filter((e) => !isUnresolvedEvent(e.status))
+    .filter((e) => !e.is_unresolved)
     .sort((a, b) => (a.billing_date < b.billing_date ? 1 : a.billing_date > b.billing_date ? -1 : (b.id ?? 0) - (a.id ?? 0)));
   return { unresolved, past };
 }

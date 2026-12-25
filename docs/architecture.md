@@ -464,7 +464,8 @@ A staff-facing to-do, not a statistic: a Billing Event is **awaiting action** wh
 - `GET /payments/billing-events/attention` → `{ count, oldest_created_at }`, gated by PAYMENTS read access like the rest of `paymentsRouter`. `loadFailedPaymentsAttention()` groups by `(event_type, latest transaction status)` and maps the groups through the shared predicate; its WHERE only narrows candidates to rows that *can* derive to `failed` (a `failed_billing` row, or one with a failed/expired transaction), so settled history is never scanned.
 - The Payments Dashboard's *Failed Payments Awaiting Action* card that read this pair was replaced by #4453's *Total Failed / Overdue* money card; the route stays.
 - `GET /payments/billing-events` takes `order=asc|desc` (default `desc`); `?status=failed&order=asc` is the work queue, oldest first (the sidebar badge was removed by #3639, the dashboard card by #4453).
-- It counts **events, not memberships**, so the badge matches the row count of the list it opens; since #785 one assignment contributes at most two before the run pauses it. A rejected *first* payment writes no Billing Event (the webhook inserts `payment_recorded` only on `completed`) and is not counted. The member is not notified.
+- A failed event of 0 is not counted (#4761, `domain/unresolvedPayment.ts`); the list, which is the ledger, still shows it.
+- It counts **events, not memberships**; since #785 one assignment contributes at most two before the run pauses it. A rejected *first* payment writes no Billing Event (the webhook inserts `payment_recorded` only on `completed`) and is not counted. The member is not notified.
 
 ### Receipts (#114, widened by #787)
 

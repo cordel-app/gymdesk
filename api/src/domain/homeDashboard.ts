@@ -10,6 +10,7 @@ import { DateTime } from 'luxon';
 import { canAccess, type AppModule, type AppRole, type RoleSet } from '../infra/permissions';
 import { DEFAULT_GYM_LOCALIZATION, isValidTimeZone } from './gymLocalization';
 import { isNonObligationEvent } from './billingEventStatus';
+import { isZeroAmountFailure } from './unresolvedPayment';
 
 export interface UtcWindow {
   /** Inclusive lower bound, `YYYY-MM-DD HH:mm:ss` UTC. */
@@ -164,10 +165,12 @@ export interface ProblemBillingEvent {
  * else `null`. Never re-derived, and never the member's aggregated Payment
  * Status (`memberPaymentStatusSql()`), so the label is the one the Billing
  * Events area shows. A non-obligation event (#1325 PR 2) is not revenue owed and
- * is left out, as is an event with no member.
+ * is left out, as is an event with no member and a failed payment of 0 (#4761,
+ * `isZeroAmountFailure()`).
  */
 export function problemBillingEventStatus(row: ProblemBillingEventRow): ProblemBillingEventStatus | null {
   if (row.member_id == null || isNonObligationEvent(row.event_type)) return null;
+  if (isZeroAmountFailure(row.status, row.amount)) return null;
   return (PROBLEM_BILLING_EVENT_STATUSES as readonly string[]).includes(row.status ?? '')
     ? row.status as ProblemBillingEventStatus
     : null;

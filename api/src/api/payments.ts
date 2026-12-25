@@ -18,6 +18,7 @@ import { parseQuery, z } from '../infra/validate';
 import { recordAudit } from '../infra/audit';
 import { insertAndFetch } from '../infra/db-helpers';
 import { sourceForRole } from './billing-events';
+import { isUnresolvedBillingEvent, notZeroAmountFailureSql } from '../domain/unresolvedPayment';
 import { parseListSort } from '../domain/listSort';
 import { PURCHASE_SORT } from '../domain/purchaseListSort';
 import { BILLING_EVENT_SORT_KEYS, DEFAULT_BILLING_EVENT_SORT, billingEventComparator } from '../domain/billingEventListSort';
@@ -455,6 +456,8 @@ type BillingEventRow = {
   /** #4221: the net money collected (`domain/billingEventActualAmount.ts`). */
   actual_amount: string;
   event_type: string; status: string | null; currency: string | null;
+  /** #4761: the event still awaits a payment (`isUnresolvedBillingEvent()`); the Member card's tab splits on it. */
+  is_unresolved: boolean;
   created_at: string | null; next_payment_date: string | null;
   /** #2565: same value the detail read reports. */
   normalized_payment_status: string | null;
@@ -661,6 +664,7 @@ async function loadBillingEventList(req: Request, q: BillingEventListQuery): Pro
       event_type: r.event_type,
       // #3816 stage 3: the status shown is the persisted one (`billing_events.status`).
       status: shownBillingEventStatus(r.persisted_status, refund?.refund_state),
+      is_unresolved: isUnresolvedBillingEvent(shownBillingEventStatus(r.persisted_status, refund?.refund_state), r.amount),
       currency: r.currency,
       payment_method_name: r.payment_method_name ?? null,
       attempt_count: Number(r.attempt_count ?? 0),
@@ -765,7 +769,7 @@ paymentsRouter.get('/billing-events/export', async (req, res, next) => {
 });
 
 export interface FailedPaymentsAttention {
-  /** Billing Events whose persisted status is `failed` (#3816). */
+  /** Billing Events whose persisted status is `failed` (#3816), a failed payment of 0 left out (#4761). */
   count: number;
   /** Creation instant of the oldest of them (ISO, UTC), or null when count is 0. */
   oldest_created_at: string | null;
@@ -774,11 +778,12 @@ export interface FailedPaymentsAttention {
 /**
  * #779: the failed payments awaiting a staff decision, for one gym.
  *
- * The same population the Billing Events list returns for `status=failed`:
- * since #3816 stage 4 both read the persisted `billing_events.status`.
+ * The population the Billing Events list returns for `status=failed` (since #3816
+ * stage 4 both read the persisted `billing_events.status`), less the one-off
+ * purchases, card verifications and, since #4761, the failed payments of 0, which
+ * owe nothing: that list is the ledger and still shows them.
  *
- * Events, not memberships: the badge must agree with the row count of the list
- * it links to, and since #785 one assignment contributes at most two before the
+ * Events, not memberships: since #785 one assignment contributes at most two before the
  * run pauses it. A rejected *first* payment writes no Billing Event (the
  * webhook inserts `payment_recorded` only on `completed`), so it is not counted.
  */
@@ -787,14 +792,13 @@ export interface FailedPaymentsAttention {
  * tab badge counts the rows that tab lists, `?payer_member_id=`).
  */
 export async function loadFailedPaymentsAttention(gymId: string, payerMemberId?: number): Promise<FailedPaymentsAttention> {
-  // #3816 stage 4: the persisted status, so the badge counts exactly the rows the
-  // list's `status=failed` filter shows (that filter reads `billing_events.status`).
   const { rows } = await db.query<{ cnt: number | string; oldest: Date | string | null }>(
     `SELECT COUNT(*) AS cnt, MIN(be.created_at) AS oldest
        FROM billing_events be
       WHERE be.gym_id = ?${payerMemberId === undefined ? '' : ` AND ${recordedPayerSql('be')} = ?`}
         AND be.event_type NOT IN ('product_purchase', 'card_verification')
-        AND be.status = 'failed'`,
+        AND be.status = 'failed'
+        AND ${notZeroAmountFailureSql('be')}`,
     payerMemberId === undefined ? [gymId] : [gymId, payerMemberId],
   );
   const count = Number(rows[0]?.cnt ?? 0);

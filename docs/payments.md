@@ -1385,7 +1385,8 @@ in-app only — no email, no Slack).
 The staff's to-do list is the Billing Events list filtered by `failed`. A Billing Event is
 **awaiting action** while `deriveBillingEventStatus()` says `failed` (`isAwaitingAction()`
 in `domain/billingEventStatus.ts`), and one of the two actions above clears it by appending
-a `completed` transaction. There is no status column.
+a `completed` transaction. There is no status column. A failed event of 0 owes nothing and is
+not counted (#4761, `domain/unresolvedPayment.ts`), though that list, the ledger, still shows it.
 
 | Surface | What it shows |
 |---|---|
