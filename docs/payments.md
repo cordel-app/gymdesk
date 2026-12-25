@@ -1361,8 +1361,9 @@ Event and are implemented in `api/src/domain/billingEventPayments.ts`:
 | | `POST /payments/billing-events/:id/retry` | `POST /payments/billing-events/:id/manual-payment` |
 |---|---|---|
 | Gate | `requireModuleWrite('PAYMENTS')` | same |
-| Provider | up to **2** sequential `executeRecurring()` calls | none |
-| Writes | one `payment_requests` row per attempt (`source 'retry'`, incrementing `attempt`) | one `completed` row (`source 'manual'`, `provider 'manual'`) |
+| Provider | one `executeRecurring()` call, and a **second only after a definitive refusal** of the first | none |
+| Writes | one `payment_requests` row per attempt (`source 'retry'`, incrementing `attempt`), written `pending` under the event's row lock and `chargeGuard()` **before** the call | one `completed` row (`source 'manual'`, `provider 'manual'`) |
+| In flight, unknown or no answer | the attempt stays `pending` for the webhook or the read-back; nothing else is charged, nothing is paused and `new_status` is `pending` | n/a |
 | On failure | both rejected ⇒ every `active` plan the event's set carries is paused via `recordStatusChange` (`eventCarriedAssignmentsSql()`, #4471 stage 6: the event is the whole set's money, as for the nightly run's pause) | n/a |
 | On success | `settleCycleAfterPayment()` — advances `next_billing_date` (only while it is today or earlier) **and** clears the dunning pair, in one transaction | same |
 
