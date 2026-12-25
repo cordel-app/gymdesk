@@ -2,6 +2,7 @@
 // how a recipient and a due rule read. The API judges every one of them again
 // (`api/src/domain/staffReminders.ts`) and decides who sees what, and when.
 import type { CommunicationIconId } from '@/components/communicationIcons';
+import type { StaffOption } from './staffMultiSelect';
 
 // Mirror REMINDER_SUMMARY_MAX / REMINDER_DESCRIPTION_MAX of the API.
 export const REMINDER_SUMMARY_MAX = 120;
@@ -37,7 +38,7 @@ export interface StaffReminder {
 
 export interface ReminderOptions {
   profiles: string[];
-  staff: { id: number; name: string }[];
+  staff: StaffOption[];
 }
 
 export interface ReminderForm {

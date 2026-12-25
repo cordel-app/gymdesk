@@ -336,7 +336,8 @@ export interface TransferItem {
   search: string[];
 }
 
-function foldText(value: string): string {
+/** Lower-cased and accent-folded, for a search. */
+export function foldText(value: string): string {
   return value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 }
 
