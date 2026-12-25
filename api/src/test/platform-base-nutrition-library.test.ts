@@ -1,7 +1,7 @@
 // #1849 stages F2-F2b: Cordel's Base Foods CRUD writes the base_nutrition_library_* tables
 // and, since F5, writes nothing onto the legacy table.
 
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { db } from '../infra/db';
 import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, request } from './helpers';
 

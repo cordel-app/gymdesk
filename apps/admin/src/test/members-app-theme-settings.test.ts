@@ -7,7 +7,6 @@ import {
   MEMBERS_APP_SECTIONS,
   MEMBERS_APP_SETTINGS,
   MEMBERS_APP_VERTICAL_ALIGNMENTS,
-  adminSourceValue,
   alignmentCssValue,
   effectiveMembersAppValue,
   inheritedMembersAppValue,

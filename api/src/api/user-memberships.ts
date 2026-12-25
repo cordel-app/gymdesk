@@ -24,7 +24,7 @@ import { ownerFamilyMemberIds } from './owner-family';
 import { Router } from 'express';
 import { selectPlanTaxRates } from '../domain/planTaxRate';
 import { computePriceFields } from './products';
-import { db, Tx } from '../infra/db';
+import { db } from '../infra/db';
 import { currentRequestIsGymManager } from '../infra/requestChannel';
 import { getTenantContext, requireRole, requireModuleWrite } from '../infra/tenantContext';
 import { parseQuery, z } from '../infra/validate';
@@ -67,7 +67,6 @@ import { resolveDeclinedBenefits, recordDeclinedBenefitsAudit } from './declined
 import { loadOptionalPlanOffers } from './optional-plan-offers';
 import {
   ProductBenefitCategory,
-  classifyProduct,
 } from '../domain/productClassification';
 import {
   AppliedPromotionForBilling,
@@ -76,9 +75,6 @@ import {
   selectPersistedBillingEventsInRange,
 } from '../domain/assignedPlanBillingEvents';
 import {
-  PERSONAL_FEE_BENEFIT_ACTIONS,
-  PersonalFeeBenefitAction,
-  isPersonalFeeBenefitAction,
   parsePersonalFeeBenefitInput,
   toPersonalFeeBenefit,
   type PersonalFeeBenefit,
@@ -87,18 +83,13 @@ import {
   feeUnitBenefit, parseFeeMemberDiscountsInput, toFeeMemberDiscount, type FeeMemberDiscount,
 } from '../domain/feeMemberDiscounts';
 import {
-  LiveAssignment,
   activePlanConflictBody,
   parseConflictResolution,
   addPlanUnsupportedBody,
 } from '../domain/oneActivePlan';
-import {
-  findLiveAssignmentsForMembers,
-  membershipPlanName,
-} from './one-active-plan';
 import { LINKED_READ_ONLY_ERROR, MEMBER_MEMBERSHIP_SQL, assignmentRelationship, AssignmentRelationship } from '../domain/assignmentRelationship';
 import {
-  ASSIGNMENT_STATUSES, AssignmentStatus, CANCELLED_ASSIGNMENT_STATUSES, CANCELLED_ASSIGNMENT_STATUSES_SQL, CANCELS_AT_PERIOD_END_STATUS,
+  ASSIGNMENT_STATUSES, AssignmentStatus, CANCELLED_ASSIGNMENT_STATUSES, CANCELS_AT_PERIOD_END_STATUS,
 } from '../domain/assignmentStatus';
 import { CommitOutcome, PENDING_PAYMENT_STATUS, SubmitOutcome, commitAssignment, submitForPayment } from './assignment-commit';
 import { ASSIGNMENT_BENEFICIARIES } from '../domain/assignmentBeneficiaries';
@@ -298,12 +289,6 @@ async function loadAssignmentRow(gymId: string, id: string | string[] | number, 
   // #3985: the plan name its snapshot froze, in the request's language.
   const [row] = await localizeSnapshotPlanNames(await withDerivedBilling(gymId, await withAssignmentConfig(gymId, [rows[0]])));
   return { ...row, membership_fee: await currentMembershipFee(gymId, Number(row.id)) };
-}
-
-// '1' | '2' -> that many covered Members; 'family' -> unlimited (#374).
-function memberLimitCount(limit: string | null | undefined): number {
-  if (limit === 'family') return Infinity;
-  return parseInt(limit ?? '1', 10);
 }
 
 // Filters (#411 — Assigned Plans advanced filtering):
@@ -1619,8 +1604,6 @@ userMembershipsRouter.post('/:id/assign-new-plan', requireRole('admin'), async (
   );
   if (promoError) return res.status(promoError.status).json({ error: promoError.error });
 
-  const confirm = req.body?.confirm === true;
-
   try {
     const outcome = await db.transaction(async (tx) => {
       // #2125 M6b-51d-2: the assignment is locked and read on its anchor snapshot.
@@ -2081,15 +2064,6 @@ userMembershipsRouter.post('/:id/close', requireRole('admin'), async (req, res) 
 // Since stage 3 these rows are what the assignment bills, so an edit here moves
 // its Billing Simulation immediately — there is no second place to write.
 
-// A terminal assignment is history: it bills nothing further, so rewriting the
-// configuration it was agreed with would only falsify the record. Same reasoning
-// as ATTACHABLE_STATUSES in user-membership-services.ts.
-// #1108 §2: a Draft is *fully editable* — it is the pre-checkout configuration
-// state, so every section of its snapshot is writable until it is committed.
-const SNAPSHOT_EDITABLE_STATUSES: readonly Status[] = ['in_cart', 'active', 'to_be_canceled', 'paused'];
-
-const BILLING_UNITS = ['day', 'week', 'month', 'year'] as const;
-
 /**
  * The assignment as the snapshot editors need it, or null when it isn't this
  * gym's. Read before the transaction so the Plan's price window can be resolved
@@ -2116,31 +2090,6 @@ export async function snapshotFeeForAssignment(gymId: string, um: any): Promise<
   if (um.membership_plan_id == null) return null;
   const eff = await effectivePrice(Number(um.membership_plan_id), gymId, toDateOnly(um.starts_at));
   return eff && eff.plan_price_id != null ? eff.price : null;
-}
-
-/** `null` when the value is absent/blank, a number when parseable, NaN otherwise. */
-function optionalNumber(raw: unknown): number | null | typeof NaN {
-  if (raw === null || raw === undefined || raw === '') return null;
-  return Number(raw);
-}
-
-/** Rejects a half-set cadence from inside the transaction, so nothing commits. */
-class CadencePairError extends Error {}
-
-/**
- * Rejects a Pre-paid Duration longer than the Paid Duration it is a slice of
- * (#635 stage 13 — the Promotion's own 0..paid_months bound,
- * `validatePayBeforehandMonths`). Thrown from inside the transaction for the
- * same reason as the cadence pair: the snapshot `materialiseAssignedPlanSnapshot`
- * may just have captured must roll back with the rejected edit.
- */
-class PrepaidBoundError extends Error {}
-
-function nonNegativeInteger(raw: unknown): number | null | false {
-  const n = optionalNumber(raw);
-  if (n === null) return null;
-  if (!Number.isInteger(n) || n < 0) return false;
-  return n;
 }
 
 userMembershipsRouter.put('/:id/billing-duration', requireModuleWrite('PAYMENTS'), async (req, res, next) => {

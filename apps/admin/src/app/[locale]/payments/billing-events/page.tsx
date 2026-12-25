@@ -16,9 +16,8 @@ import {
 } from './billingEventFilters';
 import { appendSort, nextSort, sortFromUrl, type BillingEventSort, type BillingEventSortKey } from './billingEventSort';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
-import { formatGymDate, formatGymDateTime, formatGymDateOnly, type GymFormatSettings } from '@/lib/gymFormat';
-import { readOnlyStyle } from '@/components/ui';
-import { StatusBadge, fmtAmount, type Transaction, type BillingEventDetails } from './BillingEventExpandedRow';
+import { formatGymDate, type GymFormatSettings } from '@/lib/gymFormat';
+import { type Transaction, type BillingEventDetails } from './BillingEventExpandedRow';
 import {
   BillingEventsTable, useBillingEventActions,
   type BillingEventHeaderRow,

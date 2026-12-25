@@ -66,9 +66,6 @@ async function run(memberId: number, planId: number, gym = gymId): Promise<numbe
   must(await auth(request.post(`/user-memberships/${um}/activate`), gym).send({ on_conflict: 'add' }), 'activate');
   return um;
 }
-const cancel = async (um: number) => must(await auth(request.delete(`/user-memberships/${um}`)), 'cancel');
-const membership = async (memberId: number, gym = gymId) =>
-  must(await asMember(request.get('/me/membership'), memberId, gym), 'me/membership').body;
 
 beforeAll(async () => {
   gymId = await gymWithCenter('Payment Plan Readers Gym');

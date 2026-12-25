@@ -150,7 +150,7 @@ export default function TrainingPlansPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { apiFetch } = useApiClient();
-  const { activeGymId, activeGym, loading: gymLoading } = useGym();
+  const { activeGymId, loading: gymLoading } = useGym();
   const { toast } = useToast();
 
   const openPlanId = searchParams.get('open');

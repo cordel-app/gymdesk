@@ -5,10 +5,8 @@ import { linkRecurringLines } from './recurring-line-writer';
 import { cancellationEndDate, prepaidCoverageEnd } from '../domain/cancellationEntitlement';
 import { db, Tx } from '../infra/db';
 import { SYSTEM_ACTOR } from '../domain/auditActor';
-import { ASSIGNMENT_CADENCE } from './assigned-plan-snapshot';
 import {
-  activateWithEvents, allocateItemSchedules, ensureSchedule, materialiseScheduledEvents,
-  replaceFutureScheduledEvents,
+  activateWithEvents,
 } from './product-set-configuration';
 import { PLAN_SCHEDULE_KEY } from '../domain/scheduleAllocation';
 import { DraftRefusal, LockedDraft, isRefusal, lockDraft } from './product-set-draft';

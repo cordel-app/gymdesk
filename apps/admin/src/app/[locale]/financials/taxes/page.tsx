@@ -143,10 +143,9 @@ export default function TaxesPage() {
   const locale = useLocale();
   const router = useRouter();
   const { apiFetch } = useApiClient();
-  const { activeGymId, activeGym, loading: gymLoading, isSuperadmin } = useGym();
+  const { activeGymId, loading: gymLoading } = useGym();
   const { toast } = useToast();
 
-  const isAdmin = isSuperadmin || activeGym?.role === 'admin';
   const { canRead, canWrite, readOnlyTitle } = useModuleAccess('FINANCIALS');
 
   const [items, setItems] = useState<TaxRate[]>([]);
@@ -751,7 +750,5 @@ const inlineInputStyle: React.CSSProperties = {
   width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid #ccc',
   fontSize: 14, boxSizing: 'border-box', background: '#fff',
 };
-
-const inlineSelectStyle: React.CSSProperties = inlineInputStyle;
 
 const errorStyle: React.CSSProperties = { margin: '8px 0 0', fontSize: 13, color: '#c0392b' };

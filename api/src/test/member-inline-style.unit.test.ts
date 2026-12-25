@@ -10,7 +10,6 @@ import { join } from 'path';
 // #1009's reason: CI runs `npm test` in `api/` only.
 
 const roots = ['member', 'admin'].map((app) => join(__dirname, '..', '..', '..', 'apps', app, 'src'));
-const root = roots[0];
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {

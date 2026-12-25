@@ -32,7 +32,7 @@ import {
   EMPTY_VALUE, visibleProductSections, onePerMemberChange, sharingTypeLockedToIndividual, sharingTypeFollowsService, productSharingLabelKey, type VisibleProductField,
 } from '../../financials/products/productProfile';
 import {
-  formControlStyle, formErrorStyle, formFieldLabelStyle, formHelpTextStyle, inlineActionsRowStyle, inlineEditorStyle,
+  formControlStyle, formErrorStyle, formFieldLabelStyle, formHelpTextStyle, inlineActionsRowStyle,
   inlineEditorTitleStyle, secondaryBtnSmall,
 } from '@/components/formChrome';
 import { BILLING_FREQUENCY_NAMESPACE, billingFrequencyLabel } from '@/lib/billingFrequency';

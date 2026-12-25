@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { ThemeAdvancedSection } from '@/components/ThemeAdvancedSection';
 import { checkCalendarContrast } from '@/lib/calendarContrast';
-import { ADVANCED_ATTRIBUTES, DEFAULT_TOKENS, FONT_STACKS, resolveColorValue, type ThemeTokens } from '@/lib/themeTokens';
+import { ADVANCED_ATTRIBUTES, FONT_STACKS, resolveColorValue, type ThemeTokens } from '@/lib/themeTokens';
 import { inputControlColors, secondaryTextColor, mutedTextColor } from './formChrome';
 
 // Shared by the Custom Themes (`[locale]/themes`) and Base Themes

@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
-import { apiErrorMessage, useApiClient } from '@/lib/apiClient';
+import { useApiClient } from '@/lib/apiClient';
 import { useToast } from '@/components/Toast';
 import { listNameBadgeStyle, listNameBadgeAccentStyle } from '@/components/listChrome';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -20,7 +20,6 @@ import {
   cardSectionStyle,
   cardSubLabelStyle,
   cardTextLinkStyle,
-  formFieldLabelStyle,
   innerCardStyle,
 } from '@/components/formChrome';
 import { primaryBtnSmall } from '@/components/ui';
@@ -1100,19 +1099,6 @@ function Section({ label, children, divider = true, hideLabel = false }: { label
   );
 }
 
-function Field({ label, children, multiline }: { label: string; children: React.ReactNode; multiline?: boolean }) {
-  return (
-    <div style={{ display: 'flex', gap: 8, alignItems: multiline ? 'flex-start' : 'center', fontSize: 14, marginBottom: 4 }}>
-      <span style={{ ...cardMutedTextStyle, minWidth: 120, flexShrink: 0 }}>{label}</span>
-      {/* #797: Notes is free text of any length — it wraps and keeps the author's
-          line breaks instead of stretching the expanded card sideways. */}
-      <span style={multiline ? { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', minWidth: 0 } : undefined}>
-        {children}
-      </span>
-    </div>
-  );
-}
-
 function PlanCard({
   planId, name, status, validFrom, validTo, onEdit, editLabel, dim: isDim,
 }: {
@@ -1213,5 +1199,4 @@ function InactiveToggle({ label, open, onToggle }: { label: string; open: boolea
     </button>
   );
 }
-const fieldLabelStyle = formFieldLabelStyle;
 const retryBtn = cardTextLinkStyle;

@@ -247,9 +247,14 @@ describe('the page (§1–§2)', () => {
     expect(cart).toContain("t('membership.cart_discard_body')");
   });
 
+  it('says, beside its own Cancel, why an item could not be taken out of the cart', () => {
+    expect(page).toContain('setCartError({ key: item.key, message: cartErrorKey(err?.message) })');
+    expect(page).toMatch(/cartError\?\.key === item\.key && \(\s*<span role="alert"/);
+  });
+
   it('spells no colour of its own: the cart card is memberChrome’s', () => {
     expect(readFileSync(join(MEMBER, 'src', 'lib', 'memberCart.ts'), 'utf-8')).not.toMatch(/['"`]#[0-9a-fA-F]{3,8}\b/);
-    expect(page).toContain('cartSummaryStyle');
+    expect(readFileSync(join(MEMBER, 'src', 'components', 'CartCard.tsx'), 'utf-8')).toContain('style={cartSummaryStyle}');
   });
 });
 

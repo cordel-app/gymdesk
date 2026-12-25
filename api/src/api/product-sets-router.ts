@@ -18,7 +18,6 @@ import { db, type Tx } from '../infra/db';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
 import { resolveRequestActor } from '../domain/auditActor';
-import { canCancelPending } from '../domain/productSet';
 import { resolveDeclinedBenefits } from './declined-plan-benefits';
 import { currentPlanPrice } from './user-memberships';
 import { resolveMemberId } from './me';

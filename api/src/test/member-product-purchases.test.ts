@@ -150,7 +150,7 @@ describe('who is offered what (#1521 decisions 1 and 3)', () => {
     const once = await product({ name: 'Registration fee', frequency: 'once' });
     const weekly = await product({ name: 'One class per week', frequency: 'month' });
     for (const id of [once, weekly]) {
-      const { insertId } = await legacyProductInsert(`INSERT INTO member_products_oneoff_snapshot
+      await legacyProductInsert(`INSERT INTO member_products_oneoff_snapshot
            (gym_id, member_id, product_id, status, product_name, product_type, amount, currency)
          VALUES (?, ?, ?, 'active', 'x', 'fee', 10.00, 'EUR')`, [gymId, m, id]);
     }

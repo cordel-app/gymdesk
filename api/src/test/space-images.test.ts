@@ -10,7 +10,6 @@ import { createClerkClient } from '@clerk/backend';
 import { db } from '../infra/db';
 import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
 import sharp from 'sharp';
-import { memberImageMaxBytes } from '../domain/memberImages';
 
 const sendMock = vi.hoisted(() => vi.fn());
 
@@ -66,9 +65,6 @@ function putBody(key: string): Buffer {
 }
 function putKeys(): string[] {
   return sentCommands('put').map((c: any) => c.input.Key as string).filter((key) => !key.endsWith('/'));
-}
-function markerKeys(): string[] {
-  return sentCommands('put').map((c: any) => c.input.Key as string).filter((key) => key.endsWith('/'));
 }
 function deletedKeys(): string[] {
   return sentCommands('delete').map((c: any) => c.input.Key as string);

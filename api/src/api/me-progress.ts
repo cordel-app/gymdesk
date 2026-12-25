@@ -12,7 +12,6 @@ import {
   type AllowedResultType, type ProgressLog,
 } from '../domain/exerciseProgress';
 import { resolveMemberId } from './me';
-import { MUSCLE_SLUG_SQL } from './exercise-muscles';
 
 /**
  * #1224 — the Members App's **My Progress** tab, mounted at `/me/progress`.

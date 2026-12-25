@@ -22,7 +22,7 @@ import {
 } from '@/components/listChrome';
 import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
 import { StatusBadge } from '@/components/StatusBadge';
-import { btnSmall, cardSurfaceStyle, readOnlyStyle, primaryBtnStyle, primaryBtnSmall } from '@/components/ui';
+import { cardSurfaceStyle, readOnlyStyle, primaryBtnStyle } from '@/components/ui';
 import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
 import { SortableHeaderLabel, headerAriaSort, sortableHeaderBandStyle } from '@/components/SortableHeader';
 import type { ListSort } from '@/lib/listSort';

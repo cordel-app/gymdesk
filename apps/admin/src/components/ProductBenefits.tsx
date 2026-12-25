@@ -32,7 +32,6 @@ import {
 import { primaryBtnSmall } from '@/components/ui';
 import { rowRemoveBtnStyle, inputControlColors } from '@/components/formChrome';
 import {
-  DEFAULT_BENEFIT_ACTION,
   ProductBenefitAction,
   ProductBenefitContext,
   benefitActionOf,
@@ -44,13 +43,11 @@ import {
 import {
   DEFAULT_PROMOTION_ITEM_REQUIREMENT,
   PROMOTION_ITEM_REQUIREMENTS,
-  PromotionItemRequirement,
   promotionItemRequirementLabelKey,
   toPromotionItemRequirement,
 } from '@/lib/promotionItemRequirement';
 import {
   SESSION_BENEFIT_FREQUENCIES,
-  SessionBenefitFrequency,
   productSessionFrequency,
   sessionFrequencyLabelKey,
   toSessionBenefitFrequency,

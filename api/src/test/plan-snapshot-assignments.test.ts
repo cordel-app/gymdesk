@@ -4,10 +4,9 @@ import { cleanupTestGyms, createTestGym } from './helpers';
 import { createDraft } from '../api/product-sets';
 import { applyPromotionToProductSet } from '../api/membership-promotions';
 import {
-  activateWithEvents, addProductSetService, ensureSchedule, loadProductSetSimulationAssignment,
-  materialiseScheduledEvents, addPlanSnapshotToProductSet,
+  loadProductSetSimulationAssignment,
+  addPlanSnapshotToProductSet,
 } from '../api/product-set-configuration';
-import { allocateSchedule, cadenceForFrequency } from '../domain/scheduleAllocation';
 import { planScheduledEvents } from '../api/product-set-configuration';
 import { computeBillingSimulation } from '../domain/billingSimulation';
 import { loadProductSetSimulationAssignments } from '../api/plan-snapshot-assignments';
@@ -68,13 +67,6 @@ async function newVersion(owner: number, planId: number | null, startsAt = TODAY
 }
 
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10);
-
-async function scheduledEvents(setId: number) {
-  const { rows } = await db.query<any>(
-    `SELECT id, schedule_id, period_start, billing_date, amount FROM billing_events
-      WHERE product_set_id = ? AND event_type = 'charge_created' ORDER BY billing_date, id`, [setId]);
-  return rows.map((r: any) => ({ ...r, period_start: iso(r.period_start), billing_date: iso(r.billing_date) }));
-}
 
 beforeAll(async () => { gymId = await createTestGym('Plan snapshot assignments gym'); });
 afterAll(async () => {

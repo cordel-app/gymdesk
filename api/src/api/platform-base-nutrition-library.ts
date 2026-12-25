@@ -1,5 +1,4 @@
 import { Router } from 'express';
-import express from 'express';
 import { db } from '../infra/db';
 import { requireSuperadmin } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';

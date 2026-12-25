@@ -14,6 +14,7 @@ import { isCalendarEventFull } from '../lib/calendarEventFullness';
 const SRC = join(__dirname, '..');
 const calendarPage = readFileSync(join(SRC, 'app', '[locale]', 'calendar', 'page.tsx'), 'utf-8');
 const fullnessModule = readFileSync(join(SRC, 'lib', 'calendarEventFullness.ts'), 'utf-8');
+const eventDetails = readFileSync(join(SRC, 'app', '[locale]', 'calendar', 'CalendarEventDetails.tsx'), 'utf-8');
 const sessionPanel = readFileSync(join(SRC, 'app', '[locale]', 'calendar', 'ClassSessionDetailPanel.tsx'), 'utf-8');
 
 const LOCALES_DIR = join(SRC, '..', 'locales', 'base');
@@ -97,9 +98,10 @@ describe('Status never becomes the event colour (#977 §8)', () => {
   });
 
   it('declares no colour of its own in either surface', () => {
-    // The session panel's status row borrows the calendar's badge instead of
-    // the red CANCELLED line it used to print.
-    expect(sessionPanel).toContain('CalendarStatusBadge');
+    // The session panel's header (`CalendarEventHeader`) borrows the calendar's
+    // badge instead of the red CANCELLED line it used to print.
+    expect(sessionPanel).toContain('<CalendarEventHeader');
+    expect(eventDetails).toContain('<CalendarStatusBadge');
     expect(stripComments(sessionPanel)).not.toContain('CANCELLED');
   });
 });

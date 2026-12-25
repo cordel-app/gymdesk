@@ -17,12 +17,12 @@ import { useApiClient } from '@/lib/apiClient';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { useEventFormatSettings } from '@/lib/useEventFormatSettings';
 import { formatGymDateTimeRange } from '@/lib/gymFormat';
-import { serviceChoices, defaultChoice, selectionMissing, bookedService, bookingAction, buyServiceIds, zeroBalanceReason } from '@/lib/serviceSelection';
+import { serviceChoices, defaultChoice, selectionMissing, bookingAction, buyServiceIds, zeroBalanceReason } from '@/lib/serviceSelection';
 import { useServiceBalances } from '@/lib/useServiceBalances';
 import { useFamilyMembers } from '@/lib/useFamilyMembers';
 import { groupLimits, groupServiceOf, initialParticipants, isFamilyOnlyBooking, participantsValid } from '@/lib/familyParticipants';
 import { FamilyParticipantsPicker } from '@/components/FamilyParticipantsPicker';
-import { requiredServiceIds, requiredServiceNames, selectableServices, productsPathForServices, type ServiceOption } from '@/lib/serviceRequired';
+import { requiredServiceIds, requiredServiceNames, selectableServices, productsPathForServices } from '@/lib/serviceRequired';
 import { durationOf, fitSlotHeight, timeGridViewport, type GridDay } from '@/lib/calendarViewport';
 import { weeklyToBusinessHours, closedWeekdays, closedDayClassNames, holidayBackgroundEvents, type WeeklyShiftDTO, type HolidayDTO } from '@/lib/operatingHoursDisplay';
 import { CalendarThemeStyles } from '@/components/CalendarThemeStyles';
@@ -211,8 +211,7 @@ export default function MemberCalendarPage() {
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   // #1189 stage 4 — the services a refused booking said would unlock it.
   const [unlockServiceIds, setUnlockServiceIds] = useState<number[]>([]);
-  // #1985: services to choose between, inline in the booking flow.
-  const [serviceOptions, setServiceOptions] = useState<ServiceOption[]>([]);
+  // #1985: the service chosen, inline in the booking flow.
   const [chosenServiceId, setChosenServiceId] = useState<number | null>(null);
   const [selectionAttempted, setSelectionAttempted] = useState(false);
   const serviceBalances = useServiceBalances(true, selected?.id);
@@ -438,7 +437,6 @@ export default function MemberCalendarPage() {
   function openSession(session: ScheduleSession) {
     setActionMsg(null);
     setUnlockServiceIds([]);
-    setServiceOptions([]);
     setChosenServiceId(null);
     setSelectionAttempted(false);
     setSelected(session);
@@ -479,7 +477,6 @@ export default function MemberCalendarPage() {
     } catch (e: any) {
       const options = selectableServices(e);
       if (options.length > 0) {
-        setServiceOptions(options);
         setActionMsg(t('select_service_prompt'));
         return;
       }

@@ -422,7 +422,7 @@ export default function PlansPage() {
   const locale = useLocale();
   const router = useRouter();
   const { apiFetch } = useApiClient();
-  const { activeGymId, activeGym, loading: gymLoading, isSuperadmin } = useGym();
+  const { activeGymId, loading: gymLoading } = useGym();
   const { toast } = useToast();
 
   // #820: how a stored cadence reads on screen — "Monthly" / "Every 4 weeks" for
@@ -557,7 +557,6 @@ export default function PlansPage() {
       return next;
     });
 
-  const isAdmin = isSuperadmin || activeGym?.role === 'admin';
   const { canRead, canWrite, readOnlyTitle } = useModuleAccess('FINANCIALS');
   // Assigning a plan creates a user membership — a PAYMENTS write (front desk: RW), not FINANCIALS.
   const { canWrite: canAssign, readOnlyTitle: assignReadOnlyTitle } = useModuleAccess('PAYMENTS');
@@ -2317,6 +2316,3 @@ const inlineSelectStyle: React.CSSProperties = {
   fontSize: 14, boxSizing: 'border-box',
 };
 
-const dangerLinkBtn: React.CSSProperties = {
-  background: 'none', border: 'none', cursor: 'pointer', fontSize: 12, color: 'var(--gd-status-error, #c0392b)', padding: '0 2px',
-};

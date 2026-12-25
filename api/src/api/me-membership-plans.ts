@@ -461,7 +461,7 @@ meMembershipPlansRouter.get('/:id/overview', localizeCatalogueNames(), async (re
 
 meMembershipPlansRouter.post('/:id/assign', async (req, res, next) => {
   const ctx = getTenantContext(req);
-  const { gymId, userId } = ctx;
+  const { gymId } = ctx;
   const planId = Number(req.params.id);
   if (!Number.isInteger(planId) || planId <= 0) return res.status(400).json({ error: 'Invalid id' });
   const promotionIds = parseIds(req.body?.promotion_ids);

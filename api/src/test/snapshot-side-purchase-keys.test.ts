@@ -7,7 +7,6 @@ import { db } from '../infra/db';
 import { cleanupTestGyms, createTestGym } from './helpers';
 import { createDraft } from '../api/product-sets';
 import { addPlanSnapshotToProductSet } from '../api/product-set-configuration';
-import { insertRecurringLine } from '../api/recurring-line-writer';
 import { insertPurchase, type PurchaseValues } from '../api/purchase-writer';
 
 let gymId: string;
@@ -29,19 +28,6 @@ async function product(type: string, frequency: string): Promise<number> {
     `INSERT INTO products (gym_id, name, type, billing_frequency, amount, status, is_system, currency)
      VALUES (?, ?, ?, ?, 12.50, 'active', 0, 'EUR')`, [gymId, `SPK-${uniq()}`, type, frequency]);
   return Number(insertId);
-}
-async function draftSet(owner: number): Promise<number> {
-  const { insertId: planId } = await db.query(
-    `INSERT INTO membership_plans (gym_id, name, lifecycle_status, enrollment_status, member_limit)
-     VALUES (?, ?, 'active', 'public', '1')`, [gymId, `SPK-${uniq()}`]);
-  await db.query(`INSERT INTO billing_policies (gym_id, membership_plan_id, recurring_billing_interval, recurring_billing_unit)
-                  VALUES (?, ?, 1, 'month')`, [gymId, planId]);
-  return db.transaction(async (tx) => {
-    const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: Number(planId), startsAt: TODAY, actor });
-    if (d.kind !== 'created') throw new Error(d.kind);
-    await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: Number(planId), membershipFeePrice: 20, startsAt: TODAY });
-    return d.productSet.id;
-  });
 }
 function purchase(memberId: number, productId: number, productType: string, status: string): PurchaseValues {
   return {

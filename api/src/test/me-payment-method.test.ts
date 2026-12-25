@@ -10,7 +10,6 @@ import {
   createTestGym,
   createTestMembership,
   request, seedScheduledEvent, clearScheduledEvents, legacyAssignmentQuery, syncTestAssignmentSnapshots } from './helpers';
-import { syncPlanSnapshotsForAssignment } from '../api/plan-snapshot-sync';
 import { testAssignmentWrite } from './assignmentFixture';
 import { ProviderHttpError } from '../domain/providerCallError';
 

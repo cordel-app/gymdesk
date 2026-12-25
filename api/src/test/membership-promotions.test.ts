@@ -26,11 +26,6 @@ afterAll(async () => {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-async function getChargeTypeId(code: string): Promise<number> {
-  const { rows } = await db.query<{ id: number }>('SELECT id FROM charge_types WHERE code = ?', [code]);
-  return rows[0].id;
-}
-
 async function createPlan(gymId: string, name: string): Promise<number> {
   const { insertId } = await db.query(
     `INSERT INTO membership_plans (gym_id, name, lifecycle_status, enrollment_status) VALUES (?, ?, 'active', 'staff_only')`,

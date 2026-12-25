@@ -194,7 +194,7 @@ const assignmentHeldElsewhereSql = (jAlias: string, setAlias: string): string =>
         JOIN (SELECT id, status FROM product_sets) ${jAlias}_hs ON ${jAlias}_hs.id = ${jAlias}_sh.product_set_id
        WHERE ${jAlias}_own.id = ${jAlias}.plan_snapshot_id
          AND ${jAlias}_sh.product_set_id <> ${jAlias}.product_set_id AND ${jAlias}_sh.entitlement_only = 0
-         AND (${jAlias}_hs.status = 'active' OR ${jAlias}_hs.id <=> ${setAlias}.previous_product_set_id))`
+         AND (${jAlias}_hs.status = 'active' OR ${jAlias}_hs.id <=> ${setAlias}.previous_product_set_id))`;
 
 /**
  * #4471 stage 1 — the assignment the Product Set `alias` opened on its primary plan itself: that plan's
@@ -208,7 +208,7 @@ export const productSetOwnPrimaryAssignmentSql = (alias = 'ps'): string =>
      WHERE pso_j.product_set_id = ${alias}.id AND pso_j.entitlement_only = 0
        AND NOT ${assignmentHeldElsewhereSql('pso_j', alias)}
        AND pso_j.id = (SELECT MIN(pso_p.id) FROM product_set_plan_snapshots pso_p
-                        WHERE pso_p.product_set_id = ${alias}.id AND pso_p.entitlement_only = 0))`
+                        WHERE pso_p.product_set_id = ${alias}.id AND pso_p.entitlement_only = 0))`;
 
 /**
  * #4471 stage 3 — predicate: the Product Set `alias` carries the assignment `legacyIdExpr` names on

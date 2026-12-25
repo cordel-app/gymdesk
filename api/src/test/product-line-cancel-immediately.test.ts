@@ -172,7 +172,7 @@ describe('#3358 stage 2 — a recurring Product line uses the Membership Plan ca
 
   it('marks Cancel Immediately in the cart, lists it in the review and commits it as cancelled', async () => {
     const { memberId, productId } = await memberWithLine(`Locker 3358-b-${uniq()}`);
-    const active = await line(memberId, productId);
+    await line(memberId, productId);
     await removeInCart(memberId, productId);
     await commitDraft(memberId);
     const cancelling = await line(memberId, productId);
@@ -204,7 +204,7 @@ describe('#3358 stage 2 — a recurring Product line uses the Membership Plan ca
 
   it('restores the committed End Date when the Draft is discarded', async () => {
     const { memberId, productId } = await memberWithLine(`Locker 3358-c-${uniq()}`);
-    const active = await line(memberId, productId);
+    await line(memberId, productId);
     await removeInCart(memberId, productId);
     await commitDraft(memberId);
     const cancelling = await line(memberId, productId);

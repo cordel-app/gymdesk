@@ -128,11 +128,6 @@ async function setBillingPolicy(gymId: string, planId: number, interval: number,
   );
 }
 
-async function getChargeTypeId(code: string): Promise<number> {
-  const { rows } = await db.query('SELECT id FROM charge_types WHERE code = ?', [code]);
-  return rows[0].id;
-}
-
 // `only_applicable_for_new_members` is explicit (off unless a case asks for
 // it) because the column defaults to 1 in the schema (#633, migration 163) and,
 // since #634 §3, that flag refuses the apply for a Member who held another

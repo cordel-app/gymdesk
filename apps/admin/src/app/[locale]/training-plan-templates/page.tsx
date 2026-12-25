@@ -98,7 +98,7 @@ export default function TrainingPlanTemplatesPage() {
   const { apiFetch } = useApiClient();
   // #4011: the languages the Name and Description globes offer.
   const textLocales = useWorkoutTemplateLocales('/training-plan-templates/locales');
-  const { activeGymId, activeGym, loading: gymLoading } = useGym();
+  const { activeGymId, loading: gymLoading } = useGym();
   const { toast } = useToast();
 
   const [rows, setRows] = useState<TrainingPlanTemplate[]>([]);

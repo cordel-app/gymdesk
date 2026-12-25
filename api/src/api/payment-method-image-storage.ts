@@ -17,7 +17,6 @@ import type { ProcessedMemberImage } from '../domain/memberImageProcessing';
 import type { MemberImageRefusal } from './member-image-storage';
 import {
   buildStorageObjectUrl,
-  copyStorageObject,
   deleteStorageObject,
   describeStorageError,
   ensureStorageFolders,

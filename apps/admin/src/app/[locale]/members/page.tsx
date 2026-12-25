@@ -1313,5 +1313,3 @@ function chevronStyle(expanded: boolean): React.CSSProperties {
     transform: expanded ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s',
   };
 }
-const labelStyle: React.CSSProperties = { display: 'block', fontSize: 14, fontWeight: 500, marginBottom: 4, marginTop: 14, color: '#333' };
-const inputStyle: React.CSSProperties = { width: '100%', padding: '10px 12px', borderRadius: 6, border: '1px solid #ccc', fontSize: 15, boxSizing: 'border-box' };

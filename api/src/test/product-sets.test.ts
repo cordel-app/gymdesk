@@ -4,7 +4,7 @@ import { db } from '../infra/db';
 import { ageTestCart, cleanupTestGyms, createTestGym, linkTestSetToAssignment } from './helpers';
 import { expireCarts } from '../api/cart-expiry';
 import {
-  activate, addCoverage, cancelInFlight, createDraft, submitForPayment, touchDraft,
+  activate, cancelInFlight, createDraft, submitForPayment, touchDraft,
 } from '../api/product-sets';
 import { testAssignmentWrite } from './assignmentFixture';
 

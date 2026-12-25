@@ -4,8 +4,8 @@ import PaymentTermsConsent from '@/components/PaymentTermsConsent';
 import PaymentConsentStatement from '@/components/PaymentConsentStatement';
 import { canConsentToPayment, paymentConsentAmount } from '@/lib/paymentTerms';
 
-import { formatGymDateOnly, formatGymTime } from '@/lib/gymFormat';
-import { formatDraftRemaining, isDraftWarning, isExpiredDraft, showsDraftExactTime } from '@/lib/draftCountdown';
+import { formatGymDateOnly } from '@/lib/gymFormat';
+import { isExpiredDraft } from '@/lib/draftCountdown';
 import { useDraftCountdown } from '@/lib/useDraftCountdown';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { useSavedMethodPay } from '@/components/SavedMethodPrompt';
@@ -18,12 +18,8 @@ import { useApiClient } from '@/lib/apiClient';
 import { useFeatureFlags, isFeatureEnabled } from '@/context/FeatureFlagsContext';
 import { myProductsSections, showsBillingEventSimulation } from '@/lib/membersAppFeatures';
 import {
-  cartDividerStyle,
-  cartHeadingStyle,
   cartMutedStyle,
   cartSecondaryButtonStyle,
-  cartSummaryStyle,
-  cartTotalStyle,
   inputStyle,
   memberTheme,
   noticeStyle,
@@ -67,20 +63,16 @@ import {
   type MemberStandaloneCart,
   EMPTY_STANDALONE_CART,
   cartCommitAction,
-  cartCounts,
   cartErrorKey,
   cartItemRemovePath,
   cartItems,
-  cartItemsRemovable,
   cartLockedForStaff,
   cartPendingAmount,
   cartPhase,
   cartProductState,
   hasCart,
   pendingCartCancelErrorKey,
-  separateStandaloneCart,
   standaloneCartItems,
-  standaloneCommitAction,
   standaloneSecondsLeft,
 } from '@/lib/memberCart';
 import { RETRY_PAYMENT_PARAM, wantsPaymentRetry } from '@/lib/paymentReturn';
@@ -89,7 +81,6 @@ import {
   type MemberServiceBalanceItem,
 } from '@/components/MemberProfessionalServices';
 import { MemberDialog } from '@/components/MemberDialog';
-import { MemberCollapsibleCard } from '@/components/MemberCollapsibleCard';
 import { CartSummary } from '@/components/CartSummary';
 import { MemberCart } from '@/components/MemberCart';
 import { ImagePreviewButton } from '@/components/ImagePreview';
@@ -110,7 +101,6 @@ import {
   offersBeneficiaryChoice,
   toggleBeneficiary,
   type FamilyMemberOption,
-  planBenefitKey,
   initialPaymentDisplay,
   isReferenceSelection,
   referenceInitialPayment,
@@ -165,7 +155,6 @@ import {
   isFeePromptRequest,
   promotionBenefitNote,
   promotionDurationNote,
-  purchaseErrorKey,
   purchaseStateKey,
   purchaseStateStatusWord,
   showsBuyAction,
@@ -191,7 +180,6 @@ import {
   draftPlanState,
   type MemberSetReview,
   reviewSections,
-  reviewFrequencyKey,
   setCommitAction,
   setCommitErrorKey,
   checkoutRequestBody,
@@ -288,7 +276,6 @@ interface Membership {
   upcoming_payments: unknown[];
 }
 
-interface Promotion { id: number; name: string; description: string | null }
 
 interface UserPackage {
   id: number;
@@ -351,7 +338,6 @@ export default function MembershipPage() {
   const [pastPlans, setPastPlans] = useState<MemberPastPlan[]>([]);
   // #2125: the member's other live plans, beside the one the page is about.
   const [packages, setPackages] = useState<UserPackage[]>([]);
-  const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [events, setEvents] = useState<BillingEvent[]>([]);
   const [paymentRequests, setPaymentRequests] = useState<PaymentRequest[]>([]);
   // #1123 — the one projection both the Next Payment and the Forecast subcards
@@ -432,7 +418,7 @@ export default function MembershipPage() {
   // #2746 stage 2 — the cart's global Cancel asks first; the item a per-item
   // Cancel is in flight for, and the refusal of the last cart edit.
   const [cartBusy, setCartBusy] = useState<string | null>(null);
-  const [cartError, setCartError] = useState<string | null>(null);
+  const [cartError, setCartError] = useState<{ key: string; message: string } | null>(null);
   // #2746 stage 3 — the cart awaiting payment is cancelled as a whole (#2747), after a confirmation.
   const [confirmPendingCancel, setConfirmPendingCancel] = useState(false);
 
@@ -528,12 +514,11 @@ export default function MembershipPage() {
     setFilterFromBooking(filter.length > 0);
     (async () => {
       try {
-        const [mship, ledger, pkgs, promos, prs, projection, catalogue, plansRes, serviceRes, ownRes, assigneeRes] = await Promise.all([
+        const [mship, ledger, pkgs, prs, projection, catalogue, plansRes, serviceRes, ownRes, assigneeRes] = await Promise.all([
           apiFetch<{ membership: Membership | null; other_memberships?: MemberPastPlan[]; past_memberships?: MemberPastPlan[]; pending_membership?: MemberPendingPlan | null; can_add_plans_and_products?: boolean; can_view_payments?: boolean; payments_owner_name?: string | null; payments_viewer_since?: string | null }>('/me/membership'),
           // #4645 stage 3: every Member reads the payments they made (a Viewer also the owner's since the grant).
           apiFetch<{ items: BillingEvent[] }>('/me/billing-events?limit=50').catch(() => ({ items: [] as BillingEvent[] })),
           apiFetch<UserPackage[]>('/me/class-packages').catch(() => []),
-          apiFetch<Promotion[]>('/me/promotions').catch(() => []),
           apiFetch<PaymentRequest[]>('/me/payment-requests').catch(() => []),
           apiFetch<BillingEventForecast>('/me/billing-event-forecast').catch(() => EMPTY_FORECAST),
           apiFetch<{ items: MemberProduct[]; professional_services?: ServiceOption[] }>(productsQuery(filter)).catch(() => null),
@@ -557,7 +542,6 @@ export default function MembershipPage() {
         setPaymentsViewerSince(mship.payments_viewer_since ?? null);
         setEvents(ledger.items);
         setPackages(pkgs);
-        setPromotions(promos);
         setPaymentRequests(prs);
         setForecast(projection);
         setProducts(catalogue?.items ?? null);
@@ -619,7 +603,7 @@ export default function MembershipPage() {
   // zero the page re-reads, so an expired Draft stops being offered for editing.
   // #2949 stage 6: with standalone purchases in the cart, the first of them to leave it counts too.
   const setSeconds = setView?.status === 'in_cart' ? setView.expires_in_seconds ?? null : null;
-  const draftSecondsLeft = useDraftCountdown(
+  useDraftCountdown(
     setSeconds == null ? standaloneSeconds : standaloneSeconds == null ? setSeconds : Math.min(setSeconds, standaloneSeconds),
     loadSetView,
   );
@@ -806,7 +790,7 @@ export default function MembershipPage() {
     try {
       await apiFetch(path, { method: 'DELETE' });
     } catch (err: any) {
-      setCartError(cartErrorKey(err?.message));
+      setCartError({ key: item.key, message: cartErrorKey(err?.message) });
     } finally {
       await loadSetView();
       setCartBusy(null);
@@ -1846,6 +1830,9 @@ export default function MembershipPage() {
             <button type="button" style={styles.draftSecondaryBtn} disabled={cartBusy !== null} onClick={() => removeCartItem(item)}>
               {t('membership.cart_item_cancel')}
             </button>
+          )}
+          {item && cartError?.key === item.key && (
+            <span role="alert" style={{ ...styles.draftError, flexBasis: '100%' }}>{t(cartError.message as any)}</span>
           )}
         </span>
       );

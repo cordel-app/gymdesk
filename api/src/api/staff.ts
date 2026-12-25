@@ -277,7 +277,7 @@ staffRouter.get('/:id/clerk-status', async (req, res, next) => {
 
 staffRouter.post('/', requireRole('admin'), async (req, res, next) => {
   const tenantCtx = getTenantContext(req);
-  const { gymId, gymMembershipId } = tenantCtx;
+  const { gymId } = tenantCtx;
   const actor = resolveRequestActor(tenantCtx);
   const {
     first_name, last_name, email, mobile_phone, profile_photo_url,
@@ -389,7 +389,7 @@ staffRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
 
   const {
     first_name, last_name, email, mobile_phone, profile_photo_url,
-    date_of_birth, national_id, profile, employment_status, current_status,
+    date_of_birth, national_id, employment_status, current_status,
     hire_date, contract_end_date, termination_date,
     direct_manager_id, employee_number,
     company_email, company_phone, personal_phone, emergency_contact, emergency_phone,
@@ -547,7 +547,7 @@ staffRouter.patch('/:id/deactivate', requireRole('admin'), async (req, res, next
 
 staffRouter.post('/:id/duplicate', requireRole('admin'), async (req, res, next) => {
   const tenantCtx = getTenantContext(req);
-  const { gymId, gymMembershipId } = tenantCtx;
+  const { gymId } = tenantCtx;
   const actor = resolveRequestActor(tenantCtx);
 
   const { rows } = await db.query(

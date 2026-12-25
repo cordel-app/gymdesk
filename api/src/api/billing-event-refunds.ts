@@ -366,7 +366,6 @@ export async function refundBillingEvent(
   let providerRefundRef: string | null = null;
 
   if (refund.method === 'provider') {
-    status = 'pending';
     let answer;
     try {
       answer = await getPaymentProvider().refundPayment({ providerRef: original.provider_ref, amount: refund.amountCents });

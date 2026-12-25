@@ -6,8 +6,6 @@ import { addService as psAddService, removeService as psRemoveService } from './
 import { Router } from 'express';
 import { db } from '../infra/db';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
-import { recordAudit } from '../infra/audit';
-import { classifyProduct } from '../domain/productClassification';
 import { SimulationService, ProductFrequency } from '../domain/billingSimulation';
 import { productNameSql } from '../domain/productDisplayName';
 
@@ -33,8 +31,6 @@ import { productNameSql } from '../domain/productDisplayName';
  * not started yet is deleted outright — it never produced a charge to preserve.
  */
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-
 // A service can be attached while the plan still has billing ahead of it.
 // 'cancelled'/'expired' assignments bill nothing further, so attaching a
 // service to one would be a no-op the user could not see the effect of.
@@ -44,8 +40,6 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 // show up in its Billing Event Forecast. They bill nothing while the assignment
 // is a Draft, because the nightly run reads `status = 'active'`.
 const ATTACHABLE_STATUSES = ['in_cart', 'active', 'to_be_canceled', 'paused'];
-
-const DUPLICATE_ERROR = 'This service is already attached to the Assigned Plan for that period';
 
 // `products` is joined without a `deleted_at` filter on purpose: an item
 // that is retired after being attached must keep billing and keep displaying
@@ -309,7 +303,7 @@ userMembershipServicesRouter.get('/', async (req, res) => {
 });
 
 userMembershipServicesRouter.post('/', requireModuleWrite('PAYMENTS'), async (req, res) => {
-  const { gymId, gymMembershipId } = getTenantContext(req);
+  const { gymId } = getTenantContext(req);
   if (await redirectEditToProductSet(req, res, {
     userMembershipId: Number((req.params as any).id), action: 'update', detail: { add_service: req.body },
     mutate: async (tx, d) => { const r = await psAddService(tx, d, req.body, { legacy: true }); return 'kind' in r ? r : { ok: true as const }; },

@@ -32,9 +32,6 @@ const SAMPLE_SIZE = 20;
  */
 const ANCHORS_SQL = `(SELECT gym_id, id AS anchor_id FROM plan_snapshots WHERE anchor_plan_snapshot_id = id)`;
 
-/** `a` and `b` name the two sides; NULL-safe, and a DATETIME is compared to the second. */
-const differs = (a: string, b: string) => `NOT (${a} <=> ${b})`;
-
 export async function findPlanAssignmentDrift(exec: Exec, gymId?: string): Promise<DriftReport> {
   const scope = (alias: string) => (gymId ? ` AND ${alias}.gym_id = ?` : '');
   const params = gymId ? [gymId] : [];

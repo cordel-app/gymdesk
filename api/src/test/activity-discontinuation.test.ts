@@ -47,7 +47,7 @@ describe('PUT status=inactive (#2324)', () => {
   it('asks for confirmation, then deletes unbooked events, cancels booked ones and alerts each member once', async () => {
     const at = await activity('Disc Yoga');
     const past = await event(at, '2020-01-01 10:00:00');
-    const empty = await event(at, '2099-01-01 10:00:00');
+    await event(at, '2099-01-01 10:00:00');
     const withWaitOnly = await event(at, '2099-01-02 10:00:00');
     const booked1 = await event(at, '2099-01-03 10:00:00');
     const booked2 = await event(at, '2099-01-04 10:00:00');

@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'fs';
 import { join } from 'path';
 import {
   GOAL_LIBRARY_AUDIT_ENTITIES,

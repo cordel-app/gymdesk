@@ -10,7 +10,6 @@ import { useApiClient } from '@/lib/apiClient';
 import { useFeatureFlags, isFeatureEnabled } from '@/context/FeatureFlagsContext';
 import { MemberCart } from '@/components/MemberCart';
 import { HomeWeekProgress } from '@/components/HomeWeekProgress';
-import { MemberDialog } from '@/components/MemberDialog';
 import { MembersSectionCard, useSectionImageUrl } from '@/components/MembersSectionCard';
 import {
   memberTheme,
@@ -19,7 +18,6 @@ import {
   secondaryButtonStyle,
   sectionCardStyle,
   statusPillStyle,
-  statusTone,
 } from '@/lib/memberChrome';
 import type { MemberBackgroundSlot } from '@/lib/membersBackground';
 import { EventServicesList, type EventService } from '@/components/EventServicesList';

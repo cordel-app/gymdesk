@@ -16,7 +16,6 @@ import { exerciseName } from '@/lib/exerciseNames';
 import {
   EXERCISE_EMPTY_VALUE,
   exerciseDisplayValue,
-  resultTypeLabel,
   type ExerciseReadOnlyRow,
   type ResultTypeRow,
 } from './exerciseForm';
@@ -25,8 +24,6 @@ import {
   exerciseFieldLabelStyle,
   exerciseFieldValueStyle,
   exerciseFieldWideStyle,
-  exerciseOptionRowStyle,
-  exerciseResultTypeGridStyle,
   exerciseSectionLabelStyle,
   exerciseSubSectionStyle,
 } from './exerciseFieldChrome';
@@ -201,24 +198,3 @@ function Field({ label, value, wide, globe, globeLabel, role }: { label: string;
   );
 }
 
-/**
- * The tick beside an allowed result type. It reads as the editor's checked
- * checkbox without being one — a disabled `<input type="checkbox">` is what §3
- * asks not to render, and a glyph carries no state a browser could change.
- */
-function markStyle(allowed: boolean): React.CSSProperties {
-  return {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 15,
-    height: 15,
-    flexShrink: 0,
-    borderRadius: 3,
-    fontSize: 11,
-    lineHeight: 1,
-    border: allowed ? '1px solid var(--gd-link, #6c63ff)' : '1px solid #d1d5db',
-    background: allowed ? 'var(--gd-link, #6c63ff)' : 'transparent',
-    color: '#fff',
-  };
-}

@@ -138,7 +138,7 @@ describe('collapsing moves the layout and nothing else (#1003 §1, §4)', () => 
     // expanded width rather than a literal of its own, so widening the sidebar
     // cannot leave a sliver of the drawer on screen.
     expect(shellSrc).not.toContain('collapsed');
-    expect(shellSrc).toContain('left: -${SIDEBAR_EXPANDED_WIDTH}px');
+    expect(shellSrc).toContain(`left: -\${SIDEBAR_EXPANDED_WIDTH}px`);
   });
 
   it('keeps every navigation option reachable while collapsed', () => {

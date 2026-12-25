@@ -520,7 +520,6 @@ memberPersonalGoalsRouter.post('/:id/readings', requireWrite, async (req, res, n
   if ('error' in value) return res.status(400).json({ error: value.error });
   const recordedAt = normalizeRecordedAt(req.body?.recorded_at);
   if ('error' in recordedAt) return res.status(400).json({ error: recordedAt.error });
-  const actor = resolveRequestActor(ctx);
 
   try {
     const assignment = await requireAssignment(req.params.id, gymId, res);
@@ -562,7 +561,6 @@ memberPersonalGoalsRouter.post('/:id/initial-reading', requireWrite, async (req,
   if ('error' in value) return res.status(400).json({ error: value.error });
   const recordedAt = normalizeRecordedAt(req.body?.recorded_at);
   if ('error' in recordedAt) return res.status(400).json({ error: recordedAt.error });
-  const actor = resolveRequestActor(ctx);
 
   try {
     const assignment = await requireAssignment(req.params.id, gymId, res);

@@ -6,9 +6,7 @@ import { createDraft, addCoverage } from '../api/product-sets';
 import { activateWithEvents, addPlanSnapshotToProductSet } from '../api/product-set-configuration';
 import { ensureRecurringDraft } from '../api/recurring-purchase-draft';
 import { applyPromotionToProductSet } from '../api/membership-promotions';
-import { findPlanAssignmentDrift } from '../api/plan-assignment-drift';
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { backfillPromotionAssignmentIds } = require('../infra/migrations/430_promotion_assignment_id.js');
 
 let gymId: string;
 let planId: number;

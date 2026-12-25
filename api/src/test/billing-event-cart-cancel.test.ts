@@ -56,12 +56,6 @@ function signed(payload: unknown) {
   return request.post('/webhooks/payment').set({ 'monei-signature': `t=${t},v1=${v1}` })
     .set('Content-Type', 'application/json').send(raw);
 }
-async function pay(paymentRequestId: number) {
-  const { provider_order } = await one('SELECT provider_order FROM payment_requests WHERE id = ?', [paymentRequestId]);
-  const id = crypto.randomBytes(12).toString('hex');
-  return signed({ id: `evt_${id}`, type: 'charge.succeeded', objectId: id, objectType: 'charge',
-    object: { id, orderId: provider_order, status: 'SUCCEEDED' } });
-}
 
 async function member(): Promise<number> {
   const { insertId } = await db.query('INSERT INTO members (gym_id, name, email) VALUES (?, ?, ?)',

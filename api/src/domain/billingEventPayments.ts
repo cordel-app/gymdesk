@@ -13,16 +13,13 @@ import { AttemptMethod, ManualPaymentMethod } from './paymentAttemptMethod';
 import crypto from 'crypto';
 import { Tx, db } from '../infra/db';
 import { logger } from '../lib/logger';
-import { advanceBillingDate } from './billingDate';
 import { recordStatusChange } from '../api/billing-events';
 import { writeAssignmentLifecycle } from '../api/assignment-lifecycle-writer';
-import { ASSIGNMENT_CADENCE } from '../api/assigned-plan-snapshot';
 import { getPaymentProvider } from '../payments';
 import type { ExecuteRecurringResult } from '../payments/types';
 import { toMinorUnits } from '../payments/money';
 import {
   BillingEventStatus,
-  deriveBillingEventStatus,
   isPaymentActionable,
   isNonObligationEvent,
 } from './billingEventStatus';

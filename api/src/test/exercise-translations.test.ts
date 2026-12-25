@@ -81,7 +81,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (baseIds.length > 0) {
-    const marks = baseIds.map(() => '?').join(',');
     await deleteBaseExercises(baseIds);
   }
   await db.query(`DELETE FROM exercises WHERE name LIKE '${NAME_PREFIX}%'`);

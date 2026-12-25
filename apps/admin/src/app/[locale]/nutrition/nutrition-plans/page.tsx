@@ -149,7 +149,7 @@ export default function NutritionPlansPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { apiFetch } = useApiClient();
-  const { activeGymId, activeGym, loading: gymLoading } = useGym();
+  const { activeGymId, loading: gymLoading } = useGym();
   const { toast } = useToast();
 
   const [rows, setRows] = useState<MemberNutritionPlan[]>([]);

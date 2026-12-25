@@ -615,7 +615,7 @@ classSessionsRouter.post('/', requireModuleWrite('CALENDAR'), async (req, res, n
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
   const actor = resolveRequestActor(ctx);
-  const { activity_type_id, trainer_membership_id, space_id, max_capacity_override,
+  const { activity_type_id, trainer_membership_id, max_capacity_override,
           professional_service_id } = req.body;
   if (!activity_type_id || !req.body.starts_at || !req.body.ends_at) {
     return res.status(400).json({ error: 'activity_type_id, starts_at and ends_at are required' });
@@ -742,9 +742,9 @@ classSessionsRouter.post('/', requireModuleWrite('CALENDAR'), async (req, res, n
 
 classSessionsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res, next) => {
   const ctx = getTenantContext(req);
-  const { gymId, gymMembershipId } = ctx;
+  const { gymId } = ctx;
   const actor = resolveRequestActor(ctx);
-  const { trainer_membership_id, space_id, max_capacity_override, activity_type_id, allows_shared_booking,
+  const { trainer_membership_id, max_capacity_override, activity_type_id, allows_shared_booking,
           professional_service_id, waitlist_mode, eligible_professional_service_ids } = req.body;
   // #3951: the same rule as on create; a field the request does not mention stays undefined.
   const times = await resolveRequestEventTimes(gymId, req.body);
@@ -1753,7 +1753,7 @@ calendarEventsRouter.post('/', requireModuleWrite('CALENDAR'), async (req, res, 
   const { gymId } = ctx;
   const actor = resolveRequestActor(ctx);
   const {
-    title, activity_type_id, space_id, center_id, trainer_membership_id, color,
+    title, activity_type_id, center_id, trainer_membership_id, color,
     all_day, description, status, professional_service_id,
   } = req.body;
 
@@ -1871,7 +1871,7 @@ calendarEventsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res
   if (existing.length === 0) return res.status(404).json({ error: 'Calendar event not found' });
 
   const {
-    title, activity_type_id, space_id, center_id, trainer_membership_id, color,
+    title, activity_type_id, center_id, trainer_membership_id, color,
     all_day, description, status, professional_service_id,
   } = req.body;
 

@@ -46,7 +46,6 @@ import {
 import { innerCardStyle, secondaryBtnSmall } from './formChrome';
 import { listNameBadgeStyle } from './listChrome';
 import {
-  BillingEventSimulationBenefit,
   BillingEventSimulationData,
   BillingEventSimulationDate,
   BillingEventSimulationLine,
@@ -276,7 +275,6 @@ function BillingPeriodCard({
   t: Translate;
   formatDate: (date: string) => string;
 }) {
-  const tFreq = useTranslations(BILLING_FREQUENCY_NAMESPACE);
   return (
     <div style={periodCard}>
       <button type="button" onClick={onToggle} aria-expanded={expanded} style={{ ...periodHeader, ...mainGrid }}>

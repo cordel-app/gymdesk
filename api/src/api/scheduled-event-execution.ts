@@ -275,7 +275,7 @@ export async function executeDueScheduledEvents(opts: {
 
   for (const event of due) {
     summary.processed += 1;
-    let outcome: Outcome = 'skipped';
+    let outcome: Outcome;
     let attemptId = 0;
     let orderId = '';
     let amount = Number(event.amount);

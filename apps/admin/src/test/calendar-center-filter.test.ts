@@ -101,7 +101,7 @@ describe('#930 — the Calendar owns the Center filter (AC2, AC3)', () => {
 
   it('leaves the existing pill filters in place (AC4)', () => {
     for (const mode of ['filter_all', 'filter_space', 'filter_activity_type', 'filter_trainer']) {
-      expect(calendarPage.includes(mode) || calendarPage.includes('filter_${mode}')).toBe(true);
+      expect(calendarPage.includes(mode) || calendarPage.includes(`filter_\${mode}`)).toBe(true);
     }
   });
 });

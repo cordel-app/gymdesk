@@ -1,7 +1,7 @@
 // #1849 stages E2/E6: Cordel's Base Exercises CRUD writes the base_exercise* tables alone
 // (the transitional mirror onto the legacy System row is gone with migration 343).
 
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { db } from '../infra/db';
 import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, deleteBaseExercises, request } from './helpers';
 

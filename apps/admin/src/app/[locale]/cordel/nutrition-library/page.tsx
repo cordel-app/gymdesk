@@ -119,7 +119,6 @@ export default function CordelNutritionLibraryPage() {
 
   const [items, setItems] = useState<LibraryItem[]>([]);
   const [imageTarget, setImageTarget] = useState<FoodImageTarget | null>(null);
-  const [total, setTotal] = useState(0);
   const [allCategories, setAllCategories] = useState<Category[]>([]);
   const [allQualities, setAllQualities] = useState<NutritionalQuality[]>([]);
   // Served by the API so the locale list isn't hardcoded a second time here.
@@ -195,7 +194,6 @@ export default function CordelNutritionLibraryPage() {
           : apiFetch<LocalesResponse>('/platform/nutrition-library/locales'),
       ]);
       setItems(data.items);
-      setTotal(data.total);
       setAllCategories(categoriesData);
       setAllQualities(qualitiesData);
       setTranslatableLocales(localesData.translatable);

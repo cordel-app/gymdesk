@@ -280,12 +280,6 @@ async function createMembershipStartingOn(
   return insertId;
 }
 
-/** mysql2 hands a DATE/DATETIME back as a string or a Date depending on the connection. */
-function dateOnly(v: Date | string | null): string | null {
-  if (v == null) return null;
-  return v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10);
-}
-
 async function readRequest(id: number) {
   const { rows } = await db.query<{
     status: string;

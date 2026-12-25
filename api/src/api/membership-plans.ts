@@ -32,14 +32,13 @@ import { refuseWhilePurchasePending } from './pending-purchase-guard';
 import { getTenantContext, requireRole } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
 import { handleDupEntry } from '../infra/db-helpers';
-import { ASSIGNMENT_CREATION_STATUS, currentPlanPrice, parsePromotionIds, snapshotFeeForAssignment, LIST_SELECT as MEMBERSHIP_LIST_SELECT, MEMBERS_SELECT as MEMBERSHIP_MEMBERS_SELECT } from './user-memberships';
+import { ASSIGNMENT_CREATION_STATUS, currentPlanPrice, parsePromotionIds, LIST_SELECT as MEMBERSHIP_LIST_SELECT, MEMBERS_SELECT as MEMBERSHIP_MEMBERS_SELECT } from './user-memberships';
 import { recordStatusChange, sourceForRole } from './billing-events';
 import { applyPromotionToMembership, applyPromotionToProductSet, validatePromotionSelection } from './membership-promotions';
 import { resolveDeclinedBenefits, recordDeclinedBenefitsAudit } from './declined-plan-benefits';
 import { computePriceFields, validateTaxRateId } from './products';
 import { selectPlanTaxRates } from '../domain/planTaxRate';
-import { activePlanConflictBody, parseConflictResolution, supersedeStartsAtError } from '../domain/oneActivePlan';
-import { findLiveAssignmentsForMembers, supersedeLiveAssignments } from './one-active-plan';
+import { parseConflictResolution } from '../domain/oneActivePlan';
 import { computePlanExampleTimeline } from '../domain/planExampleTimeline';
 import { resolveRequestActor } from '../domain/auditActor';
 import {

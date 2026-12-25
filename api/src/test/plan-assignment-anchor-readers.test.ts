@@ -17,7 +17,6 @@ const uniq = () => `${Date.now()}-${(seq += 1)}-${Math.random().toString(36).sli
 const TODAY = new Date().toISOString().slice(0, 10);
 const actor = { name: 'T', type: 'staff' };
 const auth = (r: any) => r.set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
-const dateOnly = (v: unknown) => (v == null ? null : (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10));
 
 async function member(): Promise<number> {
   const { insertId } = await db.query('INSERT INTO members (gym_id, name, email) VALUES (?, ?, ?)',

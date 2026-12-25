@@ -244,9 +244,8 @@ describe('a Draft bills nothing and books nothing', () => {
 });
 
 describe('a Draft is editable and projected', () => {
-  it('is in the API\'s editable, attachable and closeable status lists', () => {
+  it('is in the API\'s attachable and closeable status lists', () => {
     const lists: [string, string][] = [
-      [USER_MEMBERSHIPS, 'SNAPSHOT_EDITABLE_STATUSES'],
       [USER_MEMBERSHIPS, 'CLOSEABLE_FROM'],
       [code(API_SRC, 'api', 'user-membership-services.ts'), 'ATTACHABLE_STATUSES'],
     ];

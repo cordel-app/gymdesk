@@ -90,7 +90,7 @@ export default function NutritionLibraryPage() {
   // one way on one page and another on the other (#806).
   const tGoals = useTranslations('goal_library');
   const { apiFetch } = useApiClient();
-  const { activeGymId, activeGym, loading: gymLoading } = useGym();
+  const { activeGymId, loading: gymLoading } = useGym();
   const { toast } = useToast();
 
   // #613: impersonation-aware (superadmins included); read-only roles see controls disabled.
@@ -98,7 +98,6 @@ export default function NutritionLibraryPage() {
 
   const [items, setItems] = useState<LibraryItem[]>([]);
   const [imageTarget, setImageTarget] = useState<FoodImageTarget | null>(null);
-  const [total, setTotal] = useState(0);
   const [allCategories, setAllCategories] = useState<Category[]>([]);
   const [allQualities, setAllQualities] = useState<NutritionalQuality[]>([]);
   // The languages a description can be translated into — the API's list (#1720).
@@ -186,7 +185,6 @@ export default function NutritionLibraryPage() {
       ]);
       setTranslatableLocales(localesData.translatable);
       setItems(data.items);
-      setTotal(data.total);
       setAllCategories(categoriesData);
       setAllQualities(qualitiesData);
     } catch (err: any) {

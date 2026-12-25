@@ -29,7 +29,6 @@ import { NO_PLAN_DURATION, toPlanDuration } from '../domain/planDuration';
 import { NO_PRODUCT_BENEFIT } from '../domain/productBenefitActions';
 
 const MONTHLY = { interval: 1, unit: 'month' as const };
-const FOUR_WEEKLY = { interval: 4, unit: 'week' as const };
 
 /** "Today" for every case: the forecast's own anchor, pinned. */
 const TODAY = '2026-10-02';

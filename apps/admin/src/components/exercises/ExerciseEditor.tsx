@@ -28,8 +28,6 @@ import {
   exerciseFieldGridStyle,
   exerciseFieldLabelStyle,
   exerciseFieldWideStyle,
-  exerciseOptionRowStyle,
-  exerciseResultTypeGridStyle,
   exerciseSectionLabelStyle,
   exerciseSubSectionStyle,
 } from './exerciseFieldChrome';

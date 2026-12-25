@@ -16,7 +16,6 @@ import {
 import { loadRefundReceiptsForEvents, refundReceiptPdf } from './refund-receipts';
 import { parseQuery, z } from '../infra/validate';
 import { recordAudit } from '../infra/audit';
-import { insertAndFetch } from '../infra/db-helpers';
 import { sourceForRole } from './billing-events';
 import { isUnresolvedBillingEvent, notZeroAmountFailureSql } from '../domain/unresolvedPayment';
 import { parseListSort } from '../domain/listSort';
@@ -35,9 +34,7 @@ import { PURCHASE_LIST_STATUSES, type PurchaseListFilter } from '../domain/purch
 import { cancelPendingPurchase, cancelPurchaseResponse, linkedPendingCartOf, reconcilePurchasePayments } from './purchase-cancellation';
 import {
   BILLING_EVENT_STATUSES,
-  displayBillingEventStatus,
   isPaymentCollected,
-  isPaymentActionable,
   isReceiptableEvent,
   paymentActionsFor,
   receiptRefusalReason,
@@ -54,12 +51,6 @@ import { paymentCoverage, refundCoverage, type PaymentCoverage } from '../domain
 import { parseManualPaymentMethod } from '../domain/paymentAttemptMethod';
 import { PENDING_PAYMENT_STATUS, commitAssignment } from './assignment-commit';
 import { activeProductSetIdForMember, productSetIdForAssignment } from './product-set-bridge';
-import { ASSIGNMENT_CADENCE } from './assigned-plan-snapshot';
-import {
-  FEE_ASSIGNMENT_COLUMNS,
-  FeeAssignmentRow,
-  priceMembershipFeesFor,
-} from './membership-fee-pricing';
 import { recordBillingEventCreatedAudit } from './billing-event-audit';
 import { loadPaymentActivity } from './payment-activity';
 import { paymentTransactionActor } from '../domain/paymentActors';
@@ -373,21 +364,6 @@ paymentsRouter.post('/purchases/:id/cancel', requireModuleWrite('PAYMENTS'), asy
 // ── Billing Events (admin view) ───────────────────────────────────────────────
 // Billing Event = billing_events row (parent); Payment Transaction = payment_requests row (child).
 // Every row comes from the ledger: a ProductSet's future obligations are persisted (#1325).
-
-function advanceBillingDate(
-  current: string,
-  interval: number,
-  unit: 'day' | 'week' | 'month' | 'year',
-): string {
-  const d = new Date(current);
-  switch (unit) {
-    case 'day':   d.setUTCDate(d.getUTCDate() + interval); break;
-    case 'week':  d.setUTCDate(d.getUTCDate() + interval * 7); break;
-    case 'month': d.setUTCMonth(d.getUTCMonth() + interval); break;
-    case 'year':  d.setUTCFullYear(d.getUTCFullYear() + interval); break;
-  }
-  return d.toISOString().slice(0, 10);
-}
 
 /**
  * mysql2 hands back DATE columns as JS Date objects at UTC midnight (pool
@@ -978,7 +954,6 @@ paymentsRouter.get('/billing-events/:id', async (req, res, next) => {
       linked: ev.product_set_id != null, membershipStatus: ev.membership_status,
       hasMembership: ev.user_membership_id != null, amount: parseFloat(ev.amount ?? '0'),
     });
-    const actionable = actions.retry;
 
     // The nightly run records a failed charge's reason on the ledger row's
     // notes; a transaction-level reason (#640) is more specific, so it wins.
