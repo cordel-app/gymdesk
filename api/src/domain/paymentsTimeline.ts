@@ -175,7 +175,7 @@ export function buildPaymentsTimeline(input: {
       amount: e.amount,
       status,
       billing_event_id: e.id,
-      alert: scheduled ? null : paymentAlert(status),
+      alert: scheduled ? null : paymentAlert(status, e.amount),
       name: e.name,
       event_type: e.event_type,
       lines: e.lines,

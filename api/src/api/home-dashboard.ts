@@ -32,6 +32,7 @@ import {
   type HomeTask, type ProblemBillingEventRow, type UtcWindow,
 } from '../domain/homeDashboard';
 import { memberPaymentStatusSql } from '../domain/memberPaymentStatus';
+import { notZeroAmountFailureSql } from '../domain/unresolvedPayment';
 import { PAYMENT_PROBLEM_STATUSES } from '../domain/memberAccessRights';
 import { DEFAULT_GYM_LOCALIZATION } from '../domain/gymLocalization';
 import { loadServiceCapacityViews } from './service-capacity';
@@ -141,7 +142,7 @@ const LIVE_SESSION = `ce.gym_id = ? AND ce.deleted_at IS NULL AND ce.status <> '
 async function loadPayments(gymId: string, day: UtcWindow) {
   // #3816 stage 4: read from the persisted status. Outstanding is a `failed`
   // obligation (the attention badge's population, `loadFailedPaymentsAttention()`),
-  // paid today a `paid` event written today.
+  // paid today a `paid` event written today. #4761: a failed payment of 0 owes nothing.
   const { rows } = await db.query<{
     status: string; amount: number | string | null; created_at: Date | string;
   }>(
@@ -149,6 +150,7 @@ async function loadPayments(gymId: string, day: UtcWindow) {
        FROM billing_events be
       WHERE be.gym_id = ?
         AND be.event_type NOT IN ('product_purchase', 'card_verification')
+        AND ${notZeroAmountFailureSql('be')}
         AND (be.status = 'failed'
              OR (be.status = 'paid' AND be.created_at >= ? AND be.created_at < ?))`,
     [gymId, day.from, day.to],

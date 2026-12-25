@@ -1,8 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { focusEventIdFromSearch, focusedEventSection, splitPaymentsTabEvents, initialExpandedEventIds, PAYMENTS_TAB_INITIAL_OPEN, isUnresolvedEvent, type PaymentsTabEvent } from '../app/[locale]/members/paymentsTabView';
+import { focusEventIdFromSearch, focusedEventSection, splitPaymentsTabEvents, initialExpandedEventIds, PAYMENTS_TAB_INITIAL_OPEN, type PaymentsTabEvent } from '../app/[locale]/members/paymentsTabView';
 
-const ev = (id: number | null, status: string, date: string, type?: 'real' | 'virtual'): PaymentsTabEvent => ({
-  id, type, status, billing_date: date, created_at: null, amount: '10.00', event_type: 'payment_recorded', plan_name: null,
+// `is_unresolved` is the API's answer (`isUnresolvedBillingEvent()`, #4761): by default what it reports for a €10 event.
+const ev = (
+  id: number | null, status: string, date: string, type?: 'real' | 'virtual',
+  is_unresolved = ['scheduled', 'failed', 'overdue', 'pending'].includes(status),
+): PaymentsTabEvent => ({
+  id, type, status, is_unresolved, billing_date: date, created_at: null, amount: '10.00', event_type: 'payment_recorded', plan_name: null,
 });
 
 describe('Member Payments tab (#2099)', () => {
@@ -23,13 +27,15 @@ describe('Member Payments tab (#2099)', () => {
     expect(past).toEqual([]);
   });
 
-  it('reads unresolved from the API-derived status only', () => {
-    expect(isUnresolvedEvent('paid')).toBe(false);
-    expect(isUnresolvedEvent('failed')).toBe(true);
+  it('#4761: lists a failed €0 payment, which the API reports as resolved, under Past', () => {
+    const { unresolved, past } = splitPaymentsTabEvents([
+      ev(1, 'failed', '2026-10-01', 'real', false), ev(2, 'failed', '2026-10-02'), ev(3, 'paid', '2026-09-01'),
+    ]);
+    expect(unresolved.map((e) => e.id)).toEqual([2]);
+    expect(past.map((e) => e.id)).toEqual([1, 3]);
   });
 
   it('#3435 stage 2: a cancelled event is resolved, listed under Past and can be its newest row', () => {
-    expect(isUnresolvedEvent('cancelled')).toBe(false);
     const { unresolved, past } = splitPaymentsTabEvents([
       ev(1, 'paid', '2026-01-01'), ev(2, 'cancelled', '2026-03-01'), ev(3, 'scheduled', '2026-12-01'),
       ev(4, 'pending', '2026-10-02'), ev(5, 'failed', '2026-10-01'),
@@ -74,6 +80,6 @@ describe('focus from a Home link (#3569)', () => {
     expect(focusedEventSection(9, sections)).toBeNull();
   });
   it('keeps an overdue event among the unresolved ones', () => {
-    expect(isUnresolvedEvent('overdue')).toBe(true);
+    expect(splitPaymentsTabEvents([ev(1, 'overdue', '2026-10-01')]).unresolved.map((e) => e.id)).toEqual([1]);
   });
 });

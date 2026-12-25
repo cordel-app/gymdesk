@@ -4,8 +4,8 @@
  *
  * A Billing Event qualifies exactly when Home's problem list would list it
  * (`problemBillingEventStatus()`, #4208): an obligation (never a one-time
- * purchase or a card verification) whose own persisted status is `failed` or
- * `overdue`. A cancelled event is neither (its status is `cancelled`). The
+ * purchase or a card verification) whose own persisted status is `failed` (with an
+ * amount, #4761) or `overdue`. A cancelled event is neither (its status is `cancelled`). The
  * amount owed is the event's own amount — nothing of it has been collected, since
  * a collected event is `paid`. Nothing is stored; this aggregates rows the route
  * read in one query. Pure.

@@ -20,6 +20,7 @@
  * It filters the chart only: nothing is deleted or rewritten, and every Billing
  * Event table (the tab's, the staff list, the audit views) keeps listing every event.
  */
+import { isZeroAmountFailure } from './unresolvedPayment';
 
 export interface PaymentsVisibilityInput {
   /** `billing_events.cancelled_at IS NOT NULL`. */
@@ -37,7 +38,8 @@ export function isHiddenFromMemberPayments(e: PaymentsVisibilityInput): boolean 
 
 export type PaymentAlert = 'failed' | 'pending';
 
-/** A failed or pending payment point is marked; every other status is not. */
-export function paymentAlert(status: string | null): PaymentAlert | null {
+/** A failed or pending payment point is marked; every other status, and a failed payment of 0 (#4761), is not. */
+export function paymentAlert(status: string | null, amount: number | string | null): PaymentAlert | null {
+  if (isZeroAmountFailure(status, amount)) return null;
   return status === 'failed' || status === 'pending' ? status : null;
 }

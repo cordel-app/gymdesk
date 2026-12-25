@@ -21,6 +21,7 @@
 
 import { eventOfAssignmentInSql } from './billingEventOwnership';
 import { ASSIGNMENT_BENEFICIARIES } from './assignmentBeneficiaries';
+import { notZeroAmountFailureSql } from './unresolvedPayment';
 
 /** Sources that carry no fee: a card verification moves no money (#788). Kept for callers. */
 export const NON_BILLABLE_SOURCES = ['card_update'] as const;
@@ -37,9 +38,10 @@ const LATEST_ATTEMPT = (column: string) => `(SELECT pr.${column} FROM payment_re
  * An event counts when it is paid (settled) or unsettled: `pending`, `failed`, or
  * `overdue` once an attempt was made. A `scheduled` obligation — and an `overdue`
  * one nothing has attempted yet — has no payment status yet; a `waived` or
- * `cancelled` one is neither paid nor owed.
+ * `cancelled` one is neither paid nor owed, and neither is a failed payment of 0
+ * (#4761), so it never puts a Member's access To be reviewed.
  */
-const COUNTED_EVENT_SQL = `(be.status IN ('paid', 'pending', 'failed')
+const COUNTED_EVENT_SQL = `((be.status IN ('paid', 'pending', 'failed') AND ${notZeroAmountFailureSql('be')})
       OR (be.status = 'overdue' AND ${LATEST_ATTEMPT('id')} IS NOT NULL))`;
 
 /** `normalizePaymentStatus()` in SQL over the latest attempt's raw provider status. */
