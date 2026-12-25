@@ -87,7 +87,8 @@ it. Three things then move a pending row to `active`, all through the one `commi
 taken as given (the money has arrived, and a paid-up member must not be left planless):
 
 - the provider's `completed` webhook (A5) — the member's own *Pay now* (`POST /me/payment-requests`
-  accepts a pending row, ahead of an active one) or a staff-raised checkout link (`POST /payment-requests`);
+  accepts a pending row, ahead of an active one, and always asks for the whole checkout, also when
+  `user_membership_id` names one plan of it) or a staff-raised checkout link (`POST /payment-requests`);
 - `POST /user-memberships/:id/record-payment` — a cash / manual first payment: a `cash` attempt on
   the version's initial Billing Event (below) plus the commit, one transaction, no card stored;
 - a `payment_recorded` event appended through `POST /payments` against a pending row, so the
