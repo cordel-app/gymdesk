@@ -128,7 +128,7 @@ This is for local / dev only — the seed script also creates a placeholder gym.
 
 All endpoints except `GET /health`, `/docs`, `/public`, the webhooks and the internal job runners (`X-Internal-Secret`) require a valid Clerk session token (`Authorization: Bearer <token>`); domain routes additionally require an `x-gym-id` header with the active gym's UUID (center-scoped routes accept an optional `x-center-id`).
 
-- **Interactive API docs (Swagger UI)**: `http://localhost:3000/docs` when the API is running.
+- **Interactive API docs (Swagger UI)**: `http://localhost:3000/docs` when the API is running locally. A deployed API does not serve it.
 - **Module → router → page map**: [docs/architecture.md](docs/architecture.md).
 
 Route prefixes by area:
