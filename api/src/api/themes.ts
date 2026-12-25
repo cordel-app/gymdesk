@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import express from 'express';
 import { db } from '../infra/db';
 import { requireSuperadmin } from '../infra/tenantContext';
+import { svgUploadProblem, SVG_PROBLEM_MESSAGES, THEME_LOGO_CSP } from '../domain/svgSafety';
 import { resolvePlatformActor } from '../domain/auditActor';
 import { recordAudit } from '../infra/audit';
 import { defaultTokens, validateTokens } from '../domain/themeTokens';
@@ -393,6 +394,8 @@ export async function uploadBaseThemeLogo(req: express.Request, res: express.Res
   if (body.length > LOGO_MAX_BYTES) {
     return res.status(413).json({ error: 'Logo exceeds 512 KB limit', cause: 'invalid_file' });
   }
+  const svgProblem = mime === 'image/svg+xml' ? svgUploadProblem(body) : null;
+  if (svgProblem) return res.status(400).json({ error: SVG_PROBLEM_MESSAGES[svgProblem], cause: 'invalid_file' });
 
   if (!isStorageConfigured()) {
     const missingConfig = getMissingStorageConfigKeys();
@@ -907,6 +910,9 @@ themesRouter.delete('/:id', requireSuperadmin, async (req, res) => {
 // ─── Public logo endpoint ─────────────────────────────────────────────────────
 
 themesPublicRouter.get('/:id/logo', async (req, res) => {
+  // An SVG opened as a page would run its code on this origin, or on the app's whose proxy forwards it.
+  res.set('Content-Security-Policy', THEME_LOGO_CSP);
+  res.set('X-Content-Type-Options', 'nosniff');
   const { rows } = await db.query(
     'SELECT logo_bytes, logo_mime, logo_object_key FROM themes WHERE id = ? AND deleted_at IS NULL',
     [req.params.id],

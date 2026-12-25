@@ -245,6 +245,14 @@ describe('POST /system/themes/:id/logo', () => {
     expect(rows[0].logo_object_key).toBeNull();
   });
 
+  it('refuses an SVG with code in it, and stores nothing', async () => {
+    const res = await uploadLogo(themeId, gymId, 'image/svg+xml',
+      Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>'));
+    expect(res.status).toBe(400);
+    expect(res.body.cause).toBe('invalid_file');
+    expect(sentCommands('put')).toHaveLength(0);
+  });
+
   it('replaces a logo of a different type and removes the previous object', async () => {
     expect((await uploadLogo(themeId, gymId, 'image/png', PNG_BYTES)).status).toBe(200);
     sendMock.mockClear();
@@ -510,6 +518,17 @@ describe('GET /themes/:id/logo', () => {
     expect(res.status).toBe(200);
     expect(Buffer.from(res.body).equals(PNG_BYTES)).toBe(true);
     expect(sentCommands('get')).toHaveLength(0);
+  });
+
+  it('serves an SVG stored earlier so that it cannot run anything', async () => {
+    await db.query(
+      "UPDATE themes SET logo_bytes = ?, logo_object_key = NULL, logo_mime = 'image/svg+xml', logo_updated_at = UTC_TIMESTAMP() WHERE id = ?",
+      [Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'), themeId],
+    );
+    const res = await request.get(`/themes/${themeId}/logo`);
+    expect(res.status).toBe(200);
+    expect(res.headers['content-security-policy']).toMatch(/default-src 'none'.*sandbox$/);
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
   });
 
   it('returns 404 when the stored object is gone', async () => {
