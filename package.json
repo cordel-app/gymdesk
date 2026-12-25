@@ -25,5 +25,15 @@
   },
   "devDependencies": {
     "pg": "^8.22.0"
+  },
+  "overrides": {
+    "glob": "^14.0.9",
+    "minimatch": "^11.0.8",
+    "swagger-jsdoc": {
+      "glob": "^14.0.9"
+    },
+    "@capacitor/cli": {
+      "tar": "^8.0.2"
+    }
   }
 }

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 // tests use relative imports and are unaffected (#4536 stage 2).
 export default defineConfig({
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
-  esbuild: { jsx: 'automatic' },
+  oxc: { jsx: { runtime: 'automatic' } },
   // next-intl is ESM and imports `next/server` without an extension, which only
   // resolves when Vite, not Node, loads it.
   test: { server: { deps: { inline: ['next-intl'] } } },
