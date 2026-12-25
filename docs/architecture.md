@@ -49,7 +49,7 @@ gymdesk/
       tenantContext.ts             # Middleware: resolves gym role, requireRole(), requireSuperadmin
       audit.ts                     # recordAudit() — fire-and-forget audit_logs writer
       migrations/                  # Knex migration .js files (001_ … 195_; some numbers are reused across parallel branches)
-      swagger.ts                   # OpenAPI spec served at GET /docs
+      swagger.ts                   # OpenAPI spec served at GET /docs, local only (never with NODE_ENV=production)
       seed.ts                      # Dev seed (sets a Clerk user as platform superadmin)
     payments/                      # Payment provider abstraction layer (#179) — see docs/payments.md
       types.ts                     # Shared value types (PaymentStatus, CreatePaymentRequestParams, …)
