@@ -5,15 +5,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
 import { cleanupTestGyms, createTestGym } from './helpers';
-import { createDraft } from '../api/product-sets';
-import { addPlanSnapshotToProductSet } from '../api/product-set-configuration';
 import { insertPurchase, type PurchaseValues } from '../api/purchase-writer';
 
 let gymId: string;
 let seq = 0;
 const uniq = () => `${Date.now()}-${(seq += 1)}`;
-const TODAY = new Date().toISOString().slice(0, 10);
-const actor = { name: 'T', type: 'staff' };
 
 beforeAll(async () => { gymId = await createTestGym('Snapshot purchase keys gym'); });
 afterAll(async () => { await cleanupTestGyms(); await db.end(); });

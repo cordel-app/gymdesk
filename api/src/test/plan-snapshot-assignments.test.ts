@@ -66,8 +66,6 @@ async function newVersion(owner: number, planId: number | null, startsAt = TODAY
   });
 }
 
-const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10);
-
 beforeAll(async () => { gymId = await createTestGym('Plan snapshot assignments gym'); });
 afterAll(async () => {
   await cleanupTestGyms();
