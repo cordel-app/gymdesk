@@ -281,8 +281,12 @@ app.get('/health', (_req, res) => {
 // with its own shared secret and rate limiter — see api/health.ts.
 app.use('/health', healthRouter);
 
-app.use('/docs', swaggerUi.serve as any);
-app.get('/docs', swaggerUi.setup(swaggerSpec, { customSiteTitle: 'Gymdesk API' }) as any);
+// The apps' proxies forward any path here, so on a deployed server (every one
+// runs with NODE_ENV=production) this page would be public. Local use only.
+if (process.env.NODE_ENV !== 'production') {
+  app.use('/docs', swaggerUi.serve as any);
+  app.get('/docs', swaggerUi.setup(swaggerSpec, { customSiteTitle: 'Gymdesk API' }) as any);
+}
 
 // Public endpoints — no auth, no tenant context (identified by gym id or slug)
 // #599: website self-registration — per-gym API key, not a Clerk session.

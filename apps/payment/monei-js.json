@@ -1,8 +1,8 @@
 {
   "url": "https://js.monei.com/v3/monei.js",
-  "reviewed": "2026-12-22",
-  "sha384": "LGfbHWGCXABvY0K1yubNLxe60dJpDoR1FTStOmljW2/slZA4tnAzNocp7NtFvWx7",
-  "bytes": 94488,
+  "reviewed": "2026-12-25",
+  "sha384": "qgk/ht1M9/ZdeuXaU7/TY3So7ZAsNDLur2TeWL3qxbFokQW283B5E1oxIkls9x9f",
+  "bytes": 95296,
   "hosts": [
     "https://api.monei-dev.com",
     "https://api.monei.com",

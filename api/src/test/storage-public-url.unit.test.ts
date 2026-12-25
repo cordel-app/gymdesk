@@ -8,11 +8,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const queryMock = vi.hoisted(() => vi.fn());
 
 vi.mock('@aws-sdk/client-s3', () => ({
-  S3Client: vi.fn().mockImplementation(() => ({ send: vi.fn().mockResolvedValue({}) })),
-  PutObjectCommand: vi.fn().mockImplementation((input) => ({ input })),
-  GetObjectCommand: vi.fn().mockImplementation((input) => ({ input })),
-  DeleteObjectCommand: vi.fn().mockImplementation((input) => ({ input })),
-  CopyObjectCommand: vi.fn().mockImplementation((input) => ({ input })),
+  S3Client: vi.fn().mockImplementation(function () { return { send: vi.fn().mockResolvedValue({}) }; }),
+  PutObjectCommand: vi.fn().mockImplementation(function (input) { return { input }; }),
+  GetObjectCommand: vi.fn().mockImplementation(function (input) { return { input }; }),
+  DeleteObjectCommand: vi.fn().mockImplementation(function (input) { return { input }; }),
+  CopyObjectCommand: vi.fn().mockImplementation(function (input) { return { input }; }),
 }));
 
 vi.mock('../infra/db', () => ({ db: { query: queryMock, end: vi.fn() } }));
