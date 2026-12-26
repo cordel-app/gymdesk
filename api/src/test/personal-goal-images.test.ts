@@ -151,7 +151,7 @@ beforeAll(async () => {
   noBucketGymId = await createTestGym('PersonalGoalImagesNoBucket');
   await createTestMembership(noBucketGymId, 'admin');
 
-  // front_desk has 'R' on NUTRITION, so every write is a 403.
+  // front_desk has no access to NUTRITION (#4785), so every write is a 403.
   frontDeskGymId = await createTestGym('PersonalGoalImagesFrontDesk');
   await createTestMembership(frontDeskGymId, 'front_desk');
 
@@ -213,7 +213,7 @@ describe('POST /personal-goals/:id/image — auth and ownership', () => {
     expect(putKeys()).toHaveLength(0);
   });
 
-  it('returns 403 for a read-only role', async () => {
+  it('returns 403 for a role without access', async () => {
     // The Clerk user is mocked as a superadmin by default, and `tenantContext`
     // gives a superadmin full admin on any gym, so the `front_desk` membership
     // only decides anything for an ordinary user. The prefix removes the 409

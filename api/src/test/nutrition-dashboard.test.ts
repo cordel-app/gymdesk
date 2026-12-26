@@ -185,12 +185,12 @@ describe('GET /nutrition/dashboard/nutrition-plans — auth', () => {
     expect(res.status).toBe(403);
   });
 
-  // The Dashboard is a read, so read-only NUTRITION is enough — front desk is
-  // 'R' in the matrix and must be able to open it.
+  // The Dashboard is a read, so read-only NUTRITION is enough — a Personal Trainer
+  // is 'R_ASSIGNED' in the matrix and must be able to open it.
   it('returns 200 for a read-only NUTRITION role', async () => {
-    const frontDeskGym = await createTestGym('ND Front Desk Gym');
-    await createTestMembership(frontDeskGym, 'front_desk');
-    const res = await get(frontDeskGym);
+    const trainerGym = await createTestGym('ND Trainer Gym');
+    await createTestMembership(trainerGym, 'trainer_performance');
+    const res = await get(trainerGym);
     expect(res.status).toBe(200);
     expect(Array.isArray(res.body)).toBe(true);
   });

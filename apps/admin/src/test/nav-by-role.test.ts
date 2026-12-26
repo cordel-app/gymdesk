@@ -23,6 +23,8 @@ describe('menu groups follow the permission matrix', () => {
     expect(groups('trainer_performance')).toContain('nav.groups.general');
     expect(groups('nutritionist')).toEqual(expect.arrayContaining(['nav.groups.general', 'nav.groups.training']));
     expect(groups('front_desk')).toContain('nav.groups.financials');
+    expect(groups('front_desk')).toContain('nav.groups.training');
+    expect(groups('front_desk')).not.toContain('nav.groups.nutrition'); // #4785
     expect(groups('accountant')).not.toContain('nav.groups.membership');
   });
 });

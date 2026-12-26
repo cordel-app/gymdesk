@@ -25,7 +25,7 @@ const CASES: { module: string; role: Role; reads: string[]; writes: [Verb, strin
   { module: 'TRAINING (R)', role: 'front_desk', reads: ['/exercises', '/workout-templates', '/training-plan-templates'],
     writes: [['post', '/exercises'], ['put', '/exercises/999999'], ['delete', '/exercises/999999'],
              ['post', '/workout-templates'], ['post', '/training-plan-templates'], ['post', '/training-plans']] },
-  { module: 'NUTRITION (R)', role: 'front_desk', reads: ['/nutrition-library', '/nutrition-plan-templates'],
+  { module: 'NUTRITION (R_ASSIGNED)', role: 'trainer_performance', reads: ['/nutrition-library', '/nutrition-plan-templates'],
     writes: [['post', '/nutrition-library'], ['post', '/nutrition-plan-templates']] },
   { module: 'FINANCIALS (R)', role: 'front_desk', reads: ['/membership-plans', '/promotions', '/products', '/taxes'],
     writes: [['post', '/membership-plans'], ['put', '/membership-plans/999999'], ['delete', '/membership-plans/999999'],

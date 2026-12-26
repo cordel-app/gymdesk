@@ -95,7 +95,7 @@ beforeAll(async () => {
   otherGymId = await createTestGym('MPG Other Gym');
   await createTestMembership(otherGymId, 'admin');
 
-  // front_desk has 'R' on NUTRITION: it may list, but every write is a 403.
+  // front_desk has no access to NUTRITION (#4785): every request is a 403.
   frontDeskGymId = await createTestGym('MPG Front Desk Gym');
   await createTestMembership(frontDeskGymId, 'front_desk');
 
@@ -154,14 +154,12 @@ describe('assigned personal goals — auth guard', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Role guard — front_desk reads but never writes
+// Role guard — front_desk neither reads nor writes (#4785)
 // ---------------------------------------------------------------------------
 
 describe('assigned personal goals — role guard', () => {
-  it('lets front_desk list', async () => {
-    const res = await list('', frontDeskGymId);
-    expect(res.status).toBe(200);
-    expect(Array.isArray(res.body.items)).toBe(true);
+  it('returns 403 for front_desk on the list', async () => {
+    expect((await list('', frontDeskGymId)).status).toBe(403);
   });
 
   it('returns 403 for front_desk on assign, edit and unassign', async () => {

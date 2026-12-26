@@ -335,6 +335,9 @@ export default function MembersPage() {
   const canManageNutrition = isSuperadmin || (activeGym?.role != null && canWriteModule(gymRoles(activeGym), 'NUTRITION'));
   const canReadPayments = isSuperadmin || (activeGym?.role != null && canAccessModule(gymRoles(activeGym), 'PAYMENTS'));
   const canManagePackages = isSuperadmin || (activeGym?.role != null && canWriteModule(gymRoles(activeGym), 'PAYMENTS'));
+  // #4785: a role that cannot read these gets no tab, and the card requests nothing of them.
+  const { canRead: canReadNutrition } = useModuleAccess('NUTRITION');
+  const { canRead: canReadPersonalGoals } = useModuleAccess('NUTRITION', 'nutrition.personal_goals');
   // #3731 stage 2 — every Member card tab is its own child flag of
   // `membership.members`; a tab whose flag (or an ancestor) is off is neither
   // listed nor mounted, so it requests nothing. A superadmin acting as
@@ -344,6 +347,8 @@ export default function MembersPage() {
     flags: featureFlags,
     allFlagsOn: isSuperadmin && !isImpersonating,
     canReadPayments,
+    canReadNutrition,
+    canReadPersonalGoals,
   });
   // #948 §4: the PERSONAL GOALS section writes through `/member-personal-goals`,
   // which is mounted on NUTRITION — the same module the catalogue is. #1070: and
@@ -987,6 +992,7 @@ export default function MembersPage() {
               canWriteMembers={canWrite}
               canManagePersonalGoals={canManagePersonalGoals}
               canManageNutrition={canManageNutrition}
+              canReadNutrition={canReadNutrition}
               onEditProfile={canWrite ? () => guardUnsaved(() => startEdit(m)) : undefined}
               onSendInvite={canWrite ? () => handleInvite(m.id) : undefined}
               isAdmin={isAdmin}
