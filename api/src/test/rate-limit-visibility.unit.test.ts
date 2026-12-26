@@ -17,6 +17,10 @@ describe(' 429 visibility', () => {
       expect(src).toMatch(/headers:\s*responseHeaders\(res\)/);
     });
 
+    it(`${app}: the proxy forwards who is impersonated`, () => {
+      expect(read(`${app}/src/app/api/proxy/[...path]/route.ts`)).toMatch(/\[[^\]]*'authorization'[^\]]*'x-impersonate-as'[^\]]*\]/);
+    });
+
     it(`${app}: a refused flags poll keeps the flags and getToken cannot relaunch the effect`, () => {
       const src = read(`${app}/src/context/FeatureFlagsContext.tsx`);
       expect(src).toContain('getTokenRef');

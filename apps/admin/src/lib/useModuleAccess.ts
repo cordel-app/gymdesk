@@ -9,9 +9,8 @@ import { AppModule, canAccessFeature, canWriteFeature, gymRoles } from '@/config
  * #613: the one place a page asks "may this user read / write this module?".
  *
  * - A superadmin acting as themselves can do everything.
- * - While impersonating, the impersonated user's role decides — `isSuperadmin`
- *   stays true during impersonation, so the old `isSuperadmin || canWriteModule(...)`
- *   pattern showed every edit control to a superadmin impersonating a read-only user.
+ * - While impersonating, the impersonated user's role decides (`useGym().isSuperadmin`
+ *   is false during impersonation).
  * - Read-only roles (R / R_ASSIGNED) get `canRead && !canWrite`: pages render their
  *   data with write controls disabled (`readOnlyTitle` as the tooltip). The API
  *   rejects their writes independently (`requireModuleWrite` / `requireRole`).

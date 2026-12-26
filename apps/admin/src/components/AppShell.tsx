@@ -22,7 +22,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { isSignedIn } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const { activeGym, isSuperadmin, gyms, loaded, loading } = useGym();
-  const { isImpersonating } = useImpersonation();
+  const { isImpersonating, impersonatedUserId } = useImpersonation();
   // #3614: while the active gym is in Maintenance the interface is replaced whole.
   const maintenance = blockingMaintenance(activeGym, { isSuperadmin, impersonating: isImpersonating });
   // Height of the fixed top bar (impersonation banner + header). The banner can
@@ -56,7 +56,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   // #4108: a signed-in person who works in no gym (a Members App login) gets one
   // plain screen, never the Admin shell around reads that all answer 403.
-  if (blockingNoAdminAccess({ signedIn: !!isSignedIn, isSuperadmin, loaded, loading, gymCount: gyms.length })) {
+  // Never while impersonating: the screen has no button to stop.
+  if (blockingNoAdminAccess({ signedIn: !!isSignedIn, isSuperadmin: isSuperadmin || isImpersonating, loaded, loading, gymCount: gyms.length })) {
     return <NoAdminAccessScreen />;
   }
 
@@ -100,7 +101,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className={`sidebar-wrapper${sidebarOpen ? ' sidebar-open' : ''}`}>
           <Sidebar onNavigate={() => setSidebarOpen(false)} />
         </div>
-        <main style={{ flex: 1, padding: '32px 40px', overflowY: 'auto', minWidth: 0 }} className="main-content">
+        {/* Keyed by who is acting: starting or stopping an impersonation loads the page again. */}
+        <main key={impersonatedUserId ?? 'self'} style={{ flex: 1, padding: '32px 40px', overflowY: 'auto', minWidth: 0 }} className="main-content">
           {children}
         </main>
       </div>

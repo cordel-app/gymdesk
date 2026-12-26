@@ -19,6 +19,12 @@ function responseHeaders(res: Response): Record<string, string> {
   return headers;
 }
 
+// The request headers the API is given. A header missing here is dropped without
+// an error, so anything `apiFetch` sends and the API must act on has to be listed.
+// `x-center-id` is left out on purpose: the admin's selected center is the
+// Calendar's filter, and the API would use it as the center of a write that names none.
+const FORWARDED_REQUEST_HEADERS = ['authorization', 'x-gym-id', 'x-impersonate-as', 'x-locale', 'content-type'];
+
 async function handler(req: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
   const { path } = await params;
   const url = `${BACKEND_URL}/${path.join('/')}${req.nextUrl.search}`;
@@ -27,7 +33,7 @@ async function handler(req: NextRequest, { params }: { params: Promise<{ path: s
     'ngrok-skip-browser-warning': '1',
   };
   req.headers.forEach((value, key) => {
-    if (['authorization', 'x-gym-id', 'x-locale', 'content-type'].includes(key.toLowerCase())) {
+    if (FORWARDED_REQUEST_HEADERS.includes(key.toLowerCase())) {
       headers[key] = value;
     }
   });

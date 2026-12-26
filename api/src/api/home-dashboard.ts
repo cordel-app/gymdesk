@@ -22,7 +22,7 @@ import { effectiveImageUrlSql } from '../domain/effectiveExerciseImage';
 import { isCurrentAssignmentSnapshotSql } from '../domain/planAssignments';
 import { Router } from 'express';
 import { db } from '../infra/db';
-import { getTenantContext } from '../infra/tenantContext';
+import { actsAsSuperadmin, getTenantContext } from '../infra/tenantContext';
 import { latestEnrollmentStatusSql } from '../domain/memberEnrollment';
 import { loadMemberProfessionalServiceGrants } from '../domain/memberProfessionalServices';
 import {
@@ -418,7 +418,9 @@ async function loadMemberSpans(gymId: string, zone: string): Promise<MemberSpan[
  * so it needs what Home's members section needs.
  */
 homeDashboardRouter.get('/home/membership-trends', async (req, res, next) => {
-  const { gymId, roles: role, isSuperadmin } = getTenantContext(req);
+  const ctx = getTenantContext(req);
+  const { gymId, roles: role } = ctx;
+  const isSuperadmin = actsAsSuperadmin(ctx);
   try {
     if (!homeAccess(role, isSuperadmin).members) return res.status(403).json({ error: 'Forbidden' });
     const { zone } = await loadGymClock(gymId);
@@ -434,7 +436,9 @@ homeDashboardRouter.get('/home/membership-trends', async (req, res, next) => {
  * GET /dashboard/home — always today (#1754: no date navigation).
  */
 homeDashboardRouter.get('/home', async (req, res, next) => {
-  const { gymId, roles: role, isSuperadmin } = getTenantContext(req);
+  const ctx = getTenantContext(req);
+  const { gymId, roles: role } = ctx;
+  const isSuperadmin = actsAsSuperadmin(ctx);
   try {
     const { zone, firstDay } = await loadGymClock(gymId);
     const today = todayInZone(zone);
@@ -446,8 +450,7 @@ homeDashboardRouter.get('/home', async (req, res, next) => {
     // #4580: Today's Classes and the class figures read the calendar, so they
     // follow its feature key — and with it the gym's Calendar module — exactly
     // as `/calendar-events` does (a native superadmin bypasses, as there).
-    const impersonating = !!getTenantContext(req).impersonatedUserId;
-    if (access.classes && !(isSuperadmin && !impersonating)) {
+    if (access.classes && !isSuperadmin) {
       access.classes = await isFeatureEnabled('calendar.calendar', gymId);
     }
 
