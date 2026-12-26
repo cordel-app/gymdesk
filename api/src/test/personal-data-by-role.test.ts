@@ -179,7 +179,7 @@ describe('Member records, for staff', () => {
 
   it.each(['admin', 'front_desk'])('%s receives and can search both', async (role) => {
     await actAs(role);
-    for (const answer of [row(await get('/members?nif_nie_passport=1234'), memberId), (await get(`/members/${memberId}`)).body]) {
+    for (const answer of [row(await get('/members?nif_nie_passport=12345678Z'), memberId), (await get(`/members/${memberId}`)).body]) {
       expect(answer).toMatchObject({ ...MEMBER_SHARED, ...MEMBER_ID_FIELDS });
     }
   });

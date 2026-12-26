@@ -133,6 +133,19 @@ names for TLS, the four quadlet units on the `:pro` tag, the runner smoke test, 
       stored in plain text and everything works as before. **Losing or changing the key means every
       member has to enter their card again.** After the key is in use, never deploy an API image from
       before #4688: it would send the encrypted value to MONEI.
+- [ ] **Create `PERSONAL_DATA_ENCRYPTION_KEY` per environment, then encrypt the stored personal data** (#4784).
+      In `dev` first, then in `pro` with an explicit go: (1) deploy the code and migration 597;
+      (2) create the GitHub **secret** (`openssl rand -base64 32`, a different one per environment and
+      different from the other keys), and **before deploying, save a copy** in the owner's password
+      manager with the environment's name and the date, and read it back from there: GitHub never shows
+      a secret again; (3) deploy the API so it receives the key; (4) from the VPS run
+      `node dist/scripts/encrypt-personal-data.js` (a dry run that prints counts), then with `--execute`,
+      and again without it: it must report 0 left; (5) open a Member and a Staff record, and search a
+      Member by document number. Until the key exists the values are stored in plain text and everything
+      works as before. **Losing or changing the key makes every document number and note unreadable, with
+      no way to recover them.** Database backups from before step 4 still hold them in plain text until
+      they expire. After the key is in use, never deploy an API image from before #4784: it would show
+      the encrypted text and could save over it.
 - [ ] **Turn on the personal data retention per environment** (#4783). First, whoever is responsible for
       data protection confirms the two periods (90 days and 5 years by default; GitHub variables
       `PERSONAL_DATA_ERASE_AFTER_DAYS` and `PERSONAL_DATA_ANONYMIZE_AFTER_YEARS`). Then run *Personal data

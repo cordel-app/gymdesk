@@ -791,7 +791,7 @@ describe('GET /user-memberships — nif_nie_passport filter', () => {
     noDocumentId = await createUserMembershipDirect(gymId, noDocumentMemberId, planId, 'active');
   });
 
-  it('performs a partial, case-insensitive match against the related member document', async () => {
+  it('matches the complete number of the related member, ignoring case', async () => {
     const res = await request
       .get('/user-memberships?nif_nie_passport=12345678z')
       .set('Authorization', TEST_AUTH_HEADER)
@@ -803,15 +803,14 @@ describe('GET /user-memberships — nif_nie_passport filter', () => {
     expect(ids).not.toContain(noDocumentId);
   });
 
-  it('matches a fragment without requiring the full document value', async () => {
+  it('does not match a fragment of the document (#4784)', async () => {
     const res = await request
       .get('/user-memberships?nif_nie_passport=X123')
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId);
     expect(res.status).toBe(200);
     const ids = res.body.map((r: any) => r.id);
-    expect(ids).toContain(nieId);
-    expect(ids).not.toContain(nifId);
+    expect(ids).toEqual([]);
   });
 
   it('returns all rows when the filter is absent', async () => {
