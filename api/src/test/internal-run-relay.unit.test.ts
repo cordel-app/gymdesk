@@ -50,7 +50,9 @@ const EVENT_CLEANUP_WORKFLOW = readFileSync(join(WORKFLOWS, 'calendar-event-clea
 const VERIFACTU_WORKFLOW = readFileSync(join(WORKFLOWS, 'verifactu-submission.yml'), 'utf8');
 // #4529: the 15-minute Professional Service reservation conversion has a workflow of its own.
 const CONVERSION_WORKFLOW = readFileSync(join(WORKFLOWS, 'service-reservation-conversion.yml'), 'utf8');
-const ALL_WORKFLOWS = `${BILLING_WORKFLOW}${BOOKING_WORKFLOW}${REMINDER_WORKFLOW}${WINDOW_WORKFLOW}${SESSION_BALANCE_WORKFLOW}${ALERTS_RETENTION_WORKFLOW}${RECONCILE_WORKFLOW}${EVENT_CLEANUP_WORKFLOW}${VERIFACTU_WORKFLOW}${CONVERSION_WORKFLOW}`;
+// #4783: the nightly personal data retention has a workflow of its own.
+const PERSONAL_DATA_WORKFLOW = readFileSync(join(WORKFLOWS, 'personal-data-retention.yml'), 'utf8');
+const ALL_WORKFLOWS = `${BILLING_WORKFLOW}${BOOKING_WORKFLOW}${REMINDER_WORKFLOW}${WINDOW_WORKFLOW}${SESSION_BALANCE_WORKFLOW}${ALERTS_RETENTION_WORKFLOW}${RECONCILE_WORKFLOW}${EVENT_CLEANUP_WORKFLOW}${VERIFACTU_WORKFLOW}${CONVERSION_WORKFLOW}${PERSONAL_DATA_WORKFLOW}`;
 
 /** A source file's lines with its (long) comments dropped: a rule about what
  *  the code does must not be satisfied or broken by prose about it. */
@@ -128,6 +130,7 @@ describe('only the declared internal runs may be relayed', () => {
       '/calendar-event-cleanup/run',
       '/verifactu-submission/run',
       '/service-reservation-conversion/run',
+      '/personal-data-retention/run',
     ]);
   });
 

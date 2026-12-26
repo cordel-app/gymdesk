@@ -62,8 +62,12 @@ import {
  * today; recordAudit's own doc comment notes it just dumps previous/next
  * verbatim, so this is a deliberate, narrow exception for this one field).
  */
-function forAudit<T extends { nif_nie_passport?: string | null }>(row: T): T {
-  if (!row || row.nif_nie_passport == null) return row;
+function forAudit<T extends { nif_nie_passport?: string | null; live_email?: string | null }>(stored: T): T {
+  if (!stored) return stored;
+  // #4783: `live_email` is a generated copy of `email`, never a value of its own.
+  const { live_email: _copy, ...rest } = stored;
+  const row = rest as T;
+  if (row.nif_nie_passport == null) return row;
   return { ...row, nif_nie_passport: maskDocumentId(row.nif_nie_passport) };
 }
 

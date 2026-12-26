@@ -1,6 +1,7 @@
 // #4781: which personal fields of a Staff or Member record each role receives.
 // The rule is the API's: a field a role does not receive is absent from the answer.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MEMBER_UNANSWERED_COLUMNS } from '../domain/personalDataFields';
 import { db } from '../infra/db';
 import {
   TEST_AUTH_HEADER, TEST_USER_ID, cleanupTestGyms, createTestGym, createTestMembership,
@@ -218,7 +219,7 @@ describe('Member records, for staff', () => {
       'SELECT COLUMN_NAME AS c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?', [table])).rows.map((r) => r.c);
     const answer = (await get(`/members/${memberId}`)).body;
     // A new column must be declared in domain/personalDataFields.ts: until then nobody receives it.
-    expect((await columns('members')).filter((c: string) => !(c in answer))).toEqual([]);
+    expect((await columns('members')).filter((c: string) => !(c in answer)).sort()).toEqual([...MEMBER_UNANSWERED_COLUMNS].sort());
   });
 });
 

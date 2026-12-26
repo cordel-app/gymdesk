@@ -20,6 +20,8 @@ export const AUDIT_ACTIONS: string[] = [
   'book_recurring_slots', 'update_recurring_slots', 'book_family_recurring_slots',
   // #979: a cancelled event put back on the calendar.
   'reactivate',
+  // #4783: the two steps that remove a deleted person's data.
+  'erase_personal_data', 'anonymize',
 ];
 
 interface SimpleEntity {

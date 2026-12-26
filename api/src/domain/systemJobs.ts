@@ -64,6 +64,9 @@ export const SYSTEM_JOBS: readonly SystemJob[] = [
   // #4529: converts the Professional Service reservations of started events into consumptions,
   // every 15 minutes (until then, inside the booking reminder run). Sandbox writes nothing.
   { job: 'service_reservation_conversion', path: '/service-reservation-conversion/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['*/15 * * * *'], diagnostics: { amount: null } },
+  // #4783: removes the personal data of Members and Staff deleted long ago, nightly. Off until
+  // PERSONAL_DATA_RETENTION_ENABLED; a Sandbox evaluates the records either way.
+  { job: 'personal_data_retention', path: '/personal-data-retention/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['17 2 * * *'], diagnostics: { amount: null } },
 ];
 
 /**

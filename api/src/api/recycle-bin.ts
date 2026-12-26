@@ -1,18 +1,21 @@
 import { Router } from 'express';
 import { db } from '../infra/db';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
-import { recordAudit } from '../infra/audit';
+import { recordAudit, sourceForRole } from '../infra/audit';
 import { localizedExerciseNameSql } from '../domain/exerciseTranslations';
 import { SupportedLocale, getRequestLocale } from '../infra/locale';
 import { resolveRequestActor, restoredAuditSet } from '../domain/auditActor';
 import { deletableProductSql } from '../domain/productDeletion';
 import { planDescriptionSql, planNameSql } from '../domain/planDisplayName';
+import { restorableUntil, retentionConfig } from '../domain/personalDataRetention';
+import { erasePerson } from './personal-data-retention';
 import { productDescriptionSql, productNameSql } from '../domain/productDisplayName';
 
 export const recycleBinRouter = Router();
 
 type EntityType =
   | 'member'
+  | 'staff'
   | 'membership_plan'
   | 'promotion'
   | 'center'
@@ -28,6 +31,7 @@ type EntityType =
 
 const VALID_ENTITY_TYPES: EntityType[] = [
   'member',
+  'staff',
   'membership_plan',
   'promotion',
   'center',
@@ -63,16 +67,26 @@ interface UnionBranch {
 function branchFor(type: EntityType, gymId: string, locale: SupportedLocale): UnionBranch {
   // The audit text columns are converted to one charset/collation so the union
   // arms (and Promotions' joined names) never mix collations.
-  const actors = (alias: string) =>
+  // #4783: only a person's record has an erasure date.
+  const actors = (alias: string, erasedAt = 'CAST(NULL AS DATETIME)') =>
     `CONVERT(${alias}.deleted_by USING utf8mb4) AS deleted_by, ${alias}.deleted_at,
-               ${alias}.created_at, CONVERT(${alias}.created_by USING utf8mb4) AS created_by`;
+               ${alias}.created_at, CONVERT(${alias}.created_by USING utf8mb4) AS created_by,
+               ${erasedAt} AS personal_data_erased_at`;
   switch (type) {
     case 'member':
       return {
         sql: `SELECT 'member' AS entity_type, m.id, m.name, NULL AS description,
-               ${actors('m')}
+               ${actors('m', 'm.personal_data_erased_at')}
              FROM members m
-             WHERE m.gym_id = ? AND m.deleted_at IS NOT NULL`,
+             WHERE m.gym_id = ? AND m.deleted_at IS NOT NULL AND m.personal_data_anonymized_at IS NULL`,
+        params: [gymId],
+      };
+    case 'staff':
+      return {
+        sql: `SELECT 'staff' AS entity_type, st.id, TRIM(CONCAT(st.first_name, ' ', st.last_name)) AS name, NULL AS description,
+               ${actors('st', 'st.personal_data_erased_at')}
+             FROM staff st
+             WHERE st.gym_id = ? AND st.deleted_at IS NOT NULL AND st.personal_data_anonymized_at IS NULL`,
         params: [gymId],
       };
     case 'membership_plan':
@@ -181,6 +195,15 @@ function branchFor(type: EntityType, gymId: string, locale: SupportedLocale): Un
   }
 }
 
+/** #4783: until when a deleted person can be restored (`null`: no limit, or no longer possible). */
+function withRestoreLimit<T extends Record<string, any>>(row: T): T & { restorable_until: string | null } {
+  const person = row.entity_type === 'member' || row.entity_type === 'staff';
+  return {
+    ...row,
+    restorable_until: person ? restorableUntil(row.deleted_at, row.personal_data_erased_at, retentionConfig()) : null,
+  };
+}
+
 // GET /recycle-bin
 recycleBinRouter.get('/', async (req, res) => {
   const { gymId } = getTenantContext(req);
@@ -242,7 +265,9 @@ recycleBinRouter.get('/', async (req, res) => {
     ),
   ]);
 
-  res.json({ items: dataRows, total: (countRows[0] as any).total, limit, offset });
+  res.json({ items: dataRows.map(withRestoreLimit), total: (countRows[0] as any).total, limit, offset,
+    // How long the erase confirmation says the rest is kept.
+    anonymize_after_years: retentionConfig().anonymizeAfterYears });
 });
 
 // GET /recycle-bin/:entityType/:id — full entity data for the Details view
@@ -256,7 +281,7 @@ recycleBinRouter.get('/:entityType/:id', async (req, res) => {
 
   const row = await fetchDeletedEntity(entityType as EntityType, id, gymId, getRequestLocale(req));
   if (!row) return res.status(404).json({ error: 'Deleted entity not found' });
-  res.json(row);
+  res.json(withRestoreLimit({ ...row, entity_type: entityType }));
 });
 
 async function fetchDeletedEntity(type: EntityType, id: string, gymId: string, locale: SupportedLocale): Promise<Record<string, unknown> | null> {
@@ -264,9 +289,17 @@ async function fetchDeletedEntity(type: EntityType, id: string, gymId: string, l
   switch (type) {
     case 'member':
       sql = `SELECT m.id, m.name, m.email, m.phone,
-                    m.created_at, m.created_by, m.modified_at, m.modified_by, m.deleted_at, m.deleted_by
+                    m.created_at, m.created_by, m.modified_at, m.modified_by, m.deleted_at, m.deleted_by,
+                    m.personal_data_erased_at
              FROM members m
-             WHERE m.id = ? AND m.gym_id = ? AND m.deleted_at IS NOT NULL`;
+             WHERE m.id = ? AND m.gym_id = ? AND m.deleted_at IS NOT NULL AND m.personal_data_anonymized_at IS NULL`;
+      break;
+    case 'staff':
+      sql = `SELECT st.id, TRIM(CONCAT(st.first_name, ' ', st.last_name)) AS name, st.email, st.mobile_phone AS phone,
+                    st.created_at, st.created_by, st.modified_at, st.modified_by, st.deleted_at, st.deleted_by,
+                    st.personal_data_erased_at
+             FROM staff st
+             WHERE st.id = ? AND st.gym_id = ? AND st.deleted_at IS NOT NULL AND st.personal_data_anonymized_at IS NULL`;
       break;
     case 'membership_plan':
       sql = `SELECT mp.id, ${planNameSql('mp')} AS name, ${planDescriptionSql('mp')} AS description, mp.lifecycle_status, mp.enrollment_status,
@@ -373,7 +406,11 @@ recycleBinRouter.post('/:entityType/:id/recover', requireModuleWrite('SYSTEM'), 
   let params: unknown[] = [...restored.params, id, gymId];
   switch (type) {
     case 'member':
-      sql = `UPDATE members SET deleted_at = NULL, deleted_by = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ? AND gym_id = ? AND deleted_at IS NOT NULL`;
+      sql = `UPDATE members SET deleted_at = NULL, deleted_by = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ? AND gym_id = ? AND deleted_at IS NOT NULL AND personal_data_erased_at IS NULL`;
+      break;
+    case 'staff':
+      // Their login was removed with the record; App Access invites them again.
+      sql = `UPDATE staff SET deleted_at = NULL, deleted_by = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ? AND gym_id = ? AND deleted_at IS NOT NULL AND personal_data_erased_at IS NULL`;
       break;
     case 'membership_plan':
       sql = `UPDATE membership_plans SET deleted_at = NULL, deleted_by = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ?, lifecycle_status = 'active' WHERE id = ? AND gym_id = ? AND deleted_at IS NOT NULL`;
@@ -428,9 +465,48 @@ recycleBinRouter.post('/:entityType/:id/recover', requireModuleWrite('SYSTEM'), 
     }
     throw err;
   }
-  if (rowCount === 0) return res.status(404).json({ error: 'Deleted entity not found' });
+  if (rowCount === 0) {
+    // #4783: a person whose personal data was erased is listed but cannot come back.
+    if ((type === 'member' || type === 'staff') && await fetchDeletedEntity(type, String(id), gymId, getRequestLocale(req))) {
+      return res.status(409).json({
+        error: 'personal_data_erased',
+        message: 'The personal data of this record was erased, so it can no longer be restored.',
+      });
+    }
+    return res.status(404).json({ error: 'Deleted entity not found' });
+  }
 
   recordAudit(req, { action: 'restore', entityType: type, entityId: Number(id) });
 
   res.status(204).send();
+});
+
+/**
+ * #4783 — POST /recycle-bin/:entityType/:id/erase: the Gym Manager answers an erasure request by
+ * running the first retention step now, for one deleted Member or Staff. It cannot be undone.
+ * It works whether or not the job is on: the job's switch is about erasing with nobody asking.
+ */
+recycleBinRouter.post('/:entityType/:id/erase', requireModuleWrite('SYSTEM'), async (req, res) => {
+  const ctx = getTenantContext(req);
+  const { entityType, id } = req.params;
+  if (entityType !== 'member' && entityType !== 'staff') {
+    return res.status(400).json({ error: 'entityType must be one of: member, staff' });
+  }
+  if (!/^\d+$/.test(String(id))) return res.status(404).json({ error: 'Deleted entity not found' });
+
+  const result = await erasePerson(entityType, Number(id), ctx.gymId, {
+    userId: ctx.userId ?? null, name: resolveRequestActor(ctx), source: sourceForRole(ctx.role),
+  });
+  switch (result) {
+    case 'erased':
+      return res.status(204).send();
+    case 'not_found':
+      return res.status(404).json({ error: 'Deleted entity not found' });
+    case 'already_erased':
+      return res.status(409).json({ error: result, message: 'The personal data of this record was already erased.' });
+    case 'active_plan':
+      return res.status(409).json({ error: result, message: 'This member still has a plan in force. Cancel it before erasing their personal data.' });
+    case 'open_debt':
+      return res.status(409).json({ error: result, message: 'This member has an unpaid or pending payment. Settle it before erasing their personal data.' });
+  }
 });

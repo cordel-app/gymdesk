@@ -58,6 +58,15 @@ const MEMBER_FIELDS = [
   'account_status', 'enrollment_status', 'payment_status', 'is_new_member', 'access_rights_stored', 'leave_date',
 ] as const;
 
+/**
+ * #4783: stored columns no reader receives, on purpose. The two dates are set only on a deleted
+ * record, which these answers never carry (the Recycle Bin reports them), and `live_email` is a
+ * generated copy of `email`.
+ */
+export const MEMBER_UNANSWERED_COLUMNS: readonly string[] = [
+  'personal_data_erased_at', 'personal_data_anonymized_at', 'live_email',
+];
+
 /** The document number and the address: who identifies or invoices the Member. */
 const MEMBER_IDENTITY_FIELDS = ['nif_nie_passport', 'address'] as const;
 

@@ -78,6 +78,12 @@ describe('the settings the API reads are the settings deploy.yml writes', () => 
     expectForwarded('API_RATE_LIMIT_MAX', 'vars');
   });
 
+  it('forwards the personal data retention switch and periods from GitHub variables', () => {
+    for (const name of ['PERSONAL_DATA_RETENTION_ENABLED', 'PERSONAL_DATA_ERASE_AFTER_DAYS', 'PERSONAL_DATA_ANONYMIZE_AFTER_YEARS']) {
+      expectForwarded(name, 'vars');
+    }
+  });
+
   it('forwards every internal-run secret from a GitHub secret', () => {
     for (const name of INTERNAL_SECRETS) expectForwarded(name, 'secrets');
   });

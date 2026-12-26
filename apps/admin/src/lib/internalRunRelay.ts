@@ -61,6 +61,8 @@ export const INTERNAL_RUN_API_PATHS = [
   '/verifactu-submission/run',
   // #4529: the 15-minute Professional Service reservation conversion.
   '/service-reservation-conversion/run',
+  // #4783: the nightly removal of deleted Members' and Staff's personal data.
+  '/personal-data-retention/run',
 ] as const;
 
 /**
