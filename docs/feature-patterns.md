@@ -355,6 +355,13 @@ widgetsRouter.delete('/:id', requireRole('admin'), async (req, res) => {
 ```
 Multi-statement writes: use `db.transaction(async (tx) => { ... })` — never `BEGIN`/`COMMIT` through `db.query` (pooled connections).
 
+A router over **Members' records** that a trainer or nutritionist can reach also applies the assignment limit (#4787, `infra/memberScope.ts`):
+
+```ts
+widgetsRouter.param('id', assignedRecordParam('member_widgets', 'Widget not found'));   // every /:id
+const where = ['w.gym_id = ?', memberScope(getTenantContext(req))('w.member_id')];       // every list and count
+```
+
 ### 3. Register in `index.ts`
 ```ts
 import { widgetsRouter } from './api/widgets';

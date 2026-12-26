@@ -12,6 +12,7 @@
 import { Router } from 'express';
 import { db } from '../infra/db';
 import { getTenantContext } from '../infra/tenantContext';
+import { memberScope } from '../infra/memberScope';
 import { planEffectiveOnSql } from '../domain/nutritionPlanDates';
 import { getRequestLocale } from '../infra/locale';
 import { localizedNameSql } from '../domain/nutritionLibrary';
@@ -77,6 +78,7 @@ export interface NutritionPlanCard {
  */
 nutritionDashboardRouter.get('/nutrition-plans', async (req, res) => {
   const { gymId } = getTenantContext(req);
+  const inScope = memberScope(getTenantContext(req));
 
   const { rows } = await db.query<{
     template_id: number | null;
@@ -96,7 +98,7 @@ nutritionDashboardRouter.get('/nutrition-plans', async (req, res) => {
        LEFT JOIN nutrition_plan_templates npt
          ON npt.id = mnp.template_id
         AND (npt.gym_id = mnp.gym_id OR npt.gym_id IS NULL)
-      WHERE mnp.gym_id = ?
+      WHERE mnp.gym_id = ? AND ${inScope('mnp.member_id')}
         AND ${planEffectiveOnSql('mnp')}
       GROUP BY npt.id, npt.name, npt.status
       ORDER BY (npt.id IS NULL) ASC, npt.name ASC`,
@@ -131,6 +133,7 @@ nutritionDashboardRouter.get('/nutrition-plans', async (req, res) => {
  */
 nutritionDashboardRouter.get('/summary', async (req, res) => {
   const { gymId } = getTenantContext(req);
+  const inScope = memberScope(getTenantContext(req));
   const today = todayUtc();
 
   const { rows: planRows } = await db.query<{
@@ -142,7 +145,7 @@ nutritionDashboardRouter.get('/summary', async (req, res) => {
        FROM member_nutrition_plans mnp
        JOIN members m
          ON m.id = mnp.member_id AND m.gym_id = mnp.gym_id AND m.deleted_at IS NULL
-      WHERE mnp.gym_id = ?
+      WHERE mnp.gym_id = ? AND ${inScope('mnp.member_id')}
         AND ${planEffectiveOnSql('mnp')}`,
     [gymId, today, today],
   );
@@ -155,7 +158,7 @@ nutritionDashboardRouter.get('/summary', async (req, res) => {
        JOIN personal_goal_catalogue pg
          ON pg.id = COALESCE(mpg.base_personal_goal_id, mpg.personal_goal_id)
         AND (pg.gym_id IS NULL OR pg.gym_id = mpg.gym_id)
-      WHERE mpg.gym_id = ?
+      WHERE mpg.gym_id = ? AND ${inScope('mpg.member_id')}
         AND mpg.deleted_at IS NULL
         AND mpg.status = 'in_progress'`;
 
@@ -201,7 +204,7 @@ nutritionDashboardRouter.get('/summary', async (req, res) => {
            JOIN member_nutrition_plan_days d ON d.member_nutrition_plan_id = mnp.id
            JOIN member_nutrition_plan_meals ml ON ml.member_nutrition_plan_day_id = d.id
            JOIN member_nutrition_plan_meal_items i ON i.meal_id = ml.id
-          WHERE mnp.gym_id = ?
+          WHERE mnp.gym_id = ? AND ${inScope('mnp.member_id')}
             AND ${planEffectiveOnSql('mnp')}
           GROUP BY food
           ORDER BY uses DESC, food ASC

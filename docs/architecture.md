@@ -143,7 +143,7 @@ gymdesk/
 
 ### Permission model (#156)
 
-Access is governed by a static `PERMISSION_MATRIX` in `api/src/infra/permissions.ts` (mirrored to `apps/admin/src/config/permissions.ts` for the frontend). The table below is the #156 spec, which the API matches; the admin copy drifted from it until #611 and `apps/admin/src/test/permission-matrix-parity.test.ts` now fails on any difference. **Read-only roles (`R` / `R_ASSIGNED`) see the module's menu and pages with write controls disabled** (#611/#613 — see `feature-patterns.md` → Read-only access); pages redirect only when the role has no access to the module at all (`useModuleAccess(module).canRead`). Each cell maps `AppModule × AppRole → PermissionLevel` (`RW | R | R_ASSIGNED | RW_ASSIGNED | R_OWN | NONE`). R_ASSIGNED/RW_ASSIGNED are treated as R/RW at the router layer until a `staff_member_assignments` table is added.
+Access is governed by a static `PERMISSION_MATRIX` in `api/src/infra/permissions.ts` (mirrored to `apps/admin/src/config/permissions.ts` for the frontend). The table below is the #156 spec, which the API matches; the admin copy drifted from it until #611 and `apps/admin/src/test/permission-matrix-parity.test.ts` now fails on any difference. **Read-only roles (`R` / `R_ASSIGNED`) see the module's menu and pages with write controls disabled** (#611/#613 — see `feature-patterns.md` → Read-only access); pages redirect only when the role has no access to the module at all (`useModuleAccess(module).canRead`). Each cell maps `AppModule × AppRole → PermissionLevel` (`RW | R | R_ASSIGNED | RW_ASSIGNED | R_OWN | NONE`). R_ASSIGNED/RW_ASSIGNED pass the router guards as R/RW; which Members they cover is *Assigned Members* below (#4787).
 
 | Module | admin | trainer_performance | trainer_perf_nutrition | front_desk | accountant | nutritionist | member |
 |---|---|---|---|---|---|---|---|
@@ -160,6 +160,12 @@ Access is governed by a static `PERMISSION_MATRIX` in `api/src/infra/permissions
 #### Fields of a record per role (#4781)
 
 The matrix decides who opens a section; `api/src/domain/personalDataFields.ts` decides which fields of a Staff or Member record they then receive, as an allow-list per role (`visibleStaff()`, `visibleMember()`, and `ownMemberView()` for the Members App). See `docs/constraints/platform.md`.
+
+#### Assigned Members (#4787)
+
+`gyms.staff_member_access` (`all` | `assigned`, migration 598; `all` for the gyms that existed, `assigned` for a new one) says whether Personal Trainers and Nutritionists open every Member or only their own. `infra/memberScope.ts` is the one place that decides it. A Member is assigned when the record names the staff member (`member_staff_assignments`, the *Assigned staff* field) or when they have a live booking in a session that staff member gives, as its trainer or standing in, upcoming or ended in the last 30 days. An admin or front desk role lifts the limit, so several profiles give the widest access.
+
+`tenantContext` sets `ctx.assignedMembersOnly` and refuses with 404 `member_not_assigned` any request that names another Member in `/members/:id` or in its body. Lists and dashboards add `memberScope(ctx)(column)`, the people of a session `rosterScope(ctx)`, and a router whose `:id` is a Member's record `assignedRecordParam()` — see `feature-patterns.md`.
 
 #### Feature-level permission overrides (#1070)
 

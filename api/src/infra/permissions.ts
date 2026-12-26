@@ -55,8 +55,8 @@ export function roleForProfile(profile: unknown): AppRole | null {
 export type PermissionLevel =
   | 'RW'           // Full read + write
   | 'R'            // Read-only
-  | 'R_ASSIGNED'   // Read own assigned records only (assignment filtering deferred)
-  | 'RW_ASSIGNED'  // Read+write own assigned records only (assignment filtering deferred)
+  | 'R_ASSIGNED'   // Read; only their assigned Members when the gym says so (infra/memberScope.ts)
+  | 'RW_ASSIGNED'  // Read+write; the same limit
   | 'R_OWN'        // Read own data via /me/* routes — NOT via admin routes
   | 'NONE';        // No access
 

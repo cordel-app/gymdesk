@@ -29,6 +29,8 @@ import { MemberProfileLayout, NewMemberValue, PROFILE_ROW_GAP, newMemberChipStyl
 import { AddPersonalDataButton, MemberProfileFieldValue } from './PersonalDataFields';
 import { isPersonalDataField } from './memberPersonalData';
 import { MemberImageField, MemberImagePreview, memberImagePreviewSrc } from '@/components/MemberImageField';
+import { StaffMultiSelect } from '@/components/StaffMultiSelect';
+import type { StaffOption } from '@/lib/staffMultiSelect';
 import { defaultCenterRequired } from './memberLocation';
 import { defaultPaymentMethodLabel, type DefaultPaymentMethodOption } from './defaultPaymentMethod';
 
@@ -50,6 +52,7 @@ export function MemberEditForm({
   showCenters, onlineMember = false, centerOptions, defaultCenterId,
   onChange, onDefaultCenterChange,
   paymentMethod = null,
+  assignedStaff,
   personalData = { open: true, onOpen: () => {} },
   onSave, onCancel,
 }: {
@@ -102,6 +105,8 @@ export function MemberEditForm({
     options: DefaultPaymentMethodOption[];
     onChange: (code: string) => void;
   } | null;
+  /** #4787 — the Personal Trainers and Nutritionists this Member is assigned to; saved with the Profile. */
+  assignedStaff: { selected: number[]; options: StaffOption[]; onChange: (ids: number[]) => void };
   /**
    * #4788 — the personal data fields (`memberPersonalData.ts`) and the photo. Closed
    * until the Member has signed in: they read as values, and the button opens them.
@@ -113,6 +118,7 @@ export function MemberEditForm({
   const t = useTranslations('members');
   const tCommon = useTranslations('common');
   const welcomedInputId = React.useId();
+  const assignedStaffLabelId = React.useId();
   const showDocError = documentIdShowsError(form.nif_nie_passport);
 
   const renderField = (field: MemberEditableFieldSpec) => (
@@ -192,6 +198,18 @@ export function MemberEditForm({
                 }
               : null
           }
+          assignedStaff={{
+            label: <span id={assignedStaffLabelId}>{t('label_assigned_staff')}</span>,
+            content: (
+              <StaffMultiSelect
+                labelledBy={assignedStaffLabelId}
+                options={assignedStaff.options}
+                selected={assignedStaff.selected}
+                onChange={assignedStaff.onChange}
+                disabled={saving}
+              />
+            ),
+          }}
           paymentMethod={
             paymentMethod
               ? {

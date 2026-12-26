@@ -118,7 +118,7 @@ export const MEMBER_RECORD_TABLES = [
   'workout_block_logs', 'exercise_logs', 'member_workout_selections', 'member_standalone_exercises',
   'nutrition_logs', 'nutrition_requirement_logs',
   'member_training_plans', 'member_nutrition_plans', 'member_personal_goals',
-  'member_account_links', 'member_device_tokens',
+  'member_account_links', 'member_device_tokens', 'member_staff_assignments',
 ] as const;
 
 /** Assigned records whose audit entries describe the person's health: entity type → table. */

@@ -69,6 +69,22 @@ async function planExists(planId: string, memberId: string, gymId: string): Prom
   return rows.length > 0;
 }
 
+/**
+ * #4787: every id of a path belongs to the one before it, so a plan, workout or block of another
+ * Member is never reached through a Member the caller may open. Express runs these in path order.
+ */
+function ownedParam(name: string, notFound: string, exists: (p: Record<string, string>, gymId: string) => Promise<boolean>) {
+  trainingPlansRouter.param(name, async (req, res, next) => {
+    try {
+      if (await exists(req.params as Record<string, string>, getTenantContext(req).gymId)) return next();
+      res.status(404).json({ error: notFound });
+    } catch (err) { next(err); }
+  });
+}
+ownedParam('planId', 'Training plan not found', (p, gymId) => planExists(p.planId, p.memberId, gymId));
+ownedParam('workoutId', 'Workout not found', (p, gymId) => workoutExists(p.workoutId, p.planId, gymId));
+ownedParam('blockId', 'Block not found', (p, gymId) => blockExists(p.blockId, p.workoutId, gymId));
+
 async function assertPlanWritable(planId: string, memberId: string, gymId: string): Promise<void> {
   const { rows } = await db.query(
     "SELECT status FROM member_training_plans WHERE id = ? AND member_id = ? AND gym_id = ? AND status != 'deleted'",

@@ -56,6 +56,7 @@ const MEMBER_FIELDS = [
   'image_url', 'image_thumbnail_url', 'welcomed_at', 'default_payment_method', 'location_type', 'access_rights',
   // Calculated on read.
   'account_status', 'enrollment_status', 'payment_status', 'is_new_member', 'access_rights_stored', 'leave_date',
+  'assigned_staff',
 ] as const;
 
 /**

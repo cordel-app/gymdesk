@@ -14,6 +14,7 @@
 import { Router } from 'express';
 import { db } from '../infra/db';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
+import { assignedRecordParam, memberScope } from '../infra/memberScope';
 import { recordAudit } from '../infra/audit';
 import { resolveRequestActor, SYSTEM_ACTOR } from '../domain/auditActor';
 import {
@@ -21,6 +22,7 @@ import {
 } from './plan-merchandise-grants';
 
 export const planMerchandiseRouter = Router();
+planMerchandiseRouter.param('id', assignedRecordParam('plan_merchandise_grants', 'Merchandise grant not found'));
 
 function positiveId(v: unknown): number | null {
   const n = Number(v);
@@ -28,11 +30,11 @@ function positiveId(v: unknown): number | null {
 }
 
 planMerchandiseRouter.get('/', async (req, res, next) => {
-  const { gymId } = getTenantContext(req);
+  const ctx = getTenantContext(req);
   const assignmentId = positiveId(req.query.user_membership_id);
   if (assignmentId == null) return res.status(400).json({ error: 'user_membership_id is required' });
   try {
-    res.json({ grants: await loadPlanMerchandiseGrants(gymId, assignmentId) });
+    res.json({ grants: await loadPlanMerchandiseGrants(ctx.gymId, assignmentId, memberScope(ctx)) });
   } catch (err) { next(err); }
 });
 

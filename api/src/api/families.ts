@@ -348,7 +348,8 @@ familiesRouter.put('/members/:otherId/viewer', requireModuleWrite('MEMBERS'), ha
  * plans and standalone recurring Products held in another member's set). Read-only; the
  * Admin's Remove member modals draw it. `can_remove` is false for the owner too.
  */
-familiesRouter.get('/members/:otherId/removal', handle(async (req, res) => {
+// #4787: a preview of a write, so only for who can make it (both previews show the other person's plans).
+familiesRouter.get('/members/:otherId/removal', requireModuleWrite('MEMBERS'), handle(async (req, res) => {
   const { gymId } = getTenantContext(req);
   const family = await familyOf(db, gymId, Number((req.params as any).memberId));
   if (!family) throw new FamilyError(404, 'family_not_found', 'The member does not belong to a family');
@@ -374,7 +375,7 @@ familiesRouter.get('/members/:otherId/removal', handle(async (req, res) => {
  * Read-only; the Admin's confirmation modal draws it, with the joining member's name and thumbnail.
  * `can_join` is false too when the member already belongs to a family with others (#2670).
  */
-familiesRouter.get('/members/joining/:otherId', handle(async (req, res) => {
+familiesRouter.get('/members/joining/:otherId', requireModuleWrite('MEMBERS'), handle(async (req, res) => {
   const { gymId } = getTenantContext(req);
   const family = await familyOf(db, gymId, Number((req.params as any).memberId));
   if (!family) throw new FamilyError(404, 'family_not_found', 'The member does not belong to a family');

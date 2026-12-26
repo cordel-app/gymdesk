@@ -144,6 +144,12 @@ describe('POST /platform/gyms', () => {
     expect(res.body.slug).toBe(slug);
   });
 
+  it('limits a new gym’s trainers and nutritionists to their own Members (#4787)', async () => {
+    const res = await platformCreateGym({ name: 'Assigned Members Gym' });
+    const { rows } = await db.query('SELECT staff_member_access FROM gyms WHERE id = ?', [res.body.id]);
+    expect(rows[0].staff_member_access).toBe('assigned');
+  });
+
   it('returns 400 when name is missing', async () => {
     const res = await request
       .post('/platform/gyms')
