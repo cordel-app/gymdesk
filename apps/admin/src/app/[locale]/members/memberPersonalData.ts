@@ -25,9 +25,9 @@ export function personalDataNeedsNotice(member: { clerk_user_id?: string | null 
 
 /**
  * Whether the invitation would show personal data to whoever opens it. The staff's
- * notes do not count: the Members App never receives them (#4781).
+ * notes and the Health notes do not count: the Members App never receives them (#4781, #4786).
  */
 export function invitationShowsPersonalData(member: Partial<MemberProfile>): boolean {
   return !!member.image_url
-    || PERSONAL_DATA_FIELD_KEYS.some((key) => key !== 'notes' && !!member[key]?.trim());
+    || PERSONAL_DATA_FIELD_KEYS.some((key) => key !== 'notes' && key !== 'health_notes' && !!member[key]?.trim());
 }

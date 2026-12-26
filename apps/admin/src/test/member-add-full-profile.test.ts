@@ -21,7 +21,13 @@ describe('Add Member full profile (#4026)', () => {
     expect(toMemberProfileBody({ ...emptyMemberEditForm, first_name: '  Ana ', last_name: ' ', address: '  ', date_of_birth: '1990-05-04' }))
       .toEqual({
         first_name: 'Ana', last_name: null, phone: null, date_of_birth: '1990-05-04', gender: null,
-        address: null, emergency_contact: null, notes: null, nif_nie_passport: null,
+        address: null, emergency_contact: null, notes: null, health_notes: null, nif_nie_passport: null,
       });
+  });
+
+  it('leaves out a field the reader does not receive, so saving never clears it (#4786)', () => {
+    const body = toMemberProfileBody({ ...emptyMemberEditForm, first_name: 'Ana', notes: 'Pays in cash' }, ['health_notes']);
+    expect(body).not.toHaveProperty('health_notes');
+    expect(body).toMatchObject({ first_name: 'Ana', notes: 'Pays in cash', phone: null });
   });
 });

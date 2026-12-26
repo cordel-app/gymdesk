@@ -11,6 +11,7 @@
  * with the `RoleSet` of the tenant context).
  */
 import type { AppRole, RoleSet } from '../infra/permissions';
+import { canSeeMemberHealthNotes } from './memberHealthNotes';
 
 const includesRole = (roles: RoleSet, allowed: readonly AppRole[]) =>
   (typeof roles === 'string' ? [roles] : roles).some((role) => allowed.includes(role));
@@ -70,13 +71,20 @@ export const MEMBER_UNANSWERED_COLUMNS: readonly string[] = [
 /** The document number and the address: who identifies or invoices the Member. */
 const MEMBER_IDENTITY_FIELDS = ['nif_nie_passport', 'address'] as const;
 
+/** #4786: injuries, conditions and limitations: who trains or advises the Member, and the Gym Manager. */
+const MEMBER_HEALTH_FIELDS = ['health_notes'] as const;
+
 export function canSeeMemberIdentity(roles: RoleSet): boolean {
   return includesRole(roles, ['admin', 'front_desk']);
 }
 
 /** A Member's record as this staff reader receives it. */
 export function visibleMember<T extends Record<string, any>>(row: T, roles: RoleSet): Partial<T> {
-  return pick(row, canSeeMemberIdentity(roles) ? [...MEMBER_FIELDS, ...MEMBER_IDENTITY_FIELDS] : MEMBER_FIELDS);
+  return pick(row, [
+    ...MEMBER_FIELDS,
+    ...(canSeeMemberIdentity(roles) ? MEMBER_IDENTITY_FIELDS : []),
+    ...(canSeeMemberHealthNotes(roles) ? MEMBER_HEALTH_FIELDS : []),
+  ]);
 }
 
 // ── Members, as they read themselves ─────────────────────────────────────────

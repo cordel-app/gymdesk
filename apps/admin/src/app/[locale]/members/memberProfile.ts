@@ -22,6 +22,7 @@ export type MemberProfileFieldKey =
   | 'emergency_contact'
   | 'nif_nie_passport'
   | 'notes'
+  | 'health_notes'
   | 'new_member';
 
 /**
@@ -102,6 +103,17 @@ export const MEMBER_PROFILE_FIELDS: readonly MemberProfileFieldSpec[] = [
     editLabelKey: 'label_notes',
     kind: 'multiline',
     placeholderKey: 'placeholder_notes',
+    helpKey: 'help_notes',
+  },
+  // #4786 — injuries, conditions and limitations. The API answers it only to the Gym
+  // Manager, Personal Trainers and Nutritionists; for anybody else it is not drawn.
+  {
+    key: 'health_notes',
+    labelKey: 'label_health_notes',
+    editLabelKey: 'label_health_notes',
+    kind: 'multiline',
+    placeholderKey: 'placeholder_health_notes',
+    helpKey: 'help_health_notes',
   },
   // #927 §1 — last in the Profile, as the ticket's layout shows it. One label
   // for both modes: the Edit form marks what it requires, and a value nobody
@@ -246,10 +258,14 @@ export function memberGenderLabelKey(value: string | null | undefined): string |
 /**
  * #4026 — the editable Profile as a request body: blank text is `null`. One
  * builder for `PUT /members/:id` and `POST /members`, so creating a Member
- * submits exactly what editing one does.
+ * submits exactly what editing one does. #4786: a `hidden` field — one the API does
+ * not give this reader — is left out, so the server keeps what it holds.
  */
-export function toMemberProfileBody(form: MemberEditFormValues): Record<MemberEditableFieldKey, string | null> {
-  return {
+export function toMemberProfileBody(
+  form: MemberEditFormValues,
+  hidden: readonly MemberProfileFieldKey[] = [],
+): Partial<Record<MemberEditableFieldKey, string | null>> {
+  const body: Record<MemberEditableFieldKey, string | null> = {
     first_name: form.first_name.trim(),
     last_name: form.last_name.trim() || null,
     phone: form.phone.trim() || null,
@@ -258,8 +274,12 @@ export function toMemberProfileBody(form: MemberEditFormValues): Record<MemberEd
     address: form.address.trim() || null,
     emergency_contact: form.emergency_contact.trim() || null,
     notes: form.notes.trim() || null,
+    health_notes: form.health_notes.trim() || null,
     nif_nie_passport: form.nif_nie_passport.trim() || null,
   };
+  return Object.fromEntries(
+    Object.entries(body).filter(([key]) => !hidden.includes(key as MemberEditableFieldKey)),
+  );
 }
 
 /** #4451 — the two fields a Member's name is made of; the Profile's first row. */

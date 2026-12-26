@@ -24,7 +24,11 @@ import { recordAudit } from '../infra/audit';
 import { resolveRequestActor } from '../domain/auditActor';
 import { deriveAccessRights } from '../domain/memberAccessRights';
 import { handleDupEntry } from '../infra/db-helpers';
+import type { RoleSet } from '../infra/permissions';
 import { canSeeMemberIdentity, visibleMember } from '../domain/personalDataFields';
+import {
+  HEALTH_NOTES_FEATURE, canSeeMemberHealthNotes, healthNotesAudit, maskHealthNotes, parseHealthNotes,
+} from '../domain/memberHealthNotes';
 import { validateDocumentId, maskDocumentId } from '../domain/documentId';
 import { ClerkLoginRemovalError, removeLoginIfUnlinked } from './member-login-removal';
 import { memberPaymentStatusSql } from '../domain/memberPaymentStatus';
@@ -58,17 +62,31 @@ import {
 
 /**
  * #513: never write the raw nif_nie_passport value into audit_logs — mask it
- * first. The rest of the row is left as-is (no other member field is masked
- * today; recordAudit's own doc comment notes it just dumps previous/next
- * verbatim, so this is a deliberate, narrow exception for this one field).
+ * first. #4786: `health_notes` is left out altogether; the writers of that field
+ * say that it changed (`healthNotesAudit()`), never what it holds. The rest of the
+ * row is left as-is (recordAudit dumps previous/next verbatim).
  */
-function forAudit<T extends { nif_nie_passport?: string | null; live_email?: string | null }>(stored: T): T {
+function forAudit<T extends { nif_nie_passport?: string | null; live_email?: string | null; health_notes?: string | null }>(stored: T): T {
   if (!stored) return stored;
   // #4783: `live_email` is a generated copy of `email`, never a value of its own.
-  const { live_email: _copy, ...rest } = stored;
+  const { live_email: _copy, health_notes: _health, ...rest } = stored;
   const row = rest as T;
   if (row.nif_nie_passport == null) return row;
   return { ...row, nif_nie_passport: maskDocumentId(row.nif_nie_passport) };
+}
+
+/**
+ * #4786: the `health_notes` of a create or edit body. `undefined` when the body does not carry
+ * the field, so what is stored stays; a reader who does not receive it cannot write it either.
+ */
+function healthNotesInput(body: any, roles: RoleSet):
+  { value: string | null | undefined } | { status: number; body: { error: string; code?: string } } {
+  if (body?.health_notes === undefined) return { value: undefined };
+  if (!canSeeMemberHealthNotes(roles)) {
+    return { status: 403, body: { error: 'You cannot edit the health notes', code: 'field_not_available' } };
+  }
+  const parsed = parseHealthNotes(body.health_notes);
+  return parsed.ok ? { value: parsed.value } : { status: 400, body: { error: parsed.error } };
 }
 
 /**
@@ -449,6 +467,9 @@ membersRouter.post('/', requireModuleWrite('MEMBERS'), async (req, res, next) =>
   const docCheck = validateDocumentId(nif_nie_passport);
   if (!docCheck.valid) return res.status(400).json({ error: docCheck.message });
 
+  const health = healthNotesInput(req.body, tenantCtx.roles);
+  if ('status' in health) return res.status(health.status).json(health.body);
+
   // #4218: an explicit language wins; otherwise the gym's Default Language.
   const language = newMemberPreferredLocale(req.body, await gymDefaultMemberLocale(db, gymId));
   if (language.error) return res.status(400).json({ error: language.error });
@@ -457,11 +478,11 @@ membersRouter.post('/', requireModuleWrite('MEMBERS'), async (req, res, next) =>
     const insertId = await db.transaction(async (tx) => {
       const { insertId } = await tx.query(
         `INSERT INTO members (name, first_name, last_name, email, phone, gym_id, created_by, nif_nie_passport, location_type,
-                              date_of_birth, gender, address, emergency_contact, notes, preferred_locale, welcomed_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${welcomed === true ? 'UTC_TIMESTAMP()' : 'NULL'})`,
+                              date_of_birth, gender, address, emergency_contact, notes, health_notes, preferred_locale, welcomed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${welcomed === true ? 'UTC_TIMESTAMP()' : 'NULL'})`,
         [
           nameColumns.name, nameColumns.first_name, nameColumns.last_name, email, phone ?? null, gymId, resolveRequestActor(tenantCtx), docCheck.normalized, location.value,
-          date_of_birth || null, gender || null, address || null, emergency_contact || null, notes || null,
+          date_of_birth || null, gender || null, address || null, emergency_contact || null, notes || null, health.value ?? null,
           language.locale,
         ],
       );
@@ -477,7 +498,10 @@ membersRouter.post('/', requireModuleWrite('MEMBERS'), async (req, res, next) =>
       return insertId;
     });
     const { rows } = await db.query('SELECT * FROM members WHERE id = ?', [insertId]);
-    recordAudit(req, { action: 'create', entityType: 'member', entityId: insertId, next: forAudit(rows[0]) });
+    recordAudit(req, { action: 'create', entityType: 'member', entityId: insertId, next: {
+      ...forAudit(rows[0]),
+      ...(rows[0].health_notes ? { health_notes: maskHealthNotes(rows[0].health_notes) } : {}),
+    } });
     res.status(201).json(visibleMember(rows[0], tenantCtx.roles));
   } catch (err: any) {
     handleDupEntry(err, res, next, 'A member with this email already exists.');
@@ -492,12 +516,14 @@ membersRouter.put('/:id', requireModuleWrite('MEMBERS'), async (req, res, next) 
 
   const docCheck = validateDocumentId(nif_nie_passport);
   if (!docCheck.valid) return res.status(400).json({ error: docCheck.message });
+  const health = healthNotesInput(req.body, tenantCtx.roles);
+  if ('status' in health) return res.status(health.status).json(health.body);
 
   try {
     // #4451: a field the body does not mention keeps what is stored; the three
     // name columns are always written together, so `name` never drifts.
     const { rows: current } = await db.query(
-      `SELECT name, first_name, last_name FROM members WHERE id = ? AND gym_id = ? AND deleted_at IS NULL`,
+      `SELECT name, first_name, last_name, health_notes FROM members WHERE id = ? AND gym_id = ? AND deleted_at IS NULL`,
       [req.params.id, gymId],
     );
     if (current.length === 0) return res.status(404).json({ error: 'Member not found' });
@@ -517,6 +543,7 @@ membersRouter.put('/:id', requireModuleWrite('MEMBERS'), async (req, res, next) 
         address           = ?,
         emergency_contact = ?,
         notes             = ?,
+        health_notes      = IF(?, ?, health_notes),
         nif_nie_passport  = ?,
         modified_at       = UTC_TIMESTAMP(),
         modified_by       = ?
@@ -532,6 +559,7 @@ membersRouter.put('/:id', requireModuleWrite('MEMBERS'), async (req, res, next) 
         address ?? null,
         emergency_contact ?? null,
         notes ?? null,
+        health.value !== undefined, health.value ?? null,
         docCheck.normalized,
         resolveRequestActor(tenantCtx),
         req.params.id, gymId,
@@ -545,10 +573,47 @@ membersRouter.put('/:id', requireModuleWrite('MEMBERS'), async (req, res, next) 
       'SELECT * FROM members WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
       [req.params.id, gymId],
     );
-    recordAudit(req, { action: 'update', entityType: 'member', entityId: req.params.id, next: forAudit(rows[0]) });
+    const healthAudit = health.value === undefined ? null : healthNotesAudit(current[0].health_notes, health.value);
+    recordAudit(req, {
+      action: 'update', entityType: 'member', entityId: req.params.id,
+      previous: healthAudit?.previous, next: { ...forAudit(rows[0]), ...healthAudit?.next },
+    });
     res.json(visibleMember(rows[0], tenantCtx.roles));
   } catch (err: any) {
     handleDupEntry(err, res, next, 'A member with this email already exists.');
+  }
+});
+
+/**
+ * PUT /members/:id/health-notes — #4786. The one field of a Member's record a Personal Trainer
+ * or a Nutritionist writes: `{ health_notes: string | null }`. A route of its own because
+ * `PUT /:id` writes the whole record and is closed to them.
+ */
+membersRouter.put('/:id/health-notes', requireFeatureWrite(HEALTH_NOTES_FEATURE, 'MEMBERS'), async (req, res, next) => {
+  const tenantCtx = getTenantContext(req);
+  const { gymId } = tenantCtx;
+  const parsed = parseHealthNotes(req.body?.health_notes);
+  if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+  try {
+    const { rows: before } = await db.query(
+      'SELECT health_notes FROM members WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
+      [req.params.id, gymId],
+    );
+    if (before.length === 0) return res.status(404).json({ error: 'Member not found' });
+    const audit = healthNotesAudit(before[0].health_notes, parsed.value);
+    if (audit.previous) {
+      await db.query(
+        `UPDATE members SET health_notes = ?, modified_at = UTC_TIMESTAMP(), modified_by = ?
+          WHERE id = ? AND gym_id = ? AND deleted_at IS NULL`,
+        [parsed.value, resolveRequestActor(tenantCtx), req.params.id, gymId],
+      );
+      recordAudit(req, { action: 'update', entityType: 'member', entityId: req.params.id, ...audit });
+    }
+    const member = await loadMemberDetail(gymId, String(req.params.id));
+    if (!member) return res.status(404).json({ error: 'Member not found' });
+    res.json(visibleMember(member, tenantCtx.roles));
+  } catch (err) {
+    next(err);
   }
 });
 

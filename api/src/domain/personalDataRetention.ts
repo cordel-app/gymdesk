@@ -60,7 +60,7 @@ interface PersonColumns {
 export const PERSON_COLUMNS: Record<PersonKind, PersonColumns> = {
   member: {
     erase: [
-      'image_url', 'image_thumbnail_url', 'notes', 'emergency_contact', 'address', 'date_of_birth', 'gender',
+      'image_url', 'image_thumbnail_url', 'notes', 'health_notes', 'emergency_contact', 'address', 'date_of_birth', 'gender',
       // The login and the invitation only serve a record that can be restored.
       'clerk_user_id', 'invitation_id',
     ],

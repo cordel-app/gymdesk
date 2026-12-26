@@ -59,6 +59,7 @@ import { MemberDeactivateButton } from './MemberDeactivateReview';
 import { isOnlineMember } from './memberLocation';
 import { MemberProfileLayout, NewMemberValue, WelcomedValue, profileValueStyle } from './MemberProfileLayout';
 import { MemberProfileFieldValue } from './PersonalDataFields';
+import { MemberHealthNotes } from './MemberHealthNotes';
 import { PaymentMethodValue } from './MemberDefaultPaymentMethod';
 import { defaultPaymentMethodLabel, optionFor, type DefaultPaymentMethodView } from './defaultPaymentMethod';
 import { MemberImagePreview, memberImagePreviewSrc } from '@/components/MemberImageField';
@@ -114,6 +115,7 @@ export function MemberExpandedRow({
   canManageNutrition,
   canReadNutrition,
   onEditProfile,
+  onHealthNotesSaved,
   onSendInvite,
   isAdmin,
   plans,
@@ -160,6 +162,12 @@ export function MemberExpandedRow({
   canReadNutrition: boolean;
   /** #1428: opens the Profile's inline form; `undefined` for a role that cannot write Members. */
   onEditProfile?: () => void;
+  /**
+   * #4786: set for a role that edits the Health notes and nothing else of the record
+   * (Personal Trainer, Nutritionist): the field then carries its own Edit. Receives the
+   * Member as `GET /members/:id` answers it.
+   */
+  onHealthNotesSaved?: (member: unknown) => void;
   /**
    * #3980: opens the existing invitation confirmation (#3954) for this Member.
    * Offered in the Account section in both Profile modes while the Member has not
@@ -492,7 +500,9 @@ export function MemberExpandedRow({
                     ),
                   }}
                   fieldLabel={(f) => t(`members.${f.labelKey}`)}
-                  renderField={(f) => (
+                  renderField={(f) => f.key === 'health_notes' && onHealthNotesSaved ? (
+                    <MemberHealthNotes memberId={memberId} field={f} value={member.health_notes} onSaved={onHealthNotesSaved} />
+                  ) : (
                     <MemberProfileFieldValue field={f} value={member[f.key]} />
                   )}
                   /* #927: calculated by the server from the Member's Membership

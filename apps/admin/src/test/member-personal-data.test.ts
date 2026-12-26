@@ -11,7 +11,7 @@ import {
 describe('Member personal data (#4788)', () => {
   it('is every Profile field staff fill in but the name', () => {
     expect([...PERSONAL_DATA_FIELD_KEYS].sort()).toEqual([
-      'address', 'date_of_birth', 'emergency_contact', 'gender', 'nif_nie_passport', 'notes', 'phone',
+      'address', 'date_of_birth', 'emergency_contact', 'gender', 'health_notes', 'nif_nie_passport', 'notes', 'phone',
     ]);
     expect(isPersonalDataField('first_name')).toBe(false);
     expect(isPersonalDataField('last_name')).toBe(false);
@@ -30,5 +30,6 @@ describe('Member personal data (#4788)', () => {
     expect(invitationShowsPersonalData({ ...empty, image_url: 'https://x/y.png' })).toBe(true);
     // The Members App never receives the staff's notes (#4781).
     expect(invitationShowsPersonalData({ ...empty, notes: 'Pays in cash' })).toBe(false);
+    expect(invitationShowsPersonalData({ ...empty, health_notes: 'Asthma' })).toBe(false);
   });
 });

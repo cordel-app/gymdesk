@@ -141,6 +141,7 @@ describe('Members: the Profile field definition is shared (#797)', () => {
       'emergency_contact',
       'nif_nie_passport',
       'notes',
+      'health_notes',
       // #927 — calculated, and part of the same declaration so both halves
       // place it identically.
       'new_member',
@@ -195,6 +196,7 @@ describe('Members: Profile value formatting (#797)', () => {
         emergency_contact: null,
         nif_nie_passport: '12345678Z',
         notes: null,
+        health_notes: null,
         is_new_member: true,
       }),
     ).toEqual({

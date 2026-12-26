@@ -159,7 +159,7 @@ Access is governed by a static `PERMISSION_MATRIX` in `api/src/infra/permissions
 
 #### Fields of a record per role (#4781)
 
-The matrix decides who opens a section; `api/src/domain/personalDataFields.ts` decides which fields of a Staff or Member record they then receive, as an allow-list per role (`visibleStaff()`, `visibleMember()`, and `ownMemberView()` for the Members App). See `docs/constraints/platform.md`.
+The matrix decides who opens a section; `api/src/domain/personalDataFields.ts` decides which fields of a Staff or Member record they then receive, as an allow-list per role (`visibleStaff()`, `visibleMember()`, and `ownMemberView()` for the Members App). A Member's `health_notes` follow the `membership.health_notes` override below, and Trainers and Nutritionists write them through `PUT /members/:id/health-notes` (#4786). See `docs/constraints/platform.md`.
 
 #### Feature-level permission overrides (#1070)
 
