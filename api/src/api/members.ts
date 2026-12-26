@@ -40,7 +40,8 @@ import { memberNameColumns, parseMemberNameInput, storedMemberName } from '../do
 import { reconcileMemberClerkName } from '../infra/clerk-name-sync';
 // A Member's profile image (#1374): the key and the bytes are
 // `domain/memberImages.ts`'s, the upload, the clear and the sweep are
-// `member-image-storage.ts`'s, shared with the Member's own routes (#1375). This router owns the `:id`, the permission and the audit.
+// `member-image-storage.ts`'s, shared with the Member's own routes (#1375).
+// This router owns the `:id`, the permission and the audit.
 import {
   type MemberImageRow,
   MEMBER_IMAGE_COLUMNS,
