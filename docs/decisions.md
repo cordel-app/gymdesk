@@ -14,7 +14,8 @@ Short record of the settled choices that are not obvious from the code. Don't re
 
 **Consequences**:
 - A self-hosted runner runs whatever its workflow says on a host holding the deploy credentials. **No workflow triggered by `pull_request` / `pull_request_target` may mention `self-hosted`** — `api/src/test/self-hosted-runner-guard.unit.test.ts` fails the build. The `dev` environment should only accept deployments from `main`.
-- The org is on the free plan, so runners cannot be confined to a restricted runner group; the test above and the environment rule are the guards.
+- The org is on the free plan, so runners cannot be confined to a restricted runner group; the test above, the environment rule and, on PRO, the job filter are the guards.
+- The environment rule binds only a job that names an environment. `infra/runner/pro-job-filter.sh` therefore runs on each PRO host before every job and stops the ones that were not dispatched by hand from `main` by a listed workflow. It lives on the host, so changing it in the repository changes nothing until `install-job-filter.sh` is run there again.
 - Secrets and vars reach the deploy script as step `env:`; no `secrets.*` is interpolated into a script body.
 - `install-runner.sh` is idempotent and is how PRO is installed later, through a non-SSH path (see `docs/go-to-production.md`).
 

@@ -27,6 +27,7 @@ case "$RUNNER_ENV" in dev|pro) ;; *) echo "RUNNER_ENV must be dev or pro" >&2; e
 
 REPO_URL="${RUNNER_REPO_URL:-https://github.com/cordel-app/gymdesk}"
 DIR="$HOME/actions-runner"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 UNIT_DIR="$HOME/.config/systemd/user"
 NAME="${RUNNER_HOST}-${RUNNER_ENV}"
 
@@ -101,4 +102,6 @@ systemctl --user enable actions-runner.service
 systemctl --user restart actions-runner.service
 sleep 2
 systemctl --user is-active actions-runner.service
+# A PRO runner accepts only the PRO workflows, from main.
+if [ "$RUNNER_ENV" = pro ]; then "$HERE/install-job-filter.sh"; fi
 echo "Runner ${NAME} is installed and running."
