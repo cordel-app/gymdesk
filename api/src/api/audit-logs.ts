@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { db } from '../infra/db';
 import { actsAsSuperadmin, getTenantContext, requireRole } from '../infra/tenantContext';
+import { readAuditEntries } from '../infra/personal-data';
 import { AUDIT_ENTITY_REGISTRY, AUDIT_ACTIONS } from '../infra/audit-registry';
 
 /**
@@ -73,5 +74,5 @@ auditLogsRouter.get('/', requireRole('admin'), async (req, res) => {
      ORDER BY a.created_at DESC, a.id DESC LIMIT ${limit} OFFSET ${offset}`,
     params,
   );
-  res.json({ items: rows, total: Number(countRows[0].total), limit, offset });
+  res.json({ items: readAuditEntries(rows), total: Number(countRows[0].total), limit, offset });
 });

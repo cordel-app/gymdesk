@@ -489,6 +489,10 @@ A receipt is a *factura simplificada* PDF, numbered from a gapless per-gym, per-
 
 `payment_methods.payment_token` is encrypted by the application under `PAYMENT_TOKENS_ENCRYPTION_KEY`, a GitHub environment secret of its own that reaches the API through `deploy.yml` (separate from `COMPLIANCE_CREDENTIALS_ENCRYPTION_KEY`, so either can be rotated alone). `api/payment-token.ts` is the one place it is written and read; the format, the failure behaviour and the operator script are in `docs/payments.md` (*Data model*).
 
+### Stored document numbers and notes are encrypted (#4784, migration 597)
+
+The document number and the notes of `members` and `staff` are encrypted by the application under `PERSONAL_DATA_ENCRYPTION_KEY`, a GitHub environment secret of its own that reaches the API through `deploy.yml`. `infra/personal-data.ts` is the one place they are read, written, searched and copied to the audit log; `members.nif_nie_passport_hash` and `staff.national_id_hash` hold the keyed hash behind the complete-number search. The rules are in `docs/constraints/platform.md`, the steps to turn it on in `docs/go-to-production.md`.
+
 ### Stored card replacement (#788, migration 195)
 
 A member's card lives in `payment_methods` (one row per member and gym, `payment_token` + `sequence_id` from Monei). Until #788 nothing wrote that row after the first customer-initiated payment's webhook: a member whose card expired had no way to replace it except the **Start payment** button on My Membership, which raises a full membership fee — so updating a card cost a whole fee, and only worked on a cycle that happened to owe one.
