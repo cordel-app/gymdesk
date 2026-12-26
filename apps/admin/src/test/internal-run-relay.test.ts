@@ -40,6 +40,7 @@ describe('the allowlist', () => {
       '/verifactu-submission/run',
       // #4529: the Professional Service reservation conversion.
       '/service-reservation-conversion/run',
+      '/personal-data-retention/run',
     ]);
   });
 

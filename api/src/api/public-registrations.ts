@@ -177,11 +177,12 @@ publicRegistrationsRouter.post('/', ipLimiter as any, requireWebsiteApiKey, regi
     // Spanish, so Spanish needs none (Handlebars `#if` can't compare strings).
     const lang = TEMPLATE_LANGUAGE_FLAGS[locale];
 
-    // members.email is unique platform-wide, so look the address up across gyms.
+    // members.email is unique platform-wide (an erased record's aside, #4783), so look the
+    // address up across gyms.
     const { rows: existing } = await db.query<{
       id: number; gym_id: string; clerk_user_id: string | null; invitation_id: string | null; deleted_at: Date | null;
     }>(
-      'SELECT id, gym_id, clerk_user_id, invitation_id, deleted_at FROM members WHERE email = ?',
+      'SELECT id, gym_id, clerk_user_id, invitation_id, deleted_at FROM members WHERE email = ? AND personal_data_erased_at IS NULL',
       [body.email],
     );
     const member = existing[0];

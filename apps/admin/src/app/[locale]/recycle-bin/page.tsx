@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { useApiClient } from '@/lib/apiClient';
+import { apiErrorMessage, useApiClient } from '@/lib/apiClient';
 import { useGym } from '@/context/GymContext';
 import { useToast } from '@/components/Toast';
 import { CrudModal } from '@/components/CrudModal';
@@ -11,7 +11,7 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { canWriteModule, gymRoles } from '@/config/permissions';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDateTime } from '@/lib/gymFormat';
-import { primaryBtnSmall, primaryBtnStyle } from '@/components/ui';
+import { dangerBtnStyle, primaryBtnSmall, primaryBtnStyle } from '@/components/ui';
 import { LIST_DIVIDER_COLOR, listNameBadgeStyle } from '@/components/listChrome';
 import { FilterBar, FilterField, filterButtonStyle, filterControlStyle } from '@/components/FilterBar';
 import { SortableHeaderLabel, headerAriaSort, sortableHeaderTextStyle } from '@/components/SortableHeader';
@@ -21,6 +21,7 @@ import type { ListSort } from '@/lib/listSort';
 
 type EntityType =
   | 'member'
+  | 'staff'
   | 'membership_plan'
   | 'promotion'
   | 'center'
@@ -34,6 +35,7 @@ type EntityType =
 
 const ENTITY_TYPES: EntityType[] = [
   'member',
+  'staff',
   'membership_plan',
   'promotion',
   'center',
@@ -55,13 +57,21 @@ interface RecycleBinItem {
   created_by: string | null;
   deleted_by: string | null;
   deleted_at: string;
+  /** #4783: until when a deleted person can be restored; null when no limit applies. */
+  restorable_until: string | null;
+  /** #4783: set once their personal data was erased; the record can no longer be restored. */
+  personal_data_erased_at: string | null;
 }
+
+/** #4783: the records whose personal data can be erased on request. */
+const isPerson = (type: EntityType): type is 'member' | 'staff' => type === 'member' || type === 'staff';
 
 interface RecycleBinList {
   items: RecycleBinItem[];
   total: number;
   limit: number;
   offset: number;
+  anonymize_after_years: number;
 }
 
 interface EntityDetail extends Record<string, unknown> {
@@ -137,6 +147,11 @@ export default function RecycleBinPage() {
   const [recovering, setRecovering] = useState<RecycleBinItem | null>(null);
   const [recoverSaving, setRecoverSaving] = useState(false);
 
+  // ─── Erasure (#4783) ───────────────────────────────────────────────────────
+  const [erasing, setErasing] = useState<RecycleBinItem | null>(null);
+  const [eraseSaving, setEraseSaving] = useState(false);
+  const [keptYears, setKeptYears] = useState(0);
+
   // ─── Load ──────────────────────────────────────────────────────────────────
   const load = useCallback(async () => {
     if (!activeGymId) { setLoading(false); return; }
@@ -155,6 +170,7 @@ export default function RecycleBinPage() {
       const res = await apiFetch<RecycleBinList>(`/recycle-bin?${params.toString()}`);
       setItems(res.items);
       setTotal(res.total);
+      setKeptYears(res.anonymize_after_years);
     } catch (err: any) {
       toast(err.message ?? t('error_generic'));
     } finally {
@@ -193,10 +209,32 @@ export default function RecycleBinPage() {
       setDetail(null);
       load();
     } catch (err: any) {
-      toast(err.message ?? t('error_generic'));
+      toast(refusalMessage(err));
     } finally {
       setRecoverSaving(false);
     }
+  }
+
+  // ─── Erase personal data ───────────────────────────────────────────────────
+  async function handleErase() {
+    if (!erasing) return;
+    setEraseSaving(true);
+    try {
+      await apiFetch(`/recycle-bin/${erasing.entity_type}/${erasing.id}/erase`, { method: 'POST' });
+      toast(t('erase_success'), 'success');
+      load();
+    } catch (err: any) {
+      toast(refusalMessage(err));
+    } finally {
+      setErasing(null);
+      setEraseSaving(false);
+    }
+  }
+
+  /** A refusal the API names by code is worded here; anything else keeps the API's sentence. */
+  function refusalMessage(err: any): string {
+    const key = `error_${err?.body?.error}`;
+    return t.has(key) ? t(key) : apiErrorMessage(err) ?? t('error_generic');
   }
 
   // ─── Sort toggle ───────────────────────────────────────────────────────────
@@ -305,15 +343,16 @@ export default function RecycleBinPage() {
               <th style={thStyle}>{t('col_description')}</th>
               <th style={thStyle}>{t('col_deleted_by')}</th>
               <SortHeader label={t('col_deleted_at')} sortKey="deleted_at" current={sortKey} dir={sortDir} onToggle={toggleSort} />
+              <th style={thStyle}>{t('col_restorable_until')}</th>
               <th style={{ ...thStyle, width: 100 }}></th>
             </tr>
           </thead>
           <tbody>
             {loading && (
-              <tr><td colSpan={6} style={{ padding: '24px 16px', color: '#888', textAlign: 'center' }}>{t('loading')}</td></tr>
+              <tr><td colSpan={7} style={{ padding: '24px 16px', color: '#888', textAlign: 'center' }}>{t('loading')}</td></tr>
             )}
             {!loading && items.length === 0 && (
-              <tr><td colSpan={6} style={{ padding: '24px 16px', color: '#888', textAlign: 'center' }}>{t('empty')}</td></tr>
+              <tr><td colSpan={7} style={{ padding: '24px 16px', color: '#888', textAlign: 'center' }}>{t('empty')}</td></tr>
             )}
             {!loading && items.map((item) => (
               <tr
@@ -340,8 +379,11 @@ export default function RecycleBinPage() {
                 </td>
                 <td style={{ ...tdStyle, color: '#666' }}>{item.deleted_by ?? '—'}</td>
                 <td style={{ ...tdStyle, color: '#666', whiteSpace: 'nowrap' }}>{fmtDate(item.deleted_at)}</td>
+                <td style={{ ...tdStyle, color: '#666', whiteSpace: 'nowrap' }}>
+                  {item.personal_data_erased_at ? t('restore_erased') : fmtDate(item.restorable_until)}
+                </td>
                 <td style={tdStyle} onClick={(e) => e.stopPropagation()}>
-                  {canWrite && (
+                  {canWrite && !item.personal_data_erased_at && (
                     <button
                       onClick={() => setRecovering(item)}
                       style={primaryBtnSmall()}
@@ -385,13 +427,23 @@ export default function RecycleBinPage() {
         onCancel={() => { setDetailItem(null); setDetail(null); }}
         onSave={() => { setDetailItem(null); setDetail(null); }}
         extraFooter={
-          canWrite && detailItem ? (
-            <button
-              onClick={() => { setRecovering(detailItem); setDetailItem(null); setDetail(null); }}
-              style={primaryBtnStyle()}
-            >
-              {t('action_recover')}
-            </button>
+          canWrite && detailItem && !detailItem.personal_data_erased_at ? (
+            <>
+              {isPerson(detailItem.entity_type) && (
+                <button
+                  onClick={() => { setErasing(detailItem); setDetailItem(null); setDetail(null); }}
+                  style={dangerBtnStyle()}
+                >
+                  {t('action_erase')}
+                </button>
+              )}
+              <button
+                onClick={() => { setRecovering(detailItem); setDetailItem(null); setDetail(null); }}
+                style={primaryBtnStyle()}
+              >
+                {t('action_recover')}
+              </button>
+            </>
           ) : undefined
         }
       >
@@ -409,6 +461,24 @@ export default function RecycleBinPage() {
         cancelLabel={t('cancel')}
         onConfirm={handleRecover}
         onCancel={() => setRecovering(null)}
+      />
+
+      {/* ─── Erase confirm (#4783) ─────────────────────────────────────────── */}
+      <ConfirmDialog
+        open={erasing !== null}
+        title={erasing ? t('confirm_erase_title', { name: erasing.name }) : undefined}
+        message={t('confirm_erase_body')}
+        details={
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 14, lineHeight: 1.5 }}>
+            <p style={{ margin: 0 }}>{t(erasing?.entity_type === 'staff' ? 'confirm_erase_staff_removed' : 'confirm_erase_member_removed')}</p>
+            <p style={{ margin: 0 }}>{t('confirm_erase_kept', { years: keptYears })}</p>
+          </div>
+        }
+        confirmLabel={eraseSaving ? '…' : t('confirm_erase')}
+        cancelLabel={t('cancel')}
+        busy={eraseSaving}
+        onConfirm={handleErase}
+        onCancel={() => setErasing(null)}
       />
     </div>
   );
@@ -435,6 +505,7 @@ function EntityDetailContent({
 
   switch (entityType) {
     case 'member':
+    case 'staff':
       if (detail.email) rows.push({ label: t('details_email'), value: detail.email as string });
       if (detail.phone) rows.push({ label: t('details_phone'), value: detail.phone as string });
       break;

@@ -30,6 +30,7 @@ export const JOB_RUN_JOBS = [
   'calendar_event_cleanup',
   'verifactu_submission',
   'service_reservation_conversion',
+  'personal_data_retention',
 ] as const;
 export type JobRunJob = (typeof JOB_RUN_JOBS)[number];
 
@@ -51,6 +52,7 @@ export const JOB_RUN_SOURCES = {
   calendar_event_cleanup: 'job_run_log',
   verifactu_submission: 'job_run_log',
   service_reservation_conversion: 'job_run_log',
+  personal_data_retention: 'job_run_log',
 } as const satisfies Record<JobRunJob, string>;
 
 export const JOB_RUN_RESULTS = ['success', 'warning', 'error'] as const;
@@ -335,7 +337,7 @@ export function classifyJobRun(
     if (details.capped === true) issues.push('capped');
   }
   // #4529: a pass that hit its per-run ceiling left reservations for the next one.
-  if (job === 'service_reservation_conversion' && details.capped === true) issues.push('capped');
+  if ((job === 'service_reservation_conversion' || job === 'personal_data_retention') && details.capped === true) issues.push('capped');
   return { result: issues.length > 0 ? 'warning' : 'success', issues };
 }
 

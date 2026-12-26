@@ -133,6 +133,13 @@ names for TLS, the four quadlet units on the `:pro` tag, the runner smoke test, 
       stored in plain text and everything works as before. **Losing or changing the key means every
       member has to enter their card again.** After the key is in use, never deploy an API image from
       before #4688: it would send the encrypted value to MONEI.
+- [ ] **Turn on the personal data retention per environment** (#4783). First, whoever is responsible for
+      data protection confirms the two periods (90 days and 5 years by default; GitHub variables
+      `PERSONAL_DATA_ERASE_AFTER_DAYS` and `PERSONAL_DATA_ANONYMIZE_AFTER_YEARS`). Then run *Personal data
+      retention* in a Sandbox from Cordel → Jobs and read its report: it lists who would be erased. Then
+      set the GitHub **variable** `PERSONAL_DATA_RETENTION_ENABLED=true` and deploy the API. **What it
+      removes cannot be recovered**, and after the first erasure (the Recycle Bin's own button included)
+      never deploy an API image from before #4783: it would let an erased record be restored.
 - [ ] **Set `VERIFACTU_ENVIRONMENT=production` on the `pro` environment** (#2648 stage 3). A GitHub variable forwarded by `deploy.yml`; unset means `test`, so a VERI*FACTU invoice issued on `pro` would print a QR pointing at AEAT's test service (`prewww2.aeat.es`). Leave `dev` unset.
 - [ ] **Declare the VERI*FACTU software and pass AEAT's test service** (#2648 stage 4). Set the GitHub variables `VERIFACTU_SOFTWARE_PRODUCER_NAME`, `VERIFACTU_SOFTWARE_PRODUCER_NIF`, `VERIFACTU_SOFTWARE_NAME`, `VERIFACTU_SOFTWARE_ID` (2 characters) and `VERIFACTU_SOFTWARE_VERSION` on each environment (forwarded by `deploy.yml`); until then nothing is submitted. Before `pro`: on `dev` (`VERIFACTU_ENVIRONMENT` unset = AEAT test), upload a real test certificate in Tax & Compliance, mark the integration `authorized`, issue a simplified, a full and a rectifying invoice, run *VERI\*FACTU Submission* by hand (`verifactu-submission.yml`, or Cordel → Jobs; it is nightly since #4528) and check each record reaches `accepted` in `verifactu_records` (the request and AEAT's answer are in `verifactu_submissions`). The XML was built from the published XSDs and has not yet been sent to AEAT; adjust from what the test service answers. The software producer's declaración responsable is a legal step outside the code.
 - [x] `NODE_ENV=production` in the API container — `deploy.yml` already sets it
