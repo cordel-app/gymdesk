@@ -471,7 +471,7 @@ app.use('/class-sessions',         requireAuth(), tenantContext, centerContext, 
 app.use('/calendar-events',        requireAuth(), tenantContext, requireModuleAccess('CALENDAR'), requireFeatureEnabled('calendar.calendar'), calendarEventsRouter);
 app.use('/shared-training-requests', requireAuth(), tenantContext, requireModuleAccess('TRAINING'), requireFeatureEnabled('calendar.member_calendar'), sharedTrainingRequestsRouter);
 
-// NUTRITION module — admin=RW, nutritionist=RW_ASSIGNED, trainer_performance=R_ASSIGNED, front_desk=R, accountant/member=NONE
+// NUTRITION module — admin=RW, nutritionist=RW_ASSIGNED, trainer_performance=R_ASSIGNED, front_desk/accountant/member=NONE
 app.use('/nutrition-plan-templates', requireAuth(), tenantContext, requireModuleAccess('NUTRITION'), requireFeatureEnabled('nutrition.nutrition_plan_templates'), nutritionPlanTemplatesRouter);
 app.use('/member-nutrition-plans', requireAuth(), tenantContext, requireModuleAccess('NUTRITION'), requireFeatureEnabled('nutrition.nutrition_plans'), memberNutritionPlansRouter);
 // #3574: the Progress sub-tab of a Member's Nutrition Plan section (read only).

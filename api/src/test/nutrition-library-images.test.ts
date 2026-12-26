@@ -144,11 +144,11 @@ describe('POST /nutrition-library/:id/image — auth', () => {
     expect(sentCommands('put')).toHaveLength(0);
   });
 
-  it('returns 403 for front_desk (NUTRITION is read-only, requireModuleWrite blocks)', async () => {
-    const frontDeskGym = await createTestGym('NutritionLibraryImagesFrontDesk');
-    await createTestMembership(frontDeskGym, 'front_desk');
+  it('returns 403 for a read-only role (requireModuleWrite blocks)', async () => {
+    const trainerGym = await createTestGym('NutritionLibraryImagesTrainer');
+    await createTestMembership(trainerGym, 'trainer_performance');
 
-    const res = await upload(frontDeskGym, foodId);
+    const res = await upload(trainerGym, foodId);
     expect(res.status).toBe(403);
     expect(sentCommands('put')).toHaveLength(0);
   });

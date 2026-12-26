@@ -151,7 +151,7 @@ Access is governed by a static `PERMISSION_MATRIX` in `api/src/infra/permissions
 | CALENDAR | RW | RW | RW | RW | NONE | R | NONE |
 | ORGANIZATION | RW | R | R | R | NONE | R | NONE |
 | TRAINING | RW | RW | RW | R | NONE | R_ASSIGNED | R_OWN |
-| NUTRITION | RW | R_ASSIGNED | RW_ASSIGNED | R | NONE | RW_ASSIGNED | R_OWN |
+| NUTRITION | RW | R_ASSIGNED | RW_ASSIGNED | NONE | NONE | RW_ASSIGNED | R_OWN |
 | FINANCIALS | RW | NONE | NONE | R | R | NONE | NONE |
 | PAYMENTS | RW | NONE | NONE | RW | R | NONE | R_OWN |
 | SYSTEM | RW | NONE | NONE | NONE | NONE | NONE | NONE |
