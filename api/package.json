@@ -34,6 +34,7 @@
     "themes:migrate-asset-keys": "tsx src/scripts/migrate-theme-asset-keys.ts",
     "photos:migrate-keys": "tsx src/scripts/migrate-person-photo-keys.ts",
     "payment-tokens:encrypt": "tsx src/scripts/encrypt-payment-tokens.ts",
+    "personal-data:encrypt": "tsx src/scripts/encrypt-personal-data.ts",
     "test": "vitest run",
     "test:watch": "vitest"
   },

@@ -27,6 +27,7 @@ import { ensurePlanPromotionRequiredLines } from './plan-promotion-required-line
 import { syncDraftAssignment } from './product-set-projection';
 import { Router, Request } from 'express';
 import { db, Tx } from '../infra/db';
+import { readAssignmentDocuments } from '../infra/personal-data';
 import { nextPlanPosition, reorderPlans } from './plan-display-order';
 import { refuseWhilePurchasePending } from './pending-purchase-guard';
 import { getTenantContext, requireRole } from '../infra/tenantContext';
@@ -1292,7 +1293,7 @@ membershipPlansRouter.post('/:id/assign', requireRole('admin'), async (req, res,
       }
     }
 
-    const { rows } = await db.query(`${MEMBERSHIP_LIST_SELECT} WHERE um.id = ?`, [gymId, insertId]);
+    const rows = readAssignmentDocuments<any>((await db.query(`${MEMBERSHIP_LIST_SELECT} WHERE um.id = ?`, [gymId, insertId])).rows);
     const { rows: coveredMembers } = await db.query(MEMBERSHIP_MEMBERS_SELECT, [insertId, gymId]);
     recordAudit(req, {
       action: 'assign_plan', entityType: 'user_membership', entityId: insertId, next: rows[0],

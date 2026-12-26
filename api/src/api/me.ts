@@ -62,6 +62,7 @@ import { applySelections, assertNumberedWorkoutSelectedTx, loadWorkoutSelections
 import { canCompleteOn, inWindow, isMealScheduledOn, nutritionProgress, type PlanRequirements } from '../domain/nutritionProgress';
 import { planMeals, planWindows } from './nutrition-plan-history';
 import { db } from '../infra/db';
+import { isUnreadable, protectedColumns, readPerson, setProtectedSql } from '../infra/personal-data';
 import type { Tx } from '../infra/db';
 import { getTenantContext, requireRole, TenantContext } from '../infra/tenantContext';
 import { getCenterContext } from '../infra/centerContext';
@@ -603,7 +604,7 @@ async function createSelfRegisteredMember(
     });
     await reconcileMemberClerkName(gymId, insertId);
     const { rows } = await db.query('SELECT * FROM members WHERE id = ? AND gym_id = ?', [insertId, gymId]);
-    return rows[0];
+    return readPerson('member', rows[0]);
   } catch (err: any) {
     if (err.code === 'ER_DUP_ENTRY') return null;
     throw err;
@@ -632,7 +633,7 @@ async function linkThroughAccountLink(
   // #4451 stage 3: a fresh link owes the Clerk user the Member's First / Last Name.
   await reconcileMemberClerkName(gymId, result.memberId);
   const { rows: linked } = await db.query('SELECT * FROM members WHERE id = ? AND gym_id = ?', [result.memberId, gymId]);
-  return res.json(ownMemberView({ ...linked[0], already_linked: result.already_linked }));
+  return res.json(ownMemberView({ ...readPerson('member', linked[0]), already_linked: result.already_linked }));
 }
 
 // #3859: redeeming a Clerk account link is a route of its own, so no request field
@@ -703,7 +704,7 @@ meLinkRouter.post('/', async (req: Request, res: Response, next: NextFunction) =
           'SELECT * FROM members WHERE clerk_user_id = ? AND gym_id = ? AND deleted_at IS NULL',
           [userId, gymId],
         );
-        if (linked[0]) return res.json(ownMemberView(linked[0]));
+        if (linked[0]) return res.json(ownMemberView(readPerson('member', linked[0])));
         return res.status(409).json({ error: 'A member with this email already exists.' });
       }
       // Best-effort: the metadata has done its job. A failure here is harmless —
@@ -739,7 +740,7 @@ meLinkRouter.post('/', async (req: Request, res: Response, next: NextFunction) =
       clerkClient.users.updateUserMetadata(userId, { publicMetadata: { member_invite: null } })
         .catch((err: any) => req.log.warn({ userId, message: err.message }, 'Failed to clear member_invite metadata'));
     }
-    res.json(ownMemberView({ ...member, clerk_user_id: userId }));
+    res.json(ownMemberView({ ...readPerson('member', member), clerk_user_id: userId }));
   } catch (err) {
     next(err);
   }
@@ -752,14 +753,16 @@ meLinkRouter.post('/', async (req: Request, res: Response, next: NextFunction) =
  * App at a route segment it cannot render (see that module's note). The stored
  * column is untouched.
  */
-function shapeMemberProfile<T extends { preferred_locale?: unknown }>(row: T) {
+function shapeMemberProfile<T extends { preferred_locale?: unknown; document_unreadable?: boolean }>(row: T) {
   // #4781: only what the Member may see — never the staff's notes on the record.
   return ownMemberView({
     ...row,
     preferred_locale: toMemberPreferredLocale(row.preferred_locale),
     // #4451 stage 4: the required personal fields the Member still has to fill in;
     // the Members App holds every page behind the completion form while it is non-empty.
-    profile_missing_fields: missingMemberProfileFields(row as Record<string, unknown>),
+    // #4784: a document number that cannot be read right now is held, not missing.
+    profile_missing_fields: missingMemberProfileFields(row as Record<string, unknown>)
+      .filter((field) => !(field === 'nif_nie_passport' && row.document_unreadable)),
   });
 }
 
@@ -776,14 +779,15 @@ export async function loadMemberProfile(gymId: string, memberId: number): Promis
 }
 
 /** The whole stored row, for this server only: it is never an answer (#4781). */
-async function loadMemberRow(gymId: string, memberId: number): Promise<Record<string, any> | null> {
+async function loadMemberRow(gymId: string, memberId: number): Promise<(Record<string, any> & { document_unreadable: boolean }) | null> {
   const { rows } = await db.query(
     `SELECT m.*
      FROM members m
      WHERE m.gym_id = ? AND m.id = ? AND m.deleted_at IS NULL`,
     [gymId, memberId],
   );
-  return rows[0] ?? null;
+  if (!rows[0]) return null;
+  return { ...readPerson('member', rows[0]), document_unreadable: isUnreadable('member', rows[0], 'document') };
 }
 
 // #1246 stage 5: the gym's Time & Localization settings, read-only, so the
@@ -887,19 +891,25 @@ meRouter.put('/profile/completion', requireRole('member'), async (req: Request, 
     const nameChanged = previous.name !== nameColumns.name
       || (previous.first_name ?? null) !== nameColumns.first_name
       || (previous.last_name ?? null) !== nameColumns.last_name;
+    // #4784: a stored number that cannot be read is kept, and the rest of the profile is saved:
+    // refusing here would lock the Member out of the app.
+    const { rows: stored } = await db.query('SELECT nif_nie_passport FROM members WHERE gym_id = ? AND id = ?', [gymId, memberId]);
+    const documentSet = setProtectedSql(protectedColumns(
+      { kind: 'member', gymId, id: memberId }, { document: value.nif_nie_passport }, { stored: stored[0], keepUnreadable: true }));
     const { rowCount } = await db.query(
       `UPDATE members SET
           name = ?, first_name = ?, last_name = ?,
           ${nameChanged ? `${MARK_CLERK_NAME_SYNC_PENDING_SQL},` : ''}
-          phone = ?, nif_nie_passport = ?, gender = ?,
+          phone = ?, gender = ?,
           emergency_contact = IF(?, ?, emergency_contact),
-          modified_at = UTC_TIMESTAMP(), modified_by = ?
+          modified_at = UTC_TIMESTAMP(), modified_by = ?${documentSet.sql}
        WHERE gym_id = ? AND id = ? AND deleted_at IS NULL`,
       [
         nameColumns.name, nameColumns.first_name, nameColumns.last_name,
-        value.phone, value.nif_nie_passport, value.gender,
+        value.phone, value.gender,
         value.emergency_contact !== undefined ? 1 : 0, value.emergency_contact ?? null,
         resolveRequestActor(ctx),
+        ...documentSet.params,
         gymId, memberId,
       ],
     );
