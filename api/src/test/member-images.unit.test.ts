@@ -13,44 +13,40 @@ import {
   buildMemberImageKey,
   buildMemberImageThumbnailKey,
   isGymOwnedMemberImageUrl,
+  isRandomPhotoKey,
   memberImageFolderKeys,
   memberImageMaxBytes,
   memberImageUploadRateLimitMax,
-  sanitizeMemberImageName,
+  newPhotoToken,
 } from '../domain/memberImages';
 
 const PREFIX = 'gyms/gym_abc-Fitness-Club';
 
-describe('member image keys (#1374 §1, #1449)', () => {
-  it('is <prefix>/members/<member_id>-<sanitized name>.webp', () => {
-    expect(buildMemberImageKey(PREFIX, 42, 'María José Pérez'))
-      .toBe(`${PREFIX}/members/42-Maria-Jose-Perez.webp`);
-  });
+describe('member image keys (#1374 §1, #1449, #4782)', () => {
+  const TOKEN = '0123456789abcdef0123456789abcdef';
 
-  it('the thumbnail is the same key with -thumbnail before the extension', () => {
-    expect(buildMemberImageThumbnailKey(PREFIX, 42, 'María José Pérez'))
-      .toBe(`${PREFIX}/members/42-Maria-Jose-Perez-thumbnail.webp`);
+  it('is <prefix>/members/<member_id>-<token>.webp, and -thumbnail before the extension', () => {
+    expect(buildMemberImageKey(PREFIX, 42, TOKEN)).toBe(`${PREFIX}/members/42-${TOKEN}.webp`);
+    expect(buildMemberImageThumbnailKey(PREFIX, 42, TOKEN)).toBe(`${PREFIX}/members/42-${TOKEN}-thumbnail.webp`);
   });
 
   it('spells the folder as the storage constant, lowercase', () => {
     expect(MEMBERS_FOLDER).toBe('members');
-    expect(buildMemberImageKey(PREFIX, 1, 'x')).toContain(`/${MEMBERS_FOLDER}/`);
+    expect(buildMemberImageKey(PREFIX, 1, TOKEN)).toContain(`/${MEMBERS_FOLDER}/`);
   });
 
-  it('is deterministic: the same member builds the same key', () => {
-    expect(buildMemberImageKey(PREFIX, 7, 'Ana Ruiz')).toBe(buildMemberImageKey(PREFIX, 7, 'Ana Ruiz'));
+  it('makes a different 128-bit token each time', () => {
+    const tokens = new Set(Array.from({ length: 50 }, () => newPhotoToken()));
+    expect(tokens.size).toBe(50);
+    for (const token of tokens) expect(token).toMatch(/^[0-9a-f]{32}$/);
   });
 
-  it('never takes the uploaded file name: punctuation-only names fall back to "member"', () => {
-    expect(sanitizeMemberImageName('!!!')).toBe('member');
-    expect(buildMemberImageKey(PREFIX, 9, '...')).toBe(`${PREFIX}/members/9-member.webp`);
-  });
-
-  it('caps the name part so the URL fits VARCHAR(1024), without a trailing hyphen', () => {
-    const long = Array.from({ length: 40 }, (_, i) => `Name${i}`).join(' ');
-    const sanitized = sanitizeMemberImageName(long);
-    expect(sanitized.length).toBeLessThanOrEqual(80);
-    expect(sanitized.endsWith('-')).toBe(false);
+  it('tells a random address from one that carries a name', () => {
+    expect(isRandomPhotoKey(buildMemberImageKey(PREFIX, 42, newPhotoToken()))).toBe(true);
+    expect(isRandomPhotoKey(buildMemberImageThumbnailKey(PREFIX, 42, newPhotoToken(), 'png'))).toBe(true);
+    for (const name of ['42-Maria-Jose-Perez.webp', '42-Maria-thumbnail.webp', '42-member.png', '42-Ada.webp']) {
+      expect(isRandomPhotoKey(`${PREFIX}/members/${name}`), name).toBe(false);
+    }
   });
 
   it('lists the folder markers outermost first', () => {

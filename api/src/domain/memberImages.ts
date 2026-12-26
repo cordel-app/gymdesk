@@ -14,7 +14,8 @@
 // no platform-owned row and no `cordel/members/` — a gym operation can only ever
 // reach `<gym prefix>/members/`, which the ownership predicate enforces.
 
-import { MEMBERS_FOLDER, sanitizeStorageObjectName, storageKeyFromObjectUrl } from '../infra/storage';
+import { randomBytes } from 'node:crypto';
+import { MEMBERS_FOLDER, storageKeyFromObjectUrl } from '../infra/storage';
 import { positiveInteger } from './internalRunRateLimit';
 
 /**
@@ -26,54 +27,47 @@ import { positiveInteger } from './internalRunRateLimit';
 export { MEMBERS_FOLDER };
 
 /**
- * How much of the member's name a key may carry — the cap
- * `sanitizePersonalGoalImageName()` applies, for the same reason: `members.name`
- * is VARCHAR(255) and the gym's folder prefix is itself built from a VARCHAR(255)
- * gym name, so an uncapped key can outgrow the VARCHAR(1024) column that stores
- * the URL, and the row is written *after* the object is in R2. The id in front
- * of the name is what keeps two long names that truncate alike from sharing an
- * object.
+ * The random part of a photo's address (#4782): 128 bits, new for every upload and
+ * shared by the master and its thumbnail. Photos are served from public addresses,
+ * so the address says nothing about the person and cannot be worked out from the id.
+ * Shared with `staffImages.ts`.
  */
-const MAX_KEY_NAME_CHARS = 80;
+export function newPhotoToken(): string {
+  return randomBytes(16).toString('hex');
+}
 
-/**
- * A member's name as it appears in an object key: `María José Pérez` →
- * `Maria-Jose-Perez`. {@link sanitizeStorageObjectName} is the rule (one
- * sanitizer for the whole tree, #1035 §12); only the fallback word is this
- * feature's, so a name of nothing but punctuation never produces `members/12-.png`.
- */
-export function sanitizeMemberImageName(name: string): string {
-  return sanitizeStorageObjectName(name, 'member').slice(0, MAX_KEY_NAME_CHARS).replace(/-$/, '');
+/** Whether `key`'s file name is already `<id>-<random token>[-thumbnail].<ext>` (#4782). */
+export function isRandomPhotoKey(key: string): boolean {
+  return /\/\d+-[0-9a-f]{32}(-thumbnail)?\.[a-z0-9]+$/.test(key);
 }
 
 /**
- * `<gym prefix>/members/<member_id>-<sanitized name>.webp` — the key a Member's
- * 1080 × 1080 profile image is stored under, exactly as
- * `docs/cloudflare_structure.md` spells it.
+ * `<gym prefix>/members/<member_id>-<token>.webp` — the key a Member's 1080 × 1080
+ * profile image is stored under. `token` is {@link newPhotoToken}'s, never anything
+ * read from the member or the request: neither the name nor the uploaded file's own
+ * name plays a part in the key (#4782, #713). Every upload gets a new key, so a
+ * replacement deletes the previous objects and a rename moves nothing.
  *
- * Deterministic: the same member always produces the same key, so replacing an
- * image overwrites its own object instead of orphaning one, and an object only
- * moves when the key genuinely changes — the member was renamed (which
- * `PUT /members/:id` handles by copying it) or the image predates this shape.
- * The `.webp` is part of the fixed name because the server always encodes
- * WebP, whatever the uploaded original was, and the uploaded file's own name
- * plays no part in the key (#713).
+ * The server always encodes WebP; `extension` is only for the script that moves an
+ * image stored before #1449 (a `.png`) without re-encoding it.
  */
 export function buildMemberImageKey(
   folderPrefix: string,
   memberId: number | string,
-  name: string,
+  token: string,
+  extension = 'webp',
 ): string {
-  return `${folderPrefix}/${MEMBERS_FOLDER}/${memberId}-${sanitizeMemberImageName(name)}.webp`;
+  return `${folderPrefix}/${MEMBERS_FOLDER}/${memberId}-${token}.${extension}`;
 }
 
-/** `<gym prefix>/members/<member_id>-<sanitized name>-thumbnail.webp` — the 256 × 256 sibling. */
+/** `<gym prefix>/members/<member_id>-<token>-thumbnail.webp` — the 256 × 256 sibling. */
 export function buildMemberImageThumbnailKey(
   folderPrefix: string,
   memberId: number | string,
-  name: string,
+  token: string,
+  extension = 'webp',
 ): string {
-  return `${folderPrefix}/${MEMBERS_FOLDER}/${memberId}-${sanitizeMemberImageName(name)}-thumbnail.webp`;
+  return `${folderPrefix}/${MEMBERS_FOLDER}/${memberId}-${token}-thumbnail.${extension}`;
 }
 
 /**

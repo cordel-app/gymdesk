@@ -10,8 +10,8 @@ import {
 
 describe('staff image keys', () => {
   it('builds the master and thumbnail keys under staff/', () => {
-    expect(buildStaffImageKey('gyms/g_1-Gym', 7, 'Ana López')).toBe('gyms/g_1-Gym/staff/7-Ana-Lopez.webp');
-    expect(buildStaffImageThumbnailKey('gyms/g_1-Gym', 7, 'Ana López')).toBe('gyms/g_1-Gym/staff/7-Ana-Lopez-thumbnail.webp');
+    expect(buildStaffImageKey('gyms/g_1-Gym', 7, 'ab12')).toBe('gyms/g_1-Gym/staff/7-ab12.webp');
+    expect(buildStaffImageThumbnailKey('gyms/g_1-Gym', 7, 'ab12')).toBe('gyms/g_1-Gym/staff/7-ab12-thumbnail.webp');
   });
 
   it('lists the folder markers outermost first', () => {
@@ -29,12 +29,5 @@ describe('isOwnedStaffImageUrl', () => {
     expect(isOwnedStaffImageUrl(`${base}/gyms/g_1-Gym/products/7-A.webp`, 'gyms/g_1-Gym')).toBe(false);
     expect(isOwnedStaffImageUrl('https://elsewhere.test/staff/7.webp', 'gyms/g_1-Gym')).toBe(false);
     expect(isOwnedStaffImageUrl(null, 'gyms/g_1-Gym')).toBe(false);
-  });
-});
-
-describe('staffImageName', () => {
-  it('uses the full name', async () => {
-    const { staffImageName } = await import('../domain/staffImages');
-    expect(staffImageName({ first_name: 'Ana', last_name: 'López' })).toBe('Ana López');
   });
 });

@@ -1,6 +1,6 @@
 // #1374/#1449 — a **Member's profile image**: `POST`/`DELETE /members/:id/image`,
 // the two WebP objects the server makes from one uploaded original, what the gym
-// may and may not delete, and the rename migration in `PUT /members/:id`.
+// may and may not delete, and the random address every upload gets (#4782).
 //
 // Separate from members.test.ts because this file mocks @aws-sdk/client-s3 and
 // moves the CLOUDFLARE_R2_* env around (personal-goal-images.test.ts' shape).
@@ -56,7 +56,7 @@ function mockAsNonSuperadmin() {
   if (client) vi.mocked(client.users.getUser).mockResolvedValue({ publicMetadata: {}, fullName: 'Test User' } as any);
 }
 
-function sentCommands(type: 'put' | 'delete' | 'copy') {
+function sentCommands(type: 'put' | 'delete') {
   return sendMock.mock.calls.map(([command]) => command).filter((c: any) => c?.__type === type);
 }
 /** The bytes uploaded under `key`. */
@@ -73,10 +73,6 @@ function markerKeys(): string[] {
 function deletedKeys(): string[] {
   return sentCommands('delete').map((c: any) => c.input.Key as string);
 }
-function copies(): Array<{ from: string; to: string }> {
-  return sentCommands('copy').map((c: any) => ({ from: c.input.CopySource as string, to: c.input.Key as string }));
-}
-
 const MEMBER_NAME = 'Test Image María Pérez';
 const SANITIZED = 'Test-Image-Maria-Perez';
 const PREFIX_SUFFIX = 'MemberImagesGym';
@@ -262,31 +258,34 @@ describe('POST /members/:id/image — validation', () => {
 // ─── Happy path ──────────────────────────────────────────────────────────────
 
 describe('POST /members/:id/image', () => {
-  const key = () => `${gymPrefix}/members/${memberId}-${SANITIZED}.webp`;
-  const thumbKey = () => `${gymPrefix}/members/${memberId}-${SANITIZED}-thumbnail.webp`;
+  /** The pair of keys the last upload wrote: `[master, thumbnail]`. */
+  const uploaded = () => putKeys().slice(-2) as [string, string];
+  const oldKey = () => `${gymPrefix}/members/${memberId}-${SANITIZED}.webp`;
+  const oldThumb = () => `${gymPrefix}/members/${memberId}-${SANITIZED}-thumbnail.webp`;
 
   it('makes a 1080×1080 and a 256×256 WebP from one original, and persists both URLs', async () => {
     const res = await upload(`/members/${memberId}/image`, gymId, await photo('jpeg', 1600, 900));
     expect(res.status).toBe(200);
 
-    expect(putKeys()).toEqual([key(), thumbKey()]);
-    for (const k of [key(), thumbKey()]) {
+    expect(putKeys()).toHaveLength(2);
+    const [key, thumbKey] = uploaded();
+    for (const k of [key, thumbKey]) {
       expect(sentCommands('put').find((c: any) => c.input.Key === k).input).toMatchObject({
         Bucket: R2_BUCKET, ContentType: 'image/webp',
       });
       expect(k.startsWith(`${gymPrefix}/`)).toBe(true);
       expect(k).not.toContain('cordel/');
     }
-    const master = await sharp(putBody(key())).metadata();
+    const master = await sharp(putBody(key)).metadata();
     expect([master.format, master.width, master.height]).toEqual(['webp', 1080, 1080]);
-    const thumb = await sharp(putBody(thumbKey())).metadata();
+    const thumb = await sharp(putBody(thumbKey)).metadata();
     expect([thumb.format, thumb.width, thumb.height]).toEqual(['webp', 256, 256]);
 
-    expect(await imageUrlOf(memberId)).toBe(url(key()));
-    expect(await thumbUrlOf(memberId)).toBe(url(thumbKey()));
+    expect(await imageUrlOf(memberId)).toBe(url(key));
+    expect(await thumbUrlOf(memberId)).toBe(url(thumbKey));
     // The response is the row as GET /:id shapes it.
-    expect(res.body.image_url).toBe(url(key()));
-    expect(res.body.image_thumbnail_url).toBe(url(thumbKey()));
+    expect(res.body.image_url).toBe(url(key));
+    expect(res.body.image_thumbnail_url).toBe(url(thumbKey));
     expect(res.body).toHaveProperty('is_new_member');
     expect(res.body).toHaveProperty('access_rights');
   });
@@ -303,7 +302,7 @@ describe('POST /members/:id/image', () => {
       .withMetadata({ orientation: 6 }).jpeg().toBuffer();
     const res = await upload(`/members/${memberId}/image`, gymId, exif);
     expect(res.status).toBe(200);
-    const stored = await sharp(putBody(key())).metadata();
+    const stored = await sharp(putBody(uploaded()[0])).metadata();
     expect([stored.width, stored.height]).toEqual([1080, 1080]);
     expect(stored.exif).toBeUndefined();
     expect(stored.orientation).toBeUndefined();
@@ -335,26 +334,64 @@ describe('POST /members/:id/image', () => {
     expect(res.status).toBe(502);
     expect(await imageUrlOf(memberId)).toBeNull();
     expect(await thumbUrlOf(memberId)).toBeNull();
+    // The master that did go up belongs to nobody, so it is not left behind.
+    expect(deletedKeys()).toEqual([putKeys()[0]]);
   });
 
-  it('overwrites its own objects on a replace, with nothing to sweep', async () => {
-    await db.query('UPDATE members SET image_url = ?, image_thumbnail_url = ? WHERE id = ?', [url(key()), url(thumbKey()), memberId]);
-    const res = await upload(`/members/${memberId}/image`, gymId, await photo());
-    expect(res.status).toBe(200);
-    expect(putKeys()).toEqual([key(), thumbKey()]);
-    expect(deletedKeys()).toHaveLength(0);
+  it('stores the photo under a random address with nothing of the name in it', async () => {
+    await upload(`/members/${memberId}/image`, gymId, await photo());
+    const [key, thumbKey] = uploaded();
+    const file = key.slice(`${gymPrefix}/members/`.length);
+    expect(file).toMatch(new RegExp(`^${memberId}-[0-9a-f]{32}\\.webp$`));
+    expect(thumbKey).toBe(key.replace(/\.webp$/, '-thumbnail.webp'));
+    for (const part of SANITIZED.split('-')) expect(file.toLowerCase()).not.toContain(part.toLowerCase());
   });
 
-  it('sweeps the old objects only when the keys moved (a pre-#1449 PNG), after the uploads', async () => {
-    const stale = `${gymPrefix}/members/${memberId}-${SANITIZED}.png`;
-    await db.query('UPDATE members SET image_url = ?, image_thumbnail_url = NULL WHERE id = ?', [url(stale), memberId]);
+  it('gives a second upload another address and deletes the first pair, last', async () => {
+    await upload(`/members/${memberId}/image`, gymId, await photo());
+    const first = uploaded();
     const res = await upload(`/members/${memberId}/image`, gymId, await photo());
     expect(res.status).toBe(200);
-    expect(deletedKeys()).toEqual([stale]);
+    const second = uploaded();
+    expect(second[0]).not.toBe(first[0]);
+    expect(second[1]).not.toBe(first[1]);
+    expect(deletedKeys().sort()).toEqual([...first].sort());
     const order = sendMock.mock.calls.map(([c]: any) => c.__type);
     expect(order.indexOf('delete')).toBeGreaterThan(order.lastIndexOf('put'));
-    expect(await imageUrlOf(memberId)).toBe(url(key()));
-    expect(await thumbUrlOf(memberId)).toBe(url(thumbKey()));
+    expect(await imageUrlOf(memberId)).toBe(url(second[0]));
+    expect(await thumbUrlOf(memberId)).toBe(url(second[1]));
+  });
+
+  it('leaves exactly the stored pair behind when two uploads run at once', async () => {
+    const body = await photo();
+    const results = await Promise.all([
+      upload(`/members/${memberId}/image`, gymId, body),
+      upload(`/members/${memberId}/image`, gymId, body),
+    ]);
+    expect(results.map((r) => r.status)).toEqual([200, 200]);
+    const left = putKeys().filter((key) => !deletedKeys().includes(key)).map(url);
+    expect(left.sort()).toEqual([await imageUrlOf(memberId), await thumbUrlOf(memberId)].sort());
+  });
+
+  it('replaces a photo stored under the name, a pre-#1449 PNG included', async () => {
+    for (const [image, thumb] of [[oldKey(), oldThumb()], [oldKey().replace('.webp', '.png'), null]] as const) {
+      sendMock.mockClear();
+      await db.query('UPDATE members SET image_url = ?, image_thumbnail_url = ? WHERE id = ?', [url(image), thumb && url(thumb), memberId]);
+      const res = await upload(`/members/${memberId}/image`, gymId, await photo());
+      expect(res.status).toBe(200);
+      expect(deletedKeys()).toEqual(thumb ? [image, thumb] : [image]);
+    }
+  });
+
+  it('still answers 200 when the previous objects cannot be deleted', async () => {
+    await db.query('UPDATE members SET image_url = ?, image_thumbnail_url = ? WHERE id = ?', [url(oldKey()), url(oldThumb()), memberId]);
+    sendMock.mockImplementation(async (command: any) => {
+      if (command.__type === 'delete') throw new Error('delete refused');
+      return {};
+    });
+    const res = await upload(`/members/${memberId}/image`, gymId, await photo());
+    expect(res.status).toBe(200);
+    expect(await imageUrlOf(memberId)).toBe(url(uploaded()[0]));
   });
 
   it("never deletes another gym's object, another feature's, or an external URL", async () => {
@@ -374,13 +411,14 @@ describe('POST /members/:id/image', () => {
 
   it('is reported by GET /members and GET /members/:id', async () => {
     await upload(`/members/${memberId}/image`, gymId, await photo());
+    const [key, thumbKey] = uploaded();
     const one = await request.get(`/members/${memberId}`).set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
-    expect(one.body.image_url).toBe(url(key()));
-    expect(one.body.image_thumbnail_url).toBe(url(thumbKey()));
+    expect(one.body.image_url).toBe(url(key));
+    expect(one.body.image_thumbnail_url).toBe(url(thumbKey));
     const list = await request.get('/members').set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
     const row = list.body.find((m: any) => m.id === memberId);
-    expect(row?.image_url).toBe(url(key()));
-    expect(row?.image_thumbnail_url).toBe(url(thumbKey()));
+    expect(row?.image_url).toBe(url(key));
+    expect(row?.image_thumbnail_url).toBe(url(thumbKey));
   });
 });
 
@@ -420,73 +458,18 @@ describe('DELETE /members/:id/image', () => {
   });
 });
 
-// ─── Rename (#1374 §5) ───────────────────────────────────────────────────────
+// ─── Rename (#4782) ──────────────────────────────────────────────────────────
 
-describe('PUT /members/:id — a rename moves both images', () => {
-  const oldKey = () => `${gymPrefix}/members/${memberId}-${SANITIZED}.webp`;
-  const oldThumb = () => `${gymPrefix}/members/${memberId}-${SANITIZED}-thumbnail.webp`;
-  const newKey = () => `${gymPrefix}/members/${memberId}-Test-Image-Renamed.webp`;
-  const newThumb = () => `${gymPrefix}/members/${memberId}-Test-Image-Renamed-thumbnail.webp`;
-  const source = (key: string) => `${R2_BUCKET}/${key.split('/').map(encodeURIComponent).join('/')}`;
-
-  async function seed() {
-    await db.query('UPDATE members SET image_url = ?, image_thumbnail_url = ? WHERE id = ?',
-      [url(oldKey()), url(oldThumb()), memberId]);
-  }
-
-  it('copies both to the new keys, re-points the row, then deletes the old objects — in that order', async () => {
-    await seed();
+describe('PUT /members/:id — a rename leaves the photo where it is', () => {
+  it('copies, deletes and re-points nothing', async () => {
+    await upload(`/members/${memberId}/image`, gymId, await photo());
+    const before = [await imageUrlOf(memberId), await thumbUrlOf(memberId)];
+    sendMock.mockClear();
     const res = await rename(memberId, gymId, 'Test Image Renamed');
     expect(res.status).toBe(200);
-    expect(copies()).toEqual([
-      { from: source(oldKey()), to: newKey() },
-      { from: source(oldThumb()), to: newThumb() },
-    ]);
-    expect(deletedKeys().sort()).toEqual([oldKey(), oldThumb()].sort());
-    const order = sendMock.mock.calls.map(([c]: any) => c.__type);
-    expect(order.lastIndexOf('copy')).toBeLessThan(order.indexOf('delete'));
-    expect(await imageUrlOf(memberId)).toBe(url(newKey()));
-    expect(await thumbUrlOf(memberId)).toBe(url(newThumb()));
-    expect(res.body.image_url).toBe(url(newKey()));
-    expect(res.body.image_thumbnail_url).toBe(url(newThumb()));
-  });
-
-  it('keeps the old pair, and the old objects, when the copy fails', async () => {
-    await seed();
-    sendMock.mockRejectedValue(new Error('copy refused'));
-    const res = await rename(memberId, gymId, 'Test Image Renamed');
-    expect(res.status).toBe(200);
-    expect(deletedKeys()).toHaveLength(0);
-    expect(await imageUrlOf(memberId)).toBe(url(oldKey()));
-    expect(await thumbUrlOf(memberId)).toBe(url(oldThumb()));
     expect(res.body.name).toBe('Test Image Renamed');
-  });
-
-  it('keeps BOTH old URLs and removes the new master when only the thumbnail copy fails', async () => {
-    await seed();
-    sendMock.mockImplementation(async (command: any) => {
-      if (command.__type === 'copy' && command.input.Key === newThumb()) throw new Error('thumb copy refused');
-      return {};
-    });
-    const res = await rename(memberId, gymId, 'Test Image Renamed');
-    expect(res.status).toBe(200);
-    expect(await imageUrlOf(memberId)).toBe(url(oldKey()));
-    expect(await thumbUrlOf(memberId)).toBe(url(oldThumb()));
-    expect(deletedKeys()).toEqual([newKey()]);
-  });
-
-  it('moves nothing when the name did not change, there is no image, or the image is not ours', async () => {
-    await rename(memberId, gymId, MEMBER_NAME);
-    expect(copies()).toHaveLength(0);
-
-    await seed();
-    await rename(memberId, gymId, MEMBER_NAME);
-    expect(copies()).toHaveLength(0);
-
-    await db.query('UPDATE members SET image_url = ?, image_thumbnail_url = NULL WHERE id = ?', ['https://example.org/x.png', memberId]);
-    await rename(memberId, gymId, 'Test Image Renamed');
-    expect(copies()).toHaveLength(0);
-    expect(deletedKeys()).toHaveLength(0);
-    expect(await imageUrlOf(memberId)).toBe('https://example.org/x.png');
+    expect(res.body.image_url).toBe(before[0]);
+    expect(sendMock).not.toHaveBeenCalled();
+    expect([await imageUrlOf(memberId), await thumbUrlOf(memberId)]).toEqual(before);
   });
 });
