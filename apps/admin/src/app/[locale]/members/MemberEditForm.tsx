@@ -25,8 +25,10 @@ import {
   type MemberEditableFieldSpec,
   type MemberEditFormValues,
 } from './memberProfile';
-import { MemberProfileLayout, NewMemberValue, newMemberChipStyle, profileInlineFieldLabelStyle } from './MemberProfileLayout';
-import { MemberImageField } from '@/components/MemberImageField';
+import { MemberProfileLayout, NewMemberValue, PROFILE_ROW_GAP, newMemberChipStyle, profileInlineFieldLabelStyle } from './MemberProfileLayout';
+import { AddPersonalDataButton, MemberProfileFieldValue } from './PersonalDataFields';
+import { isPersonalDataField } from './memberPersonalData';
+import { MemberImageField, MemberImagePreview, memberImagePreviewSrc } from '@/components/MemberImageField';
 import { defaultCenterRequired } from './memberLocation';
 import { defaultPaymentMethodLabel, type DefaultPaymentMethodOption } from './defaultPaymentMethod';
 
@@ -48,6 +50,7 @@ export function MemberEditForm({
   showCenters, onlineMember = false, centerOptions, defaultCenterId,
   onChange, onDefaultCenterChange,
   paymentMethod = null,
+  personalData = { open: true, onOpen: () => {} },
   onSave, onCancel,
 }: {
   form: MemberEditFormValues;
@@ -99,6 +102,11 @@ export function MemberEditForm({
     options: DefaultPaymentMethodOption[];
     onChange: (code: string) => void;
   } | null;
+  /**
+   * #4788 — the personal data fields (`memberPersonalData.ts`) and the photo. Closed
+   * until the Member has signed in: they read as values, and the button opens them.
+   */
+  personalData?: { open: boolean; onOpen: () => void };
   onSave: () => void;
   onCancel: () => void;
 }) {
@@ -108,7 +116,14 @@ export function MemberEditForm({
   const showDocError = documentIdShowsError(form.nif_nie_passport);
 
   const renderField = (field: MemberEditableFieldSpec) => (
-    <MemberProfileFieldControl field={field} form={form} onChange={onChange} />
+    personalData.open || !isPersonalDataField(field.key)
+      ? <MemberProfileFieldControl field={field} form={form} onChange={onChange} />
+      : (
+        <>
+          <MemberProfileFieldValue field={field} value={form[field.key]} />
+          {field.key === 'nif_nie_passport' && showDocError && <p style={formFieldErrorStyle}>{t('error_document_invalid')}</p>}
+        </>
+      )
   );
 
   return (
@@ -122,7 +137,9 @@ export function MemberEditForm({
           email={email ? { label: t('label_email_readonly'), value: email } : null}
           image={{
             label: t('label_image'),
-            content: (
+            content: !personalData.open ? (
+              <MemberImagePreview src={memberImagePreviewSrc(image.imageUrl, image.stamp)} emptyLabel={t('image_none')} />
+            ) : (
               <MemberImageField
                 target={{ kind: 'immediate', ...image }}
                 disabled={saving}
@@ -197,6 +214,12 @@ export function MemberEditForm({
               : null
           }
         />
+
+        {!personalData.open && (
+          <div style={{ marginTop: PROFILE_ROW_GAP }}>
+            <AddPersonalDataButton onOpen={personalData.onOpen} disabled={saving} />
+          </div>
+        )}
 
         {welcomed.error && <p style={formErrorStyle}>{welcomed.error}</p>}
 

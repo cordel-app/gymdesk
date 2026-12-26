@@ -49,9 +49,7 @@ import { NutritionPlanTree, type Hierarchy } from '../nutrition/nutrition-plan-t
 import { MemberPersonalGoals } from '@/components/personalGoals/MemberPersonalGoals';
 import { EMPTY_CONFIGURATION, type MemberConfiguration, type MemberPlanRow } from './membershipConfiguration';
 import {
-  formatProfileDate,
   hiddenProfileFields,
-  memberGenderLabelKey,
   newMemberAnnounceKey,
   newMemberValueKey,
   type MemberProfile,
@@ -60,6 +58,7 @@ import { MemberCenterAccess } from './MemberCenterAccess';
 import { MemberDeactivateButton } from './MemberDeactivateReview';
 import { isOnlineMember } from './memberLocation';
 import { MemberProfileLayout, NewMemberValue, WelcomedValue, profileValueStyle } from './MemberProfileLayout';
+import { MemberProfileFieldValue } from './PersonalDataFields';
 import { PaymentMethodValue } from './MemberDefaultPaymentMethod';
 import { defaultPaymentMethodLabel, optionFor, type DefaultPaymentMethodView } from './defaultPaymentMethod';
 import { MemberImagePreview, memberImagePreviewSrc } from '@/components/MemberImageField';
@@ -489,13 +488,7 @@ export function MemberExpandedRow({
                   }}
                   fieldLabel={(f) => t(`members.${f.labelKey}`)}
                   renderField={(f) => (
-                    <p style={profileValueStyle}>
-                      {(f.kind === 'date'
-                        ? formatProfileDate(member[f.key], gymFmt)
-                        : f.kind === 'gender' && memberGenderLabelKey(member[f.key])
-                          ? t(`members.${memberGenderLabelKey(member[f.key])}`)
-                          : member[f.key]?.trim()) || EMPTY_VALUE}
-                    </p>
+                    <MemberProfileFieldValue field={f} value={member[f.key]} />
                   )}
                   /* #927: calculated by the server from the Member's Membership
                      history and read off the same row as every other value here —
