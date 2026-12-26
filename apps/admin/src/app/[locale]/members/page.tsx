@@ -63,6 +63,8 @@ import {
   inviteConfirmationKeys, inviteRequestPath, type InviteKind, type PendingInvite,
 } from './memberInviteFlow';
 import { hasRevokeWarning } from '@/lib/invitationResendWarning';
+import { AddPersonalDataButton } from './PersonalDataFields';
+import { invitationShowsPersonalData, personalDataNeedsNotice } from './memberPersonalData';
 import { MemberAccountLinkDialog } from './MemberAccountLinkDialog';
 import { API_MUTATION_EVENT, affectsMemberProducts, type ApiMutationDetail } from '@/lib/apiMutations';
 import { tabCountsRequest } from '@/lib/memberTabBadges';
@@ -90,7 +92,8 @@ interface Member extends MemberProfile {
   access_rights_stored?: 'granted' | 'revoked';
 }
 
-// #4026: the Add form is the whole editable Profile plus the email.
+// #4026: the Add form is the whole editable Profile plus the email. #4788: it asks for
+// the name and the email, and for the rest once staff open the personal data.
 const emptyForm: MemberEditFormValues & { email: string } = { ...emptyMemberEditForm, email: '' };
 
 // #2574: the Normalized Payment Status vocabulary of the latest unsettled Billing Event.
@@ -197,6 +200,9 @@ export default function MembersPage() {
   // #1374 §2: the image picked in the Add modal is held here until the Member
   // exists — the object key needs the id — and uploaded right after the POST.
   const [addImage, setAddImage] = useState<Blob | null>(null);
+  // #4788: whether staff accepted the notice, for the form open now (Add or Edit); never stored.
+  const [addPersonalData, setAddPersonalData] = useState(false);
+  const [editPersonalData, setEditPersonalData] = useState(false);
   // #3954: the invitation waiting for the admin's confirmation of its recipient.
   const [pendingInvite, setPendingInvite] = useState<PendingInvite | null>(null);
   const [inviteBusy, setInviteBusy] = useState(false);
@@ -461,6 +467,7 @@ export default function MembersPage() {
     setForm(emptyForm);
     setAddWelcomed(false);
     setAddImage(null);
+    setAddPersonalData(false);
     setError(null);
     setDefaultCenterId(centers.length === 1 ? centers[0].id : null);
     setAddLocation('physical');
@@ -489,6 +496,7 @@ export default function MembersPage() {
     setForm(emptyForm);
     setAddWelcomed(false);
     setAddImage(null);
+    setAddPersonalData(false);
     setError(null);
     setDefaultCenterId(null);
   }
@@ -541,6 +549,7 @@ export default function MembersPage() {
         try {
           const row = await apiFetch<Member>(`/members/${createdRow.id}`);
           await startEdit(row, { only: true });
+          setEditPersonalData(true); // the photo's Retry is one of its fields
         } catch {
           // The row is in the list; the creation itself succeeded.
         }
@@ -564,6 +573,7 @@ export default function MembersPage() {
   /** `only` (#3980): collapse every other card, so the new Member is the one expanded. */
   async function startEdit(m: Member, opts: { only?: boolean } = {}) {
     setEditingId(m.id);
+    setEditPersonalData(!personalDataNeedsNotice(m));
     setEditForm(toMemberEditFormValues(m));
     setEditError(null);
     setExpandedMemberIds((prev) => {
@@ -709,8 +719,11 @@ export default function MembersPage() {
   // and the email saved on them now (read here, never a stale list row's).
   async function requestInvite(kind: InviteKind, id: number) {
     try {
-      const current = await apiFetch<{ id: number; name: string; email: string }>(`/members/${id}`);
-      setPendingInvite({ kind, memberId: id, name: current.name, email: current.email });
+      const current = await apiFetch<Member>(`/members/${id}`);
+      setPendingInvite({
+        kind, memberId: id, name: current.name, email: current.email,
+        showsPersonalData: invitationShowsPersonalData(current),
+      });
     } catch (err: any) {
       toast(err.message ?? t('members.error_generic'), 'error');
     }
@@ -957,6 +970,7 @@ export default function MembersPage() {
                   options: editPaymentMethodView.options,
                   onChange: setEditPaymentMethod,
                 } : null}
+                personalData={{ open: editPersonalData, onOpen: () => setEditPersonalData(true) }}
                 onSave={() => saveEdit()}
                 onCancel={cancelEdit}
               />
@@ -1087,7 +1101,7 @@ export default function MembersPage() {
             <h2 style={{ margin: '0 0 16px', fontSize: 18 }}>{t('members.modal_add')}</h2>
 
             {/* #2363 follow-up: the Edit view's grid and controls, full width. */}
-            <div style={{ marginBottom: PROFILE_ROW_GAP }}>
+            {addPersonalData && <div style={{ marginBottom: PROFILE_ROW_GAP }}>
               <label style={profileFieldLabelStyle}>{t('members.label_image')}</label>
               {/* #1374 §2: staged, not uploaded — the Member has no id yet. */}
               <MemberImageField
@@ -1095,7 +1109,7 @@ export default function MembersPage() {
                 disabled={saving}
                 label={(key) => t(`members.${key}`)}
               />
-            </div>
+            </div>}
 
             <div style={profileGridStyle}>
               {/* #4451: First Name and Last Name, with the Edit form's own controls. */}
@@ -1113,8 +1127,8 @@ export default function MembersPage() {
                 <label style={profileFieldLabelStyle}>{requiredLabel(t('members.label_email'), isMemberFieldRequired('email'))}</label>
                 <input style={formControlStyle} type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder={t('members.placeholder_email')} />
               </div>
-              {/* #4026: every other Profile field, with the Edit form's own controls. */}
-              {MEMBER_ADD_PROFILE_FIELDS.map((field) => (
+              {/* #4026: every other Profile field, with the Edit form's own controls. #4788: once opened. */}
+              {addPersonalData && MEMBER_ADD_PROFILE_FIELDS.map((field) => (
                 <div key={field.key} style={field.kind === 'multiline' ? { gridColumn: '1 / -1' } : undefined}>
                   <label style={profileFieldLabelStyle}>{requiredLabel(t(`members.${field.editLabelKey}`), isMemberFieldRequired(field.key))}</label>
                   <MemberProfileFieldControl
@@ -1159,6 +1173,12 @@ export default function MembersPage() {
                 </div>
               )}
             </div>
+
+            {!addPersonalData && (
+              <div style={{ marginTop: PROFILE_ROW_GAP }}>
+                <AddPersonalDataButton onOpen={() => setAddPersonalData(true)} disabled={saving} />
+              </div>
+            )}
 
             {error && <p style={{ color: '#c0392b', margin: '8px 0 0', fontSize: 14 }}>{error}</p>}
 
@@ -1245,6 +1265,7 @@ export default function MembersPage() {
           <div style={{ fontSize: 14 }}>
             <div style={profileFieldLabelStyle}>{t('members.invite_confirm_recipient')}</div>
             <strong style={{ overflowWrap: 'anywhere' }}>{pendingInvite.email}</strong>
+            {pendingInvite.showsPersonalData && <p style={{ margin: '12px 0 0' }}>{t('members.invite_confirm_personal_data')}</p>}
           </div>
         ) : null}
         confirmLabel={pendingInvite ? t(`members.${inviteConfirmationKeys(pendingInvite.kind).confirm}`) : ''}
