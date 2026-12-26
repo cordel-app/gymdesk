@@ -130,6 +130,32 @@ export const db = {
     }
   },
 
+  /**
+   * Runs fn while holding a MySQL named lock, waiting up to `waitSeconds` for it; false, without
+   * running fn, when somebody else keeps it. The lock belongs to a connection of its own, so it
+   * is freed when the process dies. The database's name is part of it: named locks are shared by
+   * the whole server, which may hold more than one environment.
+   */
+  async withNamedLock(name: string, waitSeconds: number, fn: () => Promise<void>): Promise<boolean> {
+    const conn = await pool.getConnection();
+    let healthy = false;
+    try {
+      const { rows } = await run<{ ok: number | null }>(
+        conn, "SELECT GET_LOCK(SHA1(CONCAT(DATABASE(), ':', ?)), ?) AS ok", [name, waitSeconds]);
+      if (Number(rows[0]?.ok) !== 1) { healthy = true; return false; }
+      try {
+        await fn();
+      } finally {
+        await run(conn, "SELECT RELEASE_LOCK(SHA1(CONCAT(DATABASE(), ':', ?)))", [name]);
+        healthy = true;
+      }
+      return true;
+    } finally {
+      // A connection that could not free its lock is closed, which frees it.
+      if (healthy) conn.release(); else conn.destroy();
+    }
+  },
+
   end(): Promise<void> {
     return pool.end();
   },

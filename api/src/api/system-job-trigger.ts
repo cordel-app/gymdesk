@@ -7,6 +7,8 @@
  * leaves the API, the route's own guards decide (a run already completed today, an
  * overlap), and the run records itself in the same history a scheduled run does —
  * so there is no second notion of "last run" for a manual one.
+ *
+ * The API's own clock (`job-timer.ts`) starts its jobs the same way, without the manual header.
  */
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -21,7 +23,7 @@ export interface JobRouteAnswer {
   body: unknown;
 }
 
-/** Jobs a manual start is waiting on, in this process: a second click is refused. */
+/** Jobs a start from this process is waiting on: a second click is refused. */
 const inFlight = new Set<string>();
 
 export function isManualRunInFlight(job: string): boolean {
@@ -34,7 +36,7 @@ export async function callJobRoute(
   app: Application,
   job: SystemJob,
   secret: string,
-  options: JobRunOptions = ORDINARY_RUN,
+  { trigger = 'manual', ...options }: Partial<JobRunOptions> & { trigger?: 'manual' | 'timer' } = ORDINARY_RUN,
 ): Promise<JobRouteAnswer> {
   // #3808: a diagnostic run tells the route its mode and gym scope; an ordinary one sends neither.
   const diagnostic: Record<string, string> = {};
@@ -58,7 +60,7 @@ export async function callJobRoute(
         path: job.path,
         headers: {
           'content-type': 'application/json', 'x-internal-secret': secret,
-          [MANUAL_RUN_HEADER]: MANUAL_RUN_HEADER_VALUE,
+          ...(trigger === 'manual' ? { [MANUAL_RUN_HEADER]: MANUAL_RUN_HEADER_VALUE } : {}),
           ...diagnostic,
         },
         timeout: MANUAL_RUN_TIMEOUT_MS,
