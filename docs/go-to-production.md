@@ -145,7 +145,7 @@ names for TLS, the four quadlet units on the `:pro` tag, the runner smoke test, 
       works as before. **Losing or changing the key makes every document number and note unreadable, with
       no way to recover them.** Database backups from before step 4 still hold them in plain text until
       they expire. After the key is in use, never deploy an API image from before #4784: it would show
-      the encrypted text and could save over it.
+      the encrypted text and could save over it; migration 597 also refuses to roll back from then on.
 - [ ] **Turn on the personal data retention per environment** (#4783). First, whoever is responsible for
       data protection confirms the two periods (90 days and 5 years by default; GitHub variables
       `PERSONAL_DATA_ERASE_AFTER_DAYS` and `PERSONAL_DATA_ANONYMIZE_AFTER_YEARS`). Then run *Personal data

@@ -14,7 +14,10 @@
  * Schema only: a migration has no access to `PERSONAL_DATA_ENCRYPTION_KEY`. The stored rows are
  * encrypted by `scripts/encrypt-personal-data.ts`, and a plain one keeps working until then.
  *
- * `down` refuses while a value is encrypted: the code before this one would show it as text.
+ * Unlike 588, `up` rebuilds both tables (their types change), blocking writes while each is copied.
+ *
+ * `down` refuses, before changing anything, while a value is encrypted (in the records or in the
+ * audit log: the code before this one would show it as text) or longer than the old columns.
  * Each statement can run again: MySQL commits DDL implicitly.
  */
 exports.config = { transaction: false };
@@ -39,6 +42,20 @@ exports.down = async (knex) => {
     if (Number(rows[0].n) > 0) {
       throw new Error(`Cannot roll back: ${rows[0].n} ${table} rows hold encrypted personal data`);
     }
+  }
+  const [audit] = await knex.raw(
+    `SELECT COUNT(*) AS n FROM audit_logs
+      WHERE entity_type IN ('member', 'staff')
+        AND (JSON_UNQUOTE(JSON_EXTRACT(previous_values, '$.notes')) REGEXP '^enc:v[0-9]+:'
+          OR JSON_UNQUOTE(JSON_EXTRACT(new_values, '$.notes')) REGEXP '^enc:v[0-9]+:')`);
+  if (Number(audit[0].n) > 0) {
+    throw new Error(`Cannot roll back: ${audit[0].n} audit entries hold encrypted personal data`);
+  }
+  const [wide] = await knex.raw(
+    `SELECT (SELECT COUNT(*) FROM members WHERE CHAR_LENGTH(nif_nie_passport) > 20 OR CHAR_LENGTH(notes) > 3000)
+          + (SELECT COUNT(*) FROM staff WHERE CHAR_LENGTH(national_id) > 100 OR LENGTH(notes) > 65535) AS n`);
+  if (Number(wide[0].n) > 0) {
+    throw new Error(`Cannot roll back: ${wide[0].n} rows hold values longer than the old columns`);
   }
   for (const [table, column] of HASHES) {
     if (await knex.schema.hasColumn(table, `${column}_hash`)) {
