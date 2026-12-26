@@ -518,6 +518,53 @@ describe('staff access (#592)', () => {
       expect(rows).toHaveLength(0);
     });
 
+    const removeStaff = (id: number) => request
+      .delete(`/staff/${id}`)
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId);
+
+    it('DELETE /staff/:id removes the access of a platform superadmin but never their account', async () => {
+      const email = uniqueEmail('superadmin');
+      const clerkId = `clerk-${email}`;
+      knownClerkUser(clerkId, email);
+      const created = await createWithAccess(gymId, { email });
+      clerk.getUser.mockImplementation(async (id: string) => (id === clerkId ? SUPERADMIN : REGULAR_USER));
+
+      expect((await removeStaff(created.id)).status).toBe(204);
+
+      expect(clerk.deleteUser).not.toHaveBeenCalled();
+      const { rows } = await db.query('SELECT id FROM gym_memberships WHERE user_id = ?', [clerkId]);
+      expect(rows).toHaveLength(0);
+    });
+
+    it('DELETE /staff/:id keeps the account of a live Member of another gym', async () => {
+      const email = uniqueEmail('member-elsewhere');
+      const clerkId = `clerk-${email}`;
+      knownClerkUser(clerkId, email);
+      const created = await createWithAccess(gymId, { email });
+      await db.query("INSERT INTO members (gym_id, name, email, clerk_user_id) VALUES (?, 'Member Elsewhere', ?, ?)", [gymBId, email, clerkId]);
+
+      expect((await removeStaff(created.id)).status).toBe(204);
+
+      expect(clerk.deleteUser).not.toHaveBeenCalled();
+    });
+
+    it('DELETE /staff/:id changes nothing when the account cannot be checked', async () => {
+      const email = uniqueEmail('check-fails');
+      const clerkId = `clerk-${email}`;
+      knownClerkUser(clerkId, email);
+      const created = await createWithAccess(gymId, { email });
+      clerk.getUser.mockImplementation(async (id: string) => {
+        if (id === clerkId) throw Object.assign(new Error('clerk down'), { status: 500 });
+        return REGULAR_USER;
+      });
+
+      expect((await removeStaff(created.id)).status).toBe(502);
+
+      expect(clerk.deleteUser).not.toHaveBeenCalled();
+      expect((await membershipFor(created.id)).status).toBe('active');
+    });
+
     it('DELETE /staff/:id/access revokes the login and leaves the staff row active', async () => {
       const email = uniqueEmail('revoke-only');
       knownClerkUser(`clerk-${email}`, email);
