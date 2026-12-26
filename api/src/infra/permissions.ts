@@ -108,10 +108,12 @@ export const PERMISSION_MATRIX: Record<AppModule, Record<AppRole, PermissionLeve
     nutritionist:            'R_ASSIGNED',
     member:                  'R_OWN',
   },
+  // #4785: Front Desk has no access: Members' nutrition and personal goals are not part
+  // of their work. A person who also holds another profile keeps that profile's access.
   NUTRITION: {
     admin:                   'RW',
     trainer_performance:     'R_ASSIGNED',
-    front_desk:              'R',
+    front_desk:              'NONE',
     accountant:              'NONE',
     nutritionist:            'RW_ASSIGNED',
     member:                  'R_OWN',

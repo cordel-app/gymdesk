@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { MEMBER_TABS, resolveMemberTab, visibleMemberTabs } from '../app/[locale]/members/memberTabs';
+import { MEMBER_TABS, resolveMemberTab, visibleMemberTabs as visibleTabsFor } from '../app/[locale]/members/memberTabs';
 import { navigationGroups } from '../config/navigationGroups';
 import { featureFlagLabelKey, compareFeatureFlagSiblings } from '../lib/featureFlagLabels';
 
@@ -9,6 +9,10 @@ const SRC = join(__dirname, '..');
 const read = (...p: string[]) => readFileSync(join(SRC, ...p), 'utf8');
 const ids = (tabs: { id: string }[]) => tabs.map((tab) => tab.id);
 const all = MEMBER_TABS.map((tab) => tab.id);
+type Opts = Parameters<typeof visibleTabsFor>[0];
+/** A role that reads everything, unless the case says otherwise. */
+const visibleMemberTabs = (opts: Omit<Opts, 'canReadNutrition' | 'canReadPersonalGoals'> & Partial<Opts>) =>
+  visibleTabsFor({ canReadNutrition: true, canReadPersonalGoals: true, ...opts });
 
 describe('#3731 stage 2 — Member card tab flags', () => {
   it('every tab is its own child flag of membership.members', () => {
@@ -39,6 +43,15 @@ describe('#3731 stage 2 — Member card tab flags', () => {
     const visible = ids(visibleMemberTabs({ flags: {}, allFlagsOn: true, canReadPayments: false }));
     expect(visible).not.toContain('payments');
     expect(visible).not.toContain('purchases');
+  });
+
+  it('hides Nutrition and Personal Goals, each on its own, from a role that cannot read them (#4785)', () => {
+    const base = { flags: {}, allFlagsOn: false, canReadPayments: true };
+    expect(ids(visibleMemberTabs({ ...base, canReadNutrition: false, canReadPersonalGoals: false })))
+      .toEqual(all.filter((id) => id !== 'nutrition' && id !== 'personal_goals'));
+    expect(ids(visibleMemberTabs({ ...base, canReadNutrition: false }))).toEqual(all.filter((id) => id !== 'nutrition'));
+    // A saved link to a hidden tab opens the first one the role sees.
+    expect(resolveMemberTab('nutrition', visibleMemberTabs({ ...base, canReadNutrition: false }))).toBe('profile');
   });
 
   it('a superadmin acting as themselves sees every tab', () => {

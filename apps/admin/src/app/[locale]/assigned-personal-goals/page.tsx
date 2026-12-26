@@ -1,7 +1,8 @@
 'use client';
 
-import React from 'react';
-import { useTranslations } from 'next-intl';
+import React, { useEffect } from 'react';
+import { useRouter } from 'next/navigation';
+import { useLocale, useTranslations } from 'next-intl';
 import { useGym } from '@/context/GymContext';
 import { useModuleAccess } from '@/lib/useModuleAccess';
 import { AssignedPersonalGoalsSection } from '@/components/personalGoals/AssignedPersonalGoalsSection';
@@ -28,14 +29,18 @@ export default function AssignedPersonalGoalsPage() {
   // it is resolved — the page owns which namespace, never the section.
   const tGoals = useTranslations('goal_library');
   const { activeGymId, loading: gymLoading } = useGym();
+  const locale = useLocale();
+  const router = useRouter();
 
   // #613: impersonation-aware (superadmins included); read-only roles see the
   // section's controls disabled rather than hidden.
   // #1070: gated on `nutrition.personal_goals`, the key this section is mounted
   // behind, so a Personal Trainer's `RW` override reaches the assignments too.
-  const { canWrite, readOnlyTitle } = useModuleAccess('NUTRITION', 'nutrition.personal_goals');
+  const { canRead, canWrite, readOnlyTitle } = useModuleAccess('NUTRITION', 'nutrition.personal_goals');
+  // #4785: a role that cannot read the section (a typed or saved address) goes back to Home.
+  useEffect(() => { if (!gymLoading && !canRead) router.replace(`/${locale}`); }, [gymLoading, canRead]);
 
-  if (gymLoading) return null;
+  if (gymLoading || !canRead) return null;
 
   return (
     <div>
