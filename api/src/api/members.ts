@@ -39,9 +39,8 @@ import { newMemberPreferredLocale } from '../domain/memberPreferredLocale';
 import { memberNameColumns, parseMemberNameInput, storedMemberName } from '../domain/memberName';
 import { reconcileMemberClerkName } from '../infra/clerk-name-sync';
 // A Member's profile image (#1374): the key and the bytes are
-// `domain/memberImages.ts`'s, the upload, the clear, the sweep and the rename
-// migration are `member-image-storage.ts`'s, shared with the Member's own
-// routes (#1375). This router owns the `:id`, the permission and the audit.
+// `domain/memberImages.ts`'s, the upload, the clear and the sweep are
+// `member-image-storage.ts`'s, shared with the Member's own routes (#1375). This router owns the `:id`, the permission and the audit.
 import {
   type MemberImageRow,
   MEMBER_IMAGE_COLUMNS,
@@ -51,7 +50,6 @@ import {
   isMemberImageRefusal,
   memberImageBodyParser,
   memberImageUploadRateLimit,
-  migrateMemberImageOnRename,
   parseMemberImageRequest,
   storeMemberImage,
 } from './member-image-storage';
@@ -537,13 +535,6 @@ membersRouter.put('/:id', requireModuleWrite('MEMBERS'), async (req, res, next) 
       'SELECT * FROM members WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
       [req.params.id, gymId],
     );
-    // #1374 §5: the image key carries the member's name, so a rename moves it —
-    // after the row has committed, and never by deleting first.
-    const migratedImage = await migrateMemberImageOnRename(gymId, rows[0]);
-    if (migratedImage) {
-      rows[0].image_url = migratedImage.image_url;
-      rows[0].image_thumbnail_url = migratedImage.image_thumbnail_url;
-    }
     recordAudit(req, { action: 'update', entityType: 'member', entityId: req.params.id, next: forAudit(rows[0]) });
     res.json(rows[0]);
   } catch (err: any) {
@@ -593,8 +584,8 @@ membersRouter.put('/:id/welcomed', requireModuleWrite('MEMBERS'), async (req, re
 
 /* ── Profile image (#1374) ──────────────────────────────────────────────────── */
 //
-// The storage half — the request judgement, upload-then-write, the clear, the
-// sweep and the rename migration — is `member-image-storage.ts`, shared with
+// The storage half — the request judgement, upload-then-write, the clear and the
+// sweep — is `member-image-storage.ts`, shared with
 // the Member's own `POST`/`DELETE /me/profile/image` (#1375) so the two paths
 // cannot disagree about what a valid photo is or where it goes. What stays here
 // is the staff path's own: the `:id` looked up inside the tenant, the MEMBERS
@@ -628,7 +619,7 @@ async function loadMemberForImage(
     res.status(STORAGE_NOT_INITIALIZED.status).json(STORAGE_NOT_INITIALIZED.body);
     return null;
   }
-  return { gymId, folderPrefix, member: { id: row.id, name: row.name, image_url: row.image_url, image_thumbnail_url: row.image_thumbnail_url } };
+  return { gymId, folderPrefix, member: { id: row.id, image_url: row.image_url, image_thumbnail_url: row.image_thumbnail_url } };
 }
 
 membersRouter.post('/:id/image', requireModuleWrite('MEMBERS'), memberImageUploadRateLimit, memberImageBodyParser, async (req, res, next) => {

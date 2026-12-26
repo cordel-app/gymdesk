@@ -164,12 +164,12 @@ describe('auth and gating', () => {
 });
 
 describe('POST /me/profile/image', () => {
-  it("stores the photo on the caller's own key — the one the staff path writes — and answers the profile", async () => {
+  it("stores the photo on the caller's own row, under a random address (#4782), and answers the profile", async () => {
     const res = await upload((await photo()));
     expect(res.status).toBe(200);
-    const key = `${gymPrefix}/members/${memberId}-${SANITIZED}.webp`;
-    const thumbKey = `${gymPrefix}/members/${memberId}-${SANITIZED}-thumbnail.webp`;
-    expect(putKeys()).toEqual([key, thumbKey]);
+    const [key, thumbKey] = putKeys();
+    expect(putKeys()).toHaveLength(2);
+    expect(key.slice(`${gymPrefix}/members/`.length)).toMatch(new RegExp(`^${memberId}-[0-9a-f]{32}\\.webp$`));
     expect(await imageUrlOf(memberId)).toBe(url(key));
     expect(await thumbUrlOf(memberId)).toBe(url(thumbKey));
     // The answer is GET /me/profile's shape, not the staff row.
@@ -185,19 +185,17 @@ describe('POST /me/profile/image', () => {
       .set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId)
       .set('Content-Type', 'image/jpeg').send((await photo()));
     expect(res.status).toBe(200);
-    expect(putKeys()).toEqual([
-      `${gymPrefix}/members/${memberId}-${SANITIZED}.webp`,
-      `${gymPrefix}/members/${memberId}-${SANITIZED}-thumbnail.webp`,
-    ]);
+    expect(putKeys()).toHaveLength(2);
+    for (const key of putKeys()) expect(key.startsWith(`${gymPrefix}/members/${memberId}-`)).toBe(true);
     expect(await imageUrlOf(otherMemberId)).toBeNull();
   });
 
   it('is reported by GET /me/profile and by the staff read of the same row', async () => {
     await upload((await photo()));
-    const key = url(`${gymPrefix}/members/${memberId}-${SANITIZED}.webp`);
+    const [key, thumbKey] = putKeys().map(url);
     const me = await request.get('/me/profile').set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
     expect(me.body.image_url).toBe(key);
-    expect(me.body.image_thumbnail_url).toBe(url(`${gymPrefix}/members/${memberId}-${SANITIZED}-thumbnail.webp`));
+    expect(me.body.image_thumbnail_url).toBe(thumbKey);
     expect(me.body).toHaveProperty('modified_at');
   });
 
@@ -224,17 +222,18 @@ describe('POST /me/profile/image', () => {
     expect(putKeys()).toHaveLength(0);
   });
 
-  it('overwrites its own object on a replace and answers 502 with the row untouched when R2 fails', async () => {
+  it('deletes the previous pair on a replace, and answers 502 with the row untouched when R2 fails', async () => {
     const key = `${gymPrefix}/members/${memberId}-${SANITIZED}.webp`;
     const thumbKey = `${gymPrefix}/members/${memberId}-${SANITIZED}-thumbnail.webp`;
     await db.query('UPDATE members SET image_url = ?, image_thumbnail_url = ? WHERE id = ?', [url(key), url(thumbKey), memberId]);
     expect((await upload((await photo()))).status).toBe(200);
-    expect(putKeys()).toEqual([key, thumbKey]);
-    expect(deletedKeys()).toHaveLength(0);
+    expect(deletedKeys()).toEqual([key, thumbKey]);
+    const stored = await imageUrlOf(memberId);
+    expect(stored).toBe(url(putKeys()[0]));
 
     sendMock.mockRejectedValue(new Error('R2 is down'));
     expect((await upload((await photo()))).status).toBe(502);
-    expect(await imageUrlOf(memberId)).toBe(url(key));
+    expect(await imageUrlOf(memberId)).toBe(stored);
   });
 });
 

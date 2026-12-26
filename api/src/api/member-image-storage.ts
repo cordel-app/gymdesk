@@ -27,12 +27,12 @@ import {
   memberImageFolderKeys,
   memberImageMaxBytes,
   memberImageUploadRateLimitMax,
+  newPhotoToken,
 } from '../domain/memberImages';
 import { apiRateLimitKey } from '../domain/apiRateLimit';
 import { type ProcessedMemberImage, processMemberImage } from '../domain/memberImageProcessing';
 import {
   buildStorageObjectUrl,
-  copyStorageObject,
   deleteStorageObject,
   describeStorageError,
   ensureStorageFolders,
@@ -48,13 +48,12 @@ import { logger } from '../lib/logger';
 /** The columns the image routes need of a member. */
 export interface MemberImageRow {
   id: number;
-  name: string;
   image_url: string | null;
   image_thumbnail_url: string | null;
 }
 
 /** The columns the routes select to build a {@link MemberImageRow}. */
-export const MEMBER_IMAGE_COLUMNS = 'id, name, image_url, image_thumbnail_url';
+export const MEMBER_IMAGE_COLUMNS = 'id, image_url, image_thumbnail_url';
 
 /** An answer the route sends as-is: a status and a JSON body. */
 export interface MemberImageRefusal {
@@ -166,8 +165,9 @@ export const STORAGE_NOT_INITIALIZED: MemberImageRefusal = {
  * gym's object, another feature's and an external URL out of this.
  *
  * No "is anything else still pointing at this?" check: nothing copies a
- * member's image reference, and the key carries the row's own id, so two
- * members cannot share an object by construction.
+ * member's image reference, and every upload has a key of its own, so two
+ * members cannot share an object by construction. An object left behind here is
+ * found by `npm run photos:migrate-keys`, which lists what no row points at.
  */
 export async function sweepReplacedMemberImage(
   folderPrefix: string | null,
@@ -191,12 +191,60 @@ export async function sweepReplacedMemberImage(
   }
 }
 
+/** Best-effort removal of objects an upload wrote and no row came to reference. */
+export async function discardUploadedPhoto(keys: string[]): Promise<void> {
+  for (const key of keys) {
+    try {
+      await deleteStorageObject(key);
+    } catch (err: any) {
+      const details = err instanceof StorageOperationError
+        ? err.details
+        : describeStorageError(err, { operation: 'deleteStorageObject', key });
+      logger.warn({ err, details }, 'An unused photo upload left an orphaned object in Cloudflare R2');
+    }
+  }
+}
+
 /**
- * Uploads the master and the thumbnail under the member's own keys and only
- * then points the row at **both**, in one `UPDATE`, sweeping the previous
- * objects when a key genuinely moved. Answers the two new URLs, or the 502 the
- * route sends when R2 refused either upload — in which case the row still
- * points at whatever it pointed at before.
+ * Points a person's row at a new pair of URLs (or at none) and answers the pair it
+ * held until then, or null when the row is gone. The row is locked for the read:
+ * every upload has its own key (#4782), so two uploads at once must each delete
+ * exactly the pair they replaced, not the pair both of them read at the start.
+ * Shared with `staff-image-storage.ts`; the two statements are the caller's own.
+ */
+export async function swapPhotoReferences(args: {
+  selectForUpdate: string;
+  update: string;
+  gymId: string;
+  id: number;
+  imageUrl: string | null;
+  thumbnailUrl: string | null;
+  modifiedBy: string | null;
+}): Promise<{ image_url: string | null; image_thumbnail_url: string | null } | null> {
+  return db.transaction(async (tx) => {
+    const { rows } = await tx.query<{ image_url: string | null; image_thumbnail_url: string | null }>(
+      args.selectForUpdate, [args.id, args.gymId],
+    );
+    if (!rows[0]) return null;
+    await tx.query(args.update, [args.imageUrl, args.thumbnailUrl, args.modifiedBy, args.id, args.gymId]);
+    return { image_url: rows[0].image_url, image_thumbnail_url: rows[0].image_thumbnail_url };
+  });
+}
+
+const swapMemberImage = (args: Omit<Parameters<typeof swapPhotoReferences>[0], 'selectForUpdate' | 'update'>) =>
+  swapPhotoReferences({
+    ...args,
+    selectForUpdate: 'SELECT image_url, image_thumbnail_url FROM members WHERE id = ? AND gym_id = ? FOR UPDATE',
+    update: `UPDATE members SET image_url = ?, image_thumbnail_url = ?, modified_at = UTC_TIMESTAMP(), modified_by = ?
+             WHERE id = ? AND gym_id = ?`,
+  });
+
+/**
+ * Uploads the master and the thumbnail under new keys (#4782: a random part per
+ * upload, never the member's name) and only then points the row at **both**, in
+ * one `UPDATE`, deleting the previous objects last. Answers the two new URLs, or
+ * the 502 the route sends when R2 refused either upload — in which case the row
+ * still points at whatever it pointed at before, and what was uploaded is removed.
  *
  * `modifiedBy` is the resolved actor text (#1182 stage 2), or null when the
  * actor cannot be named.
@@ -209,17 +257,21 @@ export async function storeMemberImage(args: {
   modifiedBy: string | null;
 }): Promise<{ image_url: string; image_thumbnail_url: string } | MemberImageRefusal> {
   const { gymId, folderPrefix, member, images, modifiedBy } = args;
-  const key = buildMemberImageKey(folderPrefix, member.id, member.name);
-  const thumbnailKey = buildMemberImageThumbnailKey(folderPrefix, member.id, member.name);
+  const token = newPhotoToken();
+  const key = buildMemberImageKey(folderPrefix, member.id, token);
+  const thumbnailKey = buildMemberImageThumbnailKey(folderPrefix, member.id, token);
   const url = buildStorageObjectUrl(key) as string;
   const thumbnailUrl = buildStorageObjectUrl(thumbnailKey) as string;
 
+  const uploaded: string[] = [];
   let failingKey = key;
   try {
     await ensureStorageFolders(memberImageFolderKeys(folderPrefix));
     await uploadStorageObject(key, MEMBER_IMAGE_STORED_MIME, images.image);
+    uploaded.push(key);
     failingKey = thumbnailKey;
     await uploadStorageObject(thumbnailKey, MEMBER_IMAGE_STORED_MIME, images.thumbnail);
+    uploaded.push(thumbnailKey);
   } catch (err: any) {
     const details = err instanceof StorageOperationError
       ? err.details
@@ -228,21 +280,24 @@ export async function storeMemberImage(args: {
       { err, details, diagnostics: getStorageDiagnostics(), gymId, memberId: member.id },
       'Cloudflare R2 member image upload failed',
     );
+    await discardUploadedPhoto(uploaded);
     return { status: 502, body: { error: `Failed to upload image: ${details.message}`, details } };
   }
 
-  await db.query(
-    `UPDATE members SET image_url = ?, image_thumbnail_url = ?, modified_at = UTC_TIMESTAMP(), modified_by = ?
-     WHERE id = ? AND gym_id = ?`,
-    [url, thumbnailUrl, modifiedBy, member.id, gymId],
-  );
+  let previous;
+  try {
+    previous = await swapMemberImage({ gymId, id: member.id, imageUrl: url, thumbnailUrl, modifiedBy });
+  } catch (err) {
+    await discardUploadedPhoto(uploaded);
+    throw err;
+  }
+  if (!previous) {
+    await discardUploadedPhoto(uploaded);
+    return { status: 404, body: { error: 'Member not found' } };
+  }
 
-  // The keys are deterministic, so a replacement normally overwrites its own
-  // objects and there is nothing to sweep. What this catches is a key that
-  // genuinely moved: a rename whose copy failed, or an image that predates
-  // this shape (a `.png`).
-  await sweepReplacedMemberImage(folderPrefix, member.id, member.image_url, url);
-  await sweepReplacedMemberImage(folderPrefix, member.id, member.image_thumbnail_url, thumbnailUrl);
+  await sweepReplacedMemberImage(folderPrefix, member.id, previous.image_url, url);
+  await sweepReplacedMemberImage(folderPrefix, member.id, previous.image_thumbnail_url, thumbnailUrl);
   return { image_url: url, image_thumbnail_url: thumbnailUrl };
 }
 
@@ -258,77 +313,9 @@ export async function clearMemberImage(args: {
   modifiedBy: string | null;
 }): Promise<void> {
   const { gymId, folderPrefix, member, modifiedBy } = args;
-  await db.query(
-    `UPDATE members SET image_url = NULL, image_thumbnail_url = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ?
-     WHERE id = ? AND gym_id = ?`,
-    [modifiedBy, member.id, gymId],
-  );
-  if (isStorageConfigured()) {
-    await sweepReplacedMemberImage(folderPrefix, member.id, member.image_url, null);
-    await sweepReplacedMemberImage(folderPrefix, member.id, member.image_thumbnail_url, null);
+  const previous = await swapMemberImage({ gymId, id: member.id, imageUrl: null, thumbnailUrl: null, modifiedBy });
+  if (previous && isStorageConfigured()) {
+    await sweepReplacedMemberImage(folderPrefix, member.id, previous.image_url, null);
+    await sweepReplacedMemberImage(folderPrefix, member.id, previous.image_thumbnail_url, null);
   }
-}
-
-/**
- * #1374 §5: after a rename, moves the member's image onto the keys the new name
- * builds — copy both objects to the new keys, point the row at them in one
- * `UPDATE`, and only then delete the old objects — and answers the new URLs, or
- * `null` when nothing moved.
- *
- * Every step is best-effort and logged: a copy that fails (of either object)
- * leaves the row on the old pair, which still renders (the objects are still
- * there), removes the copy that did succeed, and the next upload lands on the
- * new keys and sweeps the old ones. Only an object this gym owns under
- * `members/` is moved; a URL that is not ours is left exactly as stored.
- * Nothing here runs when the keys did not change (deterministic keys: the same
- * name builds the same keys).
- */
-export async function migrateMemberImageOnRename(
-  gymId: string,
-  member: MemberImageRow,
-): Promise<{ image_url: string; image_thumbnail_url: string | null } | null> {
-  if (!member.image_url || !isStorageConfigured()) return null;
-  const folderPrefix = await gymStorageFolderPrefix(gymId);
-  if (!folderPrefix || !isGymOwnedMemberImageUrl(member.image_url, folderPrefix)) return null;
-
-  const oldKey = storageKeyFromObjectUrl(member.image_url);
-  const newKey = buildMemberImageKey(folderPrefix, member.id, member.name);
-  const oldThumbKey = member.image_thumbnail_url && isGymOwnedMemberImageUrl(member.image_thumbnail_url, folderPrefix)
-    ? storageKeyFromObjectUrl(member.image_thumbnail_url)
-    : null;
-  const newThumbKey = oldThumbKey ? buildMemberImageThumbnailKey(folderPrefix, member.id, member.name) : null;
-
-  const moves: Array<[string, string]> = [];
-  if (oldKey && oldKey !== newKey) moves.push([oldKey, newKey]);
-  if (oldThumbKey && newThumbKey && oldThumbKey !== newThumbKey) moves.push([oldThumbKey, newThumbKey]);
-  if (moves.length === 0) return null;
-
-  const copied: string[] = [];
-  for (const [from, to] of moves) {
-    try {
-      await copyStorageObject(from, to);
-      copied.push(to);
-    } catch (err: any) {
-      const details = err instanceof StorageOperationError
-        ? err.details
-        : describeStorageError(err, { operation: 'copyStorageObject', key: to });
-      logger.warn({ err, details, memberId: member.id }, 'Renamed member kept its image on the previous keys: copy failed');
-      for (const key of copied) {
-        try { await deleteStorageObject(key); } catch { /* an orphan to sweep, never a failure */ }
-      }
-      return null;
-    }
-  }
-
-  const newUrl = oldKey && oldKey !== newKey ? (buildStorageObjectUrl(newKey) as string) : member.image_url;
-  const newThumbUrl = newThumbKey && oldThumbKey !== newThumbKey
-    ? (buildStorageObjectUrl(newThumbKey) as string)
-    : member.image_thumbnail_url;
-  await db.query(
-    'UPDATE members SET image_url = ?, image_thumbnail_url = ? WHERE id = ? AND gym_id = ?',
-    [newUrl, newThumbUrl, member.id, gymId],
-  );
-  await sweepReplacedMemberImage(folderPrefix, member.id, member.image_url, newUrl);
-  await sweepReplacedMemberImage(folderPrefix, member.id, member.image_thumbnail_url, newThumbUrl);
-  return { image_url: newUrl, image_thumbnail_url: newThumbUrl };
 }

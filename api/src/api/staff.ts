@@ -6,7 +6,7 @@ import {
   parseMemberImageRequest, STORAGE_NOT_INITIALIZED,
 } from './member-image-storage';
 import {
-  STAFF_IMAGE_COLUMNS, clearStaffImage, migrateStaffImageOnRename, storeStaffImage,
+  STAFF_IMAGE_COLUMNS, clearStaffImage, storeStaffImage,
 } from './staff-image-storage';
 import { createClerkClient } from '@clerk/backend';
 import { db } from '../infra/db';
@@ -478,14 +478,6 @@ staffRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
       }
     }
 
-    // #2262: the image key carries the Staff member's name, so a rename moves it.
-    if (prev.image_url) {
-      const { rows: imgRows } = await db.query(
-        `SELECT ${STAFF_IMAGE_COLUMNS} FROM staff WHERE id = ? AND gym_id = ?`, [req.params.id, gymId]);
-      if (imgRows[0]?.image_url) {
-        await migrateStaffImageOnRename(gymId, await gymStorageFolderPrefix(gymId), imgRows[0]);
-      }
-    }
     const { rows } = await db.query(
       `SELECT ${STAFF_SELECT} ${STAFF_FROM} WHERE s.id = ?`,
       [req.params.id],
