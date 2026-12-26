@@ -1,14 +1,14 @@
 import { Router } from 'express';
 import { createClerkClient } from '@clerk/backend';
-import { getTenantContext, requireSuperadmin } from '../infra/tenantContext';
-import { recordAudit } from '../infra/audit';
+import { requireSuperadmin } from '../infra/tenantContext';
+import { recordPlatformAudit } from '../infra/audit';
 import { matchesSuperadminQuery, parseSuperadminQuery } from '../domain/superadminSearch';
 
 /**
  * #51: manage the platform_role='superadmin' Clerk metadata from within the
  * admin app. Only /platform/superadmins/* — requireSuperadmin gates the
- * whole router. All three write endpoints emit audit_logs rows (entity_type
- * 'superadmin').
+ * whole router. Both writes emit audit_logs rows (entity_type
+ * 'superadmin') that belong to no gym: these routes run without tenantContext.
  *
  * Onboarding flow:
  *   - Grant by email of a user Clerk already knows → publicMetadata write.
@@ -16,10 +16,8 @@ import { matchesSuperadminQuery, parseSuperadminQuery } from '../domain/superadm
  *     platform_role in publicMetadata, so the invitee lands as a superadmin
  *     when they accept (Clerk applies invitation metadata on account creation).
  *
- * Self-revoke is blocked so the caller can't accidentally lock the platform
- * out of superadmin access via the UI. (A second superadmin can revoke the
- * first; the "at least one seed superadmin" contract is upheld by convention,
- * not enforcement — see api/src/infra/seed.ts.)
+ * There is deliberately no route that takes the role away: it is removed in the
+ * Clerk Dashboard, never from the app.
  */
 export const superadminsRouter = Router();
 
@@ -72,7 +70,7 @@ superadminsRouter.post('/', requireSuperadmin, async (req, res, next) => {
         publicMetadata: { ...meta, platform_role: 'superadmin' },
       });
       const updated = await clerkClient.users.getUser(existing.id);
-      recordAudit(req, { action: 'grant', entityType: 'superadmin', entityId: existing.id, next: { email } });
+      recordPlatformAudit(req, { action: 'grant', entityType: 'superadmin', entityId: existing.id, entityName: email, next: { email } });
       return res.status(201).json({ status: 'granted', user: shapeUser(updated) });
     }
 
@@ -87,7 +85,7 @@ superadminsRouter.post('/', requireSuperadmin, async (req, res, next) => {
         // sign-up and the metadata is applied regardless.
         ...(adminUrl ? { redirectUrl: `${adminUrl}/en/sign-up` } : {}),
       });
-      recordAudit(req, { action: 'invite', entityType: 'superadmin', entityId: email, next: { email } });
+      recordPlatformAudit(req, { action: 'invite', entityType: 'superadmin', entityId: email, entityName: email, next: { email } });
       return res.status(201).json({ status: 'invited', email });
     } catch (err: any) {
       // Clerk returns 422 for duplicate pending invitations
@@ -96,28 +94,5 @@ superadminsRouter.post('/', requireSuperadmin, async (req, res, next) => {
       }
       throw err;
     }
-  } catch (err) { next(err); }
-});
-
-superadminsRouter.delete('/:userId', requireSuperadmin, async (req, res, next) => {
-  const { userId: callerUserId } = getTenantContext(req);
-  const targetId = String(req.params.userId);
-  if (targetId === callerUserId) {
-    return res.status(400).json({ error: 'Cannot revoke your own superadmin role. Ask another superadmin to do it.' });
-  }
-  try {
-    const user = await clerkClient.users.getUser(targetId).catch(() => null);
-    if (!user) return res.status(404).json({ error: 'User not found' });
-    const meta = (user.publicMetadata as any) ?? {};
-    if (meta.platform_role !== 'superadmin') {
-      return res.status(404).json({ error: 'User is not a superadmin' });
-    }
-    // Unset by writing everything else back. Clerk's updateUserMetadata does
-    // a shallow merge on publicMetadata, so setting the key to null clears it.
-    await clerkClient.users.updateUserMetadata(targetId, {
-      publicMetadata: { ...meta, platform_role: null },
-    });
-    recordAudit(req, { action: 'revoke', entityType: 'superadmin', entityId: targetId, previous: { platform_role: 'superadmin' } });
-    res.status(204).send();
   } catch (err) { next(err); }
 });

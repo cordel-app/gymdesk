@@ -88,7 +88,7 @@ describe('the recipient confirmation (#3954)', () => {
     const request = pageSrc.slice(pageSrc.indexOf('async function requestInvite('), pageSrc.indexOf('const handleInvite ='));
     expect(request).not.toContain("method: 'POST'");
     // The recipient is the Member's saved email, read when the dialog opens.
-    expect(request).toContain('apiFetch<{ id: number; name: string; email: string }>(`/members/${id}`)');
+    expect(request).toContain('apiFetch<Member>(`/members/${id}`)');
     // The only POST to an invitation route is the confirmed one.
     expect(pageSrc.match(/apiFetch\(inviteRequestPath\(invite\), \{ method: 'POST' \}\)/g)?.length).toBe(1);
     expect(pageSrc).not.toMatch(/apiFetch\(`\/members\/\$\{id\}\/(re)?invite`/);

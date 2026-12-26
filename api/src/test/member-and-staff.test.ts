@@ -87,7 +87,7 @@ const roleOf = async (userId: string, gymId: string) =>
 
 const auth = (r: any, gymId: string) => r.set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
 const clerkAccount = (id: string, email: string) =>
-  ({ data: [{ id, emailAddresses: [{ id: 'e1', emailAddress: email }], primaryEmailAddressId: 'e1' }], totalCount: 1 });
+  ({ data: [{ id, emailAddresses: [{ id: 'e1', emailAddress: email, verification: { status: 'verified' } }], primaryEmailAddressId: 'e1' }], totalCount: 1 });
 
 beforeEach(() => {
   clerk.getUserList.mockReset().mockResolvedValue({ data: [], totalCount: 0 });
@@ -186,7 +186,7 @@ describe('a Member who is also given staff access', () => {
     clerk.getUser.mockResolvedValue({
       ...REGULAR_USER,
       publicMetadata: { gym_invite: { gym_id: gym, role: 'front_desk' } },
-      emailAddresses: [{ id: 'e1', emailAddress: email }],
+      emailAddresses: [{ id: 'e1', emailAddress: email, verification: { status: 'verified' } }],
     });
 
     const res = await request.post('/staff/link').set('Authorization', TEST_AUTH_HEADER);
@@ -236,7 +236,7 @@ describe('a Staff member who is also registered as a Member', () => {
     const email = uniqueEmail('owner');
     await createTestMembership(gym, 'front_desk');
     const memberId = await insertMember(gym, email);
-    clerk.getUser.mockResolvedValue({ ...REGULAR_USER, emailAddresses: [{ id: 'e1', emailAddress: email }] });
+    clerk.getUser.mockResolvedValue({ ...REGULAR_USER, emailAddresses: [{ id: 'e1', emailAddress: email, verification: { status: 'verified' } }] });
 
     const res = await request.post('/me/link').set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gym);
 

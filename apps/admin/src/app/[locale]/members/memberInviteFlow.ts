@@ -29,6 +29,8 @@ export interface PendingInvite {
   name: string;
   /** The Member's currently saved email. */
   email: string;
+  /** #4788 — the record holds data its recipient would see, so the address deserves a second look. */
+  showsPersonalData: boolean;
 }
 
 /** The route each kind sends through — the existing Members App invitation flow. */

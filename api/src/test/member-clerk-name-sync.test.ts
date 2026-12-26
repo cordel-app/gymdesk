@@ -178,7 +178,7 @@ describe('linking a Member to a Clerk account', () => {
       [gymId, 'Núria Vidal Roca', 'Núria', 'Vidal Roca', email],
     );
     clerk.getUser.mockResolvedValue({
-      ...staffUser, emailAddresses: [{ id: 'e1', emailAddress: email }], firstName: 'nuria', lastName: null, fullName: 'nuria',
+      ...staffUser, emailAddresses: [{ id: 'e1', emailAddress: email, verification: { status: 'verified' } }], firstName: 'nuria', lastName: null, fullName: 'nuria',
     });
 
     const res = await request.post('/me/link').set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
@@ -194,7 +194,7 @@ describe('linking a Member to a Clerk account', () => {
       'INSERT INTO members (gym_id, name, first_name, last_name, email) VALUES (?, ?, ?, ?, ?)',
       [gymId, 'Joan Soler', 'Joan', 'Soler', email],
     );
-    clerk.getUser.mockResolvedValue({ ...staffUser, emailAddresses: [{ id: 'e1', emailAddress: email }] });
+    clerk.getUser.mockResolvedValue({ ...staffUser, emailAddresses: [{ id: 'e1', emailAddress: email, verification: { status: 'verified' } }] });
     clerk.updateUser.mockRejectedValue(new Error('Clerk down'));
 
     const res = await request.post('/me/link').set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
