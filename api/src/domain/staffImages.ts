@@ -5,27 +5,25 @@
 // are `memberImages.ts`' and `memberImageProcessing.ts`'. This file owns only
 // *where a Staff's image goes* and *what may be removed*. Pure.
 //
-// `<gym storage_folder_prefix>/staff/<id>-<name>.webp` and `…-thumbnail.webp`.
+// `<gym storage_folder_prefix>/staff/<id>-<token>.webp` and `…-thumbnail.webp`, the
+// token being `newPhotoToken()`'s (#4782): the address never carries the name.
 
-import { STAFF_FOLDER, sanitizeStorageObjectName, storageKeyFromObjectUrl } from '../infra/storage';
+import { STAFF_FOLDER, storageKeyFromObjectUrl } from '../infra/storage';
 
 export { STAFF_FOLDER };
 
-const MAX_KEY_NAME_CHARS = 80;
-
-/** A Staff's name as it appears in an object key: `Ana Lopez` → `Ana-Lopez`. */
-export function sanitizeStaffImageName(name: string): string {
-  return sanitizeStorageObjectName(name, 'staff').slice(0, MAX_KEY_NAME_CHARS).replace(/-$/, '');
-}
-
-/** `<prefix>/staff/<id>-<sanitized name>.webp` — the 1080 × 1080 master. */
-export function buildStaffImageKey(prefix: string, staffId: number | string, name: string): string {
-  return `${prefix}/${STAFF_FOLDER}/${staffId}-${sanitizeStaffImageName(name)}.webp`;
+/** `<prefix>/staff/<id>-<token>.webp` — the 1080 × 1080 master. */
+export function buildStaffImageKey(
+  prefix: string, staffId: number | string, token: string, extension = 'webp',
+): string {
+  return `${prefix}/${STAFF_FOLDER}/${staffId}-${token}.${extension}`;
 }
 
 /** The 256 × 256 sibling: the master's key with `-thumbnail` before the extension. */
-export function buildStaffImageThumbnailKey(prefix: string, staffId: number | string, name: string): string {
-  return `${prefix}/${STAFF_FOLDER}/${staffId}-${sanitizeStaffImageName(name)}-thumbnail.webp`;
+export function buildStaffImageThumbnailKey(
+  prefix: string, staffId: number | string, token: string, extension = 'webp',
+): string {
+  return `${prefix}/${STAFF_FOLDER}/${staffId}-${token}-thumbnail.${extension}`;
 }
 
 /** Folder markers between the bucket root and `staff/`, outermost first. */
@@ -44,9 +42,4 @@ export function isOwnedStaffImageUrl(url: string | null | undefined, prefix: str
   const key = storageKeyFromObjectUrl(url);
   if (!key) return false;
   return key.startsWith(`${prefix}/${STAFF_FOLDER}/`);
-}
-
-/** The name an object key is built from: the Staff member's full name. */
-export function staffImageName(staff: { first_name: string; last_name: string }): string {
-  return `${staff.first_name} ${staff.last_name}`.trim();
 }
