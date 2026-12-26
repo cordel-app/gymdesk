@@ -96,7 +96,7 @@ export const GOALS_FOLDER = 'goals';
 
 /**
  * `members` — the gym-root branch that holds a **Member**'s profile image
- * (#1374): `<gym prefix>/members/<member_id>-<member_name>.png`. Declared here
+ * (#1374): `<gym prefix>/members/<member_id>-<random token>.webp`. Declared here
  * for {@link GOALS_FOLDER}'s reason: it is one of the gym's first-level folders
  * *and* the segment the key builder writes into, so the marker
  * {@link initializeGymBucket} creates and the key an upload lands under can never
@@ -224,7 +224,7 @@ const GYM_FOLDERS = [
   // #1374: the gym-level `members/` root, holding a Member's profile image.
   // Appended last for the reason above, and with its writer from the day it
   // appears (`POST /members/:id/image`) — #826's condition for a first-level
-  // folder. No leaf: the key is `members/<member_id>-<name>.png` directly
+  // folder. No leaf: the key is `members/<member_id>-<token>.webp` directly
   // under it.
   `${MEMBERS_FOLDER}/`,
   // #1373: the gym-level `activities/` root, holding an Activity Type's image.
