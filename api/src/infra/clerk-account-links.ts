@@ -2,9 +2,9 @@ import { db } from './db';
 
 /**
  * #709: the single definition of "is this Clerk account still linked to
- * Gymdesk?", shared by the member delete (part 1), the Clerk `user.deleted`
- * webhook (part 2) and the superadmin Orphaned accounts screen (part 3), so
- * the three can never disagree.
+ * Gymdesk?", shared by the member delete (part 1), the staff delete, the Clerk
+ * `user.deleted` webhook (part 2) and the superadmin Orphaned accounts screen
+ * (part 3), so they can never disagree.
  *
  * An account is LINKED when any of these hold:
  *   - it is a platform superadmin (Clerk publicMetadata.platform_role)

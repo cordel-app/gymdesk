@@ -2,6 +2,7 @@ import { createClerkClient } from '@clerk/backend';
 import { db } from './db';
 import { recordAudit } from './audit';
 import { AppRole } from './permissions';
+import { classifyAccount, loadAccountLinksFor } from './clerk-account-links';
 import { resendClerkInvitation, resendWarning, PREVIOUS_INVITATION_NOT_REVOKED } from './clerk-invitation-resend';
 
 /**
@@ -235,10 +236,33 @@ export async function resendInvitation(req: any, membership: MembershipRow): Pro
 }
 
 /**
+ * Whether removing this staff row leaves its Clerk account with nothing: no row in another gym, and
+ * not linked by the platform-wide rule (`classifyAccount()`), which keeps a superadmin's account and a
+ * Member's of any gym. A gym admin chooses whom they add as staff, so this is what keeps them from
+ * deleting an account that is not their gym's. False too when the account no longer exists.
+ */
+async function accountCanGo(membership: MembershipRow): Promise<boolean> {
+  const { rows } = await db.query<{ cnt: number }>(
+    'SELECT COUNT(*) AS cnt FROM gym_memberships WHERE user_id = ? AND gym_id != ?',
+    [membership.user_id, membership.gym_id],
+  );
+  if (Number(rows[0].cnt) > 0) return false;
+
+  const clerkUser = await clerkClient.users.getUser(membership.user_id).catch((err: any) => {
+    if (err?.status === 404) return null;
+    throw err;
+  });
+  if (!clerkUser) return false;
+  const links = await loadAccountLinksFor(membership.user_id);
+  // The row being removed is the only staff one left.
+  return !classifyAccount(clerkUser as any, { ...links, staffGyms: [] }).linked;
+}
+
+/**
  * Revoke access: a pending invite is revoked in Clerk (best-effort) and the row
  * deleted. For an active user the row is deleted; with `deleteClerkUser`, the
- * Clerk account is also removed when this was their last gym anywhere — and
- * that Clerk delete must succeed first, so a failure never orphans the account.
+ * Clerk account is also removed when nothing else links it (`accountCanGo()`) —
+ * and that Clerk delete must succeed first, so a failure never orphans the account.
  *
  * An account that is also a live Member of the gym keeps its Members App access:
  * the row goes back to the `member` role instead of being deleted, and the Clerk
@@ -267,17 +291,11 @@ export async function revokeAccess(
       }
     }
   } else if (opts.deleteClerkUser) {
-    const { rows } = await db.query<{ cnt: number }>(
-      'SELECT COUNT(*) AS cnt FROM gym_memberships WHERE user_id = ? AND gym_id != ?',
-      [membership.user_id, membership.gym_id],
-    );
-    if (Number(rows[0].cnt) === 0) {
-      try {
-        await clerkClient.users.deleteUser(membership.user_id);
-      } catch (err: any) {
-        console.error('Failed to delete Clerk user:', { userId: membership.user_id, error: err.message });
-        throw new AccessError(502, 'Failed to delete user from Clerk. Access was not revoked.');
-      }
+    try {
+      if (await accountCanGo(membership)) await clerkClient.users.deleteUser(membership.user_id);
+    } catch (err: any) {
+      console.error('Failed to delete Clerk user:', { userId: membership.user_id, error: err.message });
+      throw new AccessError(502, 'Failed to delete user from Clerk. Access was not revoked.');
     }
   }
 
