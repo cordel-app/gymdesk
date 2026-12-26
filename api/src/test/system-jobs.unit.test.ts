@@ -1,6 +1,6 @@
 // #3471 — the job registry is the history's list, and only the billing run refuses a button.
 import { describe, expect, it } from 'vitest';
-import { SYSTEM_JOBS, manualRunRefusal, registryMatchesHistory } from '../domain/systemJobs';
+import { SYSTEM_JOBS, isJobDue, manualRunRefusal, registryMatchesHistory, timedJobs } from '../domain/systemJobs';
 
 describe('system job registry (#3471)', () => {
   it('registers exactly the jobs the history knows', () => {
@@ -16,6 +16,20 @@ describe('system job registry (#3471)', () => {
     expect(manualRunRefusal('billing_cleanup', false)).toBe('not_configured');
     expect(manualRunRefusal('billing_run', true)).toBeNull(); // #3566
     expect(manualRunRefusal('drop_tables', true)).toBe('unknown_job');
+  });
+});
+
+describe('the jobs the API times itself', () => {
+  it('are the ones declared every 15 minutes, never one that charges', () => {
+    expect(timedJobs().map((j) => j.job).sort()).toEqual(
+      ['booking_reminders', 'payment_transaction_reconcile', 'service_reservation_conversion']);
+  });
+
+  it('are due 15 minutes after their last run, or when they never ran', () => {
+    expect(isJobDue(null)).toBe(true);
+    expect(isJobDue(14 * 60)).toBe(false);
+    expect(isJobDue(15 * 60 - 5)).toBe(true);
+    expect(isJobDue(3 * 3600)).toBe(true);
   });
 });
 
