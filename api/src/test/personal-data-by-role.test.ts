@@ -32,7 +32,7 @@ vi.mock('@clerk/backend', async (importOriginal) => {
 
 const EMAIL = `personal-data-${Date.now()}@test.local`;
 const clerkUser = (publicMetadata: Record<string, unknown> = {}) => ({
-  id: TEST_USER_ID, publicMetadata, emailAddresses: [{ id: 'e1', emailAddress: EMAIL }],
+  id: TEST_USER_ID, publicMetadata, emailAddresses: [{ id: 'e1', emailAddress: EMAIL, verification: { status: 'verified' } }],
 });
 beforeEach(() => { clerk.getUser.mockReset(); clerk.getUser.mockResolvedValue(clerkUser()); });
 

@@ -134,3 +134,18 @@ describe('Gym logins are not reachable through another gym', () => {
     expect(await loginsOfD()).toEqual([{ user_id: VICTIM_USER_ID, role: 'admin' }]);
   });
 });
+
+describe('A deleted gym', () => {
+  it('lets none of its people in, and does again if it is brought back', async () => {
+    const gym = await createTestGym('Deleted Gym');
+    await createTestMembership(gym, 'admin');
+    const read = () => request.get('/members').set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gym);
+    expect((await read()).status).toBe(200);
+
+    await db.query('UPDATE gyms SET deleted_at = UTC_TIMESTAMP() WHERE id = ?', [gym]);
+    expect((await read()).status).toBe(403);
+
+    await db.query('UPDATE gyms SET deleted_at = NULL WHERE id = ?', [gym]);
+    expect((await read()).status).toBe(200);
+  });
+});

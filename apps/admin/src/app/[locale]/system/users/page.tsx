@@ -8,8 +8,7 @@ import { useGym } from '@/context/GymContext';
 import { useToast } from '@/components/Toast';
 import { DataTable, Column } from '@/components/DataTable';
 import { CrudModal, FormLabel, FormInput } from '@/components/CrudModal';
-import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { btnStyle, dangerBtnSmall } from '@/components/ui';
+import { btnStyle } from '@/components/ui';
 import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDate } from '@/lib/gymFormat';
@@ -43,7 +42,6 @@ export default function SystemUsersPage() {
   const [email, setEmail] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [revoking, setRevoking] = useState<Superadmin | null>(null);
   // #3932: the Name filter, debounced into the query the list reads.
   const [nameInput, setNameInput] = useState('');
   const [nameQuery, setNameQuery] = useState('');
@@ -94,19 +92,6 @@ export default function SystemUsersPage() {
     }
   }
 
-  async function handleRevoke() {
-    if (!revoking) return;
-    try {
-      await apiFetch(`/platform/superadmins/${revoking.id}`, { method: 'DELETE' });
-      setRevoking(null);
-      toast(t('revoked'), 'success');
-      load();
-    } catch (err: any) {
-      setRevoking(null);
-      toast(err.message ?? t('error_generic'));
-    }
-  }
-
   if (gymLoading || !isSuperadmin) return null;
 
   const columns: Column<Superadmin>[] = [
@@ -122,14 +107,6 @@ export default function SystemUsersPage() {
       width: 140,
       mobile: 'secondary',
       render: (r) => (r.created_at ? formatGymDate(r.created_at, fmt) : '—'),
-    },
-    {
-      header: t('col_actions'),
-      width: 140,
-      mobile: 'actions',
-      render: (r) => (
-        <button onClick={() => setRevoking(r)} style={dangerBtnSmall()}>{t('revoke')}</button>
-      ),
     },
   ];
 
@@ -187,15 +164,6 @@ export default function SystemUsersPage() {
         />
         <p style={{ margin: '10px 0 0', fontSize: 12, color: '#666' }}>{t('grant_hint')}</p>
       </CrudModal>
-
-      <ConfirmDialog
-        open={revoking !== null}
-        message={t('confirm_revoke', { email: revoking?.email ?? '' })}
-        confirmLabel={t('revoke')}
-        cancelLabel={t('cancel')}
-        onConfirm={handleRevoke}
-        onCancel={() => setRevoking(null)}
-      />
     </div>
   );
 }

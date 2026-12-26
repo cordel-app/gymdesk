@@ -404,9 +404,9 @@ Everything after that happens in the admin app, with no dashboard or server acce
 
 - **More superadmins** — **System → Users** → `POST /platform/superadmins`. Promotes an
   existing user, or sends a Clerk invitation that carries `platform_role` so the invitee
-  lands as a superadmin. Revoke with `DELETE /platform/superadmins/:userId`. Grants and
-  revokes are recorded in `audit_logs`. Self-revoke is blocked, but nothing stops the last
-  two superadmins revoking each other — "at least one" is a convention, not enforced.
+  lands as a superadmin. Grants and invitations are recorded in `audit_logs`. The app
+  never takes the role away: remove `platform_role` from the user's public metadata in the
+  Clerk Dashboard, and keep at least one superadmin.
 - **Gyms** — `POST /platform/gyms` (creates the gym and its first Center).
 
 - [ ] First production superadmin created via the Clerk Dashboard.
