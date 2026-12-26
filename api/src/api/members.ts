@@ -24,6 +24,7 @@ import { recordAudit } from '../infra/audit';
 import { resolveRequestActor } from '../domain/auditActor';
 import { deriveAccessRights } from '../domain/memberAccessRights';
 import { handleDupEntry } from '../infra/db-helpers';
+import { canSeeMemberIdentity, visibleMember } from '../domain/personalDataFields';
 import { validateDocumentId, maskDocumentId } from '../domain/documentId';
 import { ClerkLoginRemovalError, removeLoginIfUnlinked } from './member-login-removal';
 import { memberPaymentStatusSql } from '../domain/memberPaymentStatus';
@@ -108,10 +109,14 @@ const clerkClient = createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY!
 export const membersRouter = Router();
 
 membersRouter.get('/', async (req, res) => {
-  const { gymId } = getTenantContext(req);
+  const { gymId, roles } = getTenantContext(req);
   const centerId = req.query.centerId ? Number(req.query.centerId) : null;
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : null;
   const nifNiePassportFilter = typeof req.query.nif_nie_passport === 'string' ? req.query.nif_nie_passport.trim() : null;
+  // #4781: a filter on a field the reader does not receive would answer what it holds.
+  if (nifNiePassportFilter && !canSeeMemberIdentity(roles)) {
+    return res.status(403).json({ error: 'You cannot filter by document number', code: 'field_not_available' });
+  }
   const paymentStatusFilter = typeof req.query.payment_status === 'string' ? req.query.payment_status : null;
   const enrollmentStatusFilter = typeof req.query.enrollment_status === 'string' ? req.query.enrollment_status : null;
   // #2551: Access Rights is derived on read (domain/memberAccessRights.ts), so it is
@@ -191,12 +196,12 @@ membersRouter.get('/', async (req, res) => {
   // shows can never disagree with what a new-members-only Promotion enforces
   // (§5). The Member Profile reads the very same field off this row.
   const newMemberFlags = await newMemberStatusByMember(db, gymId, rows.map((r: any) => Number(r.id)));
-  const shaped = rows.map((r: any) => ({
+  const shaped = rows.map((r: any) => visibleMember({
     ...r,
     is_new_member: newMemberFlags.get(Number(r.id)) ?? true,
     access_rights_stored: r.access_rights,
     access_rights: deriveAccessRights(r.access_rights, r.payment_status),
-  }));
+  }, roles));
   const filtered = accessRightsFilter ? shaped.filter((r: any) => r.access_rights === accessRightsFilter) : shaped;
   res.json(q && accessRightsFilter ? filtered.slice(0, 20) : filtered);
 });
@@ -259,10 +264,10 @@ membersRouter.get('/:id/tab-counts', async (req, res, next) => {
 });
 
 membersRouter.get('/:id', async (req, res) => {
-  const { gymId } = getTenantContext(req);
+  const { gymId, roles } = getTenantContext(req);
   const member = await loadMemberDetail(gymId, req.params.id);
   if (!member) return res.status(404).json({ error: 'Member not found' });
-  res.json(member);
+  res.json(visibleMember(member, roles));
 });
 
 /**
@@ -470,7 +475,7 @@ membersRouter.post('/', requireModuleWrite('MEMBERS'), async (req, res, next) =>
     });
     const { rows } = await db.query('SELECT * FROM members WHERE id = ?', [insertId]);
     recordAudit(req, { action: 'create', entityType: 'member', entityId: insertId, next: forAudit(rows[0]) });
-    res.status(201).json(rows[0]);
+    res.status(201).json(visibleMember(rows[0], tenantCtx.roles));
   } catch (err: any) {
     handleDupEntry(err, res, next, 'A member with this email already exists.');
   }
@@ -545,7 +550,7 @@ membersRouter.put('/:id', requireModuleWrite('MEMBERS'), async (req, res, next) 
       rows[0].image_thumbnail_url = migratedImage.image_thumbnail_url;
     }
     recordAudit(req, { action: 'update', entityType: 'member', entityId: req.params.id, next: forAudit(rows[0]) });
-    res.json(rows[0]);
+    res.json(visibleMember(rows[0], tenantCtx.roles));
   } catch (err: any) {
     handleDupEntry(err, res, next, 'A member with this email already exists.');
   }
@@ -652,7 +657,7 @@ membersRouter.post('/:id/image', requireModuleWrite('MEMBERS'), memberImageUploa
       previous: { image_url: member.image_url, image_thumbnail_url: member.image_thumbnail_url },
       next: { image_url: stored.image_url, image_thumbnail_url: stored.image_thumbnail_url },
     });
-    res.json(updated);
+    res.json(updated && visibleMember(updated, tenantCtx.roles));
   } catch (err) { next(err); }
 });
 
@@ -671,7 +676,7 @@ membersRouter.delete('/:id/image', requireModuleWrite('MEMBERS'), async (req, re
       previous: { image_url: member.image_url, image_thumbnail_url: member.image_thumbnail_url },
       next: { image_url: null, image_thumbnail_url: null },
     });
-    res.json(updated);
+    res.json(updated && visibleMember(updated, tenantCtx.roles));
   } catch (err) { next(err); }
 });
 

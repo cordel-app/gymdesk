@@ -96,7 +96,7 @@ const filterBarUsageSrc = pageSrc.match(/<FilterBar>[\s\S]*?<\/FilterBar>/)?.[0]
 
 /** The collapsed row — one cell per LIST_COLUMNS entry. */
 const collapsedRowSrc = pageSrc.match(
-  /<div\n\s*className=\{LIST_GRID_ROW_CLASS\}\n\s*style=\{headerRowStyle\}[\s\S]*?\n {8}<\/div>\n/,
+  /<div\n\s*className=\{LIST_GRID_ROW_CLASS\}\n\s*style=\{\{ \.\.\.headerRowStyle, \.\.\.listGrid \}\}[\s\S]*?\n {8}<\/div>\n/,
 )?.[0] ?? '';
 
 const locales = Object.fromEntries(
@@ -154,7 +154,7 @@ describe('Members list: one list with Products (#928)', () => {
     expect(pageSrc).toMatch(/const listGridStyle: React\.CSSProperties = \{\s*\n\s*display: 'grid',\s*\n\s*gridTemplateColumns: LIST_GRID_COLUMNS,/);
     expect(pageSrc).toMatch(/const colHeaderStyle: React\.CSSProperties = \{\s*\n\s*\.\.\.listGridStyle, \.\.\.listHeaderRowStyle, \.\.\.listHeaderCellStyle,/);
     expect(pageSrc).toMatch(/const headerRowStyle: React\.CSSProperties = \{\s*\n\s*\.\.\.listGridStyle, \.\.\.listCellStyle,/);
-    expect(pageSrc).toMatch(/LIST_COLUMNS\.map\(\(col\) => \(/);
+    expect(pageSrc).toMatch(/listColumns\.map\(\(col\) => \(/);
   });
 
   it('renders the column titles from that list, not from a second one', () => {
@@ -198,7 +198,7 @@ describe('Members list: one list with Products (#928)', () => {
     // only the columns a phone has room for and nothing has to scroll (`Q3`).
     expect(scroller).toMatch(/className=\{LIST_MIN_WIDTH_CLASS\}/);
     // The header band scrolls with them, so the two cannot drift apart.
-    expect(scroller).toMatch(/style=\{colHeaderStyle\}/);
+    expect(scroller).toMatch(/style=\{\{ \.\.\.colHeaderStyle, \.\.\.listGrid \}\}/);
   });
 
   // ── Chrome ──────────────────────────────────────────────────────────────────

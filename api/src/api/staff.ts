@@ -15,6 +15,8 @@ import { getTenantContext, requireRole } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
 import { parseStaffLocationFlags, staffLocationConflict, STAFF_AT_CENTER_SQL } from '../domain/staffLocations';
 import { AppRole, STAFF_PROFILES, roleForProfile } from '../infra/permissions';
+import { canSeeStaffPersonalData, visibleStaff } from '../domain/personalDataFields';
+import { maskDocumentId } from '../domain/documentId';
 import { parseStaffProfilesInput, primaryProfile } from '../domain/staffProfiles';
 import { STAFF_PROFILES_SQL, writeStaffProfiles } from './staff-profiles';
 import {
@@ -38,6 +40,11 @@ export const staffLinkRouter = Router();
 function accessErrorToResponse(err: unknown, res: Response, next: NextFunction) {
   if (err instanceof AccessError) return res.status(err.status).json({ error: err.message });
   return next(err);
+}
+
+/** #4781: the national id never reaches audit_logs whole, as the Member's never does (#513). */
+function forAudit<T extends { national_id?: string | null }>(row: T): T {
+  return row?.national_id == null ? row : { ...row, national_id: maskDocumentId(row.national_id) };
 }
 
 async function loadStaff(id: unknown, gymId: string): Promise<any | null> {
@@ -197,8 +204,15 @@ const VALID_SORT: Record<string, string> = {
   created_at: 's.created_at',
 };
 
+/** #4781: what these order by is personal data; for a reader who does not receive it they are no sort at all. */
+const PERSONAL_SORTS = ['hire_date', 'contract_end_date', 'employment_status'];
+
 staffRouter.get('/', async (req, res) => {
-  const { gymId } = getTenantContext(req);
+  const { gymId, roles } = getTenantContext(req);
+  const seesPersonal = canSeeStaffPersonalData(roles);
+  if (req.query.employment_status && !seesPersonal) {
+    return res.status(403).json({ error: 'You cannot filter by employment status', code: 'field_not_available' });
+  }
 
   const joins: string[] = [];
   const where: string[] = ['s.deleted_at IS NULL', 's.gym_id = ?'];
@@ -210,8 +224,9 @@ staffRouter.get('/', async (req, res) => {
     params.push(Number(req.query.center_id));
   }
   if (req.query.q) {
-    where.push(staffSearchSql('s'));
-    params.push(...staffSearchParams(String(req.query.q)));
+    const searched = { employeeNumber: seesPersonal };
+    where.push(staffSearchSql('s', searched));
+    params.push(...staffSearchParams(String(req.query.q), searched));
   }
   // #4060: a profile filter matches any profile the record holds, not only its primary one.
   if (req.query.profile) {
@@ -221,24 +236,25 @@ staffRouter.get('/', async (req, res) => {
   if (req.query.employment_status) { where.push('s.employment_status = ?'); params.push(req.query.employment_status); }
   if (req.query.current_status) { where.push('s.current_status = ?'); params.push(req.query.current_status); }
 
-  const sortCol = VALID_SORT[req.query.sort as string] ?? 's.last_name, s.first_name';
+  const sort = String(req.query.sort ?? '');
+  const sortCol = (seesPersonal || !PERSONAL_SORTS.includes(sort) ? VALID_SORT[sort] : undefined) ?? 's.last_name, s.first_name';
   const sortDir = req.query.dir === 'desc' ? 'DESC' : 'ASC';
 
   const { rows } = await db.query(
     `SELECT ${STAFF_SELECT} ${STAFF_FROM} ${joins.join(' ')} WHERE ${where.join(' AND ')} ORDER BY ${sortCol} ${sortDir}`,
     params,
   );
-  res.json(rows);
+  res.json(rows.map((row) => visibleStaff(row, roles)));
 });
 
 staffRouter.get('/:id', async (req, res) => {
-  const { gymId } = getTenantContext(req);
+  const { gymId, roles } = getTenantContext(req);
   const { rows } = await db.query(
     `SELECT ${STAFF_SELECT} ${STAFF_FROM} WHERE s.id = ? AND s.gym_id = ? AND s.deleted_at IS NULL`,
     [req.params.id, gymId],
   );
   if (!rows[0]) return res.status(404).json({ error: 'Staff member not found' });
-  res.json(rows[0]);
+  res.json(visibleStaff(rows[0], roles));
 });
 
 staffRouter.get('/:id/clerk-status', async (req, res, next) => {
@@ -371,7 +387,7 @@ staffRouter.post('/', requireRole('admin'), async (req, res, next) => {
       entityType: 'staff',
       entityId: insertId,
       entityName: `${first_name} ${last_name}`,
-      next: created,
+      next: forAudit(created),
     });
 
     res.status(201).json({ ...created, access });
@@ -497,8 +513,8 @@ staffRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
       entityType: 'staff',
       entityId: Number(req.params.id),
       entityName: `${updated.first_name} ${updated.last_name}`,
-      previous: prev,
-      next: updated,
+      previous: forAudit(prev),
+      next: forAudit(updated),
     });
 
     res.json(access ? { ...updated, access } : updated);

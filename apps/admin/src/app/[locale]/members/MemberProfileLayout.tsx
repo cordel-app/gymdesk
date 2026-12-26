@@ -6,6 +6,7 @@ import { listNameBadgeAccentStyle, listNameBadgeStyle } from '@/components/listC
 import {
   MEMBER_PROFILE_FIELDS,
   type MemberEditableFieldSpec,
+  type MemberProfileFieldKey,
   type MemberProfileFieldSpec,
 } from './memberProfile';
 
@@ -46,6 +47,7 @@ export function MemberProfileLayout({
   renderCalculated,
   centers,
   paymentMethod = null,
+  hiddenFields = [],
 }: {
   /**
    * #1374 — the Member's profile image, above the fields in both modes: the
@@ -84,6 +86,8 @@ export function MemberProfileLayout({
    * email, so the Edit form must not offer a control for it.
    */
   email?: { label: string; value: string } | null;
+  /** #4781 — the fields the API did not give this reader (`hiddenProfileFields()`); no cell is drawn for them. */
+  hiddenFields?: readonly MemberProfileFieldKey[];
 }) {
   return (
     <>
@@ -94,7 +98,7 @@ export function MemberProfileLayout({
         </div>
       )}
       <div style={profileGridStyle}>
-        {MEMBER_PROFILE_FIELDS.map((field) => (
+        {MEMBER_PROFILE_FIELDS.map((field) => hiddenFields.includes(field.key) ? null : (
           <React.Fragment key={field.key}>
           <div style={field.kind === 'multiline' ? fullWidthCellStyle : undefined}>
             {/* #960 — a calculated field is one word of output, so its label and

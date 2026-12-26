@@ -50,6 +50,7 @@ import {
   type MemberTabId,
 } from './memberTabs';
 import { useImpersonation } from '@/context/ImpersonationContext';
+import { useModuleAccess } from '@/lib/useModuleAccess';
 import { Tabs } from '@/components/Tabs';
 import { validateDocumentId } from '@/lib/documentId';
 import { EventLocationRadios } from '@/components/EventLocationRadios';
@@ -155,6 +156,14 @@ const LIST_COLUMN_GAP = 10;
 const LIST_GRID_COLUMNS = LIST_COLUMNS.map((c) => (
   c.share ? `minmax(${c.width}px, ${c.share}fr)` : `${c.width}px`
 )).join(' ');
+
+/** #4781 — the same tracks for a role that does not receive the document number: no column for it. */
+const COLUMNS_WITHOUT_DOCUMENT = LIST_COLUMNS.filter((c) => c.key !== 'document');
+const GRID_WITHOUT_DOCUMENT: React.CSSProperties = {
+  gridTemplateColumns: COLUMNS_WITHOUT_DOCUMENT.map((c) => (
+    c.share ? `minmax(${c.width}px, ${c.share}fr)` : `${c.width}px`
+  )).join(' '),
+};
 
 /** Tracks + gaps + a row's horizontal padding: below this the list scrolls. */
 const LIST_MIN_WIDTH =
@@ -311,6 +320,11 @@ export default function MembersPage() {
     || (activeGym?.role != null && canWriteFeature(gymRoles(activeGym), 'MEMBERS', 'membership.staff_communications')))
     && featureFlags['membership.staff_communications'] !== false;
   const canWrite = isSuperadmin || (activeGym?.role != null && canWriteModule(gymRoles(activeGym), 'MEMBERS'));
+  // #4781: the API gives the document number (and its filter) to the roles that write
+  // Members, and to nobody else; the column and the filter follow the same answer.
+  const { canWrite: showDocument } = useModuleAccess('MEMBERS');
+  const listColumns = showDocument ? LIST_COLUMNS : COLUMNS_WITHOUT_DOCUMENT;
+  const listGrid = showDocument ? undefined : GRID_WITHOUT_DOCUMENT;
   const canManageTraining = isSuperadmin || (activeGym?.role != null && canWriteModule(gymRoles(activeGym), 'TRAINING'));
   const canManageNutrition = isSuperadmin || (activeGym?.role != null && canWriteModule(gymRoles(activeGym), 'NUTRITION'));
   const canReadPayments = isSuperadmin || (activeGym?.role != null && canAccessModule(gymRoles(activeGym), 'PAYMENTS'));
@@ -337,13 +351,13 @@ export default function MembersPage() {
     const p = new URLSearchParams();
     if (centerFilter) p.set('centerId', centerFilter);
     if (searchQuery.trim()) p.set('q', searchQuery.trim());
-    if (documentFilter.trim()) p.set('nif_nie_passport', documentFilter.trim());
+    if (showDocument && documentFilter.trim()) p.set('nif_nie_passport', documentFilter.trim());
     if (paymentStatusFilter) p.set('payment_status', paymentStatusFilter);
     if (enrollmentStatusFilter) p.set('enrollment_status', enrollmentStatusFilter);
     if (welcomedFilter) p.set('welcomed', welcomedFilter);
     if (accessRightsFilter) p.set('access_rights', accessRightsFilter);
     return p;
-  }, [centerFilter, searchQuery, documentFilter, paymentStatusFilter, enrollmentStatusFilter, welcomedFilter, accessRightsFilter]);
+  }, [centerFilter, searchQuery, documentFilter, showDocument, paymentStatusFilter, enrollmentStatusFilter, welcomedFilter, accessRightsFilter]);
 
   async function load() {
     if (!activeGymId) {
@@ -373,7 +387,7 @@ export default function MembersPage() {
 
   useEffect(() => {
     if (!gymLoading) load();
-  }, [activeGymId, gymLoading, centerFilter, searchQuery, documentFilter, paymentStatusFilter, enrollmentStatusFilter, welcomedFilter, accessRightsFilter]);
+  }, [activeGymId, gymLoading, centerFilter, searchQuery, documentFilter, showDocument, paymentStatusFilter, enrollmentStatusFilter, welcomedFilter, accessRightsFilter]);
 
   function syncUrl(updates: {
     centerId?: string; q?: string; nif_nie_passport?: string; payment_status?: string; enrollment_status?: string; welcomed?: string; access_rights?: string;
@@ -824,7 +838,7 @@ export default function MembersPage() {
       <div key={m.id} style={listRowDividerStyle}>
         <div
           className={LIST_GRID_ROW_CLASS}
-          style={headerRowStyle}
+          style={{ ...headerRowStyle, ...listGrid }}
           onClick={toggle}
           role="button"
           tabIndex={0}
@@ -853,7 +867,7 @@ export default function MembersPage() {
           <div className={CELL_CLASS.email} style={cellStyle} title={m.email}>{m.email}</div>
           {/* #4396: the stored phone exactly as entered; none reads as the list's dash. */}
           <div className={CELL_CLASS.phone} style={cellStyle} title={m.phone || undefined}>{m.phone || '—'}</div>
-          <div className={CELL_CLASS.document} style={mutedCellStyle}>{m.nif_nie_passport || '—'}</div>
+          {showDocument && <div className={CELL_CLASS.document} style={mutedCellStyle}>{m.nif_nie_passport || '—'}</div>}
           <div className={CELL_CLASS.created_at} style={mutedCellStyle} title={formatGymDateTime(m.created_at, gymFormat)}>
             {formatGymDateTime(m.created_at, gymFormat)}
           </div>
@@ -996,7 +1010,7 @@ export default function MembersPage() {
             style={{ ...filterControlStyle, minWidth: 200 }}
           />
         </FilterField>
-        <FilterField label={t('members.filter_document')} htmlFor="members-filter-document">
+        {showDocument && <FilterField label={t('members.filter_document')} htmlFor="members-filter-document">
           <input
             id="members-filter-document"
             type="search"
@@ -1005,7 +1019,7 @@ export default function MembersPage() {
             placeholder={t('members.label_document')}
             style={{ ...filterControlStyle, minWidth: 160 }}
           />
-        </FilterField>
+        </FilterField>}
         {showCenters && (
           <FilterField label={t('members.filter_center')} htmlFor="members-filter-center">
             <select
@@ -1169,8 +1183,8 @@ export default function MembersPage() {
         <div style={listSurfaceStyle}>
           <div className={listScrollerClass('collapse')} style={{ overflowX: 'auto' }}>
             <div className={LIST_MIN_WIDTH_CLASS} style={{ minWidth: LIST_MIN_WIDTH }}>
-              <div className={LIST_GRID_ROW_CLASS} style={colHeaderStyle}>
-                {LIST_COLUMNS.map((col) => (
+              <div className={LIST_GRID_ROW_CLASS} style={{ ...colHeaderStyle, ...listGrid }}>
+                {listColumns.map((col) => (
                   <div key={col.key} className={CELL_CLASS[col.key]} style={col.key === 'actions' ? actionsHeaderCellStyle : cellStyle}>
                     {col.key === 'avatar' ? null : t(`members.${col.labelKey}`)}
                   </div>

@@ -50,6 +50,7 @@ import { MemberPersonalGoals } from '@/components/personalGoals/MemberPersonalGo
 import { EMPTY_CONFIGURATION, type MemberConfiguration, type MemberPlanRow } from './membershipConfiguration';
 import {
   formatProfileDate,
+  hiddenProfileFields,
   memberGenderLabelKey,
   newMemberAnnounceKey,
   newMemberValueKey,
@@ -468,6 +469,7 @@ export function MemberExpandedRow({
               )}
               <div style={card}>
                 <MemberProfileLayout
+                  hiddenFields={hiddenProfileFields(member)}
                   email={member.email ? { label: t('members.label_email_readonly'), value: member.email } : null}
                   /* #1374: the image is a value here — the same frame the Edit
                      form draws its control in, with no upload and no remove. */
