@@ -52,7 +52,7 @@ async function insertCenter(gymId: string, name = 'Main Center'): Promise<number
 function clerkUser(email: string, signup?: Record<string, unknown> | null, extra: Record<string, unknown> = {}) {
   return {
     id: TEST_USER_ID,
-    emailAddresses: [{ id: 'e1', emailAddress: email }],
+    emailAddresses: [{ id: 'e1', emailAddress: email, verification: { status: 'verified' } }],
     publicMetadata: signup ? { gym_signup: signup } : {},
     firstName: 'Clerk',
     lastName: 'Name',
@@ -311,5 +311,17 @@ describe('POST /me/link — website self-registration (#599)', () => {
     expect(members).toHaveLength(1);
     expect(members[0].invitation_id).toBeNull();
     expect((await membershipOf(gymId)).role).toBe('member');
+  });
+
+  it('creates no member from an address the account has not verified', async () => {
+    const gym = await createTestGym('Unverified Signup Gym');
+    const email = uniqueEmail('unverified');
+    clerk.getUser.mockResolvedValue({
+      ...clerkUser(email, { gym_id: gym, name: 'New Person' }),
+      emailAddresses: [{ id: 'e1', emailAddress: email, verification: { status: 'unverified' } }],
+    });
+    expect((await link(gym)).status).toBe(404);
+    expect(await membersOf(gym)).toEqual([]);
+    expect(await membershipOf(gym)).toBeNull();
   });
 });

@@ -658,8 +658,10 @@ meLinkRouter.post('/', async (req: Request, res: Response, next: NextFunction) =
   try {
     const clerkUser = await clerkClient.users.getUser(userId);
 
-    const email = clerkUser.emailAddresses[0]?.emailAddress;
-    if (!email) return res.status(400).json({ error: 'No email on Clerk account' });
+    if (!clerkUser.emailAddresses[0]?.emailAddress) return res.status(400).json({ error: 'No email on Clerk account' });
+    // Only an address the account has verified says who is signing in. An account with
+    // none is linked only by the invitation's own member id, below.
+    const email: string | undefined = verifiedEmailsOf(clerkUser)[0];
 
     // Find an unlinked member row matching this email in the gym
     // #1075: the invitation's own member id outranks the address (a Hide My Email
@@ -673,7 +675,7 @@ meLinkRouter.post('/', async (req: Request, res: Response, next: NextFunction) =
         [invitedMemberId, gymId],
       ));
     }
-    if (!memberRows[0]) {
+    if (!memberRows[0] && email) {
       ({ rows: memberRows } = await db.query(
         `SELECT * FROM members
          WHERE email = ? AND gym_id = ? AND clerk_user_id IS NULL AND deleted_at IS NULL`,
@@ -685,7 +687,7 @@ meLinkRouter.post('/', async (req: Request, res: Response, next: NextFunction) =
     // server-set metadata, so it proves our backend invited this email to this gym.
     const signup = (clerkUser.publicMetadata as any)?.gym_signup as
       { gym_id?: string; name?: string; locale?: string } | undefined;
-    const isSelfRegistration = !memberRows[0] && signup?.gym_id === gymId;
+    const isSelfRegistration = !memberRows[0] && !!email && signup?.gym_id === gymId;
     if (!memberRows[0] && !isSelfRegistration) {
       return res.status(404).json({ error: 'No pending invitation found for this email in this gym.' });
     }

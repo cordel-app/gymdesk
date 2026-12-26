@@ -45,7 +45,7 @@ const uniqueEmail = (tag: string) => `${tag}-${Date.now()}-${++seq}-${Math.rando
 function clerkUser(email: string, metadata: Record<string, unknown> = {}) {
   return {
     id: TEST_USER_ID,
-    emailAddresses: [{ id: 'e1', emailAddress: email }],
+    emailAddresses: [{ id: 'e1', emailAddress: email, verification: { status: 'verified' } }],
     publicMetadata: metadata,
     firstName: 'Clerk',
     lastName: 'Name',
@@ -116,5 +116,35 @@ describe('POST /me/link — invitation member id (#1075)', () => {
     expect(res.status).toBe(200);
     expect(res.body.id).toBe(memberId);
     expect(clerk.updateUserMetadata).not.toHaveBeenCalled();
+  });
+
+  it('does not link by an address the account has not verified', async () => {
+    const email = uniqueEmail('unverified');
+    const memberId = await insertMember(gymId, email);
+    const own = uniqueEmail('own');
+    for (const verification of [{ status: 'unverified' }, null]) {
+      const user = clerkUser(own);
+      clerk.getUser.mockResolvedValue({
+        ...user, emailAddresses: [{ id: 'e0', emailAddress: email, verification }, ...user.emailAddresses],
+      });
+      expect((await link(gymId)).status).toBe(404);
+    }
+    const { rows } = await db.query<any>('SELECT clerk_user_id FROM members WHERE id = ?', [memberId]);
+    expect(rows[0].clerk_user_id).toBeNull();
+  });
+
+  it('links by the verified address when an unverified one comes first', async () => {
+    const email = uniqueEmail('second');
+    const memberId = await insertMember(gymId, email);
+    const user = clerkUser(email);
+    clerk.getUser.mockResolvedValue({
+      ...user,
+      emailAddresses: [
+        { id: 'e0', emailAddress: uniqueEmail('first'), verification: { status: 'unverified' } }, ...user.emailAddresses,
+      ],
+    });
+    const res = await link(gymId);
+    expect(res.status).toBe(200);
+    expect(res.body.id).toBe(memberId);
   });
 });

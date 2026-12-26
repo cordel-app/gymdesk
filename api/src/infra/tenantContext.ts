@@ -227,9 +227,13 @@ async function resolveTenantContext(req: Request, res: Response, next: NextFunct
     return next();
   }
 
+  // A membership of a deleted gym gives no access: its rows are kept, its people are not let in.
   const { rows } = await db.query<{ id: number; role: GymRole; profiles: string | null }>(
     `SELECT gm.id, gm.role, ${ROLES_OF_MEMBERSHIP_SQL} AS profiles
-       FROM gym_memberships gm WHERE gm.user_id = ? AND gm.gym_id = ?`,
+       FROM gym_memberships gm
+       JOIN gyms g ON g.id = gm.gym_id
+      WHERE gm.user_id = ? AND gm.gym_id = ?
+        AND (g.deleted_at IS NULL OR g.deleted_at > UTC_TIMESTAMP())`,
     [userId, gymId],
   );
 
