@@ -208,7 +208,7 @@ export default function AssignedPlansPage() {
             type="search"
             value={documentFilter}
             onChange={(e) => setDocumentFilter(e.target.value)}
-            placeholder={t('assigned_plans_page.filter_document')}
+            placeholder={t('assigned_plans_page.placeholder_filter_document')}
             aria-label={t('assigned_plans_page.filter_document')}
             style={{ ...filterControlStyle, minWidth: 160 }}
           />
