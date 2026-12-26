@@ -154,6 +154,15 @@ export type MemberProfile =
   & { welcomed_at?: string | null };
 
 /**
+ * #4781 — the Profile fields the API did not give this reader. One it does not answer
+ * (the document and the address, for a role that has no use for them) is absent
+ * from the row, and is not drawn: an empty value would read as "not filled in".
+ */
+export function hiddenProfileFields(member: Partial<MemberProfile>): MemberProfileFieldKey[] {
+  return MEMBER_PROFILE_FIELDS.filter((f) => !f.calculated && !(f.key in member)).map((f) => f.key);
+}
+
+/**
  * The same fields as form state: every value is a string, never null — and only
  * the editable ones, so a calculated field cannot be typed into or submitted.
  */

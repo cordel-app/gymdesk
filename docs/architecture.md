@@ -157,6 +157,10 @@ Access is governed by a static `PERMISSION_MATRIX` in `api/src/infra/permissions
 | SYSTEM | RW | NONE | NONE | NONE | NONE | NONE | NONE |
 | CORDEL | NONE | NONE | NONE | NONE | NONE | NONE | NONE |
 
+#### Fields of a record per role (#4781)
+
+The matrix decides who opens a section; `api/src/domain/personalDataFields.ts` decides which fields of a Staff or Member record they then receive, as an allow-list per role (`visibleStaff()`, `visibleMember()`, and `ownMemberView()` for the Members App). See `docs/constraints/platform.md`.
+
 #### Feature-level permission overrides (#1070)
 
 A module cell answers for every screen of its section, which is coarse on purpose. `FEATURE_PERMISSION_OVERRIDES` (`api/src/infra/permissions.ts`, mirrored in `apps/admin/src/config/permissions.ts`) is the exception: one entry per **feature key** — the same dot-separated keys `feature_flags` and the navigation use — saying that a role has that level on *that* feature whatever its module gives it.

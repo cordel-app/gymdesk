@@ -271,6 +271,15 @@ const LIST_GRID_COLUMNS = LIST_COLUMNS
   .map((c) => (c.grow ? `minmax(${c.width}px, ${c.grow}fr)` : `${c.width}px`))
   .join(' ');
 
+/** #4781 — contract data, which the API gives the Gym Manager only: no column for anyone else. */
+const PERSONAL_COLUMNS = ['hire_date', 'contract_end', 'employment'];
+const COLUMNS_WITHOUT_PERSONAL = LIST_COLUMNS.filter((c) => !PERSONAL_COLUMNS.includes(c.key));
+const GRID_WITHOUT_PERSONAL: React.CSSProperties = {
+  gridTemplateColumns: COLUMNS_WITHOUT_PERSONAL
+    .map((c) => (c.grow ? `minmax(${c.width}px, ${c.grow}fr)` : `${c.width}px`))
+    .join(' '),
+};
+
 /** Tracks + gaps + a row's horizontal padding: below this the list scrolls. */
 const LIST_MIN_WIDTH =
   LIST_COLUMNS.reduce((sum, c) => sum + c.width, 0)
@@ -355,6 +364,11 @@ export default function StaffPage() {
   const firstNameRef = useRef<HTMLInputElement>(null);
   // #613: read-only roles see every control, disabled — the API rejects their writes.
   const { canWrite, readOnlyTitle } = useModuleAccess('ORGANIZATION');
+  // #4781: the API gives a colleague's personal and contract data to the role that
+  // writes Staff (the Gym Manager) and to nobody else; columns and filters follow it.
+  const showPersonal = canWrite;
+  const listColumns = showPersonal ? LIST_COLUMNS : COLUMNS_WITHOUT_PERSONAL;
+  const listGrid = showPersonal ? undefined : GRID_WITHOUT_PERSONAL;
   const [view, setView] = useExerciseViewMode();
 
   // Debounce search
@@ -375,7 +389,7 @@ export default function StaffPage() {
       const params = new URLSearchParams();
       if (searchQuery) params.set('q', searchQuery);
       if (profileFilter) params.set('profile', profileFilter);
-      if (empStatusFilter) params.set('employment_status', empStatusFilter);
+      if (showPersonal && empStatusFilter) params.set('employment_status', empStatusFilter);
       if (currentStatusFilter) params.set('current_status', currentStatusFilter);
       params.set('sort', sortKey);
       params.set('dir', sortDir);
@@ -386,7 +400,7 @@ export default function StaffPage() {
     } finally {
       setLoading(false);
     }
-  }, [activeGymId, searchQuery, profileFilter, empStatusFilter, currentStatusFilter, sortKey, sortDir]);
+  }, [activeGymId, showPersonal, searchQuery, profileFilter, empStatusFilter, currentStatusFilter, sortKey, sortDir]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -976,13 +990,16 @@ export default function StaffPage() {
   function renderReadOnlySection(member: StaffMember, titleKey: string) {
     const section = STAFF_PROFILE_SECTIONS.find((s) => s.titleKey === titleKey);
     if (!section) return null;
+    // #4781: a field the API did not give this reader is not drawn (nor a section left with none).
+    const fields = section.fields.filter((field) => field.key in member);
+    if (fields.length === 0) return null;
     return (
       <div>
         <p style={subsectionLabelStyle}>{t(section.titleKey as any)}</p>
         <div style={section.layout === 'grid'
           ? { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 16 }
           : { display: 'flex', flexDirection: 'column', gap: 16 }}>
-          {section.fields.map((field) => (
+          {fields.map((field) => (
             <ReadRow
               key={field.key}
               label={t(field.labelKey as any)}
@@ -1196,12 +1213,12 @@ export default function StaffPage() {
                 </div>
               </div>
               <div style={{ fontSize: 13, color: '#555' }}>{profilesLabel(member)}</div>
-              <div style={{ fontSize: 13, color: '#555', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              {showPersonal && <div style={{ fontSize: 13, color: '#555', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                 <span>{member.hire_date ? formatGymDateOnly(String(member.hire_date), gymFmt) : '—'}</span>
                 {contractBadge(member, t)}
-              </div>
+              </div>}
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                <StatusBadge status={member.employment_status} label={t(`employment_status_${member.employment_status}`)} />
+                {showPersonal && <StatusBadge status={member.employment_status} label={t(`employment_status_${member.employment_status}`)} />}
                 <StatusBadge status={member.current_status === 'available' ? 'active' : 'paused'} label={t(`current_status_${member.current_status}`)} />
               </div>
             </div>
@@ -1209,7 +1226,7 @@ export default function StaffPage() {
         ) : (
         <div
           className={LIST_GRID_ROW_CLASS}
-          style={listRowStyle(isEditing)}
+          style={{ ...listRowStyle(isEditing), ...listGrid }}
           onClick={() => { if (!isEditing) openExpand(member); }}
         >
           {/* Avatar */}
@@ -1239,15 +1256,15 @@ export default function StaffPage() {
           </div>
 
           {/* Hire date */}
-          <div className={CELL_CLASS.hire_date} style={{ fontSize: 13, color: '#555' }}>
+          {showPersonal && <div className={CELL_CLASS.hire_date} style={{ fontSize: 13, color: '#555' }}>
             {member.hire_date ? formatGymDateOnly(String(member.hire_date), gymFmt) : '—'}
-          </div>
+          </div>}
 
           {/* Contract end */}
-          <div className={CELL_CLASS.contract_end} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, minWidth: 0 }}>
+          {showPersonal && <div className={CELL_CLASS.contract_end} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, minWidth: 0 }}>
             {member.contract_end_date && formatGymDateOnly(String(member.contract_end_date), gymFmt)}
             {contractBadge(member, t)}
-          </div>
+          </div>}
 
           {/* Profile badge */}
           <div className={CELL_CLASS.profile} style={{ minWidth: 0, display: 'flex', gap: 4, flexWrap: 'wrap' }}>
@@ -1259,9 +1276,9 @@ export default function StaffPage() {
           </div>
 
           {/* Employment status */}
-          <div className={CELL_CLASS.employment}>
+          {showPersonal && <div className={CELL_CLASS.employment}>
             <StatusBadge status={member.employment_status} label={t(`employment_status_${member.employment_status}`)} />
-          </div>
+          </div>}
 
           {/* Current status */}
           <div className={CELL_CLASS.current_status}>
@@ -1311,18 +1328,18 @@ export default function StaffPage() {
           {field(t('label_first_name'), member.first_name)}
           {field(t('label_last_name'), member.last_name)}
           {field(t('label_profiles'), profilesLabel(member))}
-          {field(t('label_employment_status'), t(`employment_status_${member.employment_status}`))}
+          {showPersonal && field(t('label_employment_status'), t(`employment_status_${member.employment_status}`))}
           {field(t('label_current_status'), t(`current_status_${member.current_status}`))}
-          {field(t('label_hire_date'), member.hire_date)}
-          {field(t('label_contract_end_date'), member.contract_end_date || t(CONTRACT_OPEN_ENDED_KEY))}
-          {field(t('label_termination_date'), member.termination_date)}
+          {showPersonal && field(t('label_hire_date'), member.hire_date)}
+          {showPersonal && field(t('label_contract_end_date'), member.contract_end_date || t(CONTRACT_OPEN_ENDED_KEY))}
+          {showPersonal && field(t('label_termination_date'), member.termination_date)}
           {field(t('label_centers'), locationText(member, detailsCenters.map((c) => (
             c.is_default ? { name: `${c.name} (${t('default_center_badge')})` } : c))))}
-          {field(t('label_employee_number'), member.employee_number)}
+          {showPersonal && field(t('label_employee_number'), member.employee_number)}
           <hr style={{ border: 'none', borderTop: '1px solid #e8e8ed', margin: '20px 0' }} />
           {field(t('label_company_email'), member.company_email)}
           {field(t('label_company_phone'), member.company_phone)}
-          {field(t('label_personal_phone'), member.personal_phone)}
+          {showPersonal && field(t('label_personal_phone'), member.personal_phone)}
           <hr style={{ border: 'none', borderTop: '1px solid #e8e8ed', margin: '20px 0' }} />
           {field(t('label_created_at'), member.created_at ? formatGymDateTime(member.created_at, gymFmt) : null)}
           {field(t('label_updated_at'), member.modified_at ? formatGymDateTime(member.modified_at, gymFmt) : null)}
@@ -1362,12 +1379,12 @@ export default function StaffPage() {
             {PROFILES.map((p) => <option key={p} value={p}>{profileLabel(p)}</option>)}
           </select>
         </FilterField>
-        <FilterField label={t('col_employment')} htmlFor="staff-employment">
+        {showPersonal && <FilterField label={t('col_employment')} htmlFor="staff-employment">
           <select id="staff-employment" style={filterControlStyle} value={empStatusFilter} onChange={(e) => setEmpStatusFilter(e.target.value)}>
             <option value="">{t('filter_emp_status_all')}</option>
             {EMPLOYMENT_STATUSES.map((s) => <option key={s} value={s}>{t(`employment_status_${s}`)}</option>)}
           </select>
-        </FilterField>
+        </FilterField>}
         <FilterField label={t('col_current_status')} htmlFor="staff-current-status">
           <select id="staff-current-status" style={filterControlStyle} value={currentStatusFilter} onChange={(e) => setCurrentStatusFilter(e.target.value)}>
             <option value="">{t('filter_cur_status_all')}</option>
@@ -1399,8 +1416,8 @@ export default function StaffPage() {
       <div className={listScrollerClass('collapse')} style={{ overflowX: 'auto' }}>
         <div className={LIST_MIN_WIDTH_CLASS} style={{ minWidth: LIST_MIN_WIDTH }}>
           {/* Column headers */}
-          <div className={LIST_GRID_ROW_CLASS} style={colHeaderStyle}>
-            {LIST_COLUMNS.map((col) => (
+          <div className={LIST_GRID_ROW_CLASS} style={{ ...colHeaderStyle, ...listGrid }}>
+            {listColumns.map((col) => (
               <div
                 key={col.key}
                 className={CELL_CLASS[col.key]}

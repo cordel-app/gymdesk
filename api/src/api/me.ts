@@ -24,6 +24,7 @@ import { parseNutritionPlanDate, planEffectiveOnSql } from '../domain/nutritionP
 import { resolveRequestActor } from '../domain/auditActor';
 import { recordAudit } from '../infra/audit';
 import { MARK_CLERK_NAME_SYNC_PENDING_SQL, reconcileMemberClerkName } from '../infra/clerk-name-sync';
+import { ownMemberView } from '../domain/personalDataFields';
 import { missingMemberProfileFields, parseMemberProfileCompletion, MEMBER_PHONE_MAX_LENGTH } from '../domain/memberProfileCompletion';
 import { maskDocumentId } from '../domain/documentId';
 import { CartCheckoutRefused as HandOffRefused, payHandedOffPurchase, retryPurchaseCheckout } from './cart-checkout';
@@ -631,7 +632,7 @@ async function linkThroughAccountLink(
   // #4451 stage 3: a fresh link owes the Clerk user the Member's First / Last Name.
   await reconcileMemberClerkName(gymId, result.memberId);
   const { rows: linked } = await db.query('SELECT * FROM members WHERE id = ? AND gym_id = ?', [result.memberId, gymId]);
-  return res.json({ ...linked[0], already_linked: result.already_linked });
+  return res.json(ownMemberView({ ...linked[0], already_linked: result.already_linked }));
 }
 
 // #3859: redeeming a Clerk account link is a route of its own, so no request field
@@ -700,7 +701,7 @@ meLinkRouter.post('/', async (req: Request, res: Response, next: NextFunction) =
           'SELECT * FROM members WHERE clerk_user_id = ? AND gym_id = ? AND deleted_at IS NULL',
           [userId, gymId],
         );
-        if (linked[0]) return res.json(linked[0]);
+        if (linked[0]) return res.json(ownMemberView(linked[0]));
         return res.status(409).json({ error: 'A member with this email already exists.' });
       }
       // Best-effort: the metadata has done its job. A failure here is harmless —
@@ -708,7 +709,7 @@ meLinkRouter.post('/', async (req: Request, res: Response, next: NextFunction) =
       clerkClient.users.updateUserMetadata(userId, { publicMetadata: { gym_signup: null, lang: null } })
         .catch((err: any) => req.log.warn({ userId, message: err.message }, 'Failed to clear gym_signup metadata'));
       req.log.info({ gymId, memberId: created.id }, 'Website registration: member created on first sign-in');
-      return res.status(201).json(created);
+      return res.status(201).json(ownMemberView(created));
     }
     const member = memberRows[0];
 
@@ -736,28 +737,28 @@ meLinkRouter.post('/', async (req: Request, res: Response, next: NextFunction) =
       clerkClient.users.updateUserMetadata(userId, { publicMetadata: { member_invite: null } })
         .catch((err: any) => req.log.warn({ userId, message: err.message }, 'Failed to clear member_invite metadata'));
     }
-    res.json({ ...member, clerk_user_id: userId });
+    res.json(ownMemberView({ ...member, clerk_user_id: userId }));
   } catch (err) {
     next(err);
   }
 });
 
 /**
- * #1039: what a profile read reports. The row is projected as `m.*`, so the new
- * `preferred_locale` column arrives by itself — but it is narrowed through
+ * #1039: what a profile read reports. `preferred_locale` is narrowed through
  * `toMemberPreferredLocale()` rather than reported raw, so a locale that is no
  * longer configured reads as "no preference" instead of pointing the Members
  * App at a route segment it cannot render (see that module's note). The stored
  * column is untouched.
  */
 function shapeMemberProfile<T extends { preferred_locale?: unknown }>(row: T) {
-  return {
+  // #4781: only what the Member may see — never the staff's notes on the record.
+  return ownMemberView({
     ...row,
     preferred_locale: toMemberPreferredLocale(row.preferred_locale),
     // #4451 stage 4: the required personal fields the Member still has to fill in;
     // the Members App holds every page behind the completion form while it is non-empty.
     profile_missing_fields: missingMemberProfileFields(row as Record<string, unknown>),
-  };
+  });
 }
 
 /**
@@ -768,13 +769,19 @@ function shapeMemberProfile<T extends { preferred_locale?: unknown }>(row: T) {
  * the gym or soft-deleted.
  */
 export async function loadMemberProfile(gymId: string, memberId: number): Promise<Record<string, any> | null> {
+  const row = await loadMemberRow(gymId, memberId);
+  return row && shapeMemberProfile(row);
+}
+
+/** The whole stored row, for this server only: it is never an answer (#4781). */
+async function loadMemberRow(gymId: string, memberId: number): Promise<Record<string, any> | null> {
   const { rows } = await db.query(
     `SELECT m.*
      FROM members m
      WHERE m.gym_id = ? AND m.id = ? AND m.deleted_at IS NULL`,
     [gymId, memberId],
   );
-  return rows[0] ? shapeMemberProfile(rows[0]) : null;
+  return rows[0] ?? null;
 }
 
 // #1246 stage 5: the gym's Time & Localization settings, read-only, so the
@@ -797,12 +804,12 @@ meRouter.get('/profile', requireRole('member'), async (req: Request, res: Respon
   const { gymId } = ctx;
   try {
     const memberId = await resolveMemberId(gymId, ctx);
-    const profile = await loadMemberProfile(gymId, memberId);
-    if (!profile) return res.status(404).json({ error: 'Member not found' });
+    const row = await loadMemberRow(gymId, memberId);
+    if (!row) return res.status(404).json({ error: 'Member not found' });
     // #4451 stage 3: retry a Clerk name sync that failed, without holding up the read
     // (it never throws, and does nothing unless the row is pending).
-    if (profile.clerk_name_sync_pending) void reconcileMemberClerkName(gymId, memberId);
-    res.json(profile);
+    if (row.clerk_name_sync_pending) void reconcileMemberClerkName(gymId, memberId);
+    res.json(shapeMemberProfile(row));
   } catch (err) {
     next(err);
   }
