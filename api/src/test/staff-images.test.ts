@@ -1,6 +1,6 @@
 // #2262 — a **Staff's image**: `POST`/`DELETE /staff/:id/image`, the two WebP
 // objects the server makes from one uploaded original, tenant isolation, and the
-// rename moving the objects.
+// random address every upload gets (#4782).
 //
 // Separate from professional-services.test.ts because this file mocks
 // @aws-sdk/client-s3 and moves the CLOUDFLARE_R2_* env around (member-images.test.ts' shape).
@@ -55,7 +55,7 @@ function mockAsNonSuperadmin() {
   if (client) vi.mocked(client.users.getUser).mockResolvedValue({ publicMetadata: {}, fullName: 'Test User' } as any);
 }
 
-function sentCommands(type: 'put' | 'delete' | 'copy') {
+function sentCommands(type: 'put' | 'delete') {
   return sendMock.mock.calls.map(([command]) => command).filter((c: any) => c?.__type === type);
 }
 /** The bytes uploaded under `key`. */
@@ -69,10 +69,6 @@ function putKeys(): string[] {
 function deletedKeys(): string[] {
   return sentCommands('delete').map((c: any) => c.input.Key as string);
 }
-function copies(): Array<{ from: string; to: string }> {
-  return sentCommands('copy').map((c: any) => ({ from: c.input.CopySource as string, to: c.input.Key as string }));
-}
-
 const FIRST = 'Image';
 const LAST = 'Staff';
 let gymId: string;
@@ -189,9 +185,10 @@ describe('POST /staff/:id/image', () => {
   it('stores a 1080 and a 256 WebP under <prefix>/staff/ and persists both URLs', async () => {
     const res = await upload(`/staff/${staffId}/image`, gymId, await photo('jpeg', 800, 600));
     expect(res.status).toBe(200);
-    const key = `${gymPrefix}/staff/${staffId}-Image-Staff.webp`;
-    const thumbKey = `${gymPrefix}/staff/${staffId}-Image-Staff-thumbnail.webp`;
-    expect(putKeys().sort()).toEqual([key, thumbKey].sort());
+    const [key, thumbKey] = putKeys();
+    expect(putKeys()).toHaveLength(2);
+    expect(key.slice(`${gymPrefix}/staff/`.length)).toMatch(new RegExp(`^${staffId}-[0-9a-f]{32}\\.webp$`));
+    expect(thumbKey).toBe(key.replace(/\.webp$/, '-thumbnail.webp'));
     const master = await sharp(putBody(key)).metadata();
     expect([master.format, master.width, master.height]).toEqual(['webp', 1080, 1080]);
     const thumb = await sharp(putBody(thumbKey)).metadata();
@@ -204,16 +201,27 @@ describe('POST /staff/:id/image', () => {
     expect(list.body.find((c: any) => c.id === staffId).image_thumbnail_url).toBe(url(thumbKey));
   });
 
-  it('moves the objects when the Staff member is renamed', async () => {
+  it('gives a second upload another address and deletes the first pair', async () => {
     await upload(`/staff/${staffId}/image`, gymId, await photo());
+    const first = putKeys();
+    sendMock.mockClear();
+    expect((await upload(`/staff/${staffId}/image`, gymId, await photo())).status).toBe(200);
+    const second = putKeys();
+    expect(second.some((key) => first.includes(key))).toBe(false);
+    expect(deletedKeys().sort()).toEqual([...first].sort());
+    expect(await urlsOf(staffId)).toEqual({ image_url: url(second[0]), image_thumbnail_url: url(second[1]) });
+  });
+
+  it('leaves the photo where it is when the Staff member is renamed', async () => {
+    await upload(`/staff/${staffId}/image`, gymId, await photo());
+    const before = await urlsOf(staffId);
     sendMock.mockClear();
     const res = await request.put(`/staff/${staffId}`).set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId)
       .send({ first_name: 'Renamed' });
     expect(res.status).toBe(200);
-    const newKey = `${gymPrefix}/staff/${staffId}-Renamed-Staff.webp`;
-    expect(copies().map((c) => c.to)).toContain(newKey);
-    expect((await urlsOf(staffId)).image_url).toBe(url(newKey));
-    expect(deletedKeys()).toContain(`${gymPrefix}/staff/${staffId}-Image-Staff.webp`);
+    expect(res.body.image_url).toBe(before.image_url);
+    expect(sendMock).not.toHaveBeenCalled();
+    expect(await urlsOf(staffId)).toEqual(before);
   });
 });
 
@@ -227,14 +235,12 @@ describe('DELETE /staff/:id/image', () => {
 
   it('clears both references and deletes only the gym\'s own objects', async () => {
     await upload(`/staff/${staffId}/image`, gymId, await photo());
+    const stored = putKeys();
     sendMock.mockClear();
     const res = await remove(`/staff/${staffId}/image`, gymId);
     expect(res.status).toBe(200);
     expect(await urlsOf(staffId)).toEqual({ image_url: null, image_thumbnail_url: null });
-    expect(deletedKeys().sort()).toEqual([
-      `${gymPrefix}/staff/${staffId}-Image-Staff.webp`,
-      `${gymPrefix}/staff/${staffId}-Image-Staff-thumbnail.webp`,
-    ].sort());
+    expect(deletedKeys().sort()).toEqual([...stored].sort());
   });
 
   it('never deletes an object outside the gym staff/ folder', async () => {

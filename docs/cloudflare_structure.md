@@ -95,8 +95,8 @@
         │   └── {food_id}-{food_slug}-thumbnail.webp                          — 256 × 256 px
         │        
         ├── staff
-        │   ├── {staff_id}-{staff_name}.webp                                  — 1080 × 1080 px
-        │   └── {staff_id}-{staff_name}-thumbnail.webp                        — 256 × 256 px        
+        │   ├── {staff_id}-{random_token}.webp                                — 1080 × 1080 px
+        │   └── {staff_id}-{random_token}-thumbnail.webp                      — 256 × 256 px        
         │        
         ├── center
         │   ├── {center_id}-{center_name}.webp                                  — 1080 × 1080 px
@@ -139,8 +139,8 @@
         │   └── {calendar_event_id}-{calendar_event_name}-thumbnail.webp       — 256 × 256 px   
         │        
         ├── members
-        │   ├── {member_id}-{member_name}.webp                                — 1080 × 1080 px
-        │   └── {member_id}-{member_name}-thumbnail.webp                      — 256 × 256 px
+        │   ├── {member_id}-{random_token}.webp                               — 1080 × 1080 px
+        │   └── {member_id}-{random_token}-thumbnail.webp                     — 256 × 256 px
         │       
         ├── exercises/
         │   ├── images/
@@ -226,7 +226,7 @@ stage 1 deliberately left it out because nothing wrote a Personal Goal image, an
 arrived with its writer.
 
 **`members/` holds a Member's profile image** (#1374, reshaped by #1449):
-`{gym prefix}/members/{member_id}-{member_name}.webp` (1080 × 1080) and
+`{gym prefix}/members/{member_id}-{random_token}.webp` (1080 × 1080) and
 `…-thumbnail.webp` (256 × 256), written by `POST /members/:id/image` (staff,
 MEMBERS write) and by the member's own `POST /me/profile/image`, cleared by their
 `DELETE` counterparts — all four through one module,
@@ -237,10 +237,11 @@ orientation, centre-crops to a square and encodes both WebP files in memory
 browser-side processing exists. Both objects are uploaded before the row moves and
 two columns hold them — `members.image_url` and `members.image_thumbnail_url` — set
 in one `UPDATE`. `api/src/domain/memberImages.ts` is the one place the keys are
-built. The keys are deterministic, so a replacement overwrites its own objects; a
-**rename** is what moves them, and `PUT /members/:id` does it in the safe order —
-copy both to the new keys, re-point the row, then delete the old objects — leaving
-the row on the old pair if a copy fails. Gym root only: there is no
+built. The token is 32 random hexadecimal characters, new for every upload and shared
+by the pair (#4782): the address says nothing about the person. A replacement or a
+removal deletes the previous objects, after the row has moved, and a **rename** moves
+nothing. `staff/` follows the same rule (`api/src/domain/staffImages.ts`). Photos stored
+earlier under the person's name are moved by `npm run photos:migrate-keys`. Gym root only: there is no
 `cordel/members/`. A soft-deleted Member keeps the objects (Members have a Recycle
 Bin restore).
 `members/` is appended last to the gym's
