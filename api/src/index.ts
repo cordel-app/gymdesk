@@ -1,6 +1,7 @@
 import { app } from './app';
 import { logger } from './lib/logger';
 import { warnWithoutPaymentTokensKey } from './api/payment-token';
+import { warnWithoutPersonalDataKey } from './infra/personal-data';
 import { startJobTimer } from './api/job-timer';
 
 if (!process.env.CLERK_SECRET_KEY) {
@@ -8,6 +9,7 @@ if (!process.env.CLERK_SECRET_KEY) {
 }
 
 warnWithoutPaymentTokensKey();
+warnWithoutPersonalDataKey();
 
 const port = process.env.PORT ?? 3000;
 app.listen(port, () => {

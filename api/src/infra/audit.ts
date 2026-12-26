@@ -1,6 +1,7 @@
 import { Request } from 'express';
 import { db } from './db';
 import { resolveEntityName, enrichPayload } from './audit-registry';
+import { auditValuesToStore } from './personal-data';
 
 /**
  * P6.1: fire-and-forget audit writer. Never fails the calling request —
@@ -58,8 +59,11 @@ export function recordAudit(req: Request, payload: AuditPayload): void {
         : Promise.resolve(payload.next),
     ]);
 
-    const prev = prevEnriched != null ? JSON.stringify(prevEnriched) : null;
-    const next = nextEnriched != null ? JSON.stringify(nextEnriched) : null;
+    // #4784: a document number is stored masked and a person's notes as sealed as in their record.
+    const stored = (values: unknown) =>
+      (values != null ? JSON.stringify(auditValuesToStore(payload.entityType, entityIdStr, ctx.gymId, values)) : null);
+    const prev = stored(prevEnriched);
+    const next = stored(nextEnriched);
 
     await db.query(
       `INSERT INTO audit_logs

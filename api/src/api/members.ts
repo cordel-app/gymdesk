@@ -30,6 +30,9 @@ import { deriveAccessRights } from '../domain/memberAccessRights';
 import { handleDupEntry } from '../infra/db-helpers';
 import { canSeeMemberIdentity, visibleMember } from '../domain/personalDataFields';
 import { validateDocumentId, maskDocumentId } from '../domain/documentId';
+import {
+  documentMatchSql, protectedColumns, readPeople, readPerson, setProtectedSql, storeNewPersonFields,
+} from '../infra/personal-data';
 import { ClerkLoginRemovalError, removeLoginIfUnlinked } from './member-login-removal';
 import { memberPaymentStatusSql } from '../domain/memberPaymentStatus';
 import { memberPlanLeaveDateSql } from '../domain/memberLeaveDate';
@@ -144,11 +147,11 @@ membersRouter.get('/', async (req, res) => {
     where.push('(m.name LIKE ? OR m.email LIKE ?)');
     params.push(`%${q}%`, `%${q}%`);
   }
-  // #515: partial, case-insensitive text search — never validated as a document,
-  // never converted to a number (preserves leading zeros / alphanumeric passports).
+  // #4784: the complete number, ignoring case and spaces — never validated as a document (#515).
   if (nifNiePassportFilter) {
-    where.push('m.nif_nie_passport LIKE ?');
-    params.push(`%${nifNiePassportFilter}%`);
+    const match = documentMatchSql('member', 'm', gymId, nifNiePassportFilter);
+    where.push(match.sql);
+    params.push(...match.params);
   }
   // #1367: the Home dashboard's "Welcome new members" task links here with
   // `welcomed=false`; it is the same predicate the task counts (welcomed_at IS NULL).
@@ -205,7 +208,7 @@ membersRouter.get('/', async (req, res) => {
   // (§5). The Member Profile reads the very same field off this row.
   const newMemberFlags = await newMemberStatusByMember(db, gymId, rows.map((r: any) => Number(r.id)));
   const assignedStaff = await assignedStaffByMember(gymId, rows.map((r: any) => Number(r.id)));
-  const shaped = rows.map((r: any) => visibleMember({
+  const shaped = readPeople('member', rows).map((r: any) => visibleMember({
     ...r,
     assigned_staff: assignedStaff.get(Number(r.id)) ?? [],
     is_new_member: newMemberFlags.get(Number(r.id)) ?? true,
@@ -261,7 +264,7 @@ async function loadMemberDetail(gymId: string, id: number | string): Promise<Rec
   );
   const paymentStatus = ps[0]?.payment_status ?? null;
   return {
-    ...(await withAssignedStaff(gymId, rows[0] as { id: number })),
+    ...(await withAssignedStaff(gymId, readPerson('member', rows[0] as { id: number }))),
     // #3281: the header's Membership Plan Status, from the list's own rule.
     enrollment_status: ps[0]?.enrollment_status ?? null,
     // #4281: the last day the Member was a member, derived from their plans (null while they still are).
@@ -476,15 +479,16 @@ membersRouter.post('/', requireModuleWrite('MEMBERS'), async (req, res, next) =>
   try {
     const insertId = await db.transaction(async (tx) => {
       const { insertId } = await tx.query(
-        `INSERT INTO members (name, first_name, last_name, email, phone, gym_id, created_by, nif_nie_passport, location_type,
-                              date_of_birth, gender, address, emergency_contact, notes, preferred_locale, welcomed_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${welcomed === true ? 'UTC_TIMESTAMP()' : 'NULL'})`,
+        `INSERT INTO members (name, first_name, last_name, email, phone, gym_id, created_by, location_type,
+                              date_of_birth, gender, address, emergency_contact, preferred_locale, welcomed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${welcomed === true ? 'UTC_TIMESTAMP()' : 'NULL'})`,
         [
-          nameColumns.name, nameColumns.first_name, nameColumns.last_name, email, phone ?? null, gymId, resolveRequestActor(tenantCtx), docCheck.normalized, location.value,
-          date_of_birth || null, gender || null, address || null, emergency_contact || null, notes || null,
+          nameColumns.name, nameColumns.first_name, nameColumns.last_name, email, phone ?? null, gymId, resolveRequestActor(tenantCtx), location.value,
+          date_of_birth || null, gender || null, address || null, emergency_contact || null,
           language.locale,
         ],
       );
+      await storeNewPersonFields(tx, { kind: 'member', gymId, id: Number(insertId) }, { document: docCheck.normalized, notes: notes || null });
       // #2670: every Member belongs to a Family — a new one owns a family of their own.
       await createSoloFamily(tx, gymId, insertId, nameColumns.name, resolveRequestActor(tenantCtx));
       for (const centerId of centers.ids) {
@@ -498,7 +502,7 @@ membersRouter.post('/', requireModuleWrite('MEMBERS'), async (req, res, next) =>
       return insertId;
     });
     const { rows } = await db.query('SELECT * FROM members WHERE id = ?', [insertId]);
-    const created = await withAssignedStaff(gymId, rows[0]);
+    const created = await withAssignedStaff(gymId, readPerson('member', rows[0]));
     recordAudit(req, { action: 'create', entityType: 'member', entityId: insertId, next: forAudit(created) });
     res.status(201).json(visibleMember(created, tenantCtx.roles));
   } catch (err: any) {
@@ -522,13 +526,16 @@ membersRouter.put('/:id', requireModuleWrite('MEMBERS'), async (req, res, next) 
     // #4451: a field the body does not mention keeps what is stored; the three
     // name columns are always written together, so `name` never drifts.
     const { rows: current } = await db.query(
-      `SELECT name, first_name, last_name FROM members WHERE id = ? AND gym_id = ? AND deleted_at IS NULL`,
+      `SELECT id, name, first_name, last_name, nif_nie_passport, notes
+         FROM members WHERE id = ? AND gym_id = ? AND deleted_at IS NULL`,
       [req.params.id, gymId],
     );
     if (current.length === 0) return res.status(404).json({ error: 'Member not found' });
     const parsedName = parseMemberNameInput(req.body ?? {}, storedMemberName(current[0]));
     if (parsedName.kind === 'error') return res.status(400).json({ error: parsedName.error });
     const nameColumns = parsedName.kind === 'set' ? memberNameColumns(parsedName.value) : null;
+    const protectedSet = setProtectedSql(protectedColumns(
+      { kind: 'member', gymId, id: Number(current[0].id) }, { document: docCheck.normalized, notes }, { stored: current[0] }));
 
     const rowCount = await db.transaction(async (tx) => {
       const { rowCount } = await tx.query(
@@ -542,10 +549,8 @@ membersRouter.put('/:id', requireModuleWrite('MEMBERS'), async (req, res, next) 
           gender            = ?,
           address           = ?,
           emergency_contact = ?,
-          notes             = ?,
-          nif_nie_passport  = ?,
           modified_at       = UTC_TIMESTAMP(),
-          modified_by       = ?
+          modified_by       = ?${protectedSet.sql}
          WHERE id = ? AND gym_id = ? AND deleted_at IS NULL`,
         [
           nameColumns?.name ?? null,
@@ -557,9 +562,8 @@ membersRouter.put('/:id', requireModuleWrite('MEMBERS'), async (req, res, next) 
           gender ?? null,
           address ?? null,
           emergency_contact ?? null,
-          notes ?? null,
-          docCheck.normalized,
           resolveRequestActor(tenantCtx),
+          ...protectedSet.params,
           req.params.id, gymId,
         ],
       );
@@ -576,7 +580,7 @@ membersRouter.put('/:id', requireModuleWrite('MEMBERS'), async (req, res, next) 
       'SELECT * FROM members WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
       [req.params.id, gymId],
     );
-    const updated = await withAssignedStaff(gymId, rows[0]);
+    const updated = await withAssignedStaff(gymId, readPerson('member', rows[0]));
     recordAudit(req, { action: 'update', entityType: 'member', entityId: req.params.id, next: forAudit(updated) });
     res.json(visibleMember(updated, tenantCtx.roles));
   } catch (err: any) {

@@ -446,9 +446,9 @@ describe('Members — nif_nie_passport filter (#515)', () => {
     expect(res.body.length).toBeGreaterThanOrEqual(4);
   });
 
-  it('performs a partial, case-insensitive match', async () => {
+  it('matches the complete number, ignoring case and spaces', async () => {
     const res = await request
-      .get('/members?nif_nie_passport=12345678z')
+      .get('/members?nif_nie_passport=%20123%2045678z')
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId);
     expect(res.status).toBe(200);
@@ -456,20 +456,18 @@ describe('Members — nif_nie_passport filter (#515)', () => {
     expect(res.body[0].nif_nie_passport).toBe('12345678Z');
   });
 
-  it('matches a fragment of the document without requiring the full value', async () => {
+  it('does not match a fragment of the document (#4784)', async () => {
     const res = await request
       .get('/members?nif_nie_passport=1234')
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId);
     expect(res.status).toBe(200);
-    const names = res.body.map((m: any) => m.name);
-    expect(names).toContain('Nia Fuentes');
-    expect(names).toContain('Nora Estrada');
+    expect(res.body).toEqual([]);
   });
 
   it('preserves leading zeros in the search term', async () => {
     const res = await request
-      .get('/members?nif_nie_passport=0012')
+      .get('/members?nif_nie_passport=AB0012345')
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId);
     expect(res.status).toBe(200);
@@ -477,13 +475,13 @@ describe('Members — nif_nie_passport filter (#515)', () => {
     expect(res.body[0].name).toBe('Pablo Ibarra');
   });
 
-  it('does not require a valid NIF/NIE control letter or full length', async () => {
+  it('does not require a valid NIF/NIE control letter', async () => {
     const res = await request
-      .get('/members?nif_nie_passport=X123')
+      .get('/members?nif_nie_passport=X1234567A')
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId);
     expect(res.status).toBe(200);
-    expect(res.body.some((m: any) => m.name === 'Nora Estrada')).toBe(true);
+    expect(res.body).toEqual([]);
   });
 
   it('returns empty array when no document matches', async () => {
@@ -507,7 +505,7 @@ describe('Members — nif_nie_passport filter (#515)', () => {
 
   it('combines with other active filters', async () => {
     const res = await request
-      .get('/members?nif_nie_passport=1234&q=Nia')
+      .get('/members?nif_nie_passport=12345678Z&q=Nia')
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId);
     expect(res.status).toBe(200);

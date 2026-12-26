@@ -10,6 +10,7 @@ import {
 } from './staff-image-storage';
 import { createClerkClient } from '@clerk/backend';
 import { db } from '../infra/db';
+import { protectedColumns, readPeople, readPerson, setProtectedSql, storeNewPersonFields } from '../infra/personal-data';
 import { soleActiveCenterId } from '../infra/centerContext';
 import { getTenantContext, requireRole } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
@@ -47,12 +48,18 @@ function forAudit<T extends { national_id?: string | null }>(row: T): T {
   return row?.national_id == null ? row : { ...row, national_id: maskDocumentId(row.national_id) };
 }
 
-async function loadStaff(id: unknown, gymId: string): Promise<any | null> {
+/** The record as it is stored, its protected fields maybe encrypted (#4784); `loadStaff()` reads it. */
+async function loadStoredStaff(id: unknown, gymId: string): Promise<any | null> {
   const { rows } = await db.query<any>(
     'SELECT * FROM staff WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
     [id, gymId],
   );
   return rows[0] ?? null;
+}
+
+async function loadStaff(id: unknown, gymId: string): Promise<any | null> {
+  const stored = await loadStoredStaff(id, gymId);
+  return stored && readPerson('staff', stored);
 }
 
 async function linkedMembership(staffRow: any): Promise<MembershipRow | null> {
@@ -244,7 +251,7 @@ staffRouter.get('/', async (req, res) => {
     `SELECT ${STAFF_SELECT} ${STAFF_FROM} ${joins.join(' ')} WHERE ${where.join(' AND ')} ORDER BY ${sortCol} ${sortDir}`,
     params,
   );
-  res.json(rows.map((row) => visibleStaff(row, roles)));
+  res.json(readPeople('staff', rows).map((row) => visibleStaff(row, roles)));
 });
 
 staffRouter.get('/:id', async (req, res) => {
@@ -254,7 +261,7 @@ staffRouter.get('/:id', async (req, res) => {
     [req.params.id, gymId],
   );
   if (!rows[0]) return res.status(404).json({ error: 'Staff member not found' });
-  res.json(visibleStaff(rows[0], roles));
+  res.json(visibleStaff(readPerson('staff', rows[0]), roles));
 });
 
 staffRouter.get('/:id/clerk-status', async (req, res, next) => {
@@ -329,37 +336,38 @@ staffRouter.post('/', requireRole('admin'), async (req, res, next) => {
       const { insertId } = await tx.query(
         `INSERT INTO staff (
           gym_id, first_name, last_name, email, mobile_phone, profile_photo_url,
-          date_of_birth, national_id, profile, employment_status, current_status,
+          date_of_birth, profile, employment_status, current_status,
           hire_date, contract_end_date, termination_date,
           direct_manager_id, employee_number,
           company_email, company_phone, personal_phone, emergency_contact, emergency_phone,
-          working_days, work_start_time, work_end_time, break_duration_minutes, notes,
+          working_days, work_start_time, work_end_time, break_duration_minutes,
           all_centers, online_access,
           created_by, modified_by, created_at, modified_at
         ) VALUES (
           ?, ?, ?, ?, ?, ?,
-          ?, ?, ?, ?, ?,
+          ?, ?, ?, ?,
           ?, ?, ?,
           ?, ?,
           ?, ?, ?, ?, ?,
-          ?, ?, ?, ?, ?,
+          ?, ?, ?, ?,
           ?, ?,
           ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP()
         )`,
         [
           gymId, first_name, last_name, email, mobile_phone ?? null, profile_photo_url ?? null,
-          date_of_birth ?? null, national_id ?? null, primaryProfile(profiles),
+          date_of_birth ?? null, primaryProfile(profiles),
           employment_status ?? 'active', current_status ?? 'available',
           hire_date, contract_end_date ?? null, termination_date ?? null,
           direct_manager_id ?? null, employee_number ?? null,
           company_email ?? null, company_phone ?? null, personal_phone ?? null,
           emergency_contact ?? null, emergency_phone ?? null,
           working_days ?? null, work_start_time ?? null, work_end_time ?? null,
-          break_duration_minutes ?? null, notes ?? null,
+          break_duration_minutes ?? null,
           allCenters ? 1 : 0, onlineAccess ? 1 : 0,
           actor, actor,
         ],
       );
+      await storeNewPersonFields(tx, { kind: 'staff', gymId, id: Number(insertId) }, { document: national_id, notes });
       await writeStaffProfiles(tx, gymId, insertId, profiles);
       for (const centerId of centers.ids) {
         await tx.query(
@@ -380,7 +388,7 @@ staffRouter.post('/', requireRole('admin'), async (req, res, next) => {
       `SELECT ${STAFF_SELECT} ${STAFF_FROM} WHERE s.id = ?`,
       [insertId],
     );
-    const created = rows[0];
+    const created = readPerson('staff', rows[0]);
 
     recordAudit(req, {
       action: 'create',
@@ -400,8 +408,9 @@ staffRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
   const tenantCtx = getTenantContext(req);
   const { gymId } = tenantCtx;
 
-  const prev = await loadStaff(req.params.id, gymId);
-  if (!prev) return res.status(404).json({ error: 'Staff member not found' });
+  const stored = await loadStoredStaff(req.params.id, gymId);
+  if (!stored) return res.status(404).json({ error: 'Staff member not found' });
+  const prev = readPerson('staff', stored);
 
   const {
     first_name, last_name, email, mobile_phone, profile_photo_url,
@@ -411,6 +420,9 @@ staffRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
     company_email, company_phone, personal_phone, emergency_contact, emergency_phone,
     working_days, work_start_time, work_end_time, break_duration_minutes, notes,
   } = req.body;
+  // Before anything else is written: it may refuse the save (#4784).
+  const protectedSet = setProtectedSql(protectedColumns(
+    { kind: 'staff', gymId, id: Number(prev.id) }, { document: national_id, notes }, { stored }));
 
   const parsedProfiles = parseStaffProfilesInput(req.body);
   if ('error' in parsedProfiles) return res.status(400).json({ error: parsedProfiles.error });
@@ -448,17 +460,17 @@ staffRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
     await tx.query(
       `UPDATE staff SET
         first_name = ?, last_name = ?, email = ?, mobile_phone = ?, profile_photo_url = ?,
-        date_of_birth = ?, national_id = ?, profile = ?, employment_status = ?, current_status = ?,
+        date_of_birth = ?, profile = ?, employment_status = ?, current_status = ?,
         hire_date = ?, contract_end_date = ?, termination_date = ?,
         direct_manager_id = ?, employee_number = ?,
         company_email = ?, company_phone = ?, personal_phone = ?, emergency_contact = ?, emergency_phone = ?,
-        working_days = ?, work_start_time = ?, work_end_time = ?, break_duration_minutes = ?, notes = ?,
-        modified_by = ?, modified_at = UTC_TIMESTAMP()
+        working_days = ?, work_start_time = ?, work_end_time = ?, break_duration_minutes = ?,
+        modified_by = ?, modified_at = UTC_TIMESTAMP()${protectedSet.sql}
       WHERE id = ? AND gym_id = ? AND deleted_at IS NULL`,
       [
         first_name ?? prev.first_name, last_name ?? prev.last_name,
         email ?? prev.email, mobile_phone ?? null, profile_photo_url ?? null,
-        date_of_birth ?? null, national_id ?? null,
+        date_of_birth ?? null,
         nextProfile, employment_status ?? prev.employment_status,
         current_status ?? prev.current_status,
         hire_date ?? prev.hire_date, contract_end_date ?? null, termination_date ?? null,
@@ -466,8 +478,9 @@ staffRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
         company_email ?? null, company_phone ?? null, personal_phone ?? null,
         emergency_contact ?? null, emergency_phone ?? null,
         working_days ?? null, work_start_time ?? null, work_end_time ?? null,
-        break_duration_minutes ?? null, notes ?? null,
+        break_duration_minutes ?? null,
         resolveRequestActor(tenantCtx),
+        ...protectedSet.params,
         req.params.id, gymId,
       ],
     );
@@ -498,7 +511,7 @@ staffRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
       `SELECT ${STAFF_SELECT} ${STAFF_FROM} WHERE s.id = ?`,
       [req.params.id],
     );
-    const updated = rows[0];
+    const updated = readPerson('staff', rows[0]);
 
     recordAudit(req, {
       action: 'update',
@@ -547,7 +560,7 @@ staffRouter.patch('/:id/deactivate', requireRole('admin'), async (req, res, next
       entityId: Number(req.params.id),
       entityName: `${rows[0].first_name} ${rows[0].last_name}`,
     });
-    res.json(rows[0]);
+    res.json(readPerson('staff', rows[0]));
   } catch (err) {
     accessErrorToResponse(err, res, next);
   }
@@ -563,44 +576,47 @@ staffRouter.post('/:id/duplicate', requireRole('admin'), async (req, res, next) 
     [req.params.id, gymId],
   );
   if (!rows[0]) return res.status(404).json({ error: 'Staff member not found' });
-  const src = rows[0];
+  // A field that cannot be read is empty in the copy and stays as it is in the original.
+  const src = readPerson('staff', rows[0]);
 
   try {
     const insertId = await db.transaction(async (tx) => {
       const { insertId } = await tx.query(
         `INSERT INTO staff (
           gym_id, first_name, last_name, email, mobile_phone,
-          date_of_birth, national_id, profile, employment_status, current_status,
+          date_of_birth, profile, employment_status, current_status,
           hire_date, contract_end_date, termination_date,
           direct_manager_id,
           company_email, company_phone, personal_phone, emergency_contact, emergency_phone,
-          working_days, work_start_time, work_end_time, break_duration_minutes, notes,
+          working_days, work_start_time, work_end_time, break_duration_minutes,
           all_centers, online_access,
           created_by, modified_by, created_at, modified_at
         ) VALUES (
           ?, ?, ?, ?, ?,
-          ?, ?, ?, ?, ?,
+          ?, ?, ?, ?,
           ?, ?, ?,
           ?,
           ?, ?, ?, ?, ?,
-          ?, ?, ?, ?, ?,
+          ?, ?, ?, ?,
           ?, ?,
           ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP()
         )`,
         [
           gymId,
           `${src.first_name} (copy)`, src.last_name, src.email, src.mobile_phone,
-          src.date_of_birth, src.national_id, src.profile, 'active', 'available',
+          src.date_of_birth, src.profile, 'active', 'available',
           src.hire_date, src.contract_end_date, null,
           src.direct_manager_id,
           src.company_email, src.company_phone, src.personal_phone,
           src.emergency_contact, src.emergency_phone,
           src.working_days, src.work_start_time, src.work_end_time,
-          src.break_duration_minutes, src.notes,
+          src.break_duration_minutes,
           src.all_centers ? 1 : 0, src.online_access ? 1 : 0,
           actor, actor,
         ],
       );
+
+      await storeNewPersonFields(tx, { kind: 'staff', gymId, id: Number(insertId) }, { document: src.national_id, notes: src.notes });
 
       // #4060: the copy holds the same profiles.
       await tx.query(
@@ -627,7 +643,7 @@ staffRouter.post('/:id/duplicate', requireRole('admin'), async (req, res, next) 
       `SELECT ${STAFF_SELECT} ${STAFF_FROM} WHERE s.id = ?`,
       [insertId],
     );
-    res.status(201).json(duped[0]);
+    res.status(201).json(readPerson('staff', duped[0]));
   } catch (err: any) {
     next(err);
   }
@@ -654,7 +670,7 @@ async function loadStaffForImage(req: Request, res: Response, requirePrefix: boo
 
 async function readStaffForImageAnswer(gymId: string, id: number | string) {
   const { rows } = await db.query(`SELECT ${STAFF_SELECT} ${STAFF_FROM} WHERE s.id = ? AND s.gym_id = ?`, [id, gymId]);
-  return rows[0];
+  return rows[0] && readPerson('staff', rows[0]);
 }
 
 staffRouter.post('/:id/image', requireRole('admin'), memberImageUploadRateLimit, memberImageBodyParser, async (req, res, next) => {
