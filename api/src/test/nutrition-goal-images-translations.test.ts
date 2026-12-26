@@ -59,7 +59,7 @@ let gymId: string;
 let gymPrefix: string;
 let otherGymId: string;
 let noBucketGymId: string;
-let frontDeskGymId: string;
+let trainerGymId: string;
 
 function api(method: 'get' | 'post' | 'put' | 'delete', path: string, gym: string, locale?: string) {
   const req = request[method](path).set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gym);
@@ -91,9 +91,9 @@ beforeAll(async () => {
   noBucketGymId = await createTestGym('NG Img NoBucket');
   await createTestMembership(noBucketGymId, 'admin');
 
-  frontDeskGymId = await createTestGym('NG Img FrontDesk');
-  await createTestMembership(frontDeskGymId, 'front_desk');
-  await db.query('UPDATE gyms SET storage_folder_prefix = ? WHERE id = ?', [`gyms/${frontDeskGymId}-NGImgFrontDesk`, frontDeskGymId]);
+  trainerGymId = await createTestGym('NG Img Trainer');
+  await createTestMembership(trainerGymId, 'trainer_performance');
+  await db.query('UPDATE gyms SET storage_folder_prefix = ? WHERE id = ?', [`gyms/${trainerGymId}-NGImgTrainer`, trainerGymId]);
 });
 
 afterAll(async () => {
@@ -241,7 +241,7 @@ describe('POST/DELETE /nutrition-goals/:id/image', () => {
   });
 
   it('is a 403 for a role with read-only nutrition access', async () => {
-    const res = await upload(goalId, frontDeskGymId, await photo());
+    const res = await upload(goalId, trainerGymId, await photo());
     expect(res.status).toBe(403);
   });
 

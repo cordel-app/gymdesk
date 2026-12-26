@@ -65,7 +65,7 @@ beforeAll(async () => {
   otherGymId = await createTestGym('GL Other Gym');
   await createTestMembership(otherGymId, 'admin');
 
-  // front_desk has 'R' on NUTRITION: it may list, but every write is a 403.
+  // front_desk has no access to NUTRITION (#4785): every request is a 403.
   frontDeskGymId = await createTestGym('GL Front Desk Gym');
   await createTestMembership(frontDeskGymId, 'front_desk');
 
@@ -143,14 +143,12 @@ for (const kind of KINDS) {
   });
 
   // -------------------------------------------------------------------------
-  // Role guard — front_desk reads but never writes
+  // Role guard — front_desk neither reads nor writes (#4785)
   // -------------------------------------------------------------------------
 
-  describe(`${label} — role guard (front_desk has R on NUTRITION)`, () => {
-    it('lets front_desk list the catalogue', async () => {
-      const res = await listGoals(path, '?limit=200', frontDeskGymId);
-      expect(res.status).toBe(200);
-      expect(Array.isArray(res.body.items)).toBe(true);
+  describe(`${label} — role guard (front_desk has no access to NUTRITION)`, () => {
+    it('returns 403 for front_desk on the catalogue', async () => {
+      expect((await listGoals(path, '?limit=200', frontDeskGymId)).status).toBe(403);
     });
 
     it('returns 403 for front_desk on create', async () => {

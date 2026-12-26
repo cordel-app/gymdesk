@@ -137,7 +137,7 @@ describe('goal readings — auth', () => {
     expect((await request.get(`${ME}/1/readings`)).status).toBe(401);
   });
 
-  it('returns 403 on a write for a read-only role', async () => {
+  it('returns 403 on the read and the write for a role without access (#4785)', async () => {
     const frontDeskGym = await createTestGym('Readings Front Desk Gym');
     await createTestMembership(frontDeskGym, 'front_desk');
     const member = await createMember(frontDeskGym, `Readings FD Member ${RUN}`);
@@ -148,7 +148,7 @@ describe('goal readings — auth', () => {
     );
 
     const read = await staff('get', `${STAFF}/${insertId}/readings`, frontDeskGym);
-    expect(read.status).toBe(200);
+    expect(read.status).toBe(403);
     const write = await staff('post', `${STAFF}/${insertId}/readings`, frontDeskGym).send({ value: 80 });
     expect(write.status).toBe(403);
   });

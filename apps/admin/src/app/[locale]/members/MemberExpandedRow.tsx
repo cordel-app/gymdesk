@@ -112,6 +112,7 @@ export function MemberExpandedRow({
   canManagePackages,
   canManagePersonalGoals,
   canManageNutrition,
+  canReadNutrition,
   onEditProfile,
   onSendInvite,
   isAdmin,
@@ -155,6 +156,8 @@ export function MemberExpandedRow({
   canManagePersonalGoals: boolean;
   /** #1428: the Nutrition Plans section's Edit button is offered to roles that can write NUTRITION. */
   canManageNutrition: boolean;
+  /** #4785: the Member's nutrition plans are requested only for a role that reads NUTRITION. */
+  canReadNutrition: boolean;
   /** #1428: opens the Profile's inline form; `undefined` for a role that cannot write Members. */
   onEditProfile?: () => void;
   /**
@@ -300,7 +303,9 @@ export function MemberExpandedRow({
         canManageTraining
           ? apiFetch<TrainingPlanAssignment[]>(`/members/${memberId}/member-training-plans`).catch(() => [])
           : Promise.resolve([]),
-        apiFetch<NutritionPlan[]>(`/member-nutrition-plans?member_id=${memberId}`).catch(() => []),
+        canReadNutrition
+          ? apiFetch<NutritionPlan[]>(`/member-nutrition-plans?member_id=${memberId}`).catch(() => [])
+          : Promise.resolve([]),
         apiFetch<{ status: string } & ClerkAccountFields>(`/members/${memberId}/clerk-status`).catch(() => null),
         apiFetch<MemberCenter[]>(`/members/${memberId}/centers`).catch(() => []),
         apiFetch<DefaultPaymentMethodView>(`/members/${memberId}/default-payment-method`).catch(() => null),

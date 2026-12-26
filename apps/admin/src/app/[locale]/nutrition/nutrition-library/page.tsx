@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { useTranslations } from 'next-intl';
+import { useRouter } from 'next/navigation';
+import { useLocale, useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { useGym } from '@/context/GymContext';
 import { useModuleAccess } from '@/lib/useModuleAccess';
@@ -94,7 +95,11 @@ export default function NutritionLibraryPage() {
   const { toast } = useToast();
 
   // #613: impersonation-aware (superadmins included); read-only roles see controls disabled.
-  const { canWrite, readOnlyTitle } = useModuleAccess('NUTRITION');
+  const { canRead, canWrite, readOnlyTitle } = useModuleAccess('NUTRITION');
+  const locale = useLocale();
+  const router = useRouter();
+  // #4785: a role that cannot read the section (a typed or saved address) goes back to Home.
+  useEffect(() => { if (!gymLoading && !canRead) router.replace(`/${locale}`); }, [gymLoading, canRead]);
 
   const [items, setItems] = useState<LibraryItem[]>([]);
   const [imageTarget, setImageTarget] = useState<FoodImageTarget | null>(null);
@@ -192,7 +197,7 @@ export default function NutritionLibraryPage() {
     } finally { setLoading(false); }
   }, [apiFetch, activeGymId, search, categoryFilter, qualityFilter, sort]);
 
-  useEffect(() => { if (!gymLoading && foodsVisible) load(); }, [gymLoading, foodsVisible, load]);
+  useEffect(() => { if (!gymLoading && canRead && foodsVisible) load(); }, [gymLoading, canRead, foodsVisible, load]);
 
   function toggleId(ids: number[], id: number): number[] {
     return ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id];
@@ -482,7 +487,7 @@ export default function NutritionLibraryPage() {
     },
   ];
 
-  if (gymLoading) return null;
+  if (gymLoading || !canRead) return null;
 
   return (
     <div>

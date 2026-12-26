@@ -161,16 +161,21 @@ export function memberTabFromParam(value: string | null | undefined): MemberTabI
  * #3731 stage 2 — the Member card tabs this user may see, in strip order. A
  * tab is shown while its flag and every ancestor are on
  * (`isFeatureFlagOn()`, the API's rule) and, for Payments and Purchases, while
- * the role reads PAYMENTS (#2099, unchanged). A superadmin acting as
+ * the role reads PAYMENTS (#2099, unchanged), and for Nutrition and Personal
+ * Goals while the role reads each of them (#4785). A superadmin acting as
  * themselves sees every tab, as they see every sidebar entry (#439).
  */
 export function visibleMemberTabs(opts: {
   flags: Record<string, boolean>;
   allFlagsOn: boolean;
   canReadPayments: boolean;
+  canReadNutrition: boolean;
+  canReadPersonalGoals: boolean;
 }): MemberTab[] {
   return MEMBER_TABS.filter((tab) => {
     if ((tab.id === 'payments' || tab.id === 'purchases') && !opts.canReadPayments) return false;
+    if (tab.id === 'nutrition' && !opts.canReadNutrition) return false;
+    if (tab.id === 'personal_goals' && !opts.canReadPersonalGoals) return false;
     return opts.allFlagsOn || isFeatureFlagOn(opts.flags, tab.featureKey);
   });
 }

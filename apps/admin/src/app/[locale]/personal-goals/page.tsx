@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
-import { useTranslations } from 'next-intl';
+import React, { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useLocale, useTranslations } from 'next-intl';
 import { useGym } from '@/context/GymContext';
 import { useModuleAccess } from '@/lib/useModuleAccess';
 import { useToast } from '@/components/Toast';
@@ -47,7 +48,11 @@ export default function PersonalGoalsPage() {
   // Personal Trainer override the API enforces also decides the controls this
   // page offers — a page that asked for the module alone would hide the `+ Add`
   // from a role whose writes the route accepts.
-  const { canWrite, readOnlyTitle } = useModuleAccess('NUTRITION', 'nutrition.personal_goals');
+  const { canRead, canWrite, readOnlyTitle } = useModuleAccess('NUTRITION', 'nutrition.personal_goals');
+  const locale = useLocale();
+  const router = useRouter();
+  // #4785: a role that cannot read the section (a typed or saved address) goes back to Home.
+  useEffect(() => { if (!gymLoading && !canRead) router.replace(`/${locale}`); }, [gymLoading, canRead]);
   const { toast } = useToast();
 
   // #1850: Import System Personal Goals; the section remounts (`reloadKey`) to show the imported goals.
@@ -58,7 +63,7 @@ export default function PersonalGoalsPage() {
   /** The goal `⋮ → Assign goal to member` was launched from, or none (§5). */
   const [assigning, setAssigning] = useState<GoalRow | null>(null);
 
-  if (gymLoading) return null;
+  if (gymLoading || !canRead) return null;
 
   return (
     <div>
