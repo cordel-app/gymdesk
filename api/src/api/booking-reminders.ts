@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import { db } from '../infra/db';
 import { recordNotifications } from '../infra/notifications';
 import { JobReport, finishJobRun, startJobRun } from '../infra/job-run-log';
-import { jobRunOptionsFromHeaders } from '../domain/jobDiagnostics';
+import { jobRunOptionsFromHeaders, type JobRunOptions } from '../domain/jobDiagnostics';
 import { buildOutcomeMetrics, type JobMetrics } from '../domain/jobRuns';
 import {
   BOOKING_REMINDER_LEAD_MINUTES,
@@ -19,10 +19,8 @@ import {
  * System-wide, like the other scheduled jobs: it walks every gym's upcoming
  * bookings in one statement and is authenticated by the `X-Internal-Secret`
  * header rather than a Clerk session, which is why it is mounted outside
- * `tenantContext` (`app.ts`). A timer inside the API process would run once per
- * replica; "no new infrastructure" is this codebase's standing answer to that
- * (see `recurring-bookings.ts`), so the trigger is a GitHub Actions workflow —
- * `.github/workflows/booking-reminder-run.yml`.
+ * `tenantContext` (`app.ts`). The API's own clock starts it every 15 minutes
+ * (`job-timer.ts`); `.github/workflows/booking-reminder-run.yml` is a second trigger.
  *
  * **It shares `INTERNAL_JOBS_SECRET`** with every other internal job route (one
  * secret for the whole scheduler, they are all the same API). Unset, the route
@@ -38,10 +36,8 @@ import {
  * minutes later is a no-op by construction, because a reminder already written
  * is what takes a booking out of the candidate set (§5). A date-keyed guard
  * would therefore silence every reminder but the first pass of the day. Two
- * overlapping passes are serialised by nothing and need to be: the worst case
- * is a duplicate row for a booking whose reminder landed between the two
- * `SELECT`s, which is why the cadence is minutes apart rather than seconds and
- * why the insert is awaited (`recordNotifications`) instead of fire-and-forget.
+ * passes that write never overlap (`db.withNamedLock()`): the second waits, so
+ * it reads the reminders the first one wrote and no member is told twice.
  *
  * **No audit rows.** `recordAudit()` needs `req.tenantCtx` and returns early
  * without it, and there is no actor to attribute this to — the same reason the
@@ -110,6 +106,20 @@ function startsAtText(value: string | Date): string {
 bookingRemindersRouter.post('/run', async (req: Request, res: Response) => {
   if (!checkInternalSecret(req, res)) return;
   const options = jobRunOptionsFromHeaders(req.headers as Record<string, unknown>);
+  if (options.mode === 'sandbox') return runPass(req, res, options);
+  try {
+    const ran = await db.withNamedLock('booking-reminders', LOCK_WAIT_SECONDS, () => runPass(req, res, options));
+    if (!ran) res.status(429).json({ error: 'run_in_progress' });
+  } catch (err) {
+    req.log.error({ err: (err as Error).message }, 'booking reminder run failed');
+    if (!res.headersSent) res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+/** How long a pass waits for another one to finish; a pass takes seconds. */
+const LOCK_WAIT_SECONDS = 30;
+
+async function runPass(req: Request, res: Response, options: JobRunOptions): Promise<void> {
   const sandbox = options.mode === 'sandbox';
 
   const jobRunId = await startJobRun('booking_reminders', options.mode ? options : undefined);
@@ -194,4 +204,4 @@ bookingRemindersRouter.post('/run', async (req: Request, res: Response) => {
     req.log.error({ err: (err as Error).message }, 'booking reminder run failed');
     res.status(500).json({ error: 'Internal server error' });
   }
-});
+}

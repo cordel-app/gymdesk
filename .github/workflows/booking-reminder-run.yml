@@ -2,9 +2,9 @@ name: Booking Reminder Run
 
 # #1113 §2: raises the 2-hour training reminder for every member holding an
 # active booking on an occurrence about to start. The API exposes the run as an
-# endpoint (like /billing/run and /recurring-bookings/run) and this workflow is
-# what fires it, so nothing has to run a timer inside the API process — which
-# would run once per replica.
+# endpoint (like /billing/run and /recurring-bookings/run). The API's own clock
+# starts it every 15 minutes (api/src/api/job-timer.ts); this workflow is a second
+# trigger, and its failure is how we learn that the API does not answer.
 #
 # This is the one scheduled run that is NOT nightly, and that is the whole point:
 # a reminder two hours before a 07:00 class has to be raised at 05:00, and one

@@ -87,6 +87,22 @@ export function registryMatchesHistory(): boolean {
     && JOB_RUN_JOBS.every((j) => SYSTEM_JOBS.some((s) => s.job === j));
 }
 
+/** The cadence the API times itself (`api/job-timer.ts`): GitHub's scheduler does not keep it. */
+export const TIMED_JOB_CRON = '*/15 * * * *';
+const TIMED_JOB_INTERVAL_SECONDS = 15 * 60;
+/** Half a tick early, so a clock that ticks every minute does not slip to 16. */
+const TIMED_JOB_TOLERANCE_SECONDS = 30;
+
+/** The jobs the API starts by itself: every job declared at that cadence. */
+export function timedJobs(): SystemJob[] {
+  return SYSTEM_JOBS.filter((j) => j.schedule.includes(TIMED_JOB_CRON));
+}
+
+/** Whether a timed job is due, `ageSeconds` after its last run started (null: it never ran). */
+export function isJobDue(ageSeconds: number | null): boolean {
+  return ageSeconds === null || ageSeconds >= TIMED_JOB_INTERVAL_SECONDS - TIMED_JOB_TOLERANCE_SECONDS;
+}
+
 export type ManualRunRefusal = 'unknown_job' | 'manual_run_not_supported' | 'not_configured' | 'diagnostics_not_supported';
 
 /** Whether a job may be started now; the secret's presence is the caller's to pass. */

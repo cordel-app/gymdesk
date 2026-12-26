@@ -131,6 +131,7 @@ Short record of the settled choices that are not obvious from the code. Don't re
 - **The run guard is a calendar rule, not a rolling window** (#780, migration 193): at most one *completed* run per UTC date, so a late cron cannot skip a day and a crash cannot lock one.
 - **A second daily attempt** at 10:00 UTC for the billing run (#781), which is a green no-op on every day the 06:00 run completed. The recurring booking run deliberately keeps one schedule.
 - **A freshness alert is still owed** (#782): no red run can report a day on which nothing reached the API at all, because there was no run.
+- **The 15-minute jobs are timed by the API itself** (changed 2026-12-27). GitHub fired their workflows four or five times a day with gaps of up to seven hours, so 2-hour reminders were missed. `api/src/api/job-timer.ts` starts the booking reminders, the payment transaction reconcile and the reservation conversion; a database lock keeps several API processes from starting one twice, which was the objection to a timer in the process. Their workflows stay as a second trigger, and turn red when the API does not answer. Daily and weekly jobs, the billing run included, stay on GitHub: hours late is still the same day.
 - Because the schedule can fire twice, every run endpoint must stay idempotent under a second call on the same date — which is what the guard and `next_billing_date` together provide.
 
 ---
