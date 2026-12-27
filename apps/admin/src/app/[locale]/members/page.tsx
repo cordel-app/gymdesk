@@ -18,7 +18,7 @@ import {
   listNameBadgeAccentStyle, listRowDividerStyle, listScrollerClass, listSurfaceStyle,
   listTruncatedCellStyle, listMutedCellTextStyle
 } from '@/components/listChrome';
-import { primaryBtnStyle } from '@/components/ui';
+import { primaryBtnStyle, readOnlyStyle } from '@/components/ui';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDateTime } from '@/lib/gymFormat';
 import { ContextMenu, ContextMenuItem } from '@/components/ContextMenu';
@@ -328,7 +328,7 @@ export default function MembersPage() {
   const canWrite = isSuperadmin || (activeGym?.role != null && canWriteModule(gymRoles(activeGym), 'MEMBERS'));
   // #4781: the API gives the document number (and its filter) to the roles that write
   // Members, and to nobody else; the column and the filter follow the same answer.
-  const { canWrite: showDocument } = useModuleAccess('MEMBERS');
+  const { canWrite: showDocument, readOnlyTitle } = useModuleAccess('MEMBERS');
   const listColumns = showDocument ? LIST_COLUMNS : COLUMNS_WITHOUT_DOCUMENT;
   const listGrid = showDocument ? undefined : GRID_WITHOUT_DOCUMENT;
   const canManageTraining = isSuperadmin || (activeGym?.role != null && canWriteModule(gymRoles(activeGym), 'TRAINING'));
@@ -1013,7 +1013,7 @@ export default function MembersPage() {
     <div>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
         <h1 style={{ margin: 0 }}>{t('members.title')}</h1>
-        <button onClick={() => guardUnsaved(openAdd)} style={primaryBtnStyle()}>{t('members.add')}</button>
+        <button onClick={() => guardUnsaved(openAdd)} disabled={!canWrite} title={readOnlyTitle} style={readOnlyStyle(primaryBtnStyle(), !canWrite)}>{t('members.add')}</button>
       </div>
 
       {/* Filters — the same labelled bar every other list wears (#724). The
