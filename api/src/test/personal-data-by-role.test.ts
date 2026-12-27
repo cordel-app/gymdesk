@@ -223,8 +223,126 @@ describe('Member records, for staff', () => {
   });
 });
 
+describe('the Health notes of a Member (#4786)', () => {
+  const HEALTH = 'Knee surgery in 2024';
+  const send = (method: 'post' | 'put', path: string, body: object, gym = gymId) =>
+    request[method](path).set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gym).send(body);
+  const editNotes = (health_notes: unknown, id = memberId) => send('put', `/members/${id}/health-notes`, { health_notes } as object);
+  const stored = async (id = memberId) => (await db.query<any>('SELECT * FROM members WHERE id = ?', [id])).rows[0];
+  const audits = async (atLeast: number) => eventually(
+    async () => (await db.query<any>(
+      "SELECT * FROM audit_logs WHERE gym_id = ? AND entity_type = 'member' ORDER BY id", [gymId])).rows,
+    (rows) => rows.length >= atLeast,
+  );
+  beforeEach(async () => {
+    await db.query('UPDATE members SET health_notes = ? WHERE id = ?', [HEALTH, memberId]);
+    await db.query("DELETE FROM audit_logs WHERE gym_id = ? AND entity_type = 'member'", [gymId]);
+  });
+
+  it.each([
+    ['admin', []], ['trainer_performance', []], ['nutritionist', []],
+    ['trainer_performance', ['Personal Trainer', 'Front Desk']],
+    ['front_desk', ['Front Desk', 'Nutritionist']],
+  ])('%s %j reads and edits them', async (role, profiles) => {
+    await actAs(role, profiles);
+    expect(row(await get('/members'), memberId).health_notes).toBe(HEALTH);
+    expect((await get(`/members/${memberId}`)).body.health_notes).toBe(HEALTH);
+    const before = await stored();
+    const res = await editNotes('  Shoulder pain  ');
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ id: memberId, health_notes: 'Shoulder pain' });
+    const { health_notes, modified_at, modified_by: _a, ...rest } = await stored();
+    const { health_notes: _h, modified_at: _b, modified_by: _c, ...restBefore } = before;
+    expect(health_notes).toBe('Shoulder pain');
+    expect(modified_at).not.toBeNull();
+    expect(rest).toEqual(restBefore);
+  });
+
+  it('Front Desk neither receives nor writes them, and their edit of the record keeps them', async () => {
+    await actAs('front_desk');
+    const detail = (await get(`/members/${memberId}`)).body;
+    expect(detail).not.toHaveProperty('health_notes');
+    expect(row(await get('/members'), memberId)).not.toHaveProperty('health_notes');
+    expect((await editNotes('x')).status).toBe(403);
+
+    const saved = await send('put', `/members/${memberId}`, { ...detail, date_of_birth: null, notes: 'Edited by Front Desk' });
+    expect(saved.status).toBe(200);
+    expect(saved.body).not.toHaveProperty('health_notes');
+    expect(await stored()).toMatchObject({ notes: 'Edited by Front Desk', health_notes: HEALTH });
+
+    for (const health_notes of ['x', null]) {
+      const refused = await send('put', `/members/${memberId}`, { ...detail, date_of_birth: null, notes: 'Second', health_notes });
+      expect([refused.status, refused.body.code]).toEqual([403, 'field_not_available']);
+    }
+    expect((await send('post', '/members', { first_name: 'New', email: `hn-fd-${EMAIL}`, health_notes: 'x' })).status).toBe(403);
+    expect(await stored()).toMatchObject({ notes: 'Edited by Front Desk', health_notes: HEALTH });
+    await db.query('UPDATE members SET notes = ? WHERE id = ?', [MEMBER_SHARED.notes, memberId]);
+  });
+
+  it('an Accountant has no access to them', async () => {
+    await actAs('accountant');
+    expect((await get(`/members/${memberId}`)).status).toBe(403);
+    expect((await editNotes('x')).status).toBe(403);
+    expect((await stored()).health_notes).toBe(HEALTH);
+  });
+
+  it.each(['trainer_performance', 'nutritionist'])('%s still cannot edit the rest of the record', async (role) => {
+    await actAs(role);
+    expect((await send('put', `/members/${memberId}`, { phone: '699999999', health_notes: 'x' })).status).toBe(403);
+    expect(await stored()).toMatchObject({ phone: MEMBER_SHARED.phone, health_notes: HEALTH });
+  });
+
+  it('a Gym Manager writes them with the whole record, and a body without the field keeps them', async () => {
+    await actAs('admin');
+    const detail = { ...(await get(`/members/${memberId}`)).body, date_of_birth: null };
+    const { health_notes: _omitted, ...without } = detail;
+    expect((await send('put', `/members/${memberId}`, without)).body.health_notes).toBe(HEALTH);
+    expect((await send('put', `/members/${memberId}`, { ...detail, health_notes: 'Asthma' })).body.health_notes).toBe('Asthma');
+    expect((await send('put', `/members/${memberId}`, { ...detail, health_notes: null })).body.health_notes).toBeNull();
+    const created = await send('post', '/members', { first_name: 'With', last_name: 'Health', email: `hn-${EMAIL}`, health_notes: 'Diabetes' });
+    expect(created.status).toBe(201);
+    expect(created.body.health_notes).toBe('Diabetes');
+
+    // One entry per write; each says whether the field changed and none says what it holds.
+    const logs = await audits(4);
+    expect(JSON.stringify(logs)).not.toMatch(/Knee|Asthma|Diabetes/);
+    const values = logs.map((l: any) => [l.action, l.previous_values?.health_notes, l.new_values.health_notes]);
+    expect(values).toHaveLength(4);
+    expect(values).toEqual(expect.arrayContaining([
+      ['update', undefined, undefined], ['update', '[hidden]', '[hidden]'], ['update', '[hidden]', null], ['create', undefined, '[hidden]'],
+    ]));
+  });
+
+  it('an edit is audited with its author and without the text; saving the same text is not an edit', async () => {
+    await actAs('trainer_performance');
+    expect((await editNotes(HEALTH)).status).toBe(200);
+    expect((await editNotes('Back pain')).status).toBe(200);
+    const logs = await audits(1);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({
+      action: 'update', entity_id: String(memberId), actor_user_id: TEST_USER_ID,
+      previous_values: { health_notes: '[hidden]' }, new_values: { health_notes: '[hidden]' },
+    });
+  });
+
+  it('refuses a value that is not text or is too long, and clears them with null', async () => {
+    await actAs('nutritionist');
+    for (const bad of [undefined, 5, { a: 1 }, 'x'.repeat(3001)]) expect((await editNotes(bad)).status).toBe(400);
+    expect((await stored()).health_notes).toBe(HEALTH);
+    expect((await editNotes(null)).body.health_notes).toBeNull();
+  });
+
+  it('another gym cannot reach them, and a request without a session is refused', async () => {
+    const other = await createTestGym('Other Health Gym');
+    await createTestMembership(other, 'admin');
+    expect((await send('put', `/members/${memberId}/health-notes`, { health_notes: 'x' }, other)).status).toBe(404);
+    expect((await request.put(`/members/${memberId}/health-notes`).set('x-gym-id', gymId).send({ health_notes: 'x' })).status).toBe(401);
+    expect((await stored()).health_notes).toBe(HEALTH);
+  });
+});
+
 describe('the Members App', () => {
-  const INTERNAL = ['notes', 'created_by', 'modified_by', 'deleted_by', 'invitation_id', 'access_rights', 'welcomed_at', 'clerk_name_sync_pending'];
+  const INTERNAL = ['notes', 'health_notes', 'created_by', 'modified_by', 'deleted_by', 'invitation_id', 'access_rights', 'welcomed_at', 'clerk_name_sync_pending'];
   const expectOwnView = (body: any) => {
     expect(body).toMatchObject({ id: memberId, name: 'Member One', email: EMAIL, emergency_contact: 'Member Emergency', ...MEMBER_ID_FIELDS });
     expect(INTERNAL.filter((k) => k in body)).toEqual([]);

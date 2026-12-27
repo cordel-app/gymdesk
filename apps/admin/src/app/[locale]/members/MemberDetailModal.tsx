@@ -22,6 +22,8 @@ interface MemberDetail {
   address?: string | null;
   emergency_contact: string | null;
   notes: string | null;
+  /** #4786: absent for Front Desk. */
+  health_notes?: string | null;
   nif_nie_passport?: string | null;
   created_at: string;
   created_by: string | null;
@@ -76,6 +78,7 @@ export function MemberDetailModal({ memberId, memberName, onClose }: {
             {field(t('label_emergency_contact'), detail.emergency_contact)}
             {detail.nif_nie_passport !== undefined && field(t('label_document'), detail.nif_nie_passport)}
             {field(t('label_notes'), detail.notes)}
+            {detail.health_notes !== undefined && field(t('label_health_notes'), detail.health_notes)}
 
             <div style={{ marginTop: 16, paddingTop: 16, borderTop: `1px solid ${separatorColor}` }}>
               <p style={sectionLabel}>{t('col_audit')}</p>

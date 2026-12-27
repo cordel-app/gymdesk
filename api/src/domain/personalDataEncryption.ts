@@ -19,13 +19,41 @@ export const PERSONAL_DATA_KEY_ENV = 'PERSONAL_DATA_ENCRYPTION_KEY';
 const V1 = 'enc:v1:';
 const ENCRYPTED = /^enc:v\d+:[A-Za-z0-9+/]+={0,2}$/;
 
-export type ProtectedField = 'document' | 'notes';
+export type ProtectedField = 'document' | 'notes' | 'health_notes';
+
+/** The protected fields of each record. The Health notes (#4786) are a Member's only. */
+export const PROTECTED_FIELDS: Record<PersonKind, readonly ProtectedField[]> = {
+  member: ['document', 'notes', 'health_notes'],
+  staff: ['document', 'notes'],
+};
+
+interface ProtectedColumns {
+  document: string;
+  hash: string;
+  notes: string;
+  health_notes?: string;
+  maxLength: { document: number; notes: number; health_notes?: number };
+}
 
 /** The columns of each table, and the longest value each accepts. */
 export const PROTECTED_COLUMNS = {
-  member: { document: 'nif_nie_passport', hash: 'nif_nie_passport_hash', notes: 'notes', maxLength: { document: 20, notes: 3000 } },
+  member: {
+    document: 'nif_nie_passport', hash: 'nif_nie_passport_hash', notes: 'notes', health_notes: 'health_notes',
+    maxLength: { document: 20, notes: 3000, health_notes: 3000 },
+  },
   staff: { document: 'national_id', hash: 'national_id_hash', notes: 'notes', maxLength: { document: 100, notes: 65535 } },
-} as const;
+} as const satisfies Record<PersonKind, ProtectedColumns>;
+
+/** The column of one field, for code that goes over `PROTECTED_FIELDS`. */
+export function protectedColumn(kind: PersonKind, field: ProtectedField): string {
+  const column = (PROTECTED_COLUMNS[kind] as ProtectedColumns)[field];
+  if (!column) throw new Error(`${kind} has no protected field ${field}`);
+  return column;
+}
+
+export function protectedMaxLength(kind: PersonKind, field: ProtectedField): number {
+  return (PROTECTED_COLUMNS[kind] as ProtectedColumns).maxLength[field] ?? 0;
+}
 
 /** The record a value belongs to. */
 export interface PersonRef {
@@ -50,7 +78,7 @@ export function isEncryptedPersonalValue(stored: string): boolean {
 const gymPart = (gymId: string) => String(gymId).toLowerCase();
 
 function recordData(ref: PersonRef, field: ProtectedField): Buffer {
-  return Buffer.from(`${ref.kind}.${PROTECTED_COLUMNS[ref.kind][field]}\n${gymPart(ref.gymId)}\n${Number(ref.id)}`, 'utf8');
+  return Buffer.from(`${ref.kind}.${protectedColumn(ref.kind, field)}\n${gymPart(ref.gymId)}\n${Number(ref.id)}`, 'utf8');
 }
 
 export function encryptPersonalValue(key: Buffer, ref: PersonRef, field: ProtectedField, value: string): string {

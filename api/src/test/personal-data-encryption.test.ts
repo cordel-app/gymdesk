@@ -89,6 +89,27 @@ describe('with a key', () => {
     expect(await rowOf('members', m.id)).toMatchObject({ nif_nie_passport: null, nif_nie_passport_hash: null, notes: null });
   });
 
+  it('stores the Health notes encrypted through both of their routes, and never replaces one it cannot read (#4786)', async () => {
+    const m = await newMember({ health_notes: 'Asthma', notes: 'Pays in cash' });
+    expect(m.health_notes).toBe('Asthma');
+    const editNotes = (health_notes: string | null) => auth(request.put(`/members/${m.id}/health-notes`)).send({ health_notes });
+    const stored = async () => (await rowOf('members', m.id)).health_notes;
+    expect(await stored()).toMatch(/^enc:v1:/);
+    expect((await editNotes('Knee surgery')).body).toMatchObject({ health_notes: 'Knee surgery', notes: 'Pays in cash' });
+    expect(await stored()).toMatch(/^enc:v1:/);
+    expect((await auth(request.put(`/members/${m.id}`)).send({ health_notes: 'x'.repeat(3000) })).body.health_notes).toBe('x'.repeat(3000));
+    const sealed = await stored();
+    expect(sealed).toMatch(/^enc:v1:/);
+    expect(JSON.stringify(await auditRows('member', m.id, 3))).not.toMatch(/Asthma|Knee|xxx/);
+
+    useKey(OTHER_KEY);
+    expect((await auth(request.get(`/members/${m.id}`))).body.health_notes).toBeNull();
+    expect((await editNotes('New')).status).toBe(409);
+    expect((await editNotes(null)).status).toBe(200);
+    expect((await auth(request.put(`/members/${m.id}`)).send({ phone: '700', health_notes: null })).status).toBe(200);
+    expect(await stored()).toBe(sealed);
+  });
+
   it('does the same for Staff, duplicate included', async () => {
     const s = await newStaff({ national_id: 'y 7654321 g', notes: 'Prefers mornings' });
     expect(s).toMatchObject({ national_id: 'y 7654321 g', notes: 'Prefers mornings' });
@@ -225,7 +246,7 @@ describe('the operator script', () => {
 
   it('encrypts what is stored plain, audit copies included; the dry run writes nothing and a second run finds nothing', async () => {
     useKey(null);
-    const m = await newMember({ nif_nie_passport: 'PLAINDOC1', notes: 'Plain note' });
+    const m = await newMember({ nif_nie_passport: 'PLAINDOC1', notes: 'Plain note', health_notes: 'Plain health note' });
     const s = await newStaff({ national_id: 'PLAINDOC2', notes: 'Plain staff note' });
     const gone = await newMember({ nif_nie_passport: 'PLAINDOC3' });
     await db.query('UPDATE members SET deleted_at = UTC_TIMESTAMP() WHERE id = ?', [gone.id]);
@@ -239,18 +260,18 @@ describe('the operator script', () => {
 
     useKey(KEY);
     const dry = await run(false);
-    expect(dry.plain).toBeGreaterThanOrEqual(5);
+    expect(dry.plain).toBeGreaterThanOrEqual(6);
     expect(dry.auditEntries).toBeGreaterThanOrEqual(3);
     expect((await rowOf('members', m.id)).nif_nie_passport).toBe('PLAINDOC1');
 
     expect(await run(true)).toEqual(dry);
     const { rows: [left] } = await db.query<any>(
-      `SELECT (SELECT COUNT(*) FROM members WHERE nif_nie_passport NOT LIKE 'enc:v1:%' OR notes NOT LIKE 'enc:v1:%') AS members,
+      `SELECT (SELECT COUNT(*) FROM members WHERE nif_nie_passport NOT LIKE 'enc:v1:%' OR notes NOT LIKE 'enc:v1:%' OR health_notes NOT LIKE 'enc:v1:%') AS members,
               (SELECT COUNT(*) FROM staff WHERE national_id NOT LIKE 'enc:v1:%' OR notes NOT LIKE 'enc:v1:%') AS staff,
               (SELECT COUNT(*) FROM audit_logs WHERE CONCAT_WS(' ', previous_values, new_values) REGEXP 'PLAINDOC|Plain note|Plain staff note') AS audit`);
     expect(left).toEqual({ members: 0, staff: 0, audit: 0 });
     expect((await rowOf('members', m.id)).modified_at).toEqual(modified);
-    expect((await auth(request.get(`/members/${m.id}`))).body).toMatchObject({ nif_nie_passport: 'PLAINDOC1', notes: 'Plain note' });
+    expect((await auth(request.get(`/members/${m.id}`))).body).toMatchObject({ nif_nie_passport: 'PLAINDOC1', notes: 'Plain note', health_notes: 'Plain health note' });
     expect((await auth(request.get(`/staff/${s.id}`))).body).toMatchObject({ national_id: 'PLAINDOC2', notes: 'Plain staff note' });
     expect(await search('plaindoc1')).toEqual([m.id]);
     const log = await auth(request.get(`/audit-logs?entity_type=member&entity_id=${m.id}`));

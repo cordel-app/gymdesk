@@ -159,7 +159,7 @@ Access is governed by a static `PERMISSION_MATRIX` in `api/src/infra/permissions
 
 #### Fields of a record per role (#4781)
 
-The matrix decides who opens a section; `api/src/domain/personalDataFields.ts` decides which fields of a Staff or Member record they then receive, as an allow-list per role (`visibleStaff()`, `visibleMember()`, and `ownMemberView()` for the Members App). See `docs/constraints/platform.md`.
+The matrix decides who opens a section; `api/src/domain/personalDataFields.ts` decides which fields of a Staff or Member record they then receive, as an allow-list per role (`visibleStaff()`, `visibleMember()`, and `ownMemberView()` for the Members App). A Member's `health_notes` follow the `membership.health_notes` override below, and Trainers and Nutritionists write them through `PUT /members/:id/health-notes` (#4786). See `docs/constraints/platform.md`.
 
 #### Assigned Members (#4787)
 
@@ -497,7 +497,7 @@ A receipt is a *factura simplificada* PDF, numbered from a gapless per-gym, per-
 
 ### Stored document numbers and notes are encrypted (#4784, migration 597)
 
-The document number and the notes of `members` and `staff` are encrypted by the application under `PERSONAL_DATA_ENCRYPTION_KEY`, a GitHub environment secret of its own that reaches the API through `deploy.yml`. `infra/personal-data.ts` is the one place they are read, written, searched and copied to the audit log; `members.nif_nie_passport_hash` and `staff.national_id_hash` hold the keyed hash behind the complete-number search. The rules are in `docs/constraints/platform.md`, the steps to turn it on in `docs/go-to-production.md`.
+The document number and the notes of `members` and `staff`, and the Health notes of `members` (#4786), are encrypted by the application under `PERSONAL_DATA_ENCRYPTION_KEY`, a GitHub environment secret of its own that reaches the API through `deploy.yml`. `infra/personal-data.ts` is the one place they are read, written, searched and copied to the audit log; `members.nif_nie_passport_hash` and `staff.national_id_hash` hold the keyed hash behind the complete-number search. The rules are in `docs/constraints/platform.md`, the steps to turn it on in `docs/go-to-production.md`.
 
 ### Stored card replacement (#788, migration 195)
 

@@ -24,6 +24,7 @@ import {
   newMemberValueKey,
   type MemberEditableFieldSpec,
   type MemberEditFormValues,
+  type MemberProfileFieldKey,
 } from './memberProfile';
 import { MemberProfileLayout, NewMemberValue, PROFILE_ROW_GAP, newMemberChipStyle, profileInlineFieldLabelStyle } from './MemberProfileLayout';
 import { AddPersonalDataButton, MemberProfileFieldValue } from './PersonalDataFields';
@@ -54,6 +55,7 @@ export function MemberEditForm({
   paymentMethod = null,
   assignedStaff,
   personalData = { open: true, onOpen: () => {} },
+  hiddenFields = [],
   onSave, onCancel,
 }: {
   form: MemberEditFormValues;
@@ -112,6 +114,8 @@ export function MemberEditForm({
    * until the Member has signed in: they read as values, and the button opens them.
    */
   personalData?: { open: boolean; onOpen: () => void };
+  /** #4786 — the fields the API does not give this reader: neither drawn nor submitted. */
+  hiddenFields?: readonly MemberProfileFieldKey[];
   onSave: () => void;
   onCancel: () => void;
 }) {
@@ -140,6 +144,7 @@ export function MemberEditForm({
           modes swaps the controls and moves nothing else (#929 §3). */}
       <div style={innerCardStyle}>
         <MemberProfileLayout
+          hiddenFields={hiddenFields}
           email={email ? { label: t('label_email_readonly'), value: email } : null}
           image={{
             label: t('label_image'),
@@ -285,12 +290,15 @@ export function MemberProfileFieldControl({
 
   if (field.kind === 'multiline') {
     return (
-      <textarea
-        style={{ ...formControlStyle, height: 70, resize: 'vertical' }}
-        value={value}
-        onChange={(e) => update(e.target.value)}
-        placeholder={placeholder}
-      />
+      <>
+        <textarea
+          style={{ ...formControlStyle, height: 70, resize: 'vertical' }}
+          value={value}
+          onChange={(e) => update(e.target.value)}
+          placeholder={placeholder}
+        />
+        {field.helpKey && <p style={formHelpTextStyle}>{t(field.helpKey)}</p>}
+      </>
     );
   }
 

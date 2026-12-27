@@ -42,6 +42,7 @@ import {
   MEMBER_ADD_PROFILE_FIELDS,
   toMemberEditFormValues,
   toMemberProfileBody,
+  hiddenProfileFields,
   type MemberEditFormValues,
   type MemberProfile,
 } from './memberProfile';
@@ -336,6 +337,9 @@ export default function MembersPage() {
   // #4781: the API gives the document number (and its filter) to the roles that write
   // Members, and to nobody else; the column and the filter follow the same answer.
   const { canWrite: showDocument, readOnlyTitle } = useModuleAccess('MEMBERS');
+  // #4786: Front Desk writes Members and does not receive the Health notes; Trainers and
+  // Nutritionists edit that field alone.
+  const { canWrite: canEditHealthNotes } = useModuleAccess('MEMBERS', 'membership.health_notes');
   const listColumns = showDocument ? LIST_COLUMNS : COLUMNS_WITHOUT_DOCUMENT;
   const listGrid = showDocument ? undefined : GRID_WITHOUT_DOCUMENT;
   useEffect(() => {
@@ -535,7 +539,7 @@ export default function MembersPage() {
 
     try {
       const body: Record<string, unknown> = {
-        ...toMemberProfileBody(form),
+        ...toMemberProfileBody(form, canEditHealthNotes ? [] : ['health_notes']),
         email: form.email.trim(),
         welcomed: addWelcomed,
         assigned_staff_ids: addAssignedStaff,
@@ -581,6 +585,11 @@ export default function MembersPage() {
     } finally {
       setSaving(false);
     }
+  }
+
+  /** #4786 — the fields the edited row came without. A row no longer in the list falls back to the role. */
+  function hiddenEditFields(m: Member | undefined) {
+    return m ? hiddenProfileFields(m) : canEditHealthNotes ? [] : ['health_notes' as const];
   }
 
   function guardUnsaved(action: () => void) {
@@ -647,7 +656,8 @@ export default function MembersPage() {
    */
   async function saveEdit(confirmed = false) {
     if (missingMemberFields(editForm).length > 0) { setEditError(t('members.error_first_name_required')); return; }
-    const editedIsOnline = isOnlineMember(members.find((x) => x.id === editingId));
+    const editedMember = members.find((x) => x.id === editingId);
+    const editedIsOnline = isOnlineMember(editedMember);
     if (missingDefaultCenter(editedIsOnline ? 'online' : 'physical', showCenters, editDefaultCenterId)) {
       setEditError(t('members.error_no_default_center')); return;
     }
@@ -662,7 +672,9 @@ export default function MembersPage() {
     setEditError(null);
     try {
       const editedId = editingId!;
-      const body: Record<string, unknown> = { ...toMemberProfileBody(editForm), assigned_staff_ids: editAssignedStaff };
+      const body: Record<string, unknown> = {
+        ...toMemberProfileBody(editForm, hiddenEditFields(editedMember)), assigned_staff_ids: editAssignedStaff,
+      };
       await apiFetch(`/members/${editedId}`, { method: 'PUT', body: JSON.stringify(body) });
       // #3832: an Online Member holds no center, so nothing is sent for one.
       if (showCenters && !editedIsOnline) {
@@ -960,6 +972,7 @@ export default function MembersPage() {
             {activeTab === 'profile' && editingId === m.id && (
               <MemberEditForm
                 form={editForm}
+                hiddenFields={hiddenEditFields(m)}
                 email={m.email}
                 isNewMember={m.is_new_member}
                 welcomed={{
@@ -1014,6 +1027,7 @@ export default function MembersPage() {
               canManageNutrition={canManageNutrition}
               canReadNutrition={canReadNutrition}
               onEditProfile={canWrite ? () => guardUnsaved(() => startEdit(m)) : undefined}
+              onHealthNotesSaved={!canWrite && canEditHealthNotes ? replaceMember : undefined}
               onSendInvite={canWrite ? () => handleInvite(m.id) : undefined}
               isAdmin={isAdmin}
               plans={plans}
@@ -1154,7 +1168,7 @@ export default function MembersPage() {
                 <input style={formControlStyle} type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder={t('members.placeholder_email')} />
               </div>
               {/* #4026: every other Profile field, with the Edit form's own controls. #4788: once opened. */}
-              {addPersonalData && MEMBER_ADD_PROFILE_FIELDS.map((field) => (
+              {addPersonalData && MEMBER_ADD_PROFILE_FIELDS.filter((f) => canEditHealthNotes || f.key !== 'health_notes').map((field) => (
                 <div key={field.key} style={field.kind === 'multiline' ? { gridColumn: '1 / -1' } : undefined}>
                   <label style={profileFieldLabelStyle}>{requiredLabel(t(`members.${field.editLabelKey}`), isMemberFieldRequired(field.key))}</label>
                   <MemberProfileFieldControl

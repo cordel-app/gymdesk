@@ -1,6 +1,6 @@
 /**
  * #4784 — the one place the API reads or writes the document number and the notes of a Member
- * or Staff record (`members.nif_nie_passport` / `notes`, `staff.national_id` / `notes`), and
+ * or Staff record (`members.nif_nie_passport` / `notes` / `health_notes`, `staff.national_id` / `notes`), and
  * the copies of them in `audit_logs`.
  *
  * They are encrypted while `PERSONAL_DATA_ENCRYPTION_KEY` is configured and plain otherwise. A
@@ -10,19 +10,19 @@
 import type { Tx } from './db';
 import { maskDocumentId } from '../domain/documentId';
 import {
-  PERSONAL_DATA_KEY_ENV, PROTECTED_COLUMNS, comparableDocument, decryptPersonalValue, documentHash, encryptPersonalValue,
-  personalDataKey, type PersonRef, type ProtectedField, type UnreadableReason,
+  PERSONAL_DATA_KEY_ENV, PROTECTED_COLUMNS, PROTECTED_FIELDS, comparableDocument, decryptPersonalValue, documentHash, encryptPersonalValue,
+  personalDataKey, protectedColumn, protectedMaxLength, type PersonRef, type ProtectedField, type UnreadableReason,
 } from '../domain/personalDataEncryption';
 import { ANONYMIZED, PERSON_TABLES, type PersonKind } from '../domain/personalDataRetention';
 import { logger } from '../lib/logger';
 
-const FIELDS: readonly ProtectedField[] = ['document', 'notes'];
+const FIELD_NAMES: Record<ProtectedField, string> = { document: 'document number', notes: 'notes', health_notes: 'health notes' };
 
 /** A new value was sent for a field whose stored one cannot be decrypted right now. */
 export class PersonalDataUnreadable extends Error {
   readonly status = 409;
   constructor(field: ProtectedField) {
-    super(`The stored ${field === 'document' ? 'document number' : 'notes'} cannot be read right now, so nothing was saved. `
+    super(`The stored ${FIELD_NAMES[field]} cannot be read right now, so nothing was saved. `
       + 'Leave the field empty to save the rest of the record.');
   }
 }
@@ -63,8 +63,9 @@ export function readPeople<T extends Record<string, any>>(kind: PersonKind, rows
   const unreadable = new Unreadable();
   const out = rows.map((row) => {
     const { [columns.hash]: _hash, ...rest } = row as Record<string, any>;
-    for (const field of FIELDS) {
-      if (columns[field] in rest) rest[columns[field]] = unreadable.open(refOf(kind, row), field, rest[columns[field]]);
+    for (const field of PROTECTED_FIELDS[kind]) {
+      const column = protectedColumn(kind, field);
+      if (column in rest) rest[column] = unreadable.open(refOf(kind, row), field, rest[column]);
     }
     return rest as T;
   });
@@ -78,7 +79,7 @@ export function readPerson<T extends Record<string, any>>(kind: PersonKind, row:
 
 /** Whether the stored row holds a value of that field which cannot be decrypted. */
 export function isUnreadable(kind: PersonKind, storedRow: Record<string, any>, field: ProtectedField): boolean {
-  const stored = storedRow[PROTECTED_COLUMNS[kind][field]];
+  const stored = storedRow[protectedColumn(kind, field)];
   return stored != null && !decryptPersonalValue(personalDataKey(), refOf(kind, storedRow), field, String(stored)).ok;
 }
 
@@ -122,7 +123,7 @@ export function documentMatchSql(kind: PersonKind, alias: string, gymId: string,
 
 // ── Writing ──────────────────────────────────────────────────────────────────
 
-export interface ProtectedValues { document?: unknown; notes?: unknown }
+export interface ProtectedValues { document?: unknown; notes?: unknown; health_notes?: unknown }
 
 const isEmpty = (v: unknown) => v === null || v === undefined || v === '';
 
@@ -138,22 +139,24 @@ export function protectedColumns(
   const columns = PROTECTED_COLUMNS[ref.kind];
   const key = personalDataKey();
   const out: Record<string, string | null> = {};
-  for (const field of FIELDS) {
+  for (const field of PROTECTED_FIELDS[ref.kind]) {
     if (!(field in values)) continue;
+    const column = protectedColumn(ref.kind, field);
+    const maxLength = protectedMaxLength(ref.kind, field);
     const raw = values[field];
     if (stored && isUnreadable(ref.kind, { ...stored, gym_id: ref.gymId, id: ref.id }, field)) {
       if (!isEmpty(raw) && !keepUnreadable) throw new PersonalDataUnreadable(field);
       continue;
     }
     const value = raw === null || raw === undefined ? null : String(raw);
-    if (value && [...value].length > columns.maxLength[field]) throw new PersonalDataTooLong(columns[field], columns.maxLength[field]);
-    out[columns[field]] = value && key ? encryptPersonalValue(key, ref, field, value) : value;
+    if (value && [...value].length > maxLength) throw new PersonalDataTooLong(column, maxLength);
+    out[column] = value && key ? encryptPersonalValue(key, ref, field, value) : value;
     if (field === 'document') out[columns.hash] = value && key ? documentHash(key, ref.gymId, value) : null;
   }
   return out;
 }
 
-/** Writes both fields of a record just inserted: its id is part of what they are sealed with. */
+/** Writes the protected fields of a record just inserted: its id is part of what they are sealed with. */
 export async function storeNewPersonFields(tx: Pick<Tx, 'query'>, ref: PersonRef, values: ProtectedValues): Promise<void> {
   const columns = Object.entries(protectedColumns(ref, values)).filter(([, v]) => v !== null);
   if (columns.length === 0) return;

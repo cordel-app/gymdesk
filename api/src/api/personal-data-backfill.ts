@@ -10,7 +10,7 @@
  */
 import { db } from '../infra/db';
 import { AUDIT_DOCUMENT_KEYS, auditValuesToStore, isUnreadable, protectedColumns } from '../infra/personal-data';
-import { PROTECTED_COLUMNS, isEncryptedPersonalValue, personalDataKey, PERSONAL_DATA_KEY_ENV } from '../domain/personalDataEncryption';
+import { PROTECTED_FIELDS, protectedColumn, type ProtectedField, isEncryptedPersonalValue, personalDataKey, PERSONAL_DATA_KEY_ENV } from '../domain/personalDataEncryption';
 import { PERSON_TABLES, type PersonKind } from '../domain/personalDataRetention';
 
 export interface PersonalDataBackfill {
@@ -26,19 +26,19 @@ export interface PersonalDataBackfill {
 interface Options { execute: boolean; batchSize?: number }
 
 async function encryptPeople(kind: PersonKind, { execute }: Options, batch: number, out: PersonalDataBackfill): Promise<void> {
-  const columns = PROTECTED_COLUMNS[kind];
+  const columns = PROTECTED_FIELDS[kind].map((f) => protectedColumn(kind, f));
   let lastId = 0;
   for (;;) {
     const read = await db.transaction(async (tx) => {
       const { rows } = await tx.query<Record<string, any>>(
-        `SELECT id, gym_id, ${columns.document}, ${columns.notes} FROM ${PERSON_TABLES[kind]}
-          WHERE id > ? AND (${columns.document} <> '' OR ${columns.notes} <> '')
+        `SELECT id, gym_id, ${columns.join(', ')} FROM ${PERSON_TABLES[kind]}
+          WHERE id > ? AND (${columns.map((c) => `${c} <> ''`).join(' OR ')})
           ORDER BY id LIMIT ${batch}${execute ? ' FOR UPDATE' : ''}`, [lastId]);
       for (const row of rows) {
         lastId = Number(row.id);
-        const values: { document?: string; notes?: string } = {};
-        for (const field of ['document', 'notes'] as const) {
-          const stored = row[columns[field]];
+        const values: Partial<Record<ProtectedField, string>> = {};
+        for (const field of PROTECTED_FIELDS[kind]) {
+          const stored = row[protectedColumn(kind, field)];
           if (!stored) continue;
           if (isEncryptedPersonalValue(stored)) {
             out.alreadyEncrypted += 1;

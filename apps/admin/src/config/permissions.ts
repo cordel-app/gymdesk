@@ -51,6 +51,9 @@ export const FEATURE_PERMISSION_OVERRIDES: Record<string, Partial<Record<AppRole
   // #1390: Send Communication to one Member. Admin and Front Desk already write
   // Members; Trainers and the Nutritionist are R_ASSIGNED/read there and may still send.
   'membership.staff_communications': { trainer_performance: 'RW',  nutritionist: 'RW' },
+  // #4786: a Member's Health notes. Trainers and Nutritionists write this one field of a record
+  // that is otherwise read-only for them; Front Desk, who writes the record, does not receive it.
+  'membership.health_notes': { trainer_performance: 'RW', nutritionist: 'RW', front_desk: 'NONE' },
 };
 
 /**
