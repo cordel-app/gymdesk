@@ -53,9 +53,11 @@ Checked against GitHub and Grafana on 2026-12-27.
       `clerk-production-remap.yml`, since deleted).
 - [ ] **Base Themes on `pro`.** Cordel → Export / Import refused them (`A theme with this name
       already exists`); since #3917 stage 3 the transfer matches by slug, so re-run the import.
-- [ ] **Secrets on the command line.** The API's unit passes each variable as an
-      `Environment=` line, which journald records in `_CMDLINE` and ships to Loki (§1).
-      Accepted by the owner for `dev`; decide again for `pro`'s live keys.
+- [ ] **Secrets on the command line.** The units passed each variable as an `Environment=`
+      line, which journald records in `_CMDLINE` and ships to Loki (§1). The deploys now write
+      them to a private file instead. Left, on `dev` and `pro`: deploy the four apps with this
+      change, check that new `podman run` entries show `--env-file` and no value, and only then
+      rotate the keys, stop shipping `_CMDLINE` and delete the stored lines.
 - [ ] **Data migrations after 551 that rewrite existing rows** (§7): run each one's
       follow-up on `pro` if `pro` has received that migration, e.g. #4206 stage 3
       (migration 558, `npm run merchandise:grant-plans`), and the #3952 time-zone check.
@@ -185,12 +187,12 @@ names for TLS, the four quadlet units on the `:pro` tag, the runner smoke test, 
       **in both places in one sitting** — the GitHub environment secret the workflow sends
       (Settings → Environments → `dev`/`production` → `INTERNAL_JOBS_SECRET`, read by
       every scheduled job workflow) and the API's runtime env — then redeploy the API
-      (`deploy.yml`, which regenerates the quadlet's `Environment=` lines from GitHub and
+      (`deploy.yml`, which regenerates the API's environment file from GitHub and
       restarts `fitness-api`) and trigger each run workflow by hand (`workflow_dispatch`)
       to confirm a green run, not a 401. Rotate outside the 03:00/06:00/10:00 UTC run
       windows, since a half-rotated pair 401s the nightly run. Since 2026-09-27 `deploy.yml`
-      forwards both secrets from the job's GitHub environment into the quadlet's
-      `Environment=` lines and refuses to deploy while either is empty, so "the API's
+      forwards both secrets from the job's GitHub environment into the API's
+      environment file and refuses to deploy while either is empty, so "the API's
       runtime env" *is* the GitHub secret — updating it and redeploying is the whole API
       side. Before that date neither secret existed on either side and every nightly run
       answered 401 (no MIT charge ran on `dev`). The `dev` values were generated fresh on
@@ -323,18 +325,21 @@ names for TLS, the four quadlet units on the `:pro` tag, the runner smoke test, 
       `_CMDLINE` field of podman's own entries, and the Fleet pipeline `policy_alloy_fleet_writer`
       (`loki.source.journal`, `format_as_json = true`) ships whole entries to Grafana Cloud Loki.
       Every dev API secret — and the migrations user's `DATABASE_URL` — has been readable in Loki
-      since #448 (2026-09-08). #1192 stops new copies (env file + `-e NAME`). Owner steps:
-      1. [ ] **Rotate** every dev value the API container received: the database password(s),
+      since #448 (2026-09-08). #1192 stopped new
+      copies (env file + `-e NAME`), #1619 brought the inline lines back to match corfront, and
+      every deploy workflow now writes an env file on both hosts. Owner steps, on each environment:
+      1. [ ] **Rotate** every value the API container received: the database password(s),
              `CLOUDFLARE_R2_SECRET_ACCESS_KEY`, `CLERK_SECRET_KEY`, `CLERK_WEBHOOK_SIGNING_SECRET`,
              `MONEI_API_KEY`, `MONEI_WEBHOOK_SECRET`, the three `*_INTERNAL_SECRET`s and
              `DATABASE_URL_MIGRATIONS` (retired by #3723: rotate `CORDEL_FITNESS_DB_DEPLOY_PASSWORD`
-             instead) — after #1192 is deployed, so the new values do not leak
+             instead) — after the env-file deploys are live there, so the new values do not leak
              the same way.
       2. [ ] **Stop shipping `_CMDLINE`** in the Fleet pipeline, so a future process that does take
              a secret on its command line cannot leak it either (e.g. a `stage.template`/`stage.output`
              that keeps `MESSAGE` and the fields the pipeline labels, or a `stage.drop` on `_CMDLINE`).
       3. [ ] **Delete the stored lines** with a Grafana Cloud Loki deletion request for
-             `{host="corback"} |= "_CMDLINE" |= "--env"` over the affected period.
+             `{host=~"corback|corback01|corfront|corfront01"} |= "_CMDLINE" |= "--env"` over the
+             affected period.
 
 ## 2. Clerk production instance
 
@@ -669,15 +674,15 @@ runbook is how.
       (admin) and `MOBILE_APP_ASSOCIATIONS`, `TZ` (members). The first deploy prints the API
       address the unit held, and stops, naming the keys, if the unit carries an `Environment=`
       the workflow does not manage — add that key to GitHub and to the workflow, never back
-      to the unit. Tell Oscar the `Environment=` lines of `fitness-admin`, `fitness-members`
-      and `fitness-pay` are written by CI from now on.
+      to the unit. Tell Oscar the environment of `fitness-admin`, `fitness-members` and
+      `fitness-pay` is written by CI, in `~/.config/<unit>/runtime.env`.
 - [ ] **#1083 — the webhook relay's own two settings, on each environment.** Neither is a
       repo change; both are wrong by default on pro.
   - [ ] Set the GitHub **variable** `CORDEL_FITNESS_API_URL` (the one the admin and member
         deploys read too) in each environment to the API's address as corfront
         reaches it (**no trailing slash**), then run `deploy-payment.yml`: it writes it into
         the `fitness-pay` unit and refuses to deploy while it is empty. Never edit the
-        unit by hand — the next deploy rewrites its `Environment=` lines. The deploy probes the
+        unit by hand — the next deploy rewrites its environment. The deploy probes the
         relay afterwards (the same `GET` Monei's dashboard preflights with), so a wrong address
         fails it rather than losing confirmations quietly.
   - [ ] Set the GitHub variable **`PAYMENT_WEBHOOK_RELAY_HOPS=1`** (then redeploy the API;

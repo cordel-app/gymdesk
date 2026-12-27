@@ -5,7 +5,7 @@
 // runtime value lived hand-written in Oscar's quadlets — which is how the
 // payment app kept proxying to `api.vdicube.com` after that hostname lost its
 // Traefik route, and every checkout link answered "expired". Each workflow now
-// deletes the unit's `Environment=` lines and writes its own block, so a value
+// writes the app's whole environment file, so a value
 // the app reads that the workflow does not write cannot be set at all.
 //
 // The names are derived from the code where the code names them, so a new
@@ -82,11 +82,14 @@ describe.each(DEPLOYS)('$file writes its app’s environment from GitHub', ({ fi
     expect(script, 'secrets interpolated into the script body').not.toContain('secrets.');
   });
 
-  it('rewrites the unit’s Environment= lines and reloads before the restart', () => {
+  it('writes a private env file, points the unit at it and reloads before the restart', () => {
     expect(text).toContain(`$HOME/.config/containers/systemd/${unit}.container`);
-    expect(text).toContain("sed -i '/^Environment=/d' \"$UNIT\"");
-    expect(text).toContain('sed -i "/^\\[Container\\]$/r $UNIT_ENV" "$UNIT"');
-    expect(text).toContain("s/%/%%/g; s/^/Environment=/");
+    expect(text).toContain(`ENV_DIR="$HOME/.config/${unit}"`);
+    expect(text).toContain('chmod 700 "$ENV_DIR"');
+    expect(text).toContain('chmod 600 "$ENV_TMP"');
+    expect(text).toContain('mv -f "$ENV_TMP" "$ENV_FILE"');
+    expect(text).toContain("sed -i '/^Environment=/d; /^EnvironmentFile=/d' \"$UNIT\"");
+    expect(text).toContain('sed -i "/^\\[Container\\]$/a EnvironmentFile=$ENV_FILE" "$UNIT"');
     const reload = text.indexOf('systemctl --user daemon-reload');
     const restart = text.indexOf(`systemctl --user restart ${unit}.service`);
     expect(reload).toBeGreaterThan(-1);
@@ -94,10 +97,12 @@ describe.each(DEPLOYS)('$file writes its app’s environment from GitHub', ({ fi
   });
 
   it('checks before it touches the unit', () => {
-    const rewrite = text.indexOf("sed -i '/^Environment=/d' \"$UNIT\"");
+    const rewrite = text.indexOf("sed -i '/^Environment=/d; /^EnvironmentFile=/d' \"$UNIT\"");
+    expect(rewrite).toBeGreaterThan(-1);
     // Required values present, and no key in the unit that would be dropped.
     expect(text.indexOf('is empty in GitHub env')).toBeLessThan(rewrite);
     expect(text.indexOf('sets variables this workflow does not manage')).toBeLessThan(rewrite);
+    expect(text.indexOf('names an EnvironmentFile this workflow does not manage')).toBeLessThan(rewrite);
   });
 
   it('no longer says the environment is the unit owner’s', () => {

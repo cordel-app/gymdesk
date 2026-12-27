@@ -26,6 +26,25 @@ function podmanRuns(text: string): string[] {
 }
 
 describe('podman is never handed a value on its command line', () => {
+  it('writes no inline `Environment=` value into a container unit', () => {
+    // quadlet turns each one into `podman run --env KEY=value`. A deploy may
+    // read or delete such lines, never write them: the values go to an
+    // `EnvironmentFile=`, on every host alike.
+    const deploys = sources.filter(({ file }) => /^deploy(-\w+)?\.yml$/.test(file));
+    expect(deploys.map((d) => d.file).sort()).toEqual(['deploy-admin.yml', 'deploy-member.yml', 'deploy-payment.yml', 'deploy.yml']);
+    for (const { file, text } of deploys) {
+      expect(text, file).toMatch(/sed -i "\/\^\\\[Container\\\]\$\/a EnvironmentFile=\$ENV_FILE"/);
+    }
+    for (const { file, text } of sources) {
+      const code = text.split('\n').filter((l) => !l.trim().startsWith('#')).join('\n');
+      const rest = code
+        .replaceAll("'/^Environment=/d; /^EnvironmentFile=/d'", '')
+        .replaceAll("'s/^Environment=//p'", '')
+        .replaceAll('"s/^Environment=\\"\\{0,1\\}$k=//p"', '');
+      expect(rest, file).not.toContain('Environment=');
+    }
+  });
+
   it('passes no `-e/--env NAME=value` to podman run', () => {
     let runs = 0;
     for (const { file, text } of sources) {
