@@ -29,6 +29,8 @@
     "alerts_view_all": "Veure alertes",
     "reminder_trainer": "Entrenador: {name}",
     "week_progress_item": "{section}: {percent} % completat aquesta setmana",
+    "overall_progress_item": "{section}: {percent} % completat",
+    "progress_this_week": "(aquesta setmana)",
     "nutrition_today": "Nutrició d'avui",
     "nutrition_open": "Obrir La Meva Nutrició",
     "goals": "Objectius",

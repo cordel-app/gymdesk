@@ -20,7 +20,7 @@ import {
   utcToday,
 } from '../domain/personalGoalAssignment';
 import {
-  defaultStartDate, initialReadingTimestamp, normalizeReadingValue, normalizeRecordedAt,
+  defaultStartDate, initialReadingTimestamp, normalizeReadingValue, normalizeRecordedAt, overallGoalProgress,
 } from '../domain/goalReadings';
 import {
   insertGoalReading, loadGoalReadings, withReadingSummaries, withReadingSummary,
@@ -141,13 +141,15 @@ async function loadOwn(id: unknown, gymId: string, memberId: number) {
  * current is exactly what the database refuses a second copy of. Everything
  * else the member has ever held — removed, achieved or abandoned — is a Past
  * Goal, newest first.
+ *
+ * #4810: `overall_progress` is the mean progress of the live goals, for Home's donut.
  */
 mePersonalGoalsRouter.get('/', async (req, res, next) => {
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
   try {
     let memberId: number;
-    try { memberId = await resolveMemberId(gymId, ctx); } catch { return res.json({ goals: [], past_goals: [] }); }
+    try { memberId = await resolveMemberId(gymId, ctx); } catch { return res.json({ goals: [], past_goals: [], overall_progress: null }); }
 
     const { rows } = await db.query(
       `SELECT ${columns()} ${FROM}
@@ -156,9 +158,11 @@ mePersonalGoalsRouter.get('/', async (req, res, next) => {
       [gymId, memberId],
     );
     const all = await withReadingSummaries(rows.map(shape), gymId);
+    const live = all.filter((r: any) => r.deleted_at === null && r.status === 'in_progress');
     res.json({
-      goals: all.filter((r: any) => r.deleted_at === null && r.status === 'in_progress'),
+      goals: live,
       past_goals: all.filter((r: any) => !(r.deleted_at === null && r.status === 'in_progress')),
+      overall_progress: overallGoalProgress(live),
     });
   } catch (err) { next(err); }
 });
