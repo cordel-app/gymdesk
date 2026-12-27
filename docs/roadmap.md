@@ -4,9 +4,9 @@ What the product does today, what is still open, and the decisions that shape th
 
 The record of how each ticket landed is its pull request; `docs/changelog.md` is the archive of the tickets shipped until 2026-12-25. Nothing in this file is a diary: the Status table below is rewritten by area when an area's open item closes, never appended to.
 
-## Status (2026-12-25)
+## Status (2026-12-27)
 
-**`pro` is live.** The first real gym (EFORGE) has run on `pro` since 2026-12-12. Since then only critical fixes go to `pro`; everything else ships to `dev` and waits for the next agreed `pro` deploy. *Open work* below lists **7 open issues**: 4 are `pro` launch steps done by hand, 3 are EFORGE's own mobile app. The mobile app is live on both stores.
+**`pro` is live.** The first real gym (EFORGE) has run on `pro` since 2026-12-12. Since then only critical fixes go to `pro`; everything else ships to `dev` and waits for the next agreed `pro` deploy. *Open work* below lists **6 open issues**: 3 are `pro` launch steps done by hand, 3 are EFORGE's own mobile app. The mobile app is live on both stores.
 
 | Area | State | Since October | Open |
 |---|---|---|---|
@@ -22,15 +22,14 @@ The record of how each ticket landed is its pull request; `docs/changelog.md` is
 | Training & exercises | Live | Template imports with cascading Exercises, MOV/WebM video upload, standalone exercises, staff Progress tab | — |
 | Docs & process | — | Hard constraints moved to `docs/constraints/` (2026-12-15) | — |
 
-## Open work (2026-12-25)
+## Open work (2026-12-27)
 
 Every open issue, with what is left. An issue appears once.
 
 **`pro` launch (manual owner steps, not for the routines)**
-- [#3898](https://github.com/cordel-app/gymdesk/issues/3898) Variables still missing in the `pro` environment: `TZ`, the five `VERIFACTU_SOFTWARE_*`, `COMPLIANCE_CREDENTIALS_ENCRYPTION_KEY`, the four relay hop counts. Checked 2026-12-15: none of them is set.
-- [#3899](https://github.com/cordel-app/gymdesk/issues/3899) First deployment. Left: confirm `pro` API logs reach Grafana Cloud Loki.
-- [#3901](https://github.com/cordel-app/gymdesk/issues/3901) Scheduled jobs against `pro`. Left: one manual dispatch of each, and the Grafana contact point.
-- [#3902](https://github.com/cordel-app/gymdesk/issues/3902) A real payment end to end on the live Monei account.
+- [#3898](https://github.com/cordel-app/gymdesk/issues/3898) Variables still missing in the `pro` environment: `TZ`, the five `VERIFACTU_SOFTWARE_*`, `COMPLIANCE_CREDENTIALS_ENCRYPTION_KEY`, the four relay hop counts. Checked 2026-12-27: none of them is set, and the unused `DATABASE_URL_MIGRATIONS` secret is still to be removed.
+- [#3901](https://github.com/cordel-app/gymdesk/issues/3901) Scheduled jobs against `pro`: they run and succeed. Left: the Grafana freshness rules and contact point for `pro`.
+- [#3902](https://github.com/cordel-app/gymdesk/issues/3902) A real payment end to end on the live Monei account. A card registration and its webhook worked on 2026-12-24; no charge, receipt or refund has been verified.
 
 **Product**
 - [#4628](https://github.com/cordel-app/gymdesk/issues/4628) EFORGE's own mobile app, the epic of the two below. What is left is under *Mobile app* further down.

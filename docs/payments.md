@@ -2461,6 +2461,11 @@ absence into something an alert outside GitHub can see:
 
 **Grafana Cloud setup (manual, not provisioned from the repo — configured 2026-10-06, #872):**
 
+> On 2026-12-27 the folder and its two rules were no longer in the stack; only the
+> `gymdesk-dev` contact point and the Synthetic Monitoring check remained. What follows is how
+> to create them again, and `pro` needs its own pair on `https://fitness.cordel.tech/api/health/runs`
+> (#3901).
+
 - Stack `maroonyogurt3482`, folder **Gymdesk** (uid `gymdesk`), rule group `run-freshness`,
   evaluated every **5 min**.
 - Two Grafana-managed alert rules, one per run, each a single **Infinity** query
