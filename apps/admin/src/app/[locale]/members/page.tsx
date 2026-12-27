@@ -1048,7 +1048,7 @@ export default function MembersPage() {
             type="search"
             value={documentFilter}
             onChange={(e) => handleDocumentFilter(e.target.value)}
-            placeholder={t('members.label_document')}
+            placeholder={t('members.placeholder_filter_document')}
             style={{ ...filterControlStyle, minWidth: 160 }}
           />
         </FilterField>}

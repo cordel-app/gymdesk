@@ -1,4 +1,5 @@
 import { db, type Tx } from '../infra/db';
+import { readMemberDocument } from '../infra/personal-data';
 import { formatRefundReceiptNumber, isDocumentableRefund, refundMethodLabel } from '../domain/refundReceipt';
 import { buildRefundReceiptKey } from '../domain/billingDocumentKeys';
 import { generateRefundReceiptPdf } from '../lib/refund-receipt-pdf';
@@ -148,6 +149,9 @@ async function render(gymId: string, refundReceiptId: number): Promise<{ pdf: Bu
   );
   const row = rows[0];
   if (!row) return null;
+  // #4784: the invoice keeps the number it was issued with; without one it is the Member's own.
+  const taxId = row.invoice_tax_id
+    ?? (row.nif_nie_passport == null ? null : readMemberDocument(gymId, Number(row.customer_member_id), row.nif_nie_passport));
   const pdf = await generateRefundReceiptPdf({
     refundReceiptNumber: row.receipt_number,
     issuedAt: new Date(row.issued_at),
@@ -157,7 +161,7 @@ async function render(gymId: string, refundReceiptId: number): Promise<{ pdf: Bu
     },
     customer: {
       name: row.member_name ?? '—',
-      taxId: row.invoice_tax_id ?? row.nif_nie_passport ?? null,
+      taxId,
       address: row.invoice_address ?? null,
     },
     refund: {

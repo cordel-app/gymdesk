@@ -30,6 +30,9 @@ import {
   HEALTH_NOTES_FEATURE, canSeeMemberHealthNotes, healthNotesAudit, maskHealthNotes, parseHealthNotes,
 } from '../domain/memberHealthNotes';
 import { validateDocumentId, maskDocumentId } from '../domain/documentId';
+import {
+  documentMatchSql, protectedColumns, readPeople, readPerson, setProtectedSql, storeNewPersonFields,
+} from '../infra/personal-data';
 import { ClerkLoginRemovalError, removeLoginIfUnlinked } from './member-login-removal';
 import { memberPaymentStatusSql } from '../domain/memberPaymentStatus';
 import { memberPlanLeaveDateSql } from '../domain/memberLeaveDate';
@@ -157,11 +160,11 @@ membersRouter.get('/', async (req, res) => {
     where.push('(m.name LIKE ? OR m.email LIKE ?)');
     params.push(`%${q}%`, `%${q}%`);
   }
-  // #515: partial, case-insensitive text search — never validated as a document,
-  // never converted to a number (preserves leading zeros / alphanumeric passports).
+  // #4784: the complete number, ignoring case and spaces — never validated as a document (#515).
   if (nifNiePassportFilter) {
-    where.push('m.nif_nie_passport LIKE ?');
-    params.push(`%${nifNiePassportFilter}%`);
+    const match = documentMatchSql('member', 'm', gymId, nifNiePassportFilter);
+    where.push(match.sql);
+    params.push(...match.params);
   }
   // #1367: the Home dashboard's "Welcome new members" task links here with
   // `welcomed=false`; it is the same predicate the task counts (welcomed_at IS NULL).
@@ -217,7 +220,7 @@ membersRouter.get('/', async (req, res) => {
   // shows can never disagree with what a new-members-only Promotion enforces
   // (§5). The Member Profile reads the very same field off this row.
   const newMemberFlags = await newMemberStatusByMember(db, gymId, rows.map((r: any) => Number(r.id)));
-  const shaped = rows.map((r: any) => visibleMember({
+  const shaped = readPeople('member', rows).map((r: any) => visibleMember({
     ...r,
     is_new_member: newMemberFlags.get(Number(r.id)) ?? true,
     access_rights_stored: r.access_rights,
@@ -262,7 +265,7 @@ async function loadMemberDetail(gymId: string, id: number | string): Promise<Rec
   );
   const paymentStatus = ps[0]?.payment_status ?? null;
   return {
-    ...rows[0],
+    ...readPerson('member', rows[0]),
     // #3281: the header's Membership Plan Status, from the list's own rule.
     enrollment_status: ps[0]?.enrollment_status ?? null,
     // #4281: the last day the Member was a member, derived from their plans (null while they still are).
@@ -477,15 +480,18 @@ membersRouter.post('/', requireModuleWrite('MEMBERS'), async (req, res, next) =>
   try {
     const insertId = await db.transaction(async (tx) => {
       const { insertId } = await tx.query(
-        `INSERT INTO members (name, first_name, last_name, email, phone, gym_id, created_by, nif_nie_passport, location_type,
-                              date_of_birth, gender, address, emergency_contact, notes, health_notes, preferred_locale, welcomed_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${welcomed === true ? 'UTC_TIMESTAMP()' : 'NULL'})`,
+        `INSERT INTO members (name, first_name, last_name, email, phone, gym_id, created_by, location_type,
+                              date_of_birth, gender, address, emergency_contact, preferred_locale, welcomed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${welcomed === true ? 'UTC_TIMESTAMP()' : 'NULL'})`,
         [
-          nameColumns.name, nameColumns.first_name, nameColumns.last_name, email, phone ?? null, gymId, resolveRequestActor(tenantCtx), docCheck.normalized, location.value,
-          date_of_birth || null, gender || null, address || null, emergency_contact || null, notes || null, health.value ?? null,
+          nameColumns.name, nameColumns.first_name, nameColumns.last_name, email, phone ?? null, gymId, resolveRequestActor(tenantCtx), location.value,
+          date_of_birth || null, gender || null, address || null, emergency_contact || null,
           language.locale,
         ],
       );
+      await storeNewPersonFields(tx, { kind: 'member', gymId, id: Number(insertId) }, {
+        document: docCheck.normalized, notes: notes || null, health_notes: health.value ?? null,
+      });
       // #2670: every Member belongs to a Family — a new one owns a family of their own.
       await createSoloFamily(tx, gymId, insertId, nameColumns.name, resolveRequestActor(tenantCtx));
       for (const centerId of centers.ids) {
@@ -498,11 +504,12 @@ membersRouter.post('/', requireModuleWrite('MEMBERS'), async (req, res, next) =>
       return insertId;
     });
     const { rows } = await db.query('SELECT * FROM members WHERE id = ?', [insertId]);
+    const created = readPerson('member', rows[0]);
     recordAudit(req, { action: 'create', entityType: 'member', entityId: insertId, next: {
-      ...forAudit(rows[0]),
-      ...(rows[0].health_notes ? { health_notes: maskHealthNotes(rows[0].health_notes) } : {}),
+      ...forAudit(created),
+      ...(created.health_notes ? { health_notes: maskHealthNotes(created.health_notes) } : {}),
     } });
-    res.status(201).json(visibleMember(rows[0], tenantCtx.roles));
+    res.status(201).json(visibleMember(created, tenantCtx.roles));
   } catch (err: any) {
     handleDupEntry(err, res, next, 'A member with this email already exists.');
   }
@@ -523,13 +530,19 @@ membersRouter.put('/:id', requireModuleWrite('MEMBERS'), async (req, res, next) 
     // #4451: a field the body does not mention keeps what is stored; the three
     // name columns are always written together, so `name` never drifts.
     const { rows: current } = await db.query(
-      `SELECT name, first_name, last_name, health_notes FROM members WHERE id = ? AND gym_id = ? AND deleted_at IS NULL`,
+      `SELECT id, gym_id, name, first_name, last_name, nif_nie_passport, notes, health_notes
+         FROM members WHERE id = ? AND gym_id = ? AND deleted_at IS NULL`,
       [req.params.id, gymId],
     );
     if (current.length === 0) return res.status(404).json({ error: 'Member not found' });
     const parsedName = parseMemberNameInput(req.body ?? {}, storedMemberName(current[0]));
     if (parsedName.kind === 'error') return res.status(400).json({ error: parsedName.error });
     const nameColumns = parsedName.kind === 'set' ? memberNameColumns(parsedName.value) : null;
+    const protectedSet = setProtectedSql(protectedColumns(
+      { kind: 'member', gymId, id: Number(current[0].id) }, {
+        document: docCheck.normalized, notes,
+        ...(health.value === undefined ? {} : { health_notes: health.value }),
+      }, { stored: current[0] }));
 
     const { rowCount } = await db.query(
       `UPDATE members SET
@@ -542,11 +555,8 @@ membersRouter.put('/:id', requireModuleWrite('MEMBERS'), async (req, res, next) 
         gender            = ?,
         address           = ?,
         emergency_contact = ?,
-        notes             = ?,
-        health_notes      = IF(?, ?, health_notes),
-        nif_nie_passport  = ?,
         modified_at       = UTC_TIMESTAMP(),
-        modified_by       = ?
+        modified_by       = ?${protectedSet.sql}
        WHERE id = ? AND gym_id = ? AND deleted_at IS NULL`,
       [
         nameColumns?.name ?? null,
@@ -558,10 +568,8 @@ membersRouter.put('/:id', requireModuleWrite('MEMBERS'), async (req, res, next) 
         gender ?? null,
         address ?? null,
         emergency_contact ?? null,
-        notes ?? null,
-        health.value !== undefined, health.value ?? null,
-        docCheck.normalized,
         resolveRequestActor(tenantCtx),
+        ...protectedSet.params,
         req.params.id, gymId,
       ],
     );
@@ -573,12 +581,14 @@ membersRouter.put('/:id', requireModuleWrite('MEMBERS'), async (req, res, next) 
       'SELECT * FROM members WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
       [req.params.id, gymId],
     );
-    const healthAudit = health.value === undefined ? null : healthNotesAudit(current[0].health_notes, health.value);
+    const updated = readPerson('member', rows[0]);
+    const healthAudit = health.value === undefined ? null
+      : healthNotesAudit(readPerson('member', current[0]).health_notes, updated.health_notes);
     recordAudit(req, {
       action: 'update', entityType: 'member', entityId: req.params.id,
-      previous: healthAudit?.previous, next: { ...forAudit(rows[0]), ...healthAudit?.next },
+      previous: healthAudit?.previous, next: { ...forAudit(updated), ...healthAudit?.next },
     });
-    res.json(visibleMember(rows[0], tenantCtx.roles));
+    res.json(visibleMember(updated, tenantCtx.roles));
   } catch (err: any) {
     handleDupEntry(err, res, next, 'A member with this email already exists.');
   }
@@ -596,16 +606,18 @@ membersRouter.put('/:id/health-notes', requireFeatureWrite(HEALTH_NOTES_FEATURE,
   if (!parsed.ok) return res.status(400).json({ error: parsed.error });
   try {
     const { rows: before } = await db.query(
-      'SELECT health_notes FROM members WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
+      'SELECT id, gym_id, health_notes FROM members WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
       [req.params.id, gymId],
     );
     if (before.length === 0) return res.status(404).json({ error: 'Member not found' });
-    const audit = healthNotesAudit(before[0].health_notes, parsed.value);
+    const audit = healthNotesAudit(readPerson('member', before[0]).health_notes, parsed.value);
     if (audit.previous) {
+      const set = setProtectedSql(protectedColumns(
+        { kind: 'member', gymId, id: Number(before[0].id) }, { health_notes: parsed.value }, { stored: before[0] }));
       await db.query(
-        `UPDATE members SET health_notes = ?, modified_at = UTC_TIMESTAMP(), modified_by = ?
+        `UPDATE members SET modified_at = UTC_TIMESTAMP(), modified_by = ?${set.sql}
           WHERE id = ? AND gym_id = ? AND deleted_at IS NULL`,
-        [parsed.value, resolveRequestActor(tenantCtx), req.params.id, gymId],
+        [resolveRequestActor(tenantCtx), ...set.params, req.params.id, gymId],
       );
       recordAudit(req, { action: 'update', entityType: 'member', entityId: req.params.id, ...audit });
     }

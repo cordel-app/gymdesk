@@ -64,7 +64,7 @@ export const PERSON_COLUMNS: Record<PersonKind, PersonColumns> = {
       // The login and the invitation only serve a record that can be restored.
       'clerk_user_id', 'invitation_id',
     ],
-    anonymize: ['name', 'first_name', 'last_name', 'email', 'phone', 'nif_nie_passport'],
+    anonymize: ['name', 'first_name', 'last_name', 'email', 'phone', 'nif_nie_passport', 'nif_nie_passport_hash'],
     keep: [
       'id', 'gym_id', 'clerk_name_sync_pending', 'deleted_at', 'deleted_by', 'created_at', 'created_by',
       'modified_at', 'modified_by', 'created_by_membership_id', 'modified_by_membership_id',
@@ -83,7 +83,7 @@ export const PERSON_COLUMNS: Record<PersonKind, PersonColumns> = {
       'date_of_birth',
     ],
     anonymize: [
-      'first_name', 'last_name', 'email', 'mobile_phone', 'personal_phone', 'national_id',
+      'first_name', 'last_name', 'email', 'mobile_phone', 'personal_phone', 'national_id', 'national_id_hash',
       'company_email', 'company_phone', 'employee_number',
     ],
     keep: [

@@ -209,6 +209,7 @@ describe('Members: Profile value formatting (#797)', () => {
       emergency_contact: '',
       nif_nie_passport: '12345678Z',
       notes: '',
+      health_notes: '',
     });
   });
 

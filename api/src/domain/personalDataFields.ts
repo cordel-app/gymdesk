@@ -62,10 +62,10 @@ const MEMBER_FIELDS = [
 /**
  * #4783: stored columns no reader receives, on purpose. The two dates are set only on a deleted
  * record, which these answers never carry (the Recycle Bin reports them), and `live_email` is a
- * generated copy of `email`.
+ * generated copy of `email`. #4784: the hash only serves the complete-number search.
  */
 export const MEMBER_UNANSWERED_COLUMNS: readonly string[] = [
-  'personal_data_erased_at', 'personal_data_anonymized_at', 'live_email',
+  'personal_data_erased_at', 'personal_data_anonymized_at', 'live_email', 'nif_nie_passport_hash',
 ];
 
 /** The document number and the address: who identifies or invoices the Member. */

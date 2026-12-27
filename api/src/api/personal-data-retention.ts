@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { db, type Tx } from '../infra/db';
+import { documentMatchSql, readPerson } from '../infra/personal-data';
 import { JobReport, finishJobRun, safeErrorSummary, startJobRun } from '../infra/job-run-log';
 import { deleteStorageObject, storageKeyFromObjectUrl } from '../infra/storage';
 import { AUDITED_TABLES, SYSTEM_ACTOR } from '../domain/auditActor';
@@ -143,7 +144,7 @@ const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 async function loadAuditPerson(kind: PersonKind, id: number, gymId: string): Promise<AuditPerson> {
   const { rows } = await db.query<Record<string, any>>(
     `SELECT p.*, ${nameSql(kind)} AS full_name FROM ${PERSON_TABLES[kind]} p WHERE p.id = ? AND p.gym_id = ?`, [id, gymId]);
-  const p = rows[0];
+  const p = readPerson(kind, rows[0]);
   const names = new Set<string>([p.full_name]);
   const contacts = new Set<string>([p.email, p.company_email, p.nif_nie_passport, p.national_id]);
   const healthEntities = new Set<string>();
@@ -183,10 +184,12 @@ async function loadAuditPerson(kind: PersonKind, id: number, gymId: string): Pro
   // The same for a contact: an erased person may have registered again with their email.
   const uniqueContacts: string[] = [];
   for (const contact of searchable) {
+    const member = documentMatchSql('member', 'm', gymId, contact);
+    const staff = documentMatchSql('staff', 's', gymId, contact);
     const { rows: other } = await db.query<{ n: number }>(
-      `SELECT EXISTS (SELECT 1 FROM members WHERE gym_id = ? AND ? IN (email, nif_nie_passport) AND NOT (? = 'member' AND id = ?))
-           OR EXISTS (SELECT 1 FROM staff WHERE gym_id = ? AND ? IN (email, company_email, national_id) AND NOT (? = 'staff' AND id = ?)) AS n`,
-      [gymId, contact, kind, id, gymId, contact, kind, id]);
+      `SELECT EXISTS (SELECT 1 FROM members m WHERE m.gym_id = ? AND (m.email = ? OR ${member.sql}) AND NOT (? = 'member' AND m.id = ?))
+           OR EXISTS (SELECT 1 FROM staff s WHERE s.gym_id = ? AND (? IN (s.email, s.company_email) OR ${staff.sql}) AND NOT (? = 'staff' AND s.id = ?)) AS n`,
+      [gymId, contact, ...member.params, kind, id, gymId, contact, ...staff.params, kind, id]);
     if (Number(other[0].n) === 0) uniqueContacts.push(contact);
   }
   return { kind, id, names: allNames, uniqueNames, contacts: searchable, uniqueContacts, healthEntities };

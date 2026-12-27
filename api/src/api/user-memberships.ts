@@ -25,6 +25,7 @@ import { Router } from 'express';
 import { selectPlanTaxRates } from '../domain/planTaxRate';
 import { computePriceFields } from './products';
 import { db } from '../infra/db';
+import { documentMatchSql, readAssignmentDocuments } from '../infra/personal-data';
 import { currentRequestIsGymManager } from '../infra/requestChannel';
 import { getTenantContext, requireRole, requireModuleWrite } from '../infra/tenantContext';
 import { parseQuery, z } from '../infra/validate';
@@ -254,6 +255,7 @@ export const LIFECYCLE_STATUS_SQL = `
     ELSE 'active'
   END`;
 
+// #4784: `member_nif_nie_passport` is the stored value; pass the rows through `readAssignmentDocuments()`.
 export const LIST_SELECT = `
   SELECT um.*,
          m.name AS member_name,
@@ -287,7 +289,7 @@ async function loadAssignmentRow(gymId: string, id: string | string[] | number, 
     : await db.query(`${LIST_SELECT} WHERE um.id = ?`, [gymId, id]);
   if (rows.length === 0) return null;
   // #3985: the plan name its snapshot froze, in the request's language.
-  const [row] = await localizeSnapshotPlanNames(await withDerivedBilling(gymId, await withAssignmentConfig(gymId, [rows[0]])));
+  const [row] = await localizeSnapshotPlanNames(await withDerivedBilling(gymId, await withAssignmentConfig(gymId, readAssignmentDocuments([rows[0]]))));
   return { ...row, membership_fee: await currentMembershipFee(gymId, Number(row.id)) };
 }
 
@@ -297,9 +299,8 @@ async function loadAssignmentRow(gymId: string, id: string | string[] | number, 
 //     which has no equivalent in the raw `status` column — hence the separate param).
 //   - member_id: unchanged.
 //   - start_date/end_date: date-range overlap against starts_at/ends_at.
-//   - nif_nie_passport (#516): partial, case-insensitive text search against the related
-//     Member's identification document — never validated, never converted to a number
-//     (preserves leading zeros / alphanumeric passports), mirroring the #515 members.ts filter.
+//   - nif_nie_passport (#516, #4784): the related Member's complete document number, ignoring
+//     case and spaces — never validated, as the members.ts filter.
 userMembershipsRouter.get('/', async (req, res) => {
   const { gymId } = getTenantContext(req);
   const q = parseQuery(req, res, z.object({
@@ -320,7 +321,11 @@ userMembershipsRouter.get('/', async (req, res) => {
   if (q.member_id !== undefined) { inner += ` AND ${MEMBER_MEMBERSHIP_SQL}`; params.push(q.member_id, q.member_id); }
   if (q.start_date) { inner += ' AND (um.ends_at IS NULL OR um.ends_at >= ?)'; params.push(q.start_date); }
   if (q.end_date) { inner += ' AND um.starts_at <= ?'; params.push(q.end_date); }
-  if (q.nif_nie_passport) { inner += ' AND m.nif_nie_passport LIKE ?'; params.push(`%${q.nif_nie_passport}%`); }
+  if (q.nif_nie_passport) {
+    const match = documentMatchSql('member', 'm', gymId, q.nif_nie_passport);
+    inner += ` AND ${match.sql}`;
+    params.push(...match.params);
+  }
 
   // lifecycle_status is a SELECT-list alias (a CASE expression), so it's filtered via an
   // outer query over a derived table rather than reusing it directly in the inner WHERE.
@@ -334,7 +339,7 @@ userMembershipsRouter.get('/', async (req, res) => {
   // #1325: an assignment a ProductSet bills reports the four billing values the
   // ledger derives, not the legacy columns (which are NULL / 0 for it).
   // #3983/#3985: `plan_name` as the assignment's snapshot froze it, in the request's language.
-  const rows = await localizeSnapshotPlanNames(await withDerivedBilling(gymId, await withAssignmentConfig(gymId, (await db.query(sql, params)).rows as any[])));
+  const rows = await localizeSnapshotPlanNames(await withDerivedBilling(gymId, await withAssignmentConfig(gymId, readAssignmentDocuments((await db.query(sql, params)).rows as any[]))));
   // #635 stage 15 — `membership_fee` is what each assignment pays for the cycle
   // it is next charged for, resolved through the one rule the nightly run uses.
   // It replaces the stored `final_price` this list used to return: a number with
@@ -644,7 +649,7 @@ userMembershipsRouter.get('/:id', localizeCatalogueNames({ kinds: ['product'] })
   const { gymId } = getTenantContext(req);
   const { rows: rawRows } = await db.query(`${LIST_SELECT} WHERE um.id = ? AND um.gym_id = ?`, [gymId, req.params.id, gymId]);
   if (rawRows.length === 0) return res.status(404).json({ error: 'Membership not found' });
-  const um = (await localizeSnapshotPlanNames(await withDerivedBilling(gymId, await withAssignmentConfig(gymId, [rawRows[0]]))))[0];
+  const um = (await localizeSnapshotPlanNames(await withDerivedBilling(gymId, await withAssignmentConfig(gymId, readAssignmentDocuments([rawRows[0]])))))[0];
 
   const [members, billingPolicy, promotions, additionalServices, snapshot] = await Promise.all([
     db.query(MEMBERS_SELECT, [req.params.id, gymId]).then((r) => r.rows),

@@ -2,11 +2,14 @@
  * #4786 — a Member's Health notes: injuries, conditions and limitations, apart from the
  * administrative `notes`. Who receives and writes them is the `membership.health_notes`
  * permission override; this module judges the value and says what the audit log may hold.
+ * The column is stored encrypted, through `infra/personal-data.ts` (#4784).
  */
+import { PROTECTED_COLUMNS } from './personalDataEncryption';
 import { canAccessFeature, type RoleSet } from '../infra/permissions';
 
 export const HEALTH_NOTES_FEATURE = 'membership.health_notes';
-export const HEALTH_NOTES_MAX_LENGTH = 5000;
+/** The limit of the general notes too. */
+export const HEALTH_NOTES_MAX_LENGTH = PROTECTED_COLUMNS.member.maxLength.health_notes;
 
 export function canSeeMemberHealthNotes(roles: RoleSet): boolean {
   return canAccessFeature(roles, 'MEMBERS', HEALTH_NOTES_FEATURE);

@@ -179,7 +179,7 @@ describe('Member records, for staff', () => {
 
   it.each(['admin', 'front_desk'])('%s receives and can search both', async (role) => {
     await actAs(role);
-    for (const answer of [row(await get('/members?nif_nie_passport=1234'), memberId), (await get(`/members/${memberId}`)).body]) {
+    for (const answer of [row(await get('/members?nif_nie_passport=12345678Z'), memberId), (await get(`/members/${memberId}`)).body]) {
       expect(answer).toMatchObject({ ...MEMBER_SHARED, ...MEMBER_ID_FIELDS });
     }
   });
@@ -327,7 +327,7 @@ describe('the Health notes of a Member (#4786)', () => {
 
   it('refuses a value that is not text or is too long, and clears them with null', async () => {
     await actAs('nutritionist');
-    for (const bad of [undefined, 5, { a: 1 }, 'x'.repeat(5001)]) expect((await editNotes(bad)).status).toBe(400);
+    for (const bad of [undefined, 5, { a: 1 }, 'x'.repeat(3001)]) expect((await editNotes(bad)).status).toBe(400);
     expect((await stored()).health_notes).toBe(HEALTH);
     expect((await editNotes(null)).body.health_notes).toBeNull();
   });
