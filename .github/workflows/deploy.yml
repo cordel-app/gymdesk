@@ -237,13 +237,14 @@ jobs:
               if [ -z "${!v:-}" ]; then echo "ERROR: $v is empty in GitHub env '${{ inputs.environment || 'dev' }}'"; exit 1; fi
             done
 
-            # Each variable is one `Environment=KEY=value` line in the unit, one
-            # under the other, exactly as corfront's units are written. GitHub
-            # stays the single source of truth: the block is regenerated on every
-            # deploy and is never hand-edited on the VPS. Quadlet turns each line
-            # into `--env KEY=value` on podman's command line, so the values are
-            # visible to journald (`_CMDLINE`) and the host's log shipper — this
-            # is the pre-#1192 shape, restored on purpose to match corfront.
+            # The values go into a file only the `podman` user can read, and the unit
+            # carries one `EnvironmentFile=` line naming it (`podman run --env-file`),
+            # as corfront's three units do. Never an inline `Environment=KEY=value`:
+            # quadlet passes that as `--env KEY=value` on podman's command line, which
+            # journald records (`_CMDLINE`) and the host's log shipper sends to
+            # Grafana Cloud Loki, so every secret below was readable there (#1192).
+            # GitHub stays the single source of truth: the file is regenerated on
+            # every deploy and is never hand-edited on the VPS.
             CF="$HOME/.config/containers/systemd/fitness-api.container"
             if [ ! -f "$CF" ]; then echo "ERROR: quadlet $CF not found"; exit 1; fi
             if ! grep -q '^\[Container\]$' "$CF"; then
@@ -252,15 +253,19 @@ jobs:
 
             umask 077
             cp "$CF" "$CF.bak.$(date +%s)"
-            # Keep only the 3 most recent backups — older ones still carry the
-            # inline secrets of the pre-#1192 shape.
+            # Keep only the 3 most recent backups: the ones made before the env
+            # file still carry the values inline.
             ls -t "$CF".bak.* 2>/dev/null | tail -n +4 | xargs -r rm -f
 
             # One KEY=value per line, taken literally to the end of the line, so a
             # multi-line value must be base64-encoded first (FCM_SERVICE_ACCOUNTS
-            # already is). Built in a temporary file first, so a failed write
-            # never leaves the unit with half an environment.
-            ENV_TMP="$(mktemp)"
+            # already is). Written to a temporary file and moved into place, so a
+            # failed write never leaves the API with half an environment.
+            ENV_DIR="$HOME/.config/fitness-api"
+            ENV_FILE="$ENV_DIR/runtime.env"
+            mkdir -p "$ENV_DIR"
+            chmod 700 "$ENV_DIR"
+            ENV_TMP="$(mktemp "$ENV_FILE.XXXXXX")"
             cat > "$ENV_TMP" <<ENVEOF
             NODE_ENV=${APP_NODE_ENV}
             PORT=${APP_PORT}
@@ -314,19 +319,13 @@ jobs:
             PUBLIC_REGISTRATION_RELAY_HOPS=${PUBLIC_REGISTRATION_RELAY_HOPS:-}
             MOBILE_TESTFLIGHT_URL=${MOBILE_TESTFLIGHT_URL:-}
             ENVEOF
-            # `%` is a systemd specifier, so it is doubled; each line becomes an
-            # `Environment=` line.
-            UNIT_ENV="$(mktemp)"
-            sed 's/%/%%/g; s/^/Environment=/' "$ENV_TMP" > "$UNIT_ENV"
-            rm -f "$ENV_TMP"
+            chmod 600 "$ENV_TMP"
+            mv -f "$ENV_TMP" "$ENV_FILE"
 
             # Drop this unit's previous Environment=/EnvironmentFile= lines, then
-            # insert the block right after [Container].
+            # name the file right after [Container].
             sed -i '/^Environment=/d; /^EnvironmentFile=/d' "$CF"
-            sed -i "/^\[Container\]$/r $UNIT_ENV" "$CF"
-            rm -f "$UNIT_ENV"
-            # The EnvironmentFile of the #1192 shape is retired.
-            rm -f "$HOME/.config/fitness-api/api.env"
+            sed -i "/^\[Container\]$/a EnvironmentFile=$ENV_FILE" "$CF"
 
             # #1186: the API's output goes to journald, where the hosts' log
             # collector reads it, exactly as corfront's three units already do
