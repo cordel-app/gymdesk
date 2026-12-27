@@ -320,7 +320,7 @@ describe('the Gym Goal\'s target reaches both assignment surfaces (#1034)', () =
   it('pre-fills the pair when a goal is picked, and clears it when the goal is', () => {
     // The inheritance itself is the server's (§7); this keeps the form showing
     // the values that will actually be stored.
-    expect(formSrc).toContain('onChange={(e) => set(selectGoal(e.target.value, goals))}');
+    expect(formSrc).toContain('onChange={(id) => set(selectGoal(id, goals))}');
     expect(formSrc).toContain('function selectGoal(');
     expect(formSrc).toContain("target_unit: goal?.target_unit ?? ''");
   });

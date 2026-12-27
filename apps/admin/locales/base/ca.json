@@ -5406,6 +5406,8 @@
     "placeholder_target_unit": "kg, cm, reps…",
     "choose_member": "Tria un membre…",
     "choose_goal": "Tria un objectiu personal…",
+    "goal_type_absolute": "Absolut",
+    "goal_type_relative": "Relatiu",
     "ownership": "Tipus d'objectiu",
     "ownership_system": "Sistema",
     "ownership_gym": "Gimnàs",
