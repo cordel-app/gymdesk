@@ -1,5 +1,6 @@
 /**
- * How late a system job ran, and which jobs are late right now. Pure: everything is derived
+ * How late a system job ran, which jobs are late right now, and whether the API's own clock
+ * (`api/job-timer.ts`) must start one. Pure: everything is derived
  * from the job's declared schedule (`SYSTEM_JOBS`) and the starts its history already keeps,
  * so nothing is stored.
  *
@@ -122,4 +123,23 @@ export function overdueSince(timing: JobTiming, starts: readonly number[], now: 
     }
   }
   return due !== null && now - due > OVERDUE_GRACE_MINUTES * MINUTE ? due : null;
+}
+
+/** Half a tick early, so a clock that ticks every minute does not slip from 15 minutes to 16. */
+const TIMER_LEAD_MS = MINUTE / 2;
+
+/** How far back the starts matter to decide whether a job is due. */
+export function dueWindowStart(timing: JobTiming, now: number): number {
+  return timing.kind === 'interval' ? now - timing.everyMs + TIMER_LEAD_MS + 1000 : cycleStart(timing, now);
+}
+
+/**
+ * Whether a job must start now, from its starts since `dueWindowStart()`. A time already past
+ * is due until some run takes it, so an API that was down catches up; a cycle that ended without
+ * a run is not made up for, because the current one does the same work.
+ */
+export function isDue(timing: JobTiming, startsInWindow: readonly number[], now: number): boolean {
+  if (timing.kind === 'interval') return startsInWindow.length === 0;
+  const served = expectedStarts(timing, startsInWindow).filter((e) => e !== null).length;
+  return served < timing.offsetsMs.length && slotAt(timing, cycleStart(timing, now), served) <= now;
 }

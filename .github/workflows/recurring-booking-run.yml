@@ -2,8 +2,8 @@ name: Recurring Booking Run
 
 # #647 stage 4: maintains the rolling 2-month Personal Training booking window.
 # The issue thread's Q4 answer asks for "a daily activity at night"; the API
-# exposes the run as an endpoint (like /billing/run) and this workflow is what
-# fires it, so nothing has to run a timer inside the API process.
+# exposes the run as an endpoint (like /billing/run) and starts it itself at this
+# time (api/src/api/job-timer.ts); this workflow is a second trigger.
 #
 # #778: the workflow is also the alerting channel. `curl -sf` alone fails on a
 # non-2xx status, and `POST /recurring-bookings/run` answers 200 with its

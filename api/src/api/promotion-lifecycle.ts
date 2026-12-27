@@ -27,11 +27,9 @@ import { jobRunOptionsFromHeaders, type JobRunOptions } from '../domain/jobDiagn
  * System-wide, like the other scheduled jobs: it walks every gym's Promotions in
  * one statement and is authenticated by the `X-Internal-Secret` header rather
  * than a Clerk session, which is why it is mounted outside `tenantContext`
- * (`app.ts`) instead of living on the tenant-scoped `/promotions` router. A
- * timer inside the API process would run once per replica; "no new
- * infrastructure" is this codebase's standing answer to that (see
- * `recurring-bookings.ts`), so the trigger is the same GitHub Actions workflow
- * that already calls `POST /billing/run` and `POST /billing/cleanup`.
+ * (`app.ts`) instead of living on the tenant-scoped `/promotions` router. The
+ * API's own clock starts it (`job-timer.ts`); the GitHub Actions workflow that
+ * calls `POST /billing/run` and `POST /billing/cleanup` is a second trigger.
  *
  * **It shares `INTERNAL_JOBS_SECRET`.** The secret identifies *the scheduler*,
  * and every internal job route (billing, bookings, reminders, lifecycle…) takes

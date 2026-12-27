@@ -1,6 +1,6 @@
 // How late each system job ran, and which are late now, from its schedule and its starts.
 import { describe, expect, it } from 'vitest';
-import { delayMinutes, expectedStarts, jobTiming, overdueSince } from '../domain/jobDelay';
+import { delayMinutes, dueWindowStart, expectedStarts, isDue, jobTiming, overdueSince } from '../domain/jobDelay';
 import { SYSTEM_JOBS } from '../domain/systemJobs';
 
 const at = (s: string) => Date.parse(`${s.replace(' ', 'T')}:00Z`);
@@ -69,6 +69,38 @@ describe('which jobs are overdue', () => {
 
   it('says nothing about a job that never ran', () => {
     expect(late(TWICE, [], '2026-12-26 18:00')).toBeNull();
+  });
+});
+
+describe('when the API starts a job by itself', () => {
+  const starts = (schedule: string[], ran: string[], now: string) => {
+    const t = timing(schedule);
+    return isDue(t, ran.map(at).filter((r) => r >= dueWindowStart(t, at(now))), at(now));
+  };
+
+  it('starts it at its time, once, and again at its next time', () => {
+    const yesterday = ['2026-12-25 06:00', '2026-12-25 10:00'];
+    expect(starts(TWICE, yesterday, '2026-12-26 05:59')).toBe(false);
+    expect(starts(TWICE, yesterday, '2026-12-26 06:00')).toBe(true);
+    expect(starts(TWICE, [...yesterday, '2026-12-26 06:00'], '2026-12-26 06:01')).toBe(false);
+    expect(starts(TWICE, [...yesterday, '2026-12-26 06:00'], '2026-12-26 10:00')).toBe(true);
+    expect(starts(TWICE, [...yesterday, '2026-12-26 06:00', '2026-12-26 10:00'], '2026-12-26 23:59')).toBe(false);
+  });
+
+  it('catches up when it was down at that time, and with a job that never ran', () => {
+    expect(starts(SUNDAY, ['2026-12-13 23:00'], '2026-12-22 09:00')).toBe(true);
+    expect(starts(SUNDAY, [], '2026-12-22 09:00')).toBe(true);
+  });
+
+  it('is not put off by an extra run before the time', () => {
+    expect(starts(TWICE, ['2026-12-26 06:00', '2026-12-26 08:00'], '2026-12-26 10:00')).toBe(true);
+    expect(starts(['0 3 * * *'], ['2026-12-26 02:30'], '2026-12-26 03:00')).toBe(true);
+  });
+
+  it('starts a repeating job one interval after its last run, whoever started it', () => {
+    expect(starts(QUARTER, ['2026-12-26 09:00'], '2026-12-26 09:14')).toBe(false);
+    expect(starts(QUARTER, ['2026-12-26 09:00'], '2026-12-26 09:15')).toBe(true);
+    expect(starts(QUARTER, [], '2026-12-26 09:15')).toBe(true);
   });
 });
 
