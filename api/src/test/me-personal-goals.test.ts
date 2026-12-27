@@ -4,7 +4,7 @@
 // existing Gym Goal, edit the target they agreed, remove it. What they cannot
 // do is create a Goal definition, reach another member's assignment, or set a
 // progress status.
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { verifyToken } from '@clerk/backend';
 import { db } from '../infra/db';
 import { importBasePersonalGoals } from '../api/gym-default-personal-goals';
@@ -123,7 +123,7 @@ describe('auth and gating', () => {
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', otherGym);
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ goals: [], past_goals: [] });
+    expect(res.body).toEqual({ goals: [], past_goals: [], overall_progress: null });
   });
 });
 
@@ -195,6 +195,60 @@ describe('GET / — my goals and my past goals', () => {
 
     await db.query('DELETE FROM member_personal_goals WHERE id = ?', [theirs]);
     await db.query('DELETE FROM members WHERE id = ?', [otherMemberId]);
+  });
+});
+
+describe('GET / — overall_progress (#4810)', () => {
+  const overall = async () => {
+    const res = await asMember('get', ROOT);
+    expect(res.status).toBe(200);
+    return res.body.overall_progress;
+  };
+  /** A goal of its own, measured from the first reading, which is taken weeks ago. */
+  async function goal(target: number | null, readings: number[], extra: Record<string, unknown> = {}, owner = memberId) {
+    const { insertId: goalId } = await db.query(
+      `INSERT INTO personal_goals (gym_id, name, status) VALUES (?, ?, 'active')`,
+      [gymId, `Overall ${Math.random().toString(36).slice(2)}`],
+    );
+    const id = await assignDirect(gymId, owner, goalId, { target_value: target, target_unit: target === null ? null : 'kg', ...extra });
+    for (const [i, value] of readings.entries()) {
+      await db.query(
+        `INSERT INTO member_personal_goal_readings (gym_id, member_personal_goal_id, value, recorded_at, is_initial)
+         VALUES (?, ?, ?, UTC_TIMESTAMP() - INTERVAL ? DAY, ?)`,
+        [gymId, id, value, 60 - i, i === 0 ? 1 : 0],
+      );
+    }
+    return id;
+  }
+  afterEach(async () => {
+    await db.query('DELETE FROM member_personal_goals WHERE gym_id = ?', [gymId]);
+    await db.query(`DELETE FROM personal_goals WHERE gym_id = ? AND name LIKE 'Overall %'`, [gymId]);
+  });
+
+  it('is null with no goals, and with none that can be measured', async () => {
+    expect(await overall()).toBeNull();
+    await goal(null, [80, 75]); // no target
+    await goal(70, []);         // no reading
+    expect(await overall()).toBeNull();
+  });
+
+  it('is the plain mean of the goals, whatever their size, with readings older than this week', async () => {
+    await goal(70, [80, 75]);       // 50
+    await goal(1000, [0, 1000]);    // 100: reached, still pursued
+    await goal(5, [10]);            // 0: measured, not started
+    expect(await overall()).toBe(50);
+    await goal(null, [80, 75]);     // nothing to average
+    expect(await overall()).toBe(50);
+  });
+
+  it('counts neither past goals nor another member\'s', async () => {
+    await goal(70, [80, 75]);
+    await goal(70, [80, 70], { status: 'achieved' });
+    await goal(70, [80, 70], { deleted_at: new Date() });
+    const { insertId: neighbour } = await db.query(
+      `INSERT INTO members (gym_id, name, email) VALUES (?, 'Overall Neighbour', ?)`, [gymId, `overall-${Date.now()}@test.com`]);
+    await goal(70, [80, 70], {}, neighbour);
+    expect(await overall()).toBe(50);
   });
 });
 

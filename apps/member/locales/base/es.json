@@ -29,6 +29,8 @@
     "alerts_view_all": "Ver alertas",
     "reminder_trainer": "Entrenador: {name}",
     "week_progress_item": "{section}: {percent} % completado esta semana",
+    "overall_progress_item": "{section}: {percent} % completado",
+    "progress_this_week": "(esta semana)",
     "nutrition_today": "Nutrición de hoy",
     "nutrition_open": "Abrir Mi Nutrición",
     "goals": "Objetivos",

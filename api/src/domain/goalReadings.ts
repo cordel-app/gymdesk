@@ -339,3 +339,15 @@ export function summarizeReadings(
     reading_count: readings.length,
   };
 }
+
+/**
+ * #4810 — a member's progress over several goals: the plain mean of their
+ * `progress_percent`, every goal weighing the same whatever its target or unit.
+ * A goal whose progress is `null` (no reading, or no target) has nothing to
+ * average and is left out, never counted as 0; `null` when no goal has a figure.
+ */
+export function overallGoalProgress(goals: Pick<GoalReadingSummary, 'progress_percent'>[]): number | null {
+  const percents = goals.map((g) => g.progress_percent).filter((p): p is number => p !== null);
+  if (percents.length === 0) return null;
+  return Math.round((percents.reduce((sum, p) => sum + p, 0) / percents.length) * 10) / 10;
+}
