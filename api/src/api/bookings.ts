@@ -3,6 +3,7 @@ import { Router } from 'express';
 import crypto from 'node:crypto';
 import { db, Tx } from '../infra/db';
 import { getTenantContext, requireRole, requireModuleWrite } from '../infra/tenantContext';
+import { assignedRecordParam, rosterScope } from '../infra/memberScope';
 import { handleDupEntry } from '../infra/db-helpers';
 import { recordAudit } from '../infra/audit';
 import { sendNotification } from '../infra/notifications';
@@ -91,11 +92,13 @@ const accessHooks: AccessHook[] = [];
 export function registerBookingAccessHook(fn: AccessHook) { accessHooks.push(fn); }
 
 export const bookingsRouter = Router();
+bookingsRouter.param('id', assignedRecordParam('calendar_event_bookings', 'Booking not found', { rosterOfEvent: true }));
 
 bookingsRouter.get('/', async (req, res) => {
   const { gymId } = getTenantContext(req);
   const { session_id, status } = req.query as Record<string, string | undefined>;
-  const where: string[] = ['ceb.gym_id = ?'];
+  // #4787: a session's trainer sees everyone booked in it; anyone else limited, only their own Members.
+  const where: string[] = ['ceb.gym_id = ?', rosterScope(getTenantContext(req))('ceb.member_id', 'ce')];
   const params: (string | number)[] = [gymId];
   if (session_id) { where.push('ceb.calendar_event_id = ?'); params.push(session_id); }
   if (status)     { where.push('ceb.status = ?'); params.push(status); }

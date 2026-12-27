@@ -163,7 +163,9 @@ export type MemberProfile =
    */
   & { image_url?: string | null; image_thumbnail_url?: string | null; modified_at?: string | null }
   /** #1367 — when staff welcomed the Member; null = still to welcome. Written by its own route. */
-  & { welcomed_at?: string | null };
+  & { welcomed_at?: string | null }
+  /** #4787 — the Personal Trainers and Nutritionists named on the record; written as `assigned_staff_ids`. */
+  & { assigned_staff?: { id: number; name: string }[] };
 
 /**
  * #4781 — the Profile fields the API did not give this reader. One it does not answer

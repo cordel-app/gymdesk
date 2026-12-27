@@ -54,6 +54,10 @@ interface GymContextValue {
   loading: boolean;
   /** #4108: the list was read successfully at least once (an empty one included). */
   loaded: boolean;
+  /**
+   * The user acts as a superadmin: false while they impersonate someone, so a
+   * page shows and offers what the impersonated person has.
+   */
   isSuperadmin: boolean;
   refreshGyms: () => Promise<void>;
 }
@@ -83,8 +87,10 @@ export function GymProvider({ children }: { children: ReactNode }) {
   // `toast` and `t` are only used to report a failure, so they follow the same rule.
   const reportRef = useRef({ toast, t });
   reportRef.current = { toast, t };
-  const isSuperadmin = user?.publicMetadata?.platform_role === 'superadmin';
-  const { session: impersonationSession, ready: impersonationReady } = useImpersonation();
+  // The signed-in account itself; the gyms are always read as that account.
+  const isSuperadminAccount = user?.publicMetadata?.platform_role === 'superadmin';
+  const { session: impersonationSession, ready: impersonationReady, impersonatedUserId } = useImpersonation();
+  const isSuperadmin = isSuperadminAccount && !impersonatedUserId;
 
   const [gyms, setGyms] = useState<GymOption[]>([]);
   const [activeGymId, setActiveGymIdState] = useState<string | null>(null);
@@ -96,7 +102,7 @@ export function GymProvider({ children }: { children: ReactNode }) {
     if (!isSignedIn || !user) return;
     try {
       const token = await getTokenRef.current();
-      const endpoint = isSuperadmin ? '/api/proxy/platform/gyms' : '/api/proxy/gyms';
+      const endpoint = isSuperadminAccount ? '/api/proxy/platform/gyms' : '/api/proxy/gyms';
       const fetchGyms = async () => {
         const res = await fetch(endpoint, {
           headers: { Authorization: `Bearer ${token}` },
@@ -110,7 +116,7 @@ export function GymProvider({ children }: { children: ReactNode }) {
       // Freshly-invited team member: their gym_memberships row is still a
       // pending 'invited' placeholder, so they show zero gyms. Materialize it
       // from the Clerk invitation metadata (once), then reload.
-      if (!isSuperadmin && Array.isArray(data) && data.length === 0 && !linkAttempted.current) {
+      if (!isSuperadminAccount && Array.isArray(data) && data.length === 0 && !linkAttempted.current) {
         linkAttempted.current = true;
         try {
           await fetch('/api/proxy/staff/link', {
@@ -124,7 +130,7 @@ export function GymProvider({ children }: { children: ReactNode }) {
       }
 
       // Platform endpoint returns gyms without role — add synthetic 'admin' for superadmin
-      const gymsWithRole: GymOption[] = isSuperadmin
+      const gymsWithRole: GymOption[] = isSuperadminAccount
         ? data.map((g: Omit<GymOption, 'role'>) => ({ ...g, role: 'admin' as const, roles: ['admin' as const] }))
         : data;
 
@@ -144,7 +150,7 @@ export function GymProvider({ children }: { children: ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, [isSignedIn, user?.id, isSuperadmin]);
+  }, [isSignedIn, user?.id, isSuperadminAccount]);
 
   useEffect(() => { loadGyms(); }, [loadGyms]);
 

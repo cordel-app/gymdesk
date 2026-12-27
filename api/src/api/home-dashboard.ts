@@ -22,7 +22,8 @@ import { effectiveImageUrlSql } from '../domain/effectiveExerciseImage';
 import { isCurrentAssignmentSnapshotSql } from '../domain/planAssignments';
 import { Router } from 'express';
 import { db } from '../infra/db';
-import { getTenantContext } from '../infra/tenantContext';
+import { actsAsSuperadmin, getTenantContext } from '../infra/tenantContext';
+import { memberScope, rosterScope, type MemberScope } from '../infra/memberScope';
 import { latestEnrollmentStatusSql } from '../domain/memberEnrollment';
 import { loadMemberProfessionalServiceGrants } from '../domain/memberProfessionalServices';
 import {
@@ -121,14 +122,14 @@ async function loadGymClock(gymId: string): Promise<{ zone: string; firstDay: nu
   };
 }
 
-async function countMembers(gymId: string, w: UtcWindow | null, activeOnly: boolean): Promise<number> {
+async function countMembers(gymId: string, inScope: MemberScope, w: UtcWindow | null, activeOnly: boolean): Promise<number> {
   const params: any[] = [gymId];
   let createdClause = '';
   if (w) { createdClause = 'AND m.created_at >= ? AND m.created_at < ?'; params.push(w.from, w.to); }
   const { rows } = await db.query<{ c: number | string }>(
     `SELECT COUNT(*) AS c
        FROM members m
-      WHERE m.gym_id = ? AND m.deleted_at IS NULL ${createdClause}
+      WHERE m.gym_id = ? AND m.deleted_at IS NULL AND ${inScope('m.id')} ${createdClause}
         ${activeOnly ? `AND ${latestEnrollmentStatusSql('m')} = 'active'` : ''}`,
     params,
   );
@@ -217,7 +218,7 @@ async function loadMandatoryProductCard(gymId: string, viewerLocale: string) {
  * have not started yet, so staff can book them again. One per booking; a session
  * that has started leaves the task by itself, so there is nothing to acknowledge.
  */
-async function loadReleasedPrebookings(gymId: string): Promise<HomeTask> {
+async function loadReleasedPrebookings(gymId: string, inScope: MemberScope): Promise<HomeTask> {
   const { rows } = await db.query<{ member_id: number; member_name: string; activity_name: string; image_url: string | null; image_thumbnail_url: string | null }>(
     `SELECT m.id AS member_id, m.name AS member_name, COALESCE(at.name, ce.title) AS activity_name,
             m.image_url, m.image_thumbnail_url
@@ -227,6 +228,7 @@ async function loadReleasedPrebookings(gymId: string): Promise<HomeTask> {
        LEFT JOIN activity_types at ON at.id = ce.activity_type_id
        JOIN members m ON m.id = ceb.member_id AND m.gym_id = ceb.gym_id AND m.deleted_at IS NULL
       WHERE ceb.gym_id = ? AND ceb.status = 'cancelled' AND ceb.prebooking_released_at IS NOT NULL
+        AND ${inScope('ceb.member_id')}
         AND ce.deleted_at IS NULL AND ce.starts_at > UTC_TIMESTAMP()
       ORDER BY ce.starts_at ASC, ceb.id ASC`,
     [gymId],
@@ -249,7 +251,7 @@ async function loadReleasedPrebookings(gymId: string): Promise<HomeTask> {
  * Booked sessions are not read: they already hold a reservation. Derived on read, so a
  * case leaves Home by itself once the balance, the pre-bookings or the renewal changes.
  */
-async function loadUnfundedPrebookings(gymId: string, zone: string): Promise<HomeTask> {
+async function loadUnfundedPrebookings(gymId: string, zone: string, inScope: MemberScope): Promise<HomeTask> {
   const horizonEnd = dayWindow(bookingHorizonEndDate(zone), zone).from;
   const { rows: raw } = await db.query<{
     member_id: number; member_name: string; image_url: string | null; image_thumbnail_url: string | null;
@@ -262,7 +264,7 @@ async function loadUnfundedPrebookings(gymId: string, zone: string): Promise<Hom
        JOIN calendar_events ce ON ce.id = ceb.calendar_event_id AND ce.gym_id = ceb.gym_id
        LEFT JOIN professional_services ps ON ps.id = COALESCE(ceb.professional_service_id, ce.professional_service_id)
        JOIN members m ON m.id = ceb.member_id AND m.gym_id = ceb.gym_id AND m.deleted_at IS NULL
-      WHERE ceb.gym_id = ? AND ceb.status = 'pre_booked'
+      WHERE ceb.gym_id = ? AND ceb.status = 'pre_booked' AND ${inScope('ceb.member_id')}
         AND ce.status = 'scheduled' AND ce.deleted_at IS NULL
         AND ce.starts_at > UTC_TIMESTAMP() AND ce.starts_at < ?
       ORDER BY m.name ASC, m.id ASC, ce.starts_at ASC`,
@@ -330,7 +332,7 @@ const INCOMPLETE_LIST_LIMIT = 20;
  * (`loadServiceCapacityViews()`), so it is never stored and cannot disagree with
  * the Calendar. Cancelled, past and full services are excluded.
  */
-async function loadIncompleteClasses(gymId: string, now: string): Promise<{ count: number; items: IncompleteServiceRow[] }> {
+async function loadIncompleteClasses(gymId: string, now: string, onRoster: ReturnType<typeof rosterScope>): Promise<{ count: number; items: IncompleteServiceRow[] }> {
   const { rows: events } = await db.query<any>(
     `SELECT ce.id, ce.starts_at, COALESCE(at.name, ce.title) AS name
        FROM calendar_events ce
@@ -350,7 +352,9 @@ async function loadIncompleteClasses(gymId: string, now: string): Promise<{ coun
     `SELECT ceb.calendar_event_id AS event_id, ceb.professional_service_id AS service_id, m.name
        FROM calendar_event_bookings ceb
        JOIN members m ON m.id = ceb.member_id AND m.gym_id = ceb.gym_id
+       JOIN calendar_events ce ON ce.id = ceb.calendar_event_id
       WHERE ceb.gym_id = ? AND ceb.status IN ('booked','pre_booked') AND ceb.professional_service_id IS NOT NULL
+        AND ${onRoster('ceb.member_id', 'ce')}
         AND ceb.calendar_event_id IN (${ids.map(() => '?').join(',')})
       ORDER BY ceb.booked_at ASC, ceb.id ASC`,
     [gymId, ...ids],
@@ -369,7 +373,7 @@ async function loadIncompleteClasses(gymId: string, now: string): Promise<{ coun
  * over the last four complete gym-local weeks. Both are over the same set of
  * members — the active ones — so the numerator and denominator agree.
  */
-async function loadAttendanceKpis(gymId: string, today: string, zone: string, activeMembers: number) {
+async function loadAttendanceKpis(gymId: string, today: string, zone: string, activeMembers: number, inScope: MemberScope) {
   const weeks = completedWeekWindows(today, zone, FOUR_WEEKS);
   const { rows } = await db.query<{ member_id: number; starts_at: Date | string }>(
     `SELECT ceb.member_id, ce.starts_at
@@ -379,7 +383,7 @@ async function loadAttendanceKpis(gymId: string, today: string, zone: string, ac
       WHERE ceb.gym_id = ? AND ceb.status IN ('booked','pre_booked') AND ceb.attendance_status = 'present'
         AND ce.deleted_at IS NULL AND ce.status <> 'cancelled' AND ce.activity_type_id IS NOT NULL
         AND ce.starts_at >= ? AND ce.starts_at < ?
-        AND m.deleted_at IS NULL AND ${latestEnrollmentStatusSql('m')} = 'active'`,
+        AND m.deleted_at IS NULL AND ${inScope('m.id')} AND ${latestEnrollmentStatusSql('m')} = 'active'`,
     [gymId, weeks[0].from, weeks[weeks.length - 1].to],
   );
   return attendanceKpis(
@@ -398,11 +402,11 @@ function localDay(value: Date | string, zone: string): string {
  * #4281: every Member of the gym — soft-deleted ones included, since they were
  * members until they were deleted — as a span of gym-local dates.
  */
-async function loadMemberSpans(gymId: string, zone: string): Promise<MemberSpan[]> {
+async function loadMemberSpans(gymId: string, zone: string, inScope: MemberScope): Promise<MemberSpan[]> {
   const { rows } = await db.query<{ created_at: Date | string; deleted_at: Date | string | null; plan_leave_date: string | null }>(
     `SELECT m.created_at, m.deleted_at, ${memberPlanLeaveDateSql('m')} AS plan_leave_date
        FROM members m
-      WHERE m.gym_id = ?`,
+      WHERE m.gym_id = ? AND ${inScope('m.id')}`,
     [gymId],
   );
   return rows.map((r) => ({
@@ -418,12 +422,14 @@ async function loadMemberSpans(gymId: string, zone: string): Promise<MemberSpan[
  * so it needs what Home's members section needs.
  */
 homeDashboardRouter.get('/home/membership-trends', async (req, res, next) => {
-  const { gymId, roles: role, isSuperadmin } = getTenantContext(req);
+  const ctx = getTenantContext(req);
+  const { gymId, roles: role } = ctx;
+  const isSuperadmin = actsAsSuperadmin(ctx);
   try {
     if (!homeAccess(role, isSuperadmin).members) return res.status(403).json({ error: 'Forbidden' });
     const { zone } = await loadGymClock(gymId);
     const today = todayInZone(zone);
-    const spans = await loadMemberSpans(gymId, zone);
+    const spans = await loadMemberSpans(gymId, zone, memberScope(getTenantContext(req)));
     res.json({ today, time_zone: zone, months: membershipTrendMonths(spans, today) });
   } catch (err) {
     next(err);
@@ -434,7 +440,9 @@ homeDashboardRouter.get('/home/membership-trends', async (req, res, next) => {
  * GET /dashboard/home — always today (#1754: no date navigation).
  */
 homeDashboardRouter.get('/home', async (req, res, next) => {
-  const { gymId, roles: role, isSuperadmin } = getTenantContext(req);
+  const ctx = getTenantContext(req);
+  const { gymId, roles: role } = ctx;
+  const isSuperadmin = actsAsSuperadmin(ctx);
   try {
     const { zone, firstDay } = await loadGymClock(gymId);
     const today = todayInZone(zone);
@@ -443,11 +451,13 @@ homeDashboardRouter.get('/home', async (req, res, next) => {
     const week = weekWindow(today, zone, firstDay);
     const now = nowSql();
     const access = homeAccess(role, isSuperadmin);
+    // #4787: every section that counts or names Members answers for the caller's own.
+    const inScope = memberScope(getTenantContext(req));
+    const onRoster = rosterScope(getTenantContext(req));
     // #4580: Today's Classes and the class figures read the calendar, so they
     // follow its feature key — and with it the gym's Calendar module — exactly
     // as `/calendar-events` does (a native superadmin bypasses, as there).
-    const impersonating = !!getTenantContext(req).impersonatedUserId;
-    if (access.classes && !(isSuperadmin && !impersonating)) {
+    if (access.classes && !isSuperadmin) {
       access.classes = await isFeatureEnabled('calendar.calendar', gymId);
     }
 
@@ -457,19 +467,19 @@ homeDashboardRouter.get('/home', async (req, res, next) => {
 
     if (access.members) {
       const [active, joinedThisWeek, newRecently] = await Promise.all([
-        countMembers(gymId, null, true),
+        countMembers(gymId, inScope, null, true),
         // The only reliably historical figure: members who joined this week and are active now.
-        countMembers(gymId, week, true),
+        countMembers(gymId, inScope, week, true),
         // #4281: registered in the latest 30 gym-local days (today included).
-        countMembers(gymId, recentDaysWindow(today, zone, NEW_MEMBERS_WINDOW_DAYS), false),
+        countMembers(gymId, inScope, recentDaysWindow(today, zone, NEW_MEMBERS_WINDOW_DAYS), false),
       ]);
       cards.active_members = { count: active, joined_this_week: joinedThisWeek };
       cards.new_members = { count: newRecently, days: NEW_MEMBERS_WINDOW_DAYS };
-      cards.attendance = await loadAttendanceKpis(gymId, today, zone, active);
+      cards.attendance = await loadAttendanceKpis(gymId, today, zone, active, inScope);
 
       const { rows: welcome } = await db.query<{ id: number; name: string; image_url: string | null; image_thumbnail_url: string | null }>(
         `SELECT m.id, m.name, m.image_url, m.image_thumbnail_url FROM members m
-          WHERE m.gym_id = ? AND m.deleted_at IS NULL AND m.welcomed_at IS NULL
+          WHERE m.gym_id = ? AND m.deleted_at IS NULL AND m.welcomed_at IS NULL AND ${inScope('m.id')}
           ORDER BY m.created_at DESC, m.id DESC`,
         [gymId],
       );
@@ -487,7 +497,7 @@ homeDashboardRouter.get('/home', async (req, res, next) => {
            SELECT m.id, m.name, m.image_url, m.image_thumbnail_url, m.created_at,
                   ${memberPaymentStatusSql('m')} AS payment_status
              FROM members m
-            WHERE m.gym_id = ? AND m.deleted_at IS NULL AND m.access_rights = 'granted'
+            WHERE m.gym_id = ? AND m.deleted_at IS NULL AND m.access_rights = 'granted' AND ${inScope('m.id')}
          ) t
          WHERE t.payment_status IN (${PAYMENT_PROBLEM_STATUSES.map((s) => `'${s}'`).join(', ')})
          ORDER BY t.created_at DESC, t.id DESC`,
@@ -500,19 +510,19 @@ homeDashboardRouter.get('/home', async (req, res, next) => {
           id: Number(r.id), name: r.name, image_url: r.image_url ?? null, image_thumbnail_url: r.image_thumbnail_url ?? null,
         })),
       });
-      tasks.push(await loadReleasedPrebookings(gymId));
-      tasks.push(await loadUnfundedPrebookings(gymId, zone));
+      tasks.push(await loadReleasedPrebookings(gymId, inScope));
+      tasks.push(await loadUnfundedPrebookings(gymId, zone, inScope));
       // #4206: Home → Merchandise, every paid Merchandise purchase still awaiting delivery
       // (Deliver and Close Delivery are Members writes, so the section follows the Members read).
-      out.merchandise_deliveries = await loadMerchandiseAwaitingDelivery(gymId);
+      out.merchandise_deliveries = await loadMerchandiseAwaitingDelivery(gymId, inScope);
       // #4206 stage 3: and every plan's Merchandise grant still awaiting delivery, one row per member.
-      out.plan_merchandise_deliveries = await loadPlanMerchandiseAwaitingDelivery(gymId);
+      out.plan_merchandise_deliveries = await loadPlanMerchandiseAwaitingDelivery(gymId, inScope);
 
       const { rows: latest } = await db.query<any>(
         `SELECT m.id, m.name, m.image_url, m.created_at,
                 ${MEMBER_PLAN_NAMES_SQL} AS plan_name
            FROM members m
-          WHERE m.gym_id = ? AND m.deleted_at IS NULL
+          WHERE m.gym_id = ? AND m.deleted_at IS NULL AND ${inScope('m.id')}
           ORDER BY m.created_at DESC, m.id DESC
           LIMIT 5`,
         [gymId],
@@ -558,7 +568,8 @@ homeDashboardRouter.get('/home', async (req, res, next) => {
                       AND pe.id <> b.calendar_event_id) AS last_attended
              FROM calendar_event_bookings b
              JOIN members m ON m.id = b.member_id
-            WHERE b.gym_id = ? AND b.status IN ('booked','pre_booked') AND b.calendar_event_id IN (${ph})
+             JOIN calendar_events ce ON ce.id = b.calendar_event_id
+            WHERE ${onRoster('b.member_id', 'ce')} AND b.gym_id = ? AND b.status IN ('booked','pre_booked') AND b.calendar_event_id IN (${ph})
             ORDER BY m.name ASC`,
           [now, gymId, ...ids],
         );
@@ -588,7 +599,7 @@ homeDashboardRouter.get('/home', async (req, res, next) => {
         waitlist_total: list.reduce((n: number, c: any) => n + c.waitlist_count, 0),
       };
 
-      out.incomplete_classes = await loadIncompleteClasses(gymId, now);
+      out.incomplete_classes = await loadIncompleteClasses(gymId, now, onRoster);
 
       const weekParams = [gymId, now, week.from, week.to];
       const weekScope = `${LIVE_SESSION} AND ce.ends_at > ? AND ce.starts_at >= ? AND ce.starts_at < ?`;

@@ -17,6 +17,9 @@
  */
 import { AppRole, PROFILE_ROLE_MAP, STAFF_PROFILES, roleForProfile } from '../infra/permissions';
 
+/** #4787: the profiles a Member can be assigned to. */
+export const ASSIGNABLE_STAFF_PROFILES = ['Personal Trainer', 'Nutritionist'] as const;
+
 export type StaffProfilesInput =
   | { profiles: string[] }
   | { profiles: undefined }

@@ -528,6 +528,10 @@ export function MemberExpandedRow({
                     defaultLabel: t('members.default_center'),
                     default: <p style={profileValueStyle}>{isOnlineMember(member) ? t('common.location_online') : defaultCenter?.name ?? EMPTY_VALUE}</p>,
                   }}
+                  assignedStaff={{
+                    label: t('members.label_assigned_staff'),
+                    content: <p style={profileValueStyle}>{member.assigned_staff?.map((s) => s.name).join(', ') || EMPTY_VALUE}</p>,
+                  }}
                   paymentMethod={paymentMethod ? {
                     label: t('members.default_payment_method'),
                     content: (

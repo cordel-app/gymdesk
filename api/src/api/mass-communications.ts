@@ -20,6 +20,7 @@
 import { Router } from 'express';
 import { db } from '../infra/db';
 import { getTenantContext, requireFeatureWrite } from '../infra/tenantContext';
+import { everyMember, memberScope, type MemberScope } from '../infra/memberScope';
 import { requireFeatureEnabled } from '../infra/featureFlags';
 import { recordNotifications } from '../infra/notifications';
 import { recordAudit } from '../infra/audit';
@@ -45,7 +46,9 @@ class ScopeError extends Error {}
 const STALE_CLAIM_MINUTES = 5;
 
 /** The unique Members the scopes reach, in id order. Throws `ScopeError` for a center not of this gym. */
-export async function resolveMassAudience(gymId: string, scopes: MassCommunicationScopes): Promise<number[]> {
+export async function resolveMassAudience(
+  gymId: string, scopes: MassCommunicationScopes, inScope: MemberScope = everyMember,
+): Promise<number[]> {
   const { rows: centers } = await db.query<{ id: number }>(
     "SELECT id FROM centers WHERE gym_id = ? AND deleted_at IS NULL AND status = 'active'",
     [gymId],
@@ -57,7 +60,7 @@ export async function resolveMassAudience(gymId: string, scopes: MassCommunicati
   const { rows } = await db.query<{ id: number; access_rights: string; payment_status: string | null }>(
     `SELECT m.id, m.access_rights, ${memberPaymentStatusSql('m')} AS payment_status
        FROM members m
-      WHERE m.gym_id = ? AND m.deleted_at IS NULL AND m.access_rights = 'granted'
+      WHERE m.gym_id = ? AND m.deleted_at IS NULL AND m.access_rights = 'granted' AND ${inScope('m.id')}
       ORDER BY m.id`,
     [gymId],
   );
@@ -80,10 +83,10 @@ const gates = [
 
 massCommunicationsRouter.post('/audience', ...gates, async (req, res, next) => {
   try {
-    const { gymId } = getTenantContext(req);
+    const ctx = getTenantContext(req);
     const parsed = parseMassCommunicationScopes(req.body?.scopes);
     if (!parsed.ok) return res.status(400).json({ error: parsed.error });
-    const audience = await resolveMassAudience(gymId, parsed.scopes);
+    const audience = await resolveMassAudience(ctx.gymId, parsed.scopes, memberScope(ctx));
     res.json({ count: audience.length });
   } catch (e) {
     if (e instanceof ScopeError) return res.status(400).json({ error: e.message });
@@ -133,7 +136,7 @@ massCommunicationsRouter.post('/', ...gates, async (req, res, next) => {
       await db.query('DELETE FROM mass_communications WHERE id = ? AND gym_id = ? AND delivered_at IS NULL', [p.id, gymId]);
     }
 
-    const audience = await resolveMassAudience(gymId, parsedScopes.scopes);
+    const audience = await resolveMassAudience(gymId, parsedScopes.scopes, memberScope(ctx));
     if (audience.length !== expected) {
       return res.status(409).json({ error: 'audience_changed', code: 'audience_changed', count: audience.length });
     }

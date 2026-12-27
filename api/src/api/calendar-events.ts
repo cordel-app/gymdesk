@@ -36,6 +36,7 @@ import { db, type Tx } from '../infra/db';
 import { getTenantContext, requireFeatureWrite, requireModuleWrite, requireRole } from '../infra/tenantContext';
 import { requireFeatureEnabled } from '../infra/featureFlags';
 import { resolveCenterId } from '../infra/centerContext';
+import { refuseSessionTakeover, rosterScope } from '../infra/memberScope';
 import { recordAudit } from '../infra/audit';
 import { recordNotifications, sendBulkNotification } from '../infra/notifications';
 import { parseCommunicationInput, communicationPayloadFields, STAFF_COMMUNICATIONS_FEATURE } from '../domain/staffCommunication';
@@ -740,7 +741,7 @@ classSessionsRouter.post('/', requireModuleWrite('CALENDAR'), async (req, res, n
   }
 });
 
-classSessionsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res, next) => {
+classSessionsRouter.put('/:id', requireModuleWrite('CALENDAR'), refuseSessionTakeover, async (req, res, next) => {
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
   const actor = resolveRequestActor(ctx);
@@ -1076,8 +1077,10 @@ classSessionsRouter.post(
       }
 
       const { rows: bookedRows } = await db.query(
-        `SELECT DISTINCT member_id FROM calendar_event_bookings
-         WHERE calendar_event_id = ? AND gym_id = ? AND status IN ('booked','pre_booked')`,
+        `SELECT DISTINCT ceb.member_id FROM calendar_event_bookings ceb
+           JOIN calendar_events ce ON ce.id = ceb.calendar_event_id
+         WHERE ceb.calendar_event_id = ? AND ceb.gym_id = ? AND ceb.status IN ('booked','pre_booked')
+           AND ${rosterScope(ctx)('ceb.member_id', 'ce')}`,
         [req.params.id, gymId],
       );
       const memberIds: number[] = bookedRows.map((r: any) => r.member_id);
@@ -1399,9 +1402,13 @@ classSessionsRouter.post('/:id/bulk-present',
     const actor = resolveRequestActor(ctx);
     const rowCount = await db.transaction(async (tx) => {
       const { rows: pending } = await tx.query(
-        "SELECT id FROM calendar_event_bookings WHERE calendar_event_id = ? AND gym_id = ? AND status IN ('booked','pre_booked') AND attendance_status = 'pending' FOR UPDATE",
+        `SELECT ceb.id FROM calendar_event_bookings ceb
+           JOIN calendar_events ce ON ce.id = ceb.calendar_event_id
+          WHERE ceb.calendar_event_id = ? AND ceb.gym_id = ? AND ceb.status IN ('booked','pre_booked')
+            AND ceb.attendance_status = 'pending' AND ${rosterScope(ctx)('ceb.member_id', 'ce')} FOR UPDATE OF ceb`,
         [req.params.id, gymId],
       );
+      if (pending.length === 0) return 0;
       const { rowCount: updated } = await tx.query(
         `UPDATE calendar_event_bookings
          SET attendance_status = 'present',
@@ -1409,8 +1416,8 @@ classSessionsRouter.post('/:id/bulk-present',
              attendance_recorded_by_membership_id = ?,
              modified_at = UTC_TIMESTAMP(),
              modified_by = ?
-         WHERE calendar_event_id = ? AND gym_id = ? AND status IN ('booked','pre_booked') AND attendance_status = 'pending'`,
-        [gymMembershipId, actor, req.params.id, gymId],
+         WHERE id IN (${pending.map(() => '?').join(',')}) AND gym_id = ?`,
+        [gymMembershipId, actor, ...pending.map((b: any) => b.id), gymId],
       );
       for (const b of pending) await spendSessionForBooking(tx, gymId, Number(b.id), 'attendance', actor);
       return updated;
@@ -1471,7 +1478,7 @@ classSessionsRouter.post('/:id/walk-in',
   },
 );
 
-classSessionsRouter.put('/:id/effective-trainer', requireModuleWrite('CALENDAR'), async (req, res) => {
+classSessionsRouter.put('/:id/effective-trainer', requireModuleWrite('CALENDAR'), refuseSessionTakeover, async (req, res) => {
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
   const actor = resolveRequestActor(ctx);
@@ -1860,7 +1867,7 @@ calendarEventsRouter.post('/', requireModuleWrite('CALENDAR'), async (req, res, 
   }
 });
 
-calendarEventsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res, next) => {
+calendarEventsRouter.put('/:id', requireModuleWrite('CALENDAR'), refuseSessionTakeover, async (req, res, next) => {
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
   const actor = resolveRequestActor(ctx);

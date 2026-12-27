@@ -9,13 +9,17 @@ import {
   type ClerkInvitationLookup, type ReconciledInvitation,
 } from '../domain/memberInvitationState';
 import { createSoloFamily } from './family-membership';
+import {
+  assignedStaffByMember, loadAssignableStaff, parseAssignedStaffIds, replaceAssignedStaff,
+} from './member-assigned-staff';
 import { Router } from 'express';
 import { createClerkClient } from '@clerk/backend';
 import { db } from '../infra/db';
 import { activeCenterState } from '../infra/centerContext';
 import { parseMemberCreationLocation } from '../domain/memberLocation';
 import { STAFF_MEMBER_REQUIRED_FIELDS } from '../domain/memberProfileCompletion';
-import { getTenantContext, requireRole, requireModuleWrite, requireFeatureWrite } from '../infra/tenantContext';
+import { actsAsSuperadmin, getTenantContext, requireRole, requireModuleWrite, requireFeatureWrite } from '../infra/tenantContext';
+import { memberScope } from '../infra/memberScope';
 import { requireFeatureEnabled } from '../infra/featureFlags';
 import { recordNotifications } from '../infra/notifications';
 import { parseCommunicationInput, communicationPayloadFields, MEMBER_COMMUNICATIONS_FEATURE } from '../domain/staffCommunication';
@@ -150,7 +154,8 @@ membersRouter.get('/', async (req, res) => {
     return res.status(400).json({ error: 'Invalid access_rights' });
   }
   const joins: string[] = [];
-  const where: string[] = ['m.deleted_at IS NULL', 'm.gym_id = ?'];
+  // #4787: a trainer or nutritionist limited to their Members lists only those.
+  const where: string[] = ['m.deleted_at IS NULL', 'm.gym_id = ?', memberScope(getTenantContext(req))('m.id')];
   const params: any[] = [gymId];
   if (centerId) {
     joins.push('JOIN member_centers mc ON mc.member_id = m.id AND mc.center_id = ? AND mc.deleted_at IS NULL');
@@ -220,8 +225,10 @@ membersRouter.get('/', async (req, res) => {
   // shows can never disagree with what a new-members-only Promotion enforces
   // (§5). The Member Profile reads the very same field off this row.
   const newMemberFlags = await newMemberStatusByMember(db, gymId, rows.map((r: any) => Number(r.id)));
+  const assignedStaff = await assignedStaffByMember(gymId, rows.map((r: any) => Number(r.id)));
   const shaped = readPeople('member', rows).map((r: any) => visibleMember({
     ...r,
+    assigned_staff: assignedStaff.get(Number(r.id)) ?? [],
     is_new_member: newMemberFlags.get(Number(r.id)) ?? true,
     access_rights_stored: r.access_rights,
     access_rights: deriveAccessRights(r.access_rights, r.payment_status),
@@ -233,11 +240,21 @@ membersRouter.get('/', async (req, res) => {
 membersRouter.get('/count', async (req, res) => {
   const { gymId } = getTenantContext(req);
   const { rows } = await db.query(
-    'SELECT COUNT(*) AS count FROM members WHERE deleted_at IS NULL AND gym_id = ?',
+    `SELECT COUNT(*) AS count FROM members m WHERE m.deleted_at IS NULL AND m.gym_id = ? AND ${memberScope(getTenantContext(req))('m.id')}`,
     [gymId],
   );
   res.json({ count: Number(rows[0].count) });
 });
+
+/** #4787: who the Member form's Assigned staff field offers. */
+membersRouter.get('/assigned-staff-options', requireModuleWrite('MEMBERS'), async (req, res, next) => {
+  try { res.json(await loadAssignableStaff(getTenantContext(req).gymId)); } catch (err) { next(err); }
+});
+
+/** The Member's stored row with the staff assigned to them, as the writes answer it. */
+async function withAssignedStaff<T extends { id: number }>(gymId: string, row: T) {
+  return { ...row, assigned_staff: (await assignedStaffByMember(gymId, [Number(row.id)])).get(Number(row.id)) ?? [] };
+}
 
 /**
  * One Member as `GET /:id` answers it — the row plus the three calculated
@@ -265,7 +282,7 @@ async function loadMemberDetail(gymId: string, id: number | string): Promise<Rec
   );
   const paymentStatus = ps[0]?.payment_status ?? null;
   return {
-    ...readPerson('member', rows[0]),
+    ...(await withAssignedStaff(gymId, readPerson('member', rows[0] as { id: number }))),
     // #3281: the header's Membership Plan Status, from the list's own rule.
     enrollment_status: ps[0]?.enrollment_status ?? null,
     // #4281: the last day the Member was a member, derived from their plans (null while they still are).
@@ -279,11 +296,12 @@ async function loadMemberDetail(gymId: string, id: number | string): Promise<Rec
 
 // GET /:id/tab-counts — #2182: the badges beside the Member card's tabs.
 membersRouter.get('/:id/tab-counts', async (req, res, next) => {
-  const { gymId, roles: role, isSuperadmin } = getTenantContext(req);
+  const ctx = getTenantContext(req);
+  const { gymId, roles: role } = ctx;
   try {
     const { rows } = await db.query('SELECT id FROM members WHERE id = ? AND gym_id = ? AND deleted_at IS NULL', [req.params.id, gymId]);
     if (rows.length === 0) return res.status(404).json({ error: 'Member not found' });
-    res.json(await loadMemberTabCounts(gymId, Number(req.params.id), role, isSuperadmin));
+    res.json(await loadMemberTabCounts(gymId, Number(req.params.id), role, actsAsSuperadmin(ctx)));
   } catch (err) { next(err); }
 });
 
@@ -472,6 +490,8 @@ membersRouter.post('/', requireModuleWrite('MEMBERS'), async (req, res, next) =>
 
   const health = healthNotesInput(req.body, tenantCtx.roles);
   if ('status' in health) return res.status(health.status).json(health.body);
+  const assigned = parseAssignedStaffIds(req.body);
+  if ('error' in assigned) return res.status(400).json({ error: assigned.error });
 
   // #4218: an explicit language wins; otherwise the gym's Default Language.
   const language = newMemberPreferredLocale(req.body, await gymDefaultMemberLocale(db, gymId));
@@ -501,16 +521,18 @@ membersRouter.post('/', requireModuleWrite('MEMBERS'), async (req, res, next) =>
           [gymId, insertId, centerId, centerId === centers.defaultId, resolveRequestActor(tenantCtx)],
         );
       }
+      if (assigned.ids) await replaceAssignedStaff(tx, gymId, insertId, assigned.ids, resolveRequestActor(tenantCtx));
       return insertId;
     });
     const { rows } = await db.query('SELECT * FROM members WHERE id = ?', [insertId]);
-    const created = readPerson('member', rows[0]);
+    const created = await withAssignedStaff(gymId, readPerson('member', rows[0]));
     recordAudit(req, { action: 'create', entityType: 'member', entityId: insertId, next: {
       ...forAudit(created),
       ...(created.health_notes ? { health_notes: maskHealthNotes(created.health_notes) } : {}),
     } });
     res.status(201).json(visibleMember(created, tenantCtx.roles));
   } catch (err: any) {
+    if (err.code === 'staff_not_assignable') return res.status(400).json({ error: err.message, code: err.code });
     handleDupEntry(err, res, next, 'A member with this email already exists.');
   }
 });
@@ -525,6 +547,8 @@ membersRouter.put('/:id', requireModuleWrite('MEMBERS'), async (req, res, next) 
   if (!docCheck.valid) return res.status(400).json({ error: docCheck.message });
   const health = healthNotesInput(req.body, tenantCtx.roles);
   if ('status' in health) return res.status(health.status).json(health.body);
+  const assigned = parseAssignedStaffIds(req.body);
+  if ('error' in assigned) return res.status(400).json({ error: assigned.error });
 
   try {
     // #4451: a field the body does not mention keeps what is stored; the three
@@ -544,35 +568,41 @@ membersRouter.put('/:id', requireModuleWrite('MEMBERS'), async (req, res, next) 
         ...(health.value === undefined ? {} : { health_notes: health.value }),
       }, { stored: current[0] }));
 
-    const { rowCount } = await db.query(
-      `UPDATE members SET
-        name              = COALESCE(?, name),
-        first_name        = IF(?, ?, first_name),
-        last_name         = IF(?, ?, last_name),
-        clerk_name_sync_pending = IF(? AND clerk_user_id IS NOT NULL, 1, clerk_name_sync_pending),
-        phone             = ?,
-        date_of_birth     = ?,
-        gender            = ?,
-        address           = ?,
-        emergency_contact = ?,
-        modified_at       = UTC_TIMESTAMP(),
-        modified_by       = ?${protectedSet.sql}
-       WHERE id = ? AND gym_id = ? AND deleted_at IS NULL`,
-      [
-        nameColumns?.name ?? null,
-        nameColumns !== null, nameColumns?.first_name ?? null,
-        nameColumns !== null, nameColumns?.last_name ?? null,
-        nameColumns !== null,
-        phone ?? null,
-        date_of_birth ?? null,
-        gender ?? null,
-        address ?? null,
-        emergency_contact ?? null,
-        resolveRequestActor(tenantCtx),
-        ...protectedSet.params,
-        req.params.id, gymId,
-      ],
-    );
+    const rowCount = await db.transaction(async (tx) => {
+      const { rowCount } = await tx.query(
+        `UPDATE members SET
+          name              = COALESCE(?, name),
+          first_name        = IF(?, ?, first_name),
+          last_name         = IF(?, ?, last_name),
+          clerk_name_sync_pending = IF(? AND clerk_user_id IS NOT NULL, 1, clerk_name_sync_pending),
+          phone             = ?,
+          date_of_birth     = ?,
+          gender            = ?,
+          address           = ?,
+          emergency_contact = ?,
+          modified_at       = UTC_TIMESTAMP(),
+          modified_by       = ?${protectedSet.sql}
+         WHERE id = ? AND gym_id = ? AND deleted_at IS NULL`,
+        [
+          nameColumns?.name ?? null,
+          nameColumns !== null, nameColumns?.first_name ?? null,
+          nameColumns !== null, nameColumns?.last_name ?? null,
+          nameColumns !== null,
+          phone ?? null,
+          date_of_birth ?? null,
+          gender ?? null,
+          address ?? null,
+          emergency_contact ?? null,
+          resolveRequestActor(tenantCtx),
+          ...protectedSet.params,
+          req.params.id, gymId,
+        ],
+      );
+      if (rowCount > 0 && assigned.ids) {
+        await replaceAssignedStaff(tx, gymId, Number(req.params.id), assigned.ids, resolveRequestActor(tenantCtx));
+      }
+      return rowCount;
+    });
     if (rowCount === 0) return res.status(404).json({ error: 'Member not found' });
     // #4451 stage 3: a linked Member's name reaches their Clerk user — after the save
     // has committed, never failing it (a Clerk failure stays pending and is retried).
@@ -581,7 +611,7 @@ membersRouter.put('/:id', requireModuleWrite('MEMBERS'), async (req, res, next) 
       'SELECT * FROM members WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
       [req.params.id, gymId],
     );
-    const updated = readPerson('member', rows[0]);
+    const updated = await withAssignedStaff(gymId, readPerson('member', rows[0]));
     const healthAudit = health.value === undefined ? null
       : healthNotesAudit(readPerson('member', current[0]).health_notes, updated.health_notes);
     recordAudit(req, {
@@ -590,6 +620,7 @@ membersRouter.put('/:id', requireModuleWrite('MEMBERS'), async (req, res, next) 
     });
     res.json(visibleMember(updated, tenantCtx.roles));
   } catch (err: any) {
+    if (err.code === 'staff_not_assignable') return res.status(400).json({ error: err.message, code: err.code });
     handleDupEntry(err, res, next, 'A member with this email already exists.');
   }
 });

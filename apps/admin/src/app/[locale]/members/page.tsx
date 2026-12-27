@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useId, useRef, useState, useCallback } from 'react';
 import { useSearchParams, useRouter, usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { MEMBER_PLAN_STATUS_FILTER_VALUES, memberPlanStatusLabelKey } from '@/lib/memberPlanStatus';
@@ -18,7 +18,7 @@ import {
   listNameBadgeAccentStyle, listRowDividerStyle, listScrollerClass, listSurfaceStyle,
   listTruncatedCellStyle, listMutedCellTextStyle
 } from '@/components/listChrome';
-import { primaryBtnStyle } from '@/components/ui';
+import { primaryBtnStyle, readOnlyStyle } from '@/components/ui';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDateTime } from '@/lib/gymFormat';
 import { ContextMenu, ContextMenuItem } from '@/components/ContextMenu';
@@ -27,6 +27,8 @@ import { MemberExpandedRow } from './MemberExpandedRow';
 import { MemberDetailModal } from './MemberDetailModal';
 import { MemberCommunicationModal } from './MemberCommunicationModal';
 import { useFeatureFlags } from '@/context/FeatureFlagsContext';
+import { StaffMultiSelect } from '@/components/StaffMultiSelect';
+import type { StaffOption } from '@/lib/staffMultiSelect';
 import { MemberEditForm, MemberProfileFieldControl, documentIdShowsError } from './MemberEditForm';
 import { DefaultPaymentMethodChange } from './MemberDefaultPaymentMethod';
 import {
@@ -278,6 +280,11 @@ export default function MembersPage() {
 
   // Inline editing (Member is edited on the expanded row, not in a modal — #365)
   const [editingId, setEditingId] = useState<number | null>(null);
+  // #4787: the staff assigned to the Member being added or edited, and who can be.
+  const [addAssignedStaff, setAddAssignedStaff] = useState<number[]>([]);
+  const [editAssignedStaff, setEditAssignedStaff] = useState<number[]>([]);
+  const [assignableStaff, setAssignableStaff] = useState<StaffOption[]>([]);
+  const assignedStaffLabelId = useId();
   const [editForm, setEditForm] = useState<MemberEditFormValues>(emptyMemberEditForm);
   const [editError, setEditError] = useState<string | null>(null);
   const [editSaving, setEditSaving] = useState(false);
@@ -329,12 +336,16 @@ export default function MembersPage() {
   const canWrite = isSuperadmin || (activeGym?.role != null && canWriteModule(gymRoles(activeGym), 'MEMBERS'));
   // #4781: the API gives the document number (and its filter) to the roles that write
   // Members, and to nobody else; the column and the filter follow the same answer.
-  const { canWrite: showDocument } = useModuleAccess('MEMBERS');
+  const { canWrite: showDocument, readOnlyTitle } = useModuleAccess('MEMBERS');
   // #4786: Front Desk writes Members and does not receive the Health notes; Trainers and
   // Nutritionists edit that field alone.
   const { canWrite: canEditHealthNotes } = useModuleAccess('MEMBERS', 'membership.health_notes');
   const listColumns = showDocument ? LIST_COLUMNS : COLUMNS_WITHOUT_DOCUMENT;
   const listGrid = showDocument ? undefined : GRID_WITHOUT_DOCUMENT;
+  useEffect(() => {
+    if (!canWrite || !activeGym?.id) return;
+    apiFetch<StaffOption[]>('/members/assigned-staff-options').then(setAssignableStaff).catch(() => setAssignableStaff([]));
+  }, [canWrite, activeGym?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const canManageTraining = isSuperadmin || (activeGym?.role != null && canWriteModule(gymRoles(activeGym), 'TRAINING'));
   const canManageNutrition = isSuperadmin || (activeGym?.role != null && canWriteModule(gymRoles(activeGym), 'NUTRITION'));
   const canReadPayments = isSuperadmin || (activeGym?.role != null && canAccessModule(gymRoles(activeGym), 'PAYMENTS'));
@@ -504,6 +515,7 @@ export default function MembersPage() {
     setModalOpen(false);
     setForm(emptyForm);
     setAddWelcomed(false);
+    setAddAssignedStaff([]);
     setAddImage(null);
     setAddPersonalData(false);
     setError(null);
@@ -530,6 +542,7 @@ export default function MembersPage() {
         ...toMemberProfileBody(form, canEditHealthNotes ? [] : ['health_notes']),
         email: form.email.trim(),
         welcomed: addWelcomed,
+        assigned_staff_ids: addAssignedStaff,
         ...memberCreationLocationBody(addLocation, showCenters, defaultCenterId),
       };
       const createdRow = await apiFetch<{ id: number; name?: string; email?: string }>('/members', { method: 'POST', body: JSON.stringify(body) });
@@ -589,6 +602,7 @@ export default function MembersPage() {
     setEditingId(m.id);
     setEditPersonalData(!personalDataNeedsNotice(m));
     setEditForm(toMemberEditFormValues(m));
+    setEditAssignedStaff((m.assigned_staff ?? []).map((s) => s.id));
     setEditError(null);
     setExpandedMemberIds((prev) => {
       const next = new Set(opts.only ? [] : prev);
@@ -658,7 +672,9 @@ export default function MembersPage() {
     setEditError(null);
     try {
       const editedId = editingId!;
-      const body: Record<string, unknown> = toMemberProfileBody(editForm, hiddenEditFields(editedMember));
+      const body: Record<string, unknown> = {
+        ...toMemberProfileBody(editForm, hiddenEditFields(editedMember)), assigned_staff_ids: editAssignedStaff,
+      };
       await apiFetch(`/members/${editedId}`, { method: 'PUT', body: JSON.stringify(body) });
       // #3832: an Online Member holds no center, so nothing is sent for one.
       if (showCenters && !editedIsOnline) {
@@ -986,6 +1002,12 @@ export default function MembersPage() {
                   options: editPaymentMethodView.options,
                   onChange: setEditPaymentMethod,
                 } : null}
+                assignedStaff={{
+                  selected: editAssignedStaff,
+                  // Someone assigned whose profile changed since is still named and can be removed.
+                  options: [...assignableStaff, ...(m.assigned_staff ?? []).filter((s) => !assignableStaff.some((o) => o.id === s.id))],
+                  onChange: setEditAssignedStaff,
+                }}
                 personalData={{ open: editPersonalData, onOpen: () => setEditPersonalData(true) }}
                 onSave={() => saveEdit()}
                 onCancel={cancelEdit}
@@ -1025,7 +1047,7 @@ export default function MembersPage() {
     <div>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
         <h1 style={{ margin: 0 }}>{t('members.title')}</h1>
-        <button onClick={() => guardUnsaved(openAdd)} style={primaryBtnStyle()}>{t('members.add')}</button>
+        <button onClick={() => guardUnsaved(openAdd)} disabled={!canWrite} title={readOnlyTitle} style={readOnlyStyle(primaryBtnStyle(), !canWrite)}>{t('members.add')}</button>
       </div>
 
       {/* Filters — the same labelled bar every other list wears (#724). The
@@ -1162,6 +1184,11 @@ export default function MembersPage() {
                   <input type="checkbox" checked={addWelcomed} disabled={saving} onChange={(e) => setAddWelcomed(e.target.checked)} />
                   {addWelcomed ? t('members.welcomed_yes') : t('members.welcomed_no')}
                 </label>
+              </div>
+              <div>
+                <label id={assignedStaffLabelId} style={profileFieldLabelStyle}>{t('members.label_assigned_staff')}</label>
+                <StaffMultiSelect labelledBy={assignedStaffLabelId} options={assignableStaff} selected={addAssignedStaff}
+                  onChange={setAddAssignedStaff} disabled={saving} />
               </div>
               <div>
                 <label style={profileFieldLabelStyle}>{t('common.location_label')}</label>

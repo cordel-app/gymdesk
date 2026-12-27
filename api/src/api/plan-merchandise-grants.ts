@@ -28,6 +28,7 @@
  *    successor) is left alone. Nothing here touches a payment, a Billing Event or a refund.
  */
 import type { Tx } from '../infra/db';
+import { everyMember, type MemberScope } from '../infra/memberScope';
 import { db } from '../infra/db';
 import { RUNNING_ASSIGNMENT_STATUSES_SQL } from '../domain/assignmentStatus';
 import {
@@ -305,9 +306,11 @@ function toGrant(r: any): PlanMerchandiseGrant {
 }
 
 /** The Merchandise grants of one plan assignment, in grant order. */
-export async function loadPlanMerchandiseGrants(gymId: string, assignmentId: number): Promise<PlanMerchandiseGrant[]> {
+export async function loadPlanMerchandiseGrants(
+  gymId: string, assignmentId: number, inScope: MemberScope = everyMember,
+): Promise<PlanMerchandiseGrant[]> {
   const { rows } = await db.query<any>(
-    `${GRANT_SELECT} WHERE g.gym_id = ? AND g.anchor_plan_snapshot_id = ? ORDER BY g.id`, [gymId, assignmentId]);
+    `${GRANT_SELECT} WHERE g.gym_id = ? AND g.anchor_plan_snapshot_id = ? AND ${inScope('g.member_id')} ORDER BY g.id`, [gymId, assignmentId]);
   return rows.map(toGrant);
 }
 
@@ -340,10 +343,10 @@ export interface HomePlanMerchandiseRow extends PlanMerchandiseGrant {
 }
 
 /** Home → Merchandise: every plan grant of the gym still awaiting delivery, oldest grant first. */
-export async function loadPlanMerchandiseAwaitingDelivery(gymId: string): Promise<HomePlanMerchandiseRow[]> {
+export async function loadPlanMerchandiseAwaitingDelivery(gymId: string, inScope: MemberScope = everyMember): Promise<HomePlanMerchandiseRow[]> {
   const { rows } = await db.query<any>(
     `SELECT q.*, a.member_id AS plan_owner_member_id FROM (${GRANT_SELECT}
-       WHERE g.gym_id = ? AND g.delivery_status IN ('pending','partially_delivered') AND m.deleted_at IS NULL) q
+       WHERE g.gym_id = ? AND g.delivery_status IN ('pending','partially_delivered') AND m.deleted_at IS NULL AND ${inScope('m.id')}) q
        JOIN plan_snapshots a ON a.id = q.anchor_plan_snapshot_id
       ORDER BY q.granted_at, q.id`,
     [gymId]);

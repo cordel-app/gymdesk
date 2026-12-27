@@ -8,11 +8,14 @@
 import { Router } from 'express';
 import { db } from '../infra/db';
 import { getTenantContext, requireModuleWrite, requireRole } from '../infra/tenantContext';
+import { assignedRecordParam, rosterScope } from '../infra/memberScope';
 import { recordAudit } from '../infra/audit';
 import { sendNotification } from '../infra/notifications';
 import { resolveRequestActor } from '../domain/auditActor';
 
 export const sharedTrainingRequestsRouter = Router();
+sharedTrainingRequestsRouter.param('id', assignedRecordParam(
+  'calendar_event_shared_training_requests', 'Request not found', { member: 'requesting_member_id', rosterOfEvent: true }));
 
 const STATUSES = ['pending', 'approved', 'rejected', 'cancelled'] as const;
 
@@ -48,7 +51,7 @@ sharedTrainingRequestsRouter.get('/', async (req, res, next) => {
   }
 
   try {
-    const where: string[] = ['str.gym_id = ?'];
+    const where: string[] = ['str.gym_id = ?', rosterScope(getTenantContext(req))('str.requesting_member_id', 'ce')];
     const params: any[] = [gymId];
 
     if (role === 'trainer_performance') {

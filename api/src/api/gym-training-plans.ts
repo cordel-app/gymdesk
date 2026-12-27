@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { parseStatusListFilter, statusListSql } from '../domain/listStatusFilter';
 import { db } from '../infra/db';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
+import { assignedRecordParam, memberScope } from '../infra/memberScope';
 import { recordAudit } from '../infra/audit';
 import { resolveRequestActor } from '../domain/auditActor';
 import { createTrainingPlanTx, trainingPlanErrorBody } from './training-plan-creation';
@@ -25,6 +26,7 @@ import { trainingPlanTextColumns } from '../domain/trainingPlanTranslations';
  */
 
 export const gymTrainingPlansRouter = Router();
+gymTrainingPlansRouter.param('id', assignedRecordParam('member_training_plans', 'Training plan not found'));
 
 const LIST_STATUSES = ['draft', 'active', 'expired', 'completed', 'cancelled'];
 
@@ -77,7 +79,7 @@ gymTrainingPlansRouter.get('/', async (req, res, next) => {
   const limit = Math.min(Math.max(parseInt(String(req.query.limit ?? DEFAULT_LIMIT), 10) || DEFAULT_LIMIT, 1), MAX_LIMIT);
   const offset = Math.max(parseInt(String(req.query.offset ?? 0), 10) || 0, 0);
   try {
-    const where: string[] = ['tp.gym_id = ?', "tp.status != 'deleted'"];
+    const where: string[] = ['tp.gym_id = ?', "tp.status != 'deleted'", memberScope(getTenantContext(req))('tp.member_id')];
     const params: any[] = [gymId];
     if (statuses) { where.push(statusListSql('tp.status', statuses)); params.push(...statuses); }
     if (name) { where.push('tp.name LIKE ?'); params.push(`%${name}%`); }

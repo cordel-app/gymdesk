@@ -8,6 +8,7 @@ import { parseNutritionFrequency } from '../domain/nutritionFrequency';
 import { parseGoalQuantity, parseGoalUnit } from '../domain/nutritionPlanGoalAmount';
 import { goalRowsSql, parseGoalIllustrationInput, validateGoalIllustration } from './nutrition-goal-illustration';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
+import { assignedRecordParam, memberScope } from '../infra/memberScope';
 import { recordAudit } from '../infra/audit';
 import { createNutritionPlanTx } from './nutrition-plan-creation';
 import { handleDupEntry } from '../infra/db-helpers';
@@ -33,6 +34,7 @@ import { loadNutritionPlanContent, loadNutritionPlanTexts } from './assigned-pla
 
 export const memberNutritionPlansRouter = Router();
 // #3484: Convert to Template (writes the working copy; the plan itself is only read).
+memberNutritionPlansRouter.param('id', assignedRecordParam('member_nutrition_plans', 'Member nutrition plan not found'));
 memberNutritionPlansRouter.use(memberNutritionPlanConversionRouter);
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -105,6 +107,22 @@ async function mealExists(dayId: string, mealId: string, gymId: string): Promise
   );
   return rows.length > 0;
 }
+
+// #4787: a day belongs to the plan of the path and a meal to its day, on every route.
+memberNutritionPlansRouter.param('dayId', async (req, res, next) => {
+  try {
+    const { id, dayId } = req.params as { id: string; dayId: string };
+    if (await dayExists(id, dayId, getTenantContext(req).gymId)) return next();
+    res.status(404).json({ error: 'Day not found' });
+  } catch (err) { next(err); }
+});
+memberNutritionPlansRouter.param('mealId', async (req, res, next) => {
+  try {
+    const { dayId, mealId } = req.params as { dayId: string; mealId: string };
+    if (await mealExists(dayId, mealId, getTenantContext(req).gymId)) return next();
+    res.status(404).json({ error: 'Meal not found' });
+  } catch (err) { next(err); }
+});
 
 async function libraryItemExists(id: number): Promise<boolean> {
   const { rows } = await db.query('SELECT 1 FROM nutrition_library_item_catalogue WHERE id = ?', [id]);
@@ -244,7 +262,7 @@ memberNutritionPlansRouter.get('/', async (req, res, next) => {
   // #3697: the clicked header's column (newest first by default), through the one list-sort parser.
   const sort = parseListSort(req.query, ASSIGNED_NUTRITION_PLAN_SORT);
   try {
-    const where: string[] = ["mnp.gym_id = ?", "mnp.status != 'deleted'"];
+    const where: string[] = ["mnp.gym_id = ?", "mnp.status != 'deleted'", memberScope(getTenantContext(req))('mnp.member_id')];
     const params: any[] = [gymId];
     if (memberId !== null) { where.push('mnp.member_id = ?'); params.push(memberId); }
     if (statuses !== null) { where.push(statusListSql('mnp.status', statuses)); params.push(...statuses); }
