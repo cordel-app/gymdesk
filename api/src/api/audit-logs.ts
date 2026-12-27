@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { db } from '../infra/db';
-import { getTenantContext, requireRole } from '../infra/tenantContext';
+import { actsAsSuperadmin, getTenantContext, requireRole } from '../infra/tenantContext';
 import { readAuditEntries } from '../infra/personal-data';
 import { AUDIT_ENTITY_REGISTRY, AUDIT_ACTIONS } from '../infra/audit-registry';
 
@@ -34,7 +34,7 @@ auditLogsRouter.get('/', requireRole('admin'), async (req, res) => {
   } = req.query as Record<string, string | undefined>;
 
   const platformScope = scope === 'all';
-  if (platformScope && !ctx.isSuperadmin) {
+  if (platformScope && !actsAsSuperadmin(ctx)) {
     return res.status(403).json({ error: 'Forbidden' });
   }
 

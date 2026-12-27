@@ -11,6 +11,7 @@
 import { Router } from 'express';
 import { db } from '../infra/db';
 import { getTenantContext } from '../infra/tenantContext';
+import { memberScope, type MemberScope } from '../infra/memberScope';
 import { getRequestLocale } from '../infra/locale';
 import { gymToday } from '../domain/workoutProgress';
 import { latestEnrollmentStatusSql } from '../domain/memberEnrollment';
@@ -31,11 +32,11 @@ export function percentOf(part: number, total: number): number {
  * Currently active assignments of this gym on `?`-bound `today` (bind order: gym, today, today).
  * A member who was soft-deleted has no plans to speak of, so their plans are excluded everywhere.
  */
-const activePlansFrom = (extraJoins = '') => `
+const activePlansFrom = (inScope: MemberScope, extraJoins = '') => `
   FROM member_training_plans tp
   JOIN members m ON m.id = tp.member_id AND m.gym_id = tp.gym_id AND m.deleted_at IS NULL${extraJoins}
  WHERE tp.gym_id = ?
-   AND tp.status = 'active'
+   AND tp.status = 'active' AND ${inScope('tp.member_id')}
    AND (tp.start_date IS NULL OR tp.start_date <= ?)
    AND (tp.end_date IS NULL OR tp.end_date >= ?)`;
 
@@ -54,6 +55,7 @@ const EXERCISE_TREE_JOINS = `
 trainingDashboardRouter.get('/summary', async (req, res, next) => {
   try {
     const { gymId } = getTenantContext(req);
+    const inScope = memberScope(getTenantContext(req));
     const locale = getRequestLocale(req);
     const tzRows = await db.query<{ time_zone: string | null }>('SELECT time_zone FROM gyms WHERE id = ?', [gymId]);
     const today = gymToday(new Date(), tzRows.rows[0]?.time_zone ?? 'Europe/Madrid');
@@ -67,7 +69,7 @@ trainingDashboardRouter.get('/summary', async (req, res, next) => {
                      AND (tp.start_date IS NULL OR tp.start_date <= ?)
                      AND (tp.end_date IS NULL OR tp.end_date >= ?))), 0) AS with_plan
            FROM members m
-          WHERE m.gym_id = ? AND m.deleted_at IS NULL
+          WHERE m.gym_id = ? AND m.deleted_at IS NULL AND ${inScope('m.id')}
             AND ${latestEnrollmentStatusSql('m')} = 'active'`,
         [today, today, gymId],
       ),
@@ -75,13 +77,13 @@ trainingDashboardRouter.get('/summary', async (req, res, next) => {
         `SELECT COUNT(*) AS assignments,
                 COUNT(DISTINCT COALESCE(CONCAT('t', tp.template_id), CONCAT('p', tp.id))) AS plans_in_use,
                 COUNT(DISTINCT tp.member_id) AS assigned_members
-           ${activePlansFrom()}`,
+           ${activePlansFrom(inScope)}`,
         bind,
       ),
       db.query<{ pairs: number | string }>(
         `SELECT COUNT(*) AS pairs FROM (
            SELECT DISTINCT tp.id, COALESCE(we.base_exercise_id, we.exercise_id) AS ex
-             ${activePlansFrom(EXERCISE_TREE_JOINS)}
+             ${activePlansFrom(inScope, EXERCISE_TREE_JOINS)}
          ) x`,
         bind,
       ),
@@ -90,7 +92,7 @@ trainingDashboardRouter.get('/summary', async (req, res, next) => {
                 ${effectiveImageThumbnailUrlSql('e')} AS image, u.uses
            FROM (
              SELECT COALESCE(we.base_exercise_id, we.exercise_id) AS ex, COUNT(DISTINCT tp.id) AS uses
-               ${activePlansFrom(EXERCISE_TREE_JOINS)}
+               ${activePlansFrom(inScope, EXERCISE_TREE_JOINS)}
               GROUP BY ex
               ORDER BY uses DESC, ex ASC
               LIMIT ${TOP_EXERCISES_LIMIT}

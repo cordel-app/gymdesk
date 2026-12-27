@@ -47,6 +47,7 @@ export function MemberProfileLayout({
   renderCalculated,
   centers,
   paymentMethod = null,
+  assignedStaff = null,
   hiddenFields = [],
 }: {
   /**
@@ -80,6 +81,8 @@ export function MemberProfileLayout({
    * modes. Shown whether or not the gym has several centers.
    */
   paymentMethod?: { label: string; content: React.ReactNode } | null;
+  /** #4787 — the Personal Trainers and Nutritionists the Member is assigned to, in both modes. */
+  assignedStaff?: { label: React.ReactNode; content: React.ReactNode } | null;
   /**
    * #3980 — the Member's email, after the name in both modes. It is a value the
    * layout draws itself, never a form field: `PUT /members/:id` does not write the
@@ -143,6 +146,15 @@ export function MemberProfileLayout({
           <div>
             <label style={profileFieldLabelStyle}>{paymentMethod.label}</label>
             {paymentMethod.content}
+          </div>
+        </div>
+      )}
+
+      {assignedStaff && (
+        <div style={{ ...profileGridStyle, marginTop: PROFILE_ROW_GAP }}>
+          <div>
+            <label style={profileFieldLabelStyle}>{assignedStaff.label}</label>
+            {assignedStaff.content}
           </div>
         </div>
       )}

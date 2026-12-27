@@ -295,6 +295,8 @@ export async function createGym(
     ...GYM_CONTACT_FIELDS.filter((k) => contact.changes[k] != null).map((k) => [k, contact.changes[k]] as const),
     ...TAX_PROFILE_FIELDS.filter((k) => fiscal[k] != null).map((k) => [k, fiscal[k]] as const),
     ...(terms.value !== undefined ? [['terms_conditions_url', terms.value] as const] : []),
+    // #4787: a new gym limits its trainers and nutritionists to their own Members from the start.
+    ['staff_member_access', 'assigned'] as const,
     ...(appId.value != null ? [['mobile_app_id', appId.value] as const] : []),
     ...(appScheme.value != null ? [['mobile_app_scheme', appScheme.value] as const] : []),
   ];
@@ -603,11 +605,11 @@ platformRouter.post('/gyms/:id/duplicate', requireSuperadmin, async (req, res) =
   // #636: the copy keeps the source gym's Payment Provider — the column is NOT
   // NULL, and a duplicate that silently switched providers would be a surprise.
   await db.query(
-    `INSERT INTO gyms (id, name, slug, plan, theme_id, payment_provider_id, description, status, created_by, disabled_modules)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO gyms (id, name, slug, plan, theme_id, payment_provider_id, description, status, created_by, disabled_modules, staff_member_access)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     // #4580: the copy keeps the source gym's Application Modules.
     [newId, newName, newSlug, src.plan, src.theme_id ?? null, src.payment_provider_id, src.description ?? null, 'active', actorName,
-      disabledModulesColumn(normalizeDisabledModules(src.disabled_modules))],
+      disabledModulesColumn(normalizeDisabledModules(src.disabled_modules)), src.staff_member_access],
   );
   // #4086: the copy has no Center either; none is created for it.
   // #4087: the copy gets the same tax rate and, like a new gym, no Products.

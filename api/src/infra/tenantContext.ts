@@ -14,6 +14,7 @@ import { isAllowedWhileRevoked, isMemberAccessRevoked, memberAccessRevokedBody }
 import { gymMaintenanceBody, isAllowedDuringMaintenance, isGymInMaintenance, type GymMaintenanceRow } from '../domain/gymMaintenance';
 import { purchaseChannelForPath } from '../domain/purchaseChannel';
 import { runInRequestChannel } from './requestChannel';
+import { isLimitedToAssigned, refuseUnassignedMember } from './memberScope';
 import { sourceForRole } from './audit';
 import { resolveRequestActor } from '../domain/auditActor';
 import { getRequestLocale } from './locale';
@@ -62,6 +63,8 @@ export interface TenantContext {
    * null when not impersonating.
    */
   effectiveType: 'member' | 'staff' | null;
+  /** #4787: the caller opens only the Members assigned to them (`infra/memberScope.ts`). */
+  assignedMembersOnly?: boolean;
 }
 
 declare global {
@@ -82,6 +85,14 @@ declare global {
  * Members App, any other tenant route → the Admin App), which `createPurchase()` stamps, and
  * (#3288) in the request's locale, which a new Purchase's canonical name is written in.
  */
+/**
+ * The caller works as a superadmin: `isSuperadmin` stays true while they
+ * impersonate someone, and a permission must then be the impersonated person's.
+ */
+export function actsAsSuperadmin(ctx: TenantContext): boolean {
+  return ctx.isSuperadmin === true && !ctx.impersonatedUserId;
+}
+
 export async function tenantContext(req: Request, res: Response, next: NextFunction) {
   const channel = purchaseChannelForPath(req.originalUrl);
   return resolveTenantContext(req, res, (err?: unknown) => (
@@ -91,7 +102,7 @@ export async function tenantContext(req: Request, res: Response, next: NextFunct
       name: resolveRequestActor(req.tenantCtx),
       source: sourceForRole(req.tenantCtx.role),
       // #4338: only a Gym Manager changes a Direct Adjustment (checked field by field by the writers).
-      isGymManager: req.tenantCtx.isSuperadmin === true || (req.tenantCtx.roles ?? [req.tenantCtx.role]).includes('admin'),
+      isGymManager: actsAsSuperadmin(req.tenantCtx) || (req.tenantCtx.roles ?? [req.tenantCtx.role]).includes('admin'),
     } : null)
   ));
 }
@@ -276,8 +287,8 @@ async function applyMembersAppRole(req: Request): Promise<void> {
 async function enforceGymMaintenance(req: Request, res: Response, next: NextFunction) {
   const ctx = req.tenantCtx!;
   try {
-    const { rows } = await db.query<GymMaintenanceRow & { status: string }>(
-      `SELECT name, status, maintenance_until, time_zone, date_format, time_format
+    const { rows } = await db.query<GymMaintenanceRow & { status: string; staff_member_access: string }>(
+      `SELECT name, status, maintenance_until, time_zone, date_format, time_format, staff_member_access
          FROM gyms WHERE id = ? LIMIT 1`,
       [ctx.gymId],
     );
@@ -292,6 +303,9 @@ async function enforceGymMaintenance(req: Request, res: Response, next: NextFunc
     ) {
       return res.status(503).json(gymMaintenanceBody(gym));
     }
+    // #4787: read on every request, like the maintenance status, so the setting applies at once.
+    ctx.assignedMembersOnly = isLimitedToAssigned(ctx.roles, gym?.staff_member_access);
+    if (await refuseUnassignedMember(req, res)) return;
   } catch (err) {
     return next(err);
   }

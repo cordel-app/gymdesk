@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { db } from '../infra/db';
 import { getTenantContext, requireFeatureWrite, requireModuleWrite } from '../infra/tenantContext';
+import { STAFF_MEMBER_ACCESS, type StaffMemberAccess } from '../infra/memberScope';
 import { requireFeatureEnabled } from '../infra/featureFlags';
 import { recordAudit } from '../infra/audit';
 import { getRequestLocale } from '../infra/locale';
@@ -38,7 +39,7 @@ export const welcomeMessageRouter = Router();
 async function loadSettings(gymId: string) {
   const { rows } = await db.query<any>(
     `SELECT g.welcome_message_icon, g.welcome_message_title, g.welcome_message_body,
-            g.members_app_features, g.terms_conditions_url,
+            g.members_app_features, g.terms_conditions_url, g.staff_member_access,
             ${welcomeMessageTranslationsSql('g')}
        FROM gyms g WHERE g.id = ?`,
     [gymId],
@@ -54,6 +55,8 @@ async function loadSettings(gymId: string) {
     // #4053: only the toggles that differ from their default; an absent key is the default.
     members_app_features: normalizeMembersAppFeatures(r?.members_app_features),
     terms_conditions_url: storedTermsConditionsUrl(r?.terms_conditions_url),
+    // #4787: which Members a Personal Trainer or Nutritionist sees.
+    staff_member_access: (r?.staff_member_access ?? 'all') as StaffMemberAccess,
   };
 }
 
@@ -149,6 +152,32 @@ gymSettingsRouter.put('/terms-conditions-url', requireModuleWrite('SYSTEM'), asy
       action: 'update', entityType: 'gym', entityId: gymId,
       previous: { terms_conditions_url: before.terms_conditions_url },
       next: { terms_conditions_url: after.terms_conditions_url },
+    });
+    res.json(after);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// #4787: `{ staff_member_access: 'all' | 'assigned' }`.
+gymSettingsRouter.put('/staff-member-access', requireModuleWrite('SYSTEM'), async (req, res, next) => {
+  const tenantCtx = getTenantContext(req);
+  const { gymId } = tenantCtx;
+  const value = req.body?.staff_member_access;
+  if (!STAFF_MEMBER_ACCESS.includes(value)) {
+    return res.status(400).json({ error: `staff_member_access must be one of: ${STAFF_MEMBER_ACCESS.join(', ')}` });
+  }
+  try {
+    const before = await loadSettings(gymId);
+    await db.query(
+      'UPDATE gyms SET staff_member_access = ?, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?',
+      [value, resolveRequestActor(tenantCtx), gymId],
+    );
+    const after = await loadSettings(gymId);
+    recordAudit(req, {
+      action: 'update', entityType: 'gym', entityId: gymId,
+      previous: { staff_member_access: before.staff_member_access },
+      next: { staff_member_access: after.staff_member_access },
     });
     res.json(after);
   } catch (err) {

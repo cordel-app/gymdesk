@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { db, Tx } from '../infra/db';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
+import { assignedRecordParam } from '../infra/memberScope';
 import { recordAudit } from '../infra/audit';
 import { resolveRequestActor } from '../domain/auditActor';
 import { TemplateContent, clearTemplateContentTx, foodId, writeTemplateContentTx } from './nutrition-plan-template-copy';
@@ -91,6 +92,7 @@ async function availableTemplateName(tx: Tx, gymId: string, name: string): Promi
 
 /** Mounted on `/member-nutrition-plans`. */
 export const memberNutritionPlanConversionRouter = Router();
+memberNutritionPlanConversionRouter.param('id', assignedRecordParam('member_nutrition_plans', 'Member nutrition plan not found'));
 
 memberNutritionPlanConversionRouter.post('/:id/convert-to-template', requireModuleWrite('NUTRITION'), async (req, res, next) => {
   const ctx = getTenantContext(req);

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { assignedGoalDisplayNameSql, assignedGoalLocale } from '../domain/assignedGoalName';
 import { db } from '../infra/db';
 import { getTenantContext, requireFeatureWrite } from '../infra/tenantContext';
+import { assignedRecordParam, memberScope } from '../infra/memberScope';
 import { recordAudit } from '../infra/audit';
 import { handleDupEntry } from '../infra/db-helpers';
 import { clampLimit, clampOffset } from '../domain/nutritionLibrary';
@@ -168,6 +169,8 @@ async function loadAssignment(id: unknown, gymId: string) {
  * not carry a second copy of the set. Registered **before** `/:id`, or Express
  * reads `statuses` as an id. */
 
+memberPersonalGoalsRouter.param('id', assignedRecordParam('member_personal_goals', 'Assigned personal goal not found'));
+
 memberPersonalGoalsRouter.get('/statuses', (_req, res) => {
   res.json({ statuses: PERSONAL_GOAL_ASSIGNMENT_STATUSES });
 });
@@ -177,7 +180,7 @@ memberPersonalGoalsRouter.get('/statuses', (_req, res) => {
 memberPersonalGoalsRouter.get('/', async (req, res, next) => {
   const { gymId } = getTenantContext(req);
 
-  const base = ['mpg.gym_id = ?', 'mpg.deleted_at IS NULL', 'm.deleted_at IS NULL'];
+  const base = ['mpg.gym_id = ?', 'mpg.deleted_at IS NULL', 'm.deleted_at IS NULL', memberScope(getTenantContext(req))('mpg.member_id')];
   const baseParams: unknown[] = [gymId];
 
   const memberId = req.query.member_id;

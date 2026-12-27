@@ -10,6 +10,7 @@
  * Nothing here reads or writes a payment, a Billing Event or a refund.
  */
 import type { Tx } from '../infra/db';
+import { everyMember, type MemberScope } from '../infra/memberScope';
 import { db } from '../infra/db';
 import { lockPurchase } from './purchase-writer';
 import {
@@ -214,7 +215,7 @@ export interface HomeMerchandiseRow {
 }
 
 /** Home → Merchandise: every paid Merchandise purchase of the gym still awaiting delivery, oldest purchase first. */
-export async function loadMerchandiseAwaitingDelivery(gymId: string): Promise<HomeMerchandiseRow[]> {
+export async function loadMerchandiseAwaitingDelivery(gymId: string, inScope: MemberScope = everyMember): Promise<HomeMerchandiseRow[]> {
   const { rows } = await db.query<any>(
     `SELECT s.source_id, s.member_id, m.name AS member_name, s.product_name, s.purchased_at,
             s.delivery_status, s.quantity, ${deliveredQuantitySql('s.id')} AS delivered
@@ -222,7 +223,7 @@ export async function loadMerchandiseAwaitingDelivery(gymId: string): Promise<Ho
        JOIN members m ON m.id = s.member_id AND m.gym_id = s.gym_id AND m.deleted_at IS NULL
       WHERE s.gym_id = ? AND s.source_id IS NOT NULL AND s.status = 'active'
         AND s.product_type = '${MERCHANDISE_PRODUCT_TYPE}'
-        AND s.delivery_status IN ('pending','partially_delivered')
+        AND s.delivery_status IN ('pending','partially_delivered') AND ${inScope('s.member_id')}
       ORDER BY s.purchased_at IS NULL, s.purchased_at, s.id`,
     [gymId],
   );
