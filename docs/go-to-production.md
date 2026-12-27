@@ -45,7 +45,8 @@ Checked against GitHub and Grafana on 2026-12-27.
 - [x] **Alerts for the scheduled jobs on `pro`** (#3901): two freshness rules on
       `https://fitness.cordel.tech/api/health/runs`, created 2026-12-27 and sent to the
       `gymdesk-dev` contact point (email to Xavier and Oscar). The jobs themselves run on `pro`
-      on their schedule and succeed.
+      on their schedule and succeed. Three more rules cover the Members App, the payment page and
+      the API's 5xx answers (`docs/payments.md` → Observability today).
 - [x] **`pro` API logs reach Grafana Cloud Loki** (#3899, closed 2026-12-27).
 - [x] **Clerk Production confirmed** (#3897, closed 2026-12-18): `pro` serves `pk_live_…` for
       `clerk.cordel.tech`, the `clerk.` / `accounts.` / `clkmail.` records point at Clerk, and the
