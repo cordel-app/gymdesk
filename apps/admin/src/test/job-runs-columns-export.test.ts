@@ -5,7 +5,7 @@ import es from '../../locales/base/es.json';
 import ca from '../../locales/base/ca.json';
 import {
   JOB_RUN_DEFAULT_COLUMNS, JOB_RUN_OPTIONAL_COLUMNS, type JobRun,
-  fetchAllJobRuns, jobRunColumnLabelKey, jobRunExportRow, jobRunsExportFileName,
+  fetchAllJobRuns, jobRunColumnLabelKey, jobRunExportRow, jobRunsExportFileName, overdueExportRow, type OverdueJob,
   optionalColumnValue, parseStoredJobRunColumns, toggleJobRunColumn, visibleJobRunColumns,
 } from '../lib/jobRuns';
 import { buildXlsx, columnLetter, xmlEscape } from '../lib/xlsxWorkbook';
@@ -56,7 +56,7 @@ describe('Jobs optional columns (#3171)', () => {
       for (const c of [...JOB_RUN_DEFAULT_COLUMNS, ...JOB_RUN_OPTIONAL_COLUMNS]) {
         expect((msgs as any).job_runs[jobRunColumnLabelKey(c)], c).toBeTruthy();
       }
-      for (const k of ['columns', 'columns_settings', 'columns_optional', 'export_excel', 'exporting', 'export_failed']) {
+      for (const k of ['columns', 'columns_settings', 'columns_optional', 'status_overdue', 'delay_hint', 'export_excel', 'exporting', 'export_failed']) {
         expect((msgs as any).job_runs[k], k).toBeTruthy();
       }
     }
@@ -64,9 +64,9 @@ describe('Jobs optional columns (#3171)', () => {
 });
 
 describe('Jobs and Log history columns (#4534)', () => {
-  it('shows Started At, Duration beside it, Status and RetCode apart, then one column per outcome metric', () => {
+  it('shows Expected, Started At, Delay, Duration, Status and RetCode apart, then one column per outcome metric', () => {
     expect([...JOB_RUN_DEFAULT_COLUMNS]).toEqual([
-      'job', 'description', 'date', 'duration', 'status', 'result', 'created', 'updated', 'skipped', 'failed', 'deleted',
+      'job', 'description', 'expected', 'date', 'delay', 'duration', 'status', 'result', 'created', 'updated', 'skipped', 'failed', 'deleted',
     ]);
   });
 
@@ -89,32 +89,41 @@ describe('Jobs Excel export (#3171)', () => {
 
   it('writes exactly the visible columns, with an em dash where a value is missing', () => {
     const cols = visibleJobRunColumns(['notified', 'warnings']);
-    const row = jobRunExportRow(run(), cols, { t, started: () => '20/11/2026 03:00' });
+    const row = jobRunExportRow(run({ delay_minutes: 30 }), cols, { t, started: () => '20/11/2026 03:00', expected: () => '20/11/2026 02:30' });
     expect(row).toHaveLength(cols.length);
     expect(row[0]).toBe(t('job_billing_run'));
-    expect(row[2]).toBe('20/11/2026 03:00');
-    expect(row[3]).toBe('1m 05s');
-    expect(row[4]).toBe(t('status_completed'));
-    expect(row[5]).toBe(t('result_warning'));
-    expect(row.slice(6, 11)).toEqual([0, 8, 1, 1, 0]);
-    expect(row[11]).toBe('—');
-    expect(row[12]).toBe(t('issue_failed_records'));
-    expect(jobRunExportRow(run({ metrics: null, result: null }), cols, { t, started: () => '' }).slice(5, 11))
+    expect(row.slice(2, 6)).toEqual(['20/11/2026 02:30', '20/11/2026 03:00', '30 min', '1m 05s']);
+    expect(row[6]).toBe(t('status_completed'));
+    expect(row[7]).toBe(t('result_warning'));
+    expect(row.slice(8, 13)).toEqual([0, 8, 1, 1, 0]);
+    expect(row[13]).toBe('—');
+    expect(row[14]).toBe(t('issue_failed_records'));
+    expect(jobRunExportRow(run({ metrics: null, result: null }), cols, { t, started: () => '', expected: () => '—' }).slice(7, 13))
       .toEqual(['—', '—', '—', '—', '—', '—']);
   });
 
   it('reads every page matching the filters, not only the current one', async () => {
     const queries: string[] = [];
     const runs = Array.from({ length: 230 }, (_, i) => run({ id: `r${i}` }));
+    const late: OverdueJob = { job: 'billing_run', expected_at: '2026-11-22T06:00:00Z', delay_minutes: 135 };
     const all = await fetchAllJobRuns({ job: 'billing_run', status: 'failed', from: '2026-11-01', to: '2026-11-22' }, async (q) => {
       queries.push(q);
       const p = new URLSearchParams(q);
       const offset = Number(p.get('offset'));
-      return { items: runs.slice(offset, offset + Number(p.get('limit'))), total: runs.length, limit: 100, offset };
+      return { items: runs.slice(offset, offset + Number(p.get('limit'))), overdue: offset === 0 ? [late] : [], total: runs.length, limit: 100, offset };
     });
-    expect(all).toHaveLength(230);
+    expect(all.runs).toHaveLength(230);
+    expect(all.overdue).toEqual([late]);
     expect(queries).toHaveLength(3);
     expect(queries[0]).toBe('job=billing_run&status=failed&from=2026-11-01&to=2026-11-22&limit=100&offset=0');
+  });
+
+  it('writes an overdue job as the table shows it: due time, delay and status, nothing run yet', () => {
+    const late: OverdueJob = { job: 'billing_run', expected_at: '2026-11-22T06:00:00Z', delay_minutes: 135 };
+    const row = overdueExportRow(late, visibleJobRunColumns(['http_status']), { t, started: () => '', expected: () => '22/11/2026 07:00' });
+    expect(row[0]).toBe(t('job_billing_run'));
+    expect(row.slice(2, 8)).toEqual(['22/11/2026 07:00', '—', '135 min', '—', t('status_overdue'), '—']);
+    expect(row.slice(8)).toEqual(['—', '—', '—', '—', '—', '—']);
   });
 
   it('builds a workbook whose header row is the visible headings', () => {

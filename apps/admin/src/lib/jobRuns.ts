@@ -28,6 +28,8 @@ export type JobRunJob = (typeof JOB_RUN_JOBS)[number];
 
 export const JOB_RUN_STATUSES = ['in_progress', 'completed', 'failed', 'skipped'] as const;
 export type JobRunStatus = (typeof JOB_RUN_STATUSES)[number];
+/** The status shown for a job that has not started yet: not a run's, so not a filter either. */
+export const OVERDUE_STATUS = 'overdue';
 
 export const JOB_RUN_RESULTS = ['success', 'warning', 'error'] as const;
 export type JobRunResult = (typeof JOB_RUN_RESULTS)[number];
@@ -54,6 +56,16 @@ export interface JobRun {
   gym_scope?: { id: string; name: string | null } | null;
   /** #3808: whether this execution has a downloadable per-entity report. */
   report_available?: boolean;
+  /** When the run was due, and how late it started; `null` when the API cannot tell. */
+  expected_at?: string | null;
+  delay_minutes?: number | null;
+}
+
+/** A job the API says should already have started and has not. */
+export interface OverdueJob {
+  job: JobRunJob;
+  expected_at: string;
+  delay_minutes: number;
 }
 
 export interface JobMetrics {
@@ -102,6 +114,8 @@ export function metricsSummary(run: Pick<JobRun, 'metrics'>): Array<{ key: JobMe
 
 export interface JobRunsResponse {
   items: JobRun[];
+  /** On the first page of a list that reaches today. */
+  overdue?: OverdueJob[];
   total: number;
   limit: number;
   offset: number;
@@ -149,6 +163,7 @@ export function jobLabelKey(job: string): string {
 }
 
 export function statusLabelKey(status: string): string {
+  if (status === OVERDUE_STATUS) return 'status_overdue';
   return (JOB_RUN_STATUSES as readonly string[]).includes(status) ? `status_${status}` : 'status_unknown';
 }
 
@@ -194,6 +209,16 @@ export function formatDuration(seconds: number | null | undefined): string {
   return `${h}h ${String(m % 60).padStart(2, '0')}m`;
 }
 
+/** `408 min`; `null` (a run with no known due time) reads as an em dash. */
+export function formatDelay(minutes: number | null | undefined): string {
+  return typeof minutes === 'number' ? `${minutes} min` : '—';
+}
+
+/** Late enough to stand out: past the margin the API itself allows before calling a job overdue. */
+export function isLate(minutes: number | null | undefined): boolean {
+  return typeof minutes === 'number' && minutes > 5;
+}
+
 /**
  * The HTTP status the endpoint answered with. It is never an exit code, so it is only
  * ever shown under that name; the two nightly logs store none and read as an em dash.
@@ -219,11 +244,11 @@ export function pageCount(total: number, limit = JOB_RUNS_PAGE_SIZE): number {
 
 /**
  * The default columns: always shown, in this order, never hidden by the selector (#4534):
- * Started At with Duration beside it, the lifecycle Status and the RetCode (the run's result)
+ * when the run was due, Started At, how late that was and Duration, the lifecycle Status and the RetCode (the run's result)
  * as two columns, then one column per standard outcome metric.
  */
 export const JOB_RUN_DEFAULT_COLUMNS = [
-  'job', 'description', 'date', 'duration', 'status', 'result', ...JOB_RUN_METRIC_COLUMNS,
+  'job', 'description', 'expected', 'date', 'delay', 'duration', 'status', 'result', ...JOB_RUN_METRIC_COLUMNS,
 ] as const;
 export type JobRunDefaultColumn = (typeof JOB_RUN_DEFAULT_COLUMNS)[number];
 
@@ -269,7 +294,7 @@ export function visibleJobRunColumns(selected: readonly JobRunOptionalColumn[]):
 
 /** The minimum width the table scrolls at, so added columns never squeeze the defaults onto a second line. */
 export function jobRunsMinWidth(selected: readonly JobRunOptionalColumn[]): number {
-  return 1180 + selected.length * 110;
+  return 1400 + selected.length * 110;
 }
 
 /** Numeric columns are right-aligned and compact. */
@@ -316,22 +341,43 @@ export const JOB_RUNS_EXPORT_PAGE_SIZE = 100;
 export async function fetchAllJobRuns(
   filters: JobRunFilters,
   fetchPage: (query: string) => Promise<JobRunsResponse>,
-): Promise<JobRun[]> {
+): Promise<{ runs: JobRun[]; overdue: OverdueJob[] }> {
   const all: JobRun[] = [];
+  let overdue: OverdueJob[] = [];
   let offset = 0;
   for (;;) {
     const res = await fetchPage(jobRunsQuery(filters, offset, JOB_RUNS_EXPORT_PAGE_SIZE));
+    if (offset === 0) overdue = res.overdue ?? [];
     all.push(...res.items);
     offset += res.items.length;
     if (res.items.length === 0 || offset >= res.total) break;
   }
-  return all;
+  return { runs: all, overdue };
 }
 
 export interface JobRunExportContext {
   t: (key: string) => string;
   /** The Started At cell, formatted as the table formats it. */
   started: (run: JobRun) => string;
+  /** The Expected cell, formatted the same way; an em dash when unknown. */
+  expected: (run: Pick<JobRun, 'expected_at'>) => string;
+}
+
+/** An overdue job as the cells of the visible columns: only what is known before it runs. */
+export function overdueExportRow(o: OverdueJob, columns: readonly JobRunColumn[], ctx: JobRunExportContext): Array<string | number> {
+  return columns.map((column) => {
+    switch (column) {
+      case 'job': return ctx.t(jobLabelKey(o.job));
+      case 'description': {
+        const key = jobDescriptionKey(o.job);
+        return key ? ctx.t(key) : '';
+      }
+      case 'expected': return ctx.expected(o);
+      case 'delay': return formatDelay(o.delay_minutes);
+      case 'status': return ctx.t(statusLabelKey(OVERDUE_STATUS));
+      default: return '—';
+    }
+  });
 }
 
 /** One run as the cells of the visible columns, worded exactly as the table words them. */
@@ -344,7 +390,9 @@ export function jobRunExportRow(run: JobRun, columns: readonly JobRunColumn[], c
         const key = jobDescriptionKey(run.job);
         return key ? ctx.t(key) : '';
       }
+      case 'expected': return ctx.expected(run);
       case 'date': return ctx.started(run);
+      case 'delay': return formatDelay(run.delay_minutes);
       case 'duration': return formatDuration(run.duration_seconds);
       case 'status': return ctx.t(statusLabelKey(run.status));
       case 'result': {

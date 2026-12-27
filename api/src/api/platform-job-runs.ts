@@ -11,14 +11,20 @@
  * one row, in the table its job already writes. These jobs are system-wide, so no
  * `gym_id` is involved. `billing_run_log` holds no HTTP status, which reads `null`
  * (`recurring_booking_run_log` does since #4521).
+ *
+ * Every run also answers when it was due and how late it started, and the first page answers
+ * `overdue`: the jobs that should have started by now and have not (`domain/jobDelay.ts`).
  */
 import { Router, Request, Response, NextFunction } from 'express';
 import { requireSuperadmin } from '../infra/tenantContext';
 import { db } from '../infra/db';
 import {
-  JobRun, JobRunFilter, JobRunRow, normalizeJobRun, parseJobRunFilter,
+  JobRun, JobRunFilter, JobRunJob, JobRunRow, OverdueJob, normalizeJobRun, parseJobRunFilter, utcIso,
 } from '../domain/jobRuns';
 import { SYSTEM_JOBS, manualRunRefusal, systemJobOf } from '../domain/systemJobs';
+import {
+  JobTiming, delayMinutes, expectedStarts, historyStart, jobTiming, overdueSince,
+} from '../domain/jobDelay';
 import { parseManualRunOptions } from '../domain/jobDiagnostics';
 import { callJobRoute, isManualRunInFlight } from './system-job-trigger';
 
@@ -57,6 +63,94 @@ function whereFor(filter: JobRunFilter): { sql: string; params: unknown[] } {
   return { sql: where.length ? `WHERE ${where.join(' AND ')}` : '', params };
 }
 
+const sqlUtc = (at: number) => new Date(at).toISOString().slice(0, 19).replace('T', ' ');
+
+interface JobStart { id: string; at: number }
+
+/** The ordinary (never Debug / Sandbox) starts of each job in its own window, oldest first. */
+async function startsOf(windows: Array<{ job: string; from: number; to: number }>): Promise<Map<string, JobStart[]>> {
+  const out = new Map<string, JobStart[]>();
+  if (windows.length === 0) return out;
+  const { rows } = await db.query<{ source: string; source_id: number; job: string; started_at: unknown }>(
+    `SELECT r.source, r.source_id, r.job, r.started_at FROM (${SOURCES_SQL}) r
+      WHERE r.run_mode IS NULL
+        AND (${windows.map(() => '(r.job = ? AND r.started_at >= ? AND r.started_at <= ?)').join(' OR ')})
+      ORDER BY r.started_at, r.source_id`,
+    windows.flatMap((w) => [w.job, sqlUtc(w.from), sqlUtc(w.to)]),
+  );
+  for (const row of rows) {
+    const list = out.get(row.job) ?? [];
+    list.push({ id: `${row.source}:${row.source_id}`, at: Date.parse(utcIso(row.started_at) ?? '') });
+    out.set(row.job, list);
+  }
+  return out;
+}
+
+const timingOf = (job: string): JobTiming | null => {
+  const entry = systemJobOf(job);
+  return entry ? jobTiming(entry) : null;
+};
+
+/** The same runs with the time each was due and its delay, read against the job's history. */
+async function withDelays(runs: JobRun[]): Promise<JobRun[]> {
+  const windows = new Map<string, { job: string; from: number; to: number }>();
+  for (const run of runs) {
+    const timing = run.mode === null ? timingOf(run.job) : null;
+    if (!timing) continue;
+    const at = Date.parse(run.started_at);
+    const from = historyStart(timing, at);
+    const w = windows.get(run.job);
+    windows.set(run.job, { job: run.job, from: Math.min(from, w?.from ?? from), to: Math.max(at, w?.to ?? at) });
+  }
+  const expected = new Map<string, number>();
+  for (const [job, starts] of await startsOf([...windows.values()])) {
+    expectedStarts(timingOf(job)!, starts.map((s) => s.at)).forEach((due, i) => {
+      if (due !== null) expected.set(starts[i].id, due);
+    });
+  }
+  return runs.map((run) => {
+    const due = expected.get(run.id);
+    return due === undefined ? run : {
+      ...run,
+      expected_at: new Date(due).toISOString(),
+      delay_minutes: delayMinutes(due, Date.parse(run.started_at)),
+    };
+  });
+}
+
+/** The jobs that should have started by now and have not, the most delayed first. */
+async function overdueJobs(job: JobRunJob | null, now: number): Promise<OverdueJob[]> {
+  const jobs = SYSTEM_JOBS.filter((j) => !j.paused && (!job || j.job === job) && jobTiming(j));
+  if (jobs.length === 0) return [];
+  // The last start decides the window, so a job silent for months is still known to have run.
+  const { rows } = await db.query<{ job: string; last_start: unknown }>(
+    `SELECT r.job, MAX(r.started_at) AS last_start FROM (${SOURCES_SQL}) r
+      WHERE r.run_mode IS NULL AND r.started_at <= ? AND r.job IN (${jobs.map(() => '?').join(', ')})
+      GROUP BY r.job`,
+    [sqlUtc(now), ...jobs.map((j) => j.job)],
+  );
+  const starts = await startsOf(rows.map((r) => {
+    const last = Date.parse(utcIso(r.last_start) ?? '');
+    const timing = timingOf(r.job)!;
+    return { job: r.job, from: timing.kind === 'interval' ? last : historyStart(timing, last), to: now };
+  }));
+  const overdue: OverdueJob[] = [];
+  for (const j of jobs) {
+    const due = overdueSince(jobTiming(j)!, (starts.get(j.job) ?? []).map((s) => s.at), now);
+    if (due !== null) {
+      overdue.push({ job: j.job, expected_at: new Date(due).toISOString(), delay_minutes: delayMinutes(due, now) });
+    }
+  }
+  return overdue.sort((a, b) => b.delay_minutes - a.delay_minutes);
+}
+
+/** Overdue jobs belong to now: only the first page of a list that reaches today, of any status. */
+function showsOverdue(filter: JobRunFilter, now: number): boolean {
+  const at = sqlUtc(now);
+  return filter.offset === 0 && !filter.status
+    && (!filter.from || filter.from <= at) && (!filter.to || filter.to >= at);
+}
+
 platformJobRunsRouter.get(
   '/',
   requireSuperadmin,
@@ -78,8 +172,10 @@ platformJobRunsRouter.get(
           LIMIT ${filter.limit} OFFSET ${filter.offset}`,
         params,
       );
+      const now = Date.now();
       res.json({
-        items: (rows as JobRunRow[]).map(normalizeJobRun),
+        items: await withDelays((rows as JobRunRow[]).map(normalizeJobRun)),
+        overdue: showsOverdue(filter, now) ? await overdueJobs(filter.job, now) : [],
         total: Number(countRows[0].total),
         limit: filter.limit,
         offset: filter.offset,
@@ -102,10 +198,7 @@ async function latestRuns(job?: string): Promise<Map<string, JobRun>> {
     job ? [job] : [],
   );
   const out = new Map<string, JobRun>();
-  for (const row of rows as JobRunRow[]) {
-    const run = normalizeJobRun(row);
-    out.set(run.job, run);
-  }
+  for (const run of await withDelays((rows as JobRunRow[]).map(normalizeJobRun))) out.set(run.job, run);
   return out;
 }
 

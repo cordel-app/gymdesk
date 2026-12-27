@@ -15,14 +15,14 @@ import {
   jobsExpandedCellStyle, jobsHeaderCellStyle, jobsHeaderRowStyle, jobsMutedCellStyle, jobsPageButtonStyle,
   jobsPaginationStyle, jobsRowStyle, jobsTableStyle, jobsTruncatedTextStyle, onRowKey,
 } from '@/components/jobs/jobsTableChrome';
-import { JOB_RUN_SUMMARY_COLUMN_COUNT, JobRunSummaryCells, JobRunSummaryHeaders } from '@/components/jobs/JobRunCells';
+import { JOB_RUN_SUMMARY_COLUMN_COUNT, JobRunSummaryCells, JobRunSummaryHeaders, OverdueSummaryCells } from '@/components/jobs/JobRunCells';
 import {
-  JOB_RUN_JOBS, JOB_RUN_STATUSES, JOB_RUNS_PAGE_SIZE, type JobRun, type JobRunFilters, type JobRunsResponse,
+  JOB_RUN_JOBS, JOB_RUN_STATUSES, JOB_RUNS_PAGE_SIZE, type JobRun, type JobRunFilters, type JobRunsResponse, type OverdueJob,
   defaultJobRunFilters, filtersError, jobLabelKey,
   jobDescriptionKey, jobRunsQuery, pageCount, statusLabelKey,
   JOB_RUN_OPTIONAL_COLUMNS, JOB_RUN_COLUMNS_STORAGE_KEY, type JobRunOptionalColumn,
   fetchAllJobRuns, isNumericJobRunColumn, jobRunColumnLabelKey, jobRunExportRow, jobRunsExportFileName,
-  jobRunsMinWidth, optionalColumnValue, parseStoredJobRunColumns, toggleJobRunColumn,
+  jobRunsMinWidth, overdueExportRow, optionalColumnValue, parseStoredJobRunColumns, toggleJobRunColumn,
   visibleJobRunColumns, warningKeys,
 } from '@/lib/jobRuns';
 import { buildXlsx, XLSX_MIME } from '@/lib/xlsxWorkbook';
@@ -72,15 +72,22 @@ export default function CordelJobsPage() {
     });
   }
 
+  /** When a run or an overdue job was due, as the table and the export show it. */
+  const expected = (r: { expected_at?: string | null }) => (r.expected_at ? formatGymDateTime(r.expected_at, fmt) : '—');
+
   /** #3171: every run matching the applied filters, in exactly the visible columns. */
   async function exportToExcel() {
     setExporting(true);
     setExportFailed(false);
     try {
-      const runs = await fetchAllJobRuns(applied, (q) => apiFetch(`/platform/job-runs?${q}`) as Promise<JobRunsResponse>);
+      const { runs, overdue } = await fetchAllJobRuns(applied, (q) => apiFetch(`/platform/job-runs?${q}`) as Promise<JobRunsResponse>);
       const visible = visibleJobRunColumns(columns);
-      const ctx = { t: (k: string) => t(k), started: (r: JobRun) => formatGymDateTime(r.started_at, fmt) };
-      const bytes = buildXlsx(t('title'), visible.map((c) => t(jobRunColumnLabelKey(c))), runs.map((r) => jobRunExportRow(r, visible, ctx)));
+      const ctx = { t: (k: string) => t(k), started: (r: JobRun) => formatGymDateTime(r.started_at, fmt), expected };
+      const rows = [
+        ...overdue.map((o) => overdueExportRow(o, visible, ctx)),
+        ...runs.map((r) => jobRunExportRow(r, visible, ctx)),
+      ];
+      const bytes = buildXlsx(t('title'), visible.map((c) => t(jobRunColumnLabelKey(c))), rows);
       const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: XLSX_MIME }));
       const a = document.createElement('a');
       a.href = url;
@@ -144,6 +151,7 @@ export default function CordelJobsPage() {
   if (gymLoading || !isSuperadmin) return null;
 
   const items = data?.items ?? [];
+  const overdue = data?.overdue ?? [];
   const total = data?.total ?? 0;
   const pages = pageCount(total);
   const page = Math.floor(offset / JOB_RUNS_PAGE_SIZE) + 1;
@@ -234,7 +242,8 @@ export default function CordelJobsPage() {
               </tr>
             </thead>
             <tbody>
-              {items.length === 0 && (
+              {overdue.map((o) => <OverdueRow key={o.job} overdue={o} expected={expected(o)} columns={columns} t={t} />)}
+              {items.length === 0 && overdue.length === 0 && (
                 <tr>
                   <td colSpan={LOG_FIXED_COLUMNS + columns.length} style={jobsEmptyCellStyle}>{t('empty')}</td>
                 </tr>
@@ -248,6 +257,7 @@ export default function CordelJobsPage() {
                   columns={columns}
                   t={t}
                   started={formatGymDateTime(run.started_at, fmt)}
+                  expected={expected(run)}
                 />
               ))}
             </tbody>
@@ -327,9 +337,30 @@ function optionalCell(run: JobRun, column: JobRunOptionalColumn, t: (k: string) 
 /** The chevron, Job, Description and the shared run columns of the Log history table (#4534). */
 const LOG_FIXED_COLUMNS = 3 + JOB_RUN_SUMMARY_COLUMN_COUNT;
 
-function RunRow({ run, expanded, onToggle, columns, t, started }: {
+/** A job that should have started and has not: no run yet, so nothing to expand. */
+function OverdueRow({ overdue, expected, columns, t }: {
+  overdue: OverdueJob; expected: string; columns: JobRunOptionalColumn[]; t: (k: string, v?: any) => string;
+}) {
+  const descKey = jobDescriptionKey(overdue.job);
+  const description = descKey ? t(descKey) : '';
+  return (
+    <tr style={{ ...jobsRowStyle, cursor: 'default' }}>
+      <td style={jobsChevronCellStyle} />
+      <td style={{ ...jobsCellStyle, fontWeight: 500, whiteSpace: 'nowrap' }}>{t(jobLabelKey(overdue.job))}</td>
+      <td style={jobsMutedCellStyle} title={description}>
+        <div style={jobsTruncatedTextStyle(240)}>{description}</div>
+      </td>
+      <OverdueSummaryCells overdue={overdue} expected={expected} t={t} />
+      {columns.map((c) => (
+        <td key={c} style={{ ...jobsCellStyle, ...(isNumericJobRunColumn(c) ? { textAlign: 'right' as const } : null) }}>—</td>
+      ))}
+    </tr>
+  );
+}
+
+function RunRow({ run, expanded, onToggle, columns, t, started, expected }: {
   run: JobRun; expanded: boolean; onToggle: () => void; columns: JobRunOptionalColumn[];
-  t: (k: string, v?: any) => string; started: string;
+  t: (k: string, v?: any) => string; started: string; expected: string;
 }) {
   const descKey = jobDescriptionKey(run.job);
   const description = descKey ? t(descKey) : '';
@@ -348,7 +379,7 @@ function RunRow({ run, expanded, onToggle, columns, t, started }: {
         <td style={jobsMutedCellStyle} title={description}>
           <div style={jobsTruncatedTextStyle(240)}>{description}</div>
         </td>
-        <JobRunSummaryCells run={run} started={started} t={t} />
+        <JobRunSummaryCells run={run} started={started} expected={expected} t={t} />
         {columns.map((c) => (
           <td key={c} style={{
             ...td, whiteSpace: 'nowrap',
