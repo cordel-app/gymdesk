@@ -179,6 +179,8 @@ export function AssignedPersonalGoalsSection({
         target_value: g.target_value ?? null,
         target_unit: g.target_unit ?? null,
         target_type: g.target_type ?? 'absolute',
+        image_url: g.image_thumbnail_url ?? g.image_url ?? null,
+        image_stamp: g.modified_at ?? g.created_at,
       }))
       .sort((a, b) => a.name.localeCompare(b.name, locale)),
     [goals, goalLabel, locale],

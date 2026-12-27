@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useId } from 'react';
 import {
   ASSIGNED_GOAL_STATUSES, AssignedPersonalGoalFormValues,
 } from './assignedPersonalGoalProfile';
@@ -9,6 +9,7 @@ import {
   inlineActionsRowStyle, secondaryBtnSmall,
 } from '@/components/formChrome';
 import { primaryBtnSmall } from '@/components/ui';
+import { GoalPicker } from './GoalPicker';
 import { StatusToggle } from '@/components/StatusToggle';
 
 export interface GoalOption {
@@ -26,6 +27,10 @@ export interface GoalOption {
   target_value?: number | null;
   target_unit?: string | null;
   target_type?: 'absolute' | 'relative';
+  /** #4820 — the goal's 256 × 256 thumbnail; with none the picker draws its initial. */
+  image_url?: string | null;
+  /** Cache-busts the thumbnail after a replacement. */
+  image_stamp?: string | null;
 }
 
 export interface MemberOption { id: number; name: string }
@@ -72,6 +77,7 @@ export function AssignedPersonalGoalForm({
   saveLabel: string;
 }) {
   const set = (patch: Partial<AssignedPersonalGoalFormValues>) => onChange({ ...form, ...patch });
+  const goalLabelId = useId();
 
   return (
     <div style={{ padding: '16px 20px' }}>
@@ -103,20 +109,14 @@ export function AssignedPersonalGoalForm({
                 </select>
               </Field>
             )}
-            <Field label={`${label('label_goal')} *`}>
-              <select
+            <Field label={`${label('label_goal')} *`} labelId={goalLabelId}>
+              <GoalPicker
                 value={form.personal_goal_id}
-                onChange={(e) => set(selectGoal(e.target.value, goals))}
-                style={formControlStyle}
-                autoFocus
-              >
-                <option value="">{label('choose_goal')}</option>
-                {goals.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.gym_id === null ? `${g.name} (${label('ownership_system')})` : g.name}
-                  </option>
-                ))}
-              </select>
+                goals={goals}
+                labelledBy={goalLabelId}
+                label={label}
+                onChange={(id) => set(selectGoal(id, goals))}
+              />
             </Field>
           </>
         ) : (
@@ -246,10 +246,10 @@ function selectGoal(id: string, goals: GoalOption[]): Partial<AssignedPersonalGo
   };
 }
 
-function Field({ label: fieldLabel, help, children }: { label: string; help?: string; children: React.ReactNode }) {
+function Field({ label: fieldLabel, labelId, help, children }: { label: string; labelId?: string; help?: string; children: React.ReactNode }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-      <label style={formFieldLabelStyle}>{fieldLabel}</label>
+      <label id={labelId} style={formFieldLabelStyle}>{fieldLabel}</label>
       {children}
       {/* A help sentence explains how to fill a field in, so it belongs to the
           form and never beside a read-only value (#797). */}

@@ -5392,6 +5392,8 @@
     "placeholder_target_unit": "kg, cm, reps…",
     "choose_member": "Choose a member…",
     "choose_goal": "Choose a personal goal…",
+    "goal_type_absolute": "Absolute",
+    "goal_type_relative": "Relative",
     "ownership": "Goal type",
     "ownership_system": "System",
     "ownership_gym": "Gym",
