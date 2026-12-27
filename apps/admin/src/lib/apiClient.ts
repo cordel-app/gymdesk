@@ -49,7 +49,7 @@ export function useApiClient() {
   const locale = useLocale();
   const { activeGymId } = useGym();
   const { activeCenterId } = useCenter();
-  const { session: impersonationSession } = useImpersonation();
+  const { impersonatedUserId } = useImpersonation();
 
   // Memoized so callers can safely include apiFetch in useCallback/useEffect deps
   // without triggering re-runs on every render.
@@ -66,7 +66,7 @@ export function useApiClient() {
       const gymId = options.gymId ?? activeGymId;
       if (gymId) headers['x-gym-id'] = gymId;
       if (activeCenterId) headers['x-center-id'] = String(activeCenterId);
-      if (impersonationSession) headers['x-impersonate-as'] = impersonationSession.effectiveUserId;
+      if (impersonatedUserId) headers['x-impersonate-as'] = impersonatedUserId;
       // Tells the API which language to resolve DB-stored translated content in
       // (#643) — UI labels come from the locale files, data does not.
       if (locale) headers['x-locale'] = locale;
@@ -92,7 +92,7 @@ export function useApiClient() {
       if (res.status === 204) return undefined;
       return res.json();
     },
-    [getToken, activeGymId, activeCenterId, impersonationSession, locale],
+    [getToken, activeGymId, activeCenterId, impersonatedUserId, locale],
   ) as <T>(path: string, options?: ApiFetchOptions) => Promise<T>;
 
   /**
@@ -118,7 +118,7 @@ export function useApiClient() {
       if (token) headers['Authorization'] = `Bearer ${token}`;
       if (activeGymId) headers['x-gym-id'] = activeGymId;
       if (activeCenterId) headers['x-center-id'] = String(activeCenterId);
-      if (impersonationSession) headers['x-impersonate-as'] = impersonationSession.effectiveUserId;
+      if (impersonatedUserId) headers['x-impersonate-as'] = impersonatedUserId;
       if (locale) headers['x-locale'] = locale;
 
       const res = await fetch(`/api/proxy${path}`, { method: 'POST', headers, body: file });
@@ -133,7 +133,7 @@ export function useApiClient() {
       if (res.status === 204) return undefined;
       return res.json().catch(() => undefined);
     },
-    [getToken, activeGymId, activeCenterId, impersonationSession, locale],
+    [getToken, activeGymId, activeCenterId, impersonatedUserId, locale],
   );
 
   /**
@@ -150,7 +150,7 @@ export function useApiClient() {
       if (token) headers['Authorization'] = `Bearer ${token}`;
       if (activeGymId) headers['x-gym-id'] = activeGymId;
       if (activeCenterId) headers['x-center-id'] = String(activeCenterId);
-      if (impersonationSession) headers['x-impersonate-as'] = impersonationSession.effectiveUserId;
+      if (impersonatedUserId) headers['x-impersonate-as'] = impersonatedUserId;
       if (locale) headers['x-locale'] = locale;
 
       const res = await fetch(`/api/proxy${path}`, { method, headers });
@@ -160,7 +160,7 @@ export function useApiClient() {
       }
       return res.blob();
     },
-    [getToken, activeGymId, activeCenterId, impersonationSession, locale],
+    [getToken, activeGymId, activeCenterId, impersonatedUserId, locale],
   );
 
   return { apiFetch, pdfFetch, uploadFetch };

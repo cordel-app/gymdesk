@@ -246,7 +246,7 @@ describe('Members list: one list with Products (#928)', () => {
     expect(productsSrc).toMatch(/from '@\/components\/ui'/);
     expect(pageSrc).toMatch(/import \{[^}]*\bprimaryBtnStyle\b[^}]*\} from '@\/components\/ui'/);
     expect(pageSrc, 'the page still carries its own copy of btnStyle').not.toMatch(/function btnStyle\(/);
-    expect(pageHeaderSrc).toMatch(/style=\{primaryBtnStyle\(\)\}/);
+    expect(pageHeaderSrc).toMatch(/style=\{readOnlyStyle\(primaryBtnStyle\(\), !canWrite\)\}/);
   });
 
   // ── Filters ─────────────────────────────────────────────────────────────────

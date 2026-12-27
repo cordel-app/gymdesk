@@ -18,7 +18,7 @@ import { db } from '../infra/db';
 import { activeCenterState } from '../infra/centerContext';
 import { parseMemberCreationLocation } from '../domain/memberLocation';
 import { STAFF_MEMBER_REQUIRED_FIELDS } from '../domain/memberProfileCompletion';
-import { getTenantContext, requireRole, requireModuleWrite, requireFeatureWrite } from '../infra/tenantContext';
+import { actsAsSuperadmin, getTenantContext, requireRole, requireModuleWrite, requireFeatureWrite } from '../infra/tenantContext';
 import { memberScope } from '../infra/memberScope';
 import { requireFeatureEnabled } from '../infra/featureFlags';
 import { recordNotifications } from '../infra/notifications';
@@ -278,11 +278,12 @@ async function loadMemberDetail(gymId: string, id: number | string): Promise<Rec
 
 // GET /:id/tab-counts — #2182: the badges beside the Member card's tabs.
 membersRouter.get('/:id/tab-counts', async (req, res, next) => {
-  const { gymId, roles: role, isSuperadmin } = getTenantContext(req);
+  const ctx = getTenantContext(req);
+  const { gymId, roles: role } = ctx;
   try {
     const { rows } = await db.query('SELECT id FROM members WHERE id = ? AND gym_id = ? AND deleted_at IS NULL', [req.params.id, gymId]);
     if (rows.length === 0) return res.status(404).json({ error: 'Member not found' });
-    res.json(await loadMemberTabCounts(gymId, Number(req.params.id), role, isSuperadmin));
+    res.json(await loadMemberTabCounts(gymId, Number(req.params.id), role, actsAsSuperadmin(ctx)));
   } catch (err) { next(err); }
 });
 

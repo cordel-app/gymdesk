@@ -26,6 +26,13 @@ interface ImpersonationContextValue {
    * own identity on a reload mid-impersonation check this first (#596).
    */
   ready: boolean;
+  /**
+   * Who the API is asked to answer as (`x-impersonate-as`), or null. Unlike
+   * `session` it is right from the first render: a page's own load effect runs
+   * before the provider's, so on a reload `session` is still null for it. For
+   * requests only; never render from it, the server does not know it.
+   */
+  impersonatedUserId: string | null;
   startImpersonation: (session: ImpersonationSession) => void;
   stopImpersonation: () => void;
 }
@@ -34,6 +41,7 @@ const ImpersonationContext = createContext<ImpersonationContextValue>({
   session: null,
   isImpersonating: false,
   ready: false,
+  impersonatedUserId: null,
   startImpersonation: () => {},
   stopImpersonation: () => {},
 });
@@ -73,6 +81,7 @@ export function ImpersonationProvider({ children }: { children: ReactNode }) {
       session,
       isImpersonating: session !== null,
       ready,
+      impersonatedUserId: (ready ? session : readStoredImpersonationSession())?.effectiveUserId ?? null,
       startImpersonation,
       stopImpersonation,
     }}>

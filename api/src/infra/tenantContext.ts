@@ -85,6 +85,14 @@ declare global {
  * Members App, any other tenant route → the Admin App), which `createPurchase()` stamps, and
  * (#3288) in the request's locale, which a new Purchase's canonical name is written in.
  */
+/**
+ * The caller works as a superadmin: `isSuperadmin` stays true while they
+ * impersonate someone, and a permission must then be the impersonated person's.
+ */
+export function actsAsSuperadmin(ctx: TenantContext): boolean {
+  return ctx.isSuperadmin === true && !ctx.impersonatedUserId;
+}
+
 export async function tenantContext(req: Request, res: Response, next: NextFunction) {
   const channel = purchaseChannelForPath(req.originalUrl);
   return resolveTenantContext(req, res, (err?: unknown) => (
@@ -94,7 +102,7 @@ export async function tenantContext(req: Request, res: Response, next: NextFunct
       name: resolveRequestActor(req.tenantCtx),
       source: sourceForRole(req.tenantCtx.role),
       // #4338: only a Gym Manager changes a Direct Adjustment (checked field by field by the writers).
-      isGymManager: req.tenantCtx.isSuperadmin === true || (req.tenantCtx.roles ?? [req.tenantCtx.role]).includes('admin'),
+      isGymManager: actsAsSuperadmin(req.tenantCtx) || (req.tenantCtx.roles ?? [req.tenantCtx.role]).includes('admin'),
     } : null)
   ));
 }
