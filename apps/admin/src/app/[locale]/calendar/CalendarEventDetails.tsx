@@ -7,7 +7,7 @@ import { CalendarStatusBadge } from '@/components/CalendarStatusBadge';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDate, formatGymTime } from '@/lib/gymFormat';
 import { EventPanelHeader } from './EventPanelChrome';
-import { eventDetailRows, eventTimeLines, type CalendarEventView } from './calendarEventView';
+import { eventDetailRows, eventTimeLines, inGymWallTime, wallAsUtc, type CalendarEventView } from './calendarEventView';
 
 /**
  * #1891 stage 3 — the layout both calendar detail panels share: the header
@@ -43,9 +43,10 @@ export function CalendarEventHeader({ view, onClose, closeLabel }: {
 }) {
   const t = useTranslations('calendar');
   const gymFormat = useGymFormatSettings();
-  const lines = eventTimeLines(view, {
-    date: (v) => formatGymDate(v, gymFormat),
-    time: (v) => formatGymTime(v, gymFormat),
+  const wallFormat = { ...gymFormat, time_zone: 'UTC' };
+  const lines = eventTimeLines(inGymWallTime(view, gymFormat.time_zone), {
+    date: (v) => formatGymDate(wallAsUtc(v), wallFormat),
+    time: (v) => formatGymTime(wallAsUtc(v), wallFormat),
     allDay: t('event_all_day'),
   });
   return <EventPanelHeader title={view.title} lines={lines} onClose={onClose} closeLabel={closeLabel} />;
