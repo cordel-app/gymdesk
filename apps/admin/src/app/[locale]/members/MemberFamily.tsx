@@ -8,9 +8,10 @@ import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { primaryBtnSmall } from '@/components/ui';
 import {
-  cardMutedTextStyle, formControlStyle, formErrorStyle, innerCardStyle, secondaryBtnSmall,
+  cardMutedTextStyle, formControlStyle, formErrorStyle, secondaryBtnSmall,
 } from '@/components/formChrome';
-import { listNameBadgeAccentStyle } from '@/components/listChrome';
+import { DataTable, type Column } from '@/components/DataTable';
+import { listMutedCellTextStyle, listNameBadgeAccentStyle } from '@/components/listChrome';
 import { MemberAvatar } from '@/components/MemberAvatar';
 import { YesNoToggle } from '@/components/YesNoToggle';
 import { memberImagePreviewSrc } from '@/components/MemberImageField';
@@ -158,6 +159,9 @@ function RemovalItemList({ items, locale, plansLabel, productsLabel }: {
     </div>
   );
 }
+
+/** The name cell spaces its own parts, so the pill drops its margin. */
+const badgeStyle: React.CSSProperties = { ...listNameBadgeAccentStyle, marginLeft: 0 };
 
 /**
  * #2123 stage 1 — the Member card's **Family** tab. The family is the server's
@@ -317,54 +321,87 @@ export function MemberFamily({ memberId, canWrite }: { memberId: number | string
       method: 'PUT', body: JSON.stringify({ is_viewer: next }),
     }));
   }
+  const columns: Column<FamilyMember>[] = [
+    {
+      key: 'member',
+      header: t('members.family_col_member'),
+      mobile: 'name',
+      title: (m) => m.name,
+      render: (m) => (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          {m.image_url && SAFE_IMAGE_SRC.test(memberImagePreviewSrc(m.image_url, m.modified_at) ?? '') ? (
+            <button type="button" onClick={() => setPhoto(m)} aria-label={t('members.family_photo_open', { name: m.name })}
+              style={{ border: 0, padding: 0, background: 'none', cursor: 'pointer', display: 'flex', borderRadius: '50%', flexShrink: 0 }}>
+              <MemberAvatar name={m.name} imageUrl={m.image_thumbnail_url ?? m.image_url} stamp={m.modified_at} />
+            </button>
+          ) : (
+            <MemberAvatar name={m.name} imageUrl={null} />
+          )}
+          {/* Wraps rather than truncates on a phone: this table is the only place the email is read. */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '2px 8px', flexWrap: 'wrap', minWidth: 110, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
+            <span style={{ fontWeight: 500 }}>{m.name}</span>
+            {m.is_owner && <span style={badgeStyle}>{t('members.family_owner_badge')}</span>}
+            {!m.is_owner && m.is_viewer && !canWrite && <span style={badgeStyle}>{t('members.family_viewer')}</span>}
+            <span style={listMutedCellTextStyle}>{m.email}</span>
+          </div>
+        </div>
+      ),
+    },
+    {
+      // #4816: when they joined this family, a column of its own beside the name.
+      key: 'joined',
+      header: t('members.family_col_joined'),
+      width: 180,
+      mobile: 'keep',
+      render: (m) => (
+        <span style={{ whiteSpace: 'nowrap' }} data-testid={`family-joined-${m.member_id}`}>
+          {m.joined_at ? formatGymDate(m.joined_at, gymFormat) : '—'}
+        </span>
+      ),
+    },
+    {
+      // Not pinned on a phone (`actions`): the switch and two buttons beside the pinned name would
+      // cover the date. They scroll into view after it.
+      key: 'actions',
+      header: '',
+      mobile: 'secondary',
+      render: (m) => (
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center', justifyContent: 'flex-end', whiteSpace: 'nowrap' }}>
+          {canWrite && !m.is_owner && (
+            <YesNoToggle
+              checked={m.is_viewer === true}
+              onChange={(next) => setViewer(m, next)}
+              yesLabel={t('members.family_viewer_yes')}
+              noLabel={t('members.family_viewer_no')}
+              ariaLabel={t('members.family_viewer_toggle', { name: m.name })}
+              disabled={busy}
+            />
+          )}
+          <a href={`/${locale}/members?member=${m.member_id}`} style={{ ...secondaryBtnSmall, textDecoration: 'none', display: 'inline-block' }}>
+            {t('members.family_view')}
+          </a>
+          {canWrite && !alone && (
+            <button style={secondaryBtnSmall} disabled={busy} onClick={() => askRemove(m)}>
+              {t('members.family_remove')}
+            </button>
+          )}
+        </div>
+      ),
+    },
+  ];
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div style={{ fontWeight: 600 }}>{family.name}</div>
       {owner && <p style={cardMutedTextStyle}>{t('members.family_payer_note', { name: owner.name })}</p>}
       {hasOthers && <p style={cardMutedTextStyle}>{t('members.family_viewer_help')}</p>}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        {family.members.map((m) => (
-          <div key={m.member_id} style={{ ...innerCardStyle, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            {m.image_url && SAFE_IMAGE_SRC.test(memberImagePreviewSrc(m.image_url, m.modified_at) ?? '') ? (
-              <button type="button" onClick={() => setPhoto(m)} aria-label={t('members.family_photo_open', { name: m.name })}
-                style={{ border: 0, padding: 0, background: 'none', cursor: 'pointer', display: 'flex', borderRadius: '50%' }}>
-                <MemberAvatar name={m.name} imageUrl={m.image_thumbnail_url ?? m.image_url} stamp={m.modified_at} />
-              </button>
-            ) : (
-              <MemberAvatar name={m.name} imageUrl={null} />
-            )}
-            <span style={{ fontWeight: 500 }}>{m.name}</span>
-            {m.is_owner && <span style={listNameBadgeAccentStyle}>{t('members.family_owner_badge')}</span>}
-            {!m.is_owner && m.is_viewer && !canWrite && <span style={listNameBadgeAccentStyle}>{t('members.family_viewer')}</span>}
-            <span style={cardMutedTextStyle}>{m.email}</span>
-            <span style={{ marginLeft: 'auto', display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-              {canWrite && !m.is_owner && (
-                <YesNoToggle
-                  checked={m.is_viewer === true}
-                  onChange={(next) => setViewer(m, next)}
-                  yesLabel={t('members.family_viewer_yes')}
-                  noLabel={t('members.family_viewer_no')}
-                  ariaLabel={t('members.family_viewer_toggle', { name: m.name })}
-                  disabled={busy}
-                />
-              )}
-              <a href={`/${locale}/members?member=${m.member_id}`} style={{ ...secondaryBtnSmall, textDecoration: 'none', display: 'inline-block' }}>
-                {t('members.family_view')}
-              </a>
-              {canWrite && !alone && (<>
-                <button style={secondaryBtnSmall} disabled={busy} onClick={() => askRemove(m)}>
-                  {t('members.family_remove')}
-                </button>
-              </>)}
-            </span>
-            {m.joined_at && (
-              <span style={{ ...cardMutedTextStyle, flexBasis: '100%', fontSize: 12 }} data-testid={`family-joined-${m.member_id}`}>
-                {t('members.family_joined', { date: formatGymDate(m.joined_at, gymFormat) })}
-              </span>
-            )}
-          </div>
-        ))}
-      </div>
+      <DataTable
+        columns={columns}
+        rows={family.members}
+        rowKey={(m) => m.member_id}
+        loadingText={t('members.family_loading')}
+        emptyText=""
+        themedCellText
+      />
       {canWrite && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <input style={formControlStyle} value={search} placeholder={t('members.family_add_placeholder')}
