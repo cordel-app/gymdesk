@@ -2473,6 +2473,21 @@ absence into something an alert outside GitHub can see:
 > GitHub fires the billing run hours late (06:00 UTC runs between about 12:00 and 15:00), so two
 > runs can be more than 26 h apart, as on 20–21 December 2026 (26.9 h). An alert that resolves
 > the same afternoon is that delay; one still firing in the evening is a run that did not happen.
+>
+> **Availability of `pro`** (2026-12-27): same folder and contact point, group `availability-pro`,
+> every 2 min, all `critical`.
+>
+> | Rule (uid) | Fires when |
+> |---|---|
+> | `gymdesk-pro-members-app-down` | `https://members-fitness.cordel.tech/es` does not answer its page for 5 min |
+> | `gymdesk-pro-payment-page-down` | `https://pay-fitness.cordel.tech/` does not answer its page for 5 min |
+> | `gymdesk-pro-api-5xx` | the API logged 3 or more answers with a 5xx status in 10 min |
+>
+> The two page rules read the page as CSV lines in Infinity and count the expected one through
+> *Filter expression* (the plain filters are ignored there); no line, a non-2xx answer or no
+> answer all alert. The 5xx rule must not ask for `request completed`: pino-http logs a failed
+> request as `request errored`. The Admin, the API and the database are covered by the freshness
+> rules, which read through all three. Nothing alerts on a failing sign-in or on MONEI refusing calls.
 
 - Stack `maroonyogurt3482`, folder **Gymdesk** (uid `gymdesk`), rule group `run-freshness`,
   evaluated every **5 min**.
