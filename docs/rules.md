@@ -741,6 +741,8 @@ Conventions in the entries: a **Membership Plan** is the gym's catalogue offer; 
 
 - **Reloading the Admin app paints the last applied Theme, not the default one** (#1299). The gym's Theme is only known after sign-in and the gym list have loaded, so the app remembers the variables it last applied, per gym, in the browser and replays them before the first paint whenever the remembered gym is the one selected. While the gyms are loading nothing is painted, so the default blue never flashes before a gym's colours. Enforced in `apps/admin/src/lib/themeSnapshot.ts`.
 
+- **The two options of *New Nutrition Plan* and *New Training Plan* follow the active Theme** (#4821). *From a template* and *From scratch* are drawn on the Theme's card background with its card border and text colours, in light and dark Themes alike, and the option under the pointer or the keyboard focus is marked with the Theme's Link colour. Enforced in `apps/admin/src/components/ChoiceCard.tsx` and `formChrome.ts` (`choiceCardStyle`, `CHOICE_CARD_CSS`).
+
 - **Every chart takes its colours from the Theme of the screen it sits on** (#1037 stage 4). Both apps draw charts through one shared charting layer whose palette, grid, axis and tooltip colours are read from the Theme (a Center's own Theme reaches a chart on its page); a series beyond the palette repeats it rather than inventing a hue. A change of period on a line is a change of colour, never a gap in the line; the curve is drawn so it never overshoots a recorded value; the tooltip opens on tap as well as hover; and the mouse wheel scrolls the page rather than zooming the chart, which zooms by drag or pinch inside it. Enforced in `shared/charts/src/chartTheme.ts`.
 
 ## Admin app conventions

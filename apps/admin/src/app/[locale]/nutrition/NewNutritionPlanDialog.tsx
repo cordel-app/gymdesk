@@ -4,8 +4,9 @@ import React, { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { overlayStyle, modalStyle, primaryBtnStyle } from '@/components/ui';
+import { ChoiceCard } from '@/components/ChoiceCard';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { modalActionsRowStyle, inputControlColors, secondaryTextColor, secondaryBtnStyle } from '@/components/formChrome';
+import { errorTextColor, modalActionsRowStyle, inputControlColors, secondaryTextColor, secondaryBtnStyle } from '@/components/formChrome';
 
 /**
  * #443: the "+ New Nutrition Plan" dialog, mirroring #67's
@@ -108,14 +109,8 @@ export function NewNutritionPlanDialog({ open, onClose, onCreated, initialMember
           <>
             <p style={{ margin: '0 0 16px', color: secondaryTextColor, fontSize: 14 }}>{t('nutrition_plans.new_plan_question')}</p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <button onClick={() => setMode('template')} style={choiceStyle}>
-                <span style={{ fontWeight: 600 }}>{t('nutrition_plans.from_template')}</span>
-                <span style={{ color: secondaryTextColor, fontSize: 13 }}>{t('nutrition_plans.from_template_hint')}</span>
-              </button>
-              <button onClick={() => setMode('scratch')} style={choiceStyle}>
-                <span style={{ fontWeight: 600 }}>{t('nutrition_plans.from_scratch')}</span>
-                <span style={{ color: secondaryTextColor, fontSize: 13 }}>{t('nutrition_plans.from_scratch_hint')}</span>
-              </button>
+              <ChoiceCard title={t('nutrition_plans.from_template')} hint={t('nutrition_plans.from_template_hint')} onClick={() => setMode('template')} />
+              <ChoiceCard title={t('nutrition_plans.from_scratch')} hint={t('nutrition_plans.from_scratch_hint')} onClick={() => setMode('scratch')} />
             </div>
             <div style={{ ...modalActionsRowStyle, marginTop: 20 }}>
               <button onClick={onClose} style={secondaryBtnStyle}>{t('nutrition_plans.cancel')}</button>
@@ -149,7 +144,7 @@ export function NewNutritionPlanDialog({ open, onClose, onCreated, initialMember
             <FieldLabel>{t('nutrition_plans.label_start_date')} *</FieldLabel>
             <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} style={inputStyle} />
 
-            {error && <p style={{ color: '#c0392b', margin: '12px 0 0', fontSize: 14 }}>{error}</p>}
+            {error && <p style={{ color: errorTextColor, margin: '12px 0 0', fontSize: 14 }}>{error}</p>}
 
             <div style={{ ...modalActionsRowStyle, marginTop: 20 }}>
               <button onClick={onClose} style={secondaryBtnStyle} disabled={saving}>{t('nutrition_plans.cancel')}</button>
@@ -182,9 +177,4 @@ const inputStyle: React.CSSProperties = {
   ...inputControlColors,
   width: '100%', padding: '10px 12px',
   fontSize: 15, boxSizing: 'border-box',
-};
-const choiceStyle: React.CSSProperties = {
-  display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4,
-  padding: '14px 16px', borderRadius: 8, border: '1px solid #ddd', background: '#fff',
-  cursor: 'pointer', textAlign: 'left', font: 'inherit',
 };

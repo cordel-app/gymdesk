@@ -319,6 +319,39 @@ ${TEXT_CONTROL_SELECTOR.map((s) => `${s}:disabled`).join(',\n')} {
 `;
 
 /**
+ * #4821 — a clickable option card inside a dialog (`ChoiceCard`). It is the card
+ * surface with body text on it, because the Theme's Secondary Text its
+ * description wears is chosen for that surface and not for an input's.
+ */
+export const choiceCardStyle: React.CSSProperties = {
+  ...cardSurfaceStyle,
+  color: bodyTextColor,
+  display: 'flex',
+  flexDirection: 'column',
+  alignItems: 'flex-start',
+  gap: 4,
+  padding: '14px 16px',
+  cursor: 'pointer',
+  textAlign: 'left',
+  font: 'inherit',
+};
+
+/**
+ * Its states, in the Theme's Link colour as Home's clickable cards: the Input
+ * Focus Border is an advanced setting the Base Themes leave at its default.
+ * `!important` because the border it changes is an inline style.
+ */
+export const CHOICE_CARD_CSS = `
+.gd-choice-card:hover, .gd-choice-card:focus-visible {
+  border-color: var(--gd-link, #2563eb) !important;
+}
+.gd-choice-card:focus-visible {
+  outline: var(--gd-focus-ring-width, 2px) solid var(--gd-link, #2563eb);
+  outline-offset: 0;
+}
+`;
+
+/**
  * A read-only value in the box its input occupies.
  *
  * The transparent border and the matching horizontal padding are the point:
