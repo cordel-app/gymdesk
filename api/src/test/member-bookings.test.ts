@@ -224,6 +224,44 @@ describe('GET /members/:memberId/bookings/past (#2731)', () => {
     expect(body.rows.map((b: any) => b.id)).not.toContain(deletedBooking);
   });
 
+  it('#4819: every row\'s occurrence can be opened and is listed on its own day, in any booking state', async () => {
+    const m = await member(gymId, 'Shortcut Member');
+    const add = async (startsAt: string, status: string, eventStatus = 'scheduled', standalone = false) => {
+      const ev = await event(startsAt, eventStatus);
+      if (standalone) await db.query('UPDATE calendar_events SET activity_type_id = NULL WHERE id = ?', [ev]);
+      await db.query(
+        'INSERT INTO calendar_event_bookings (gym_id, calendar_event_id, member_id, status) VALUES (?, ?, ?, ?)',
+        [gymId, ev, m, status],
+      );
+      return ev;
+    };
+    const events = [
+      await add('2098-02-11 17:00:00', 'booked'),
+      await add('2098-12-31 23:30:00', 'pre_booked'),
+      await add('2098-03-01 08:00:00', 'waitlisted'),
+      await add('2098-04-01 08:00:00', 'cancelled'),
+      await add('2098-05-01 08:00:00', 'booked', 'cancelled'),
+      await add('2021-06-30 10:00:00', 'booked', 'completed'),
+      await add('2098-06-01 08:00:00', 'booked', 'scheduled', true),
+    ];
+    const standalone = events[events.length - 1];
+    const upcoming = (await staff(request.get(`/members/${m}/bookings?scope=upcoming`)).expect(200)).body.upcoming;
+    const history = (await staff(request.get(`/members/${m}/bookings/past`)).expect(200)).body.rows;
+    const rows = [...upcoming, ...history];
+    expect(rows.map((b: any) => b.calendar_event_id).sort((x, y) => x - y)).toEqual([...events].sort((x, y) => x - y));
+
+    for (const b of rows) {
+      // The Calendar reads an Activity's occurrence and a standalone event from their own routes.
+      const route = b.calendar_event_id === standalone ? 'calendar-events' : 'class-sessions';
+      const { body: opened } = await staff(request.get(`/${route}/${b.calendar_event_id}`)).expect(200);
+      expect(opened.starts_at).toBe(b.starts_at);
+      const day = new Date(b.starts_at).toISOString().slice(0, 10);
+      const { body: listed } = await staff(request.get(`/${route}?from=${day}T00:00:00.000Z&to=${day}T23:59:59.000Z`)).expect(200);
+      expect(listed.map((e: any) => e.id)).toContain(b.calendar_event_id);
+    }
+    await staff(request.get(`/class-sessions/${standalone}`)).expect(404);
+  });
+
   it('combines filters and counts what matches', async () => {
     const res = await past(`?activity_type_id=${pilates}&center_id=${centerB}&trainer_membership_id=${trainer}&professional_service_id=${serviceId}&status=absent`).expect(200);
     expect(res.body.total).toBe(40);

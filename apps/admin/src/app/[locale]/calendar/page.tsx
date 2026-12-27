@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { useTranslations, useLocale } from 'next-intl';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import FullCalendar from '@fullcalendar/react';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import timeGridPlugin from '@fullcalendar/timegrid';
@@ -15,7 +15,8 @@ import { useToast } from '@/components/Toast';
 import { primaryBtnStyle } from '@/components/ui';
 import { CalendarSectionTabs } from '@/components/CalendarSectionTabs';
 import { useModuleAccess } from '@/lib/useModuleAccess';
-import { nextHalfHour, parseCalendarDateParam } from '@/lib/homeDashboard';
+import { nextHalfHour } from '@/lib/homeDashboard';
+import { centerFilterHides, linkedEventDay, loadLinkedCalendarEvent, parseCalendarDeepLink, type LinkedCalendarEvent } from '@/lib/calendarDeepLink';
 import { EMPTY_FORM, type CalendarEventForm } from './CalendarEventModal';
 import { localizedText, rowTextValues, toMultilingualTexts, toTranslationsPayload } from '@/lib/multilingualText';
 import { allDayDate, gymInputValue, gymWallIso, toWallDate, wallInputValue, wallIso, wallToInstant, wallToLocalDate } from '@/lib/gymZoneTime';
@@ -114,7 +115,7 @@ function CalendarPageContent() {
   // #930 — the Center filter lives in this page's filter bar now, over the same
   // center context the header dropdown used to drive. Reading it here is what
   // makes the selection narrow the calendar, which it never did before.
-  const { activeCenterId } = useCenter();
+  const { activeCenterId, setActiveCenterId, loading: centersLoading } = useCenter();
   const { toast } = useToast();
   const calendarRef = useRef<InstanceType<typeof FullCalendar>>(null);
   const calendarHostRef = useRef<HTMLDivElement>(null);
@@ -323,32 +324,69 @@ function CalendarPageContent() {
 
   // #1754 — Home's deep links: `?new=1` opens the new-event form on the next
   // HH:00/HH:30 for one hour (nothing is created until it is saved) and
-  // `?session=<id>` opens that class's panel, attendance included.
-  const homeIntentRef = useRef<{ create: boolean; session: number | null; edit?: boolean } | null>(null);
+  // `?session=<id>` opens that occurrence's panel, attendance included.
+  // #4819: read through the router, which is right at first render on a client-side
+  // navigation too; `window.location` still holds the previous page's URL then.
+  const search = useSearchParams().toString();
+  // #4209: `&date=YYYY-MM-DD` is the day the grid opens on, so it does not flash today first.
   const initialDateRef = useRef<string | null>(null);
-  if (homeIntentRef.current === null) {
-    const q = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
-    const sid = Number(q.get('session'));
-    homeIntentRef.current = { create: q.get('new') === '1', session: Number.isInteger(sid) && sid > 0 ? sid : null, edit: q.get('edit') === '1' };
-    // #4209: `&date=YYYY-MM-DD` opens the grid on that occurrence's day.
-    initialDateRef.current = parseCalendarDateParam(q.get('date'));
-  }
+  const handledLinkRef = useRef('');
+  if (initialDateRef.current === null) initialDateRef.current = parseCalendarDeepLink(search).date;
+  const [linked, setLinked] = useState<(LinkedCalendarEvent & { gymId: string; edit: boolean }) | null>(null);
+
   useEffect(() => {
-    const intent = homeIntentRef.current;
-    if (!intent || gymLoading || !activeGymId) return;
-    homeIntentRef.current = { create: false, session: null };
-    if (intent.session) {
-      setSessionPanelId(intent.session);
-      setSessionStartInEdit(!!intent.edit);
-      setPanelOpen(false);
-      setEditingId(null);
-    } else if (intent.create && canWrite) {
+    if (gymLoading || !activeGymId) return;
+    if (handledLinkRef.current === search) return;
+    handledLinkRef.current = search;
+    const link = parseCalendarDeepLink(search);
+    if (!link.session && !link.create) return;
+    window.history.replaceState(null, '', window.location.pathname);
+    if (link.session) {
+      const gymId = activeGymId;
+      loadLinkedCalendarEvent(link.session, (path) => apiFetch<Record<string, any>>(path))
+        .then((found) => {
+          if (found) {
+            // The page's own filters must not hide the event the link names.
+            setOnlineOnly(false);
+            setFilterMode('all');
+            setFilterId('');
+            setLinked({ ...found, gymId, edit: link.edit });
+          } else {
+            // Never the empty day of an event that is gone: say so, on today.
+            calendarRef.current?.getApi().today();
+            toast(t('linked_event_not_found'));
+          }
+        })
+        .catch((err: any) => toast(err.message ?? t('error_generic')));
+    } else if (canWrite) {
       // The next half hour on the gym's clock.
       const start = toWallDate(nextHalfHour(new Date()), gymZone);
       openCreate(start, new Date(start.getTime() + 60 * 60000));
     }
-    if (intent.session || intent.create) window.history.replaceState(null, '', window.location.pathname);
-  }); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [search, gymLoading, activeGymId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // #4819: the grid goes to the occurrence's own day, whatever `date` said. It
+  // runs again if the gym's time zone arrives after the occurrence did.
+  useEffect(() => {
+    if (!linked || linked.gymId !== activeGymId) return;
+    const day = linkedEventDay(linked.row, gymZone);
+    if (day) calendarRef.current?.getApi().gotoDate(day);
+    if (linked.kind === 'session') {
+      setSessionPanelId(Number(linked.row.id));
+      setSessionStartInEdit(linked.edit);
+      setPanelOpen(false);
+      setEditingId(null);
+    } else {
+      openEdit({ extendedProps: linked.row });
+    }
+  }, [linked, gymZone]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Back to All centers when the Center filter would hide the linked occurrence.
+  // Once per link: a center chosen afterwards is staff's own choice.
+  useEffect(() => {
+    if (!linked || centersLoading || linked.gymId !== activeGymId) return;
+    if (centerFilterHides(linked.row, activeCenterId)) setActiveCenterId(null);
+  }, [linked, centersLoading]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function handleEventClick(info: any) {
     const e = info.event.extendedProps;
