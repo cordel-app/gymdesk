@@ -42,10 +42,10 @@ Checked against GitHub and Grafana on 2026-12-27.
 - [ ] **A real payment on the live Monei account** (#3902, §5): charge, refund and the
       receipt. Needs an explicit go: it moves real money. A card registration and its webhook
       worked on 2026-12-24.
-- [ ] **Alerts for the scheduled jobs on `pro`** (#3901): the freshness rules on
-      `https://fitness.cordel.tech/api/health/runs` and a tested contact point. On 2026-12-27
-      Grafana had neither, so a nightly billing run that never starts alerts nobody. The jobs
-      themselves run on `pro` on their schedule and succeed.
+- [x] **Alerts for the scheduled jobs on `pro`** (#3901): two freshness rules on
+      `https://fitness.cordel.tech/api/health/runs`, created 2026-12-27 and sent to the
+      `gymdesk-dev` contact point (email to Xavier and Oscar). The jobs themselves run on `pro`
+      on their schedule and succeed.
 - [x] **`pro` API logs reach Grafana Cloud Loki** (#3899, closed 2026-12-27).
 - [x] **Clerk Production confirmed** (#3897, closed 2026-12-18): `pro` serves `pk_live_…` for
       `clerk.cordel.tech`, the `clerk.` / `accounts.` / `clkmail.` records point at Clerk, and the
@@ -541,12 +541,12 @@ hardening:
       policy to the `gymdesk-dev` contact point (email to Xavier and Oscar). Proved on
       2026-10-06 with a temporary inverted copy that fired and resolved within two
       evaluations. Full setup in `docs/payments.md` → Observability today. **On 2026-12-27
-      neither rule nor the folder was in Grafana any more: they have to be created again.**
+      neither `dev` rule was in Grafana any more; only the `pro` pair was created that day (#3901).**
 - [x] **Prove the freshness alert's email arrives**: *Test* on the `gymdesk-dev` contact
       point delivered `[FIRING:1] TestAlert Grafana` from
       `grafana@maroonyogurt3482.grafana.net` on 2026-10-06 18:17 UTC (received by Xavier).
-- [ ] **A production contact point** for the freshness alerts once there is a production
-      stack, tested the same way.
+- [x] **A production contact point** for the freshness alerts: `pro` uses the same stack and the
+      same `gymdesk-dev` contact point, proved above (#3901).
 - [x] **Route the freshness alerts through the admin app before the API goes private**
       (#1166, ahead of #1087): both rules (`gymdesk-billing-run-stale`,
       `gymdesk-recurring-bookings-run-stale`) were repointed from `api.vdicube.com/health/runs`

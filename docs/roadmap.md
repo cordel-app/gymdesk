@@ -6,11 +6,11 @@ The record of how each ticket landed is its pull request; `docs/changelog.md` is
 
 ## Status (2026-12-27)
 
-**`pro` is live.** The first real gym (EFORGE) has run on `pro` since 2026-12-12. Since then only critical fixes go to `pro`; everything else ships to `dev` and waits for the next agreed `pro` deploy. *Open work* below lists **6 open issues**: 3 are `pro` launch steps done by hand, 3 are EFORGE's own mobile app. The mobile app is live on both stores.
+**`pro` is live.** The first real gym (EFORGE) has run on `pro` since 2026-12-12. Since then only critical fixes go to `pro`; everything else ships to `dev` and waits for the next agreed `pro` deploy. *Open work* below lists **5 open issues**: 2 are `pro` launch steps done by hand, 3 are EFORGE's own mobile app. The mobile app is live on both stores.
 
 | Area | State | Since October | Open |
 |---|---|---|---|
-| Platform: gyms, centers, staff, roles, flags, audit, Clerk, deploy | Live on `pro` | Multiple profiles per staff member, gym Maintenance status, Terms & Conditions URL, Default Language, tab-level feature flags, system jobs with Debug/Sandbox runs, Cordel Export/Import, Member mode for superadmins, member self-deletion | `pro` hardening (#3898, #3901; Launch blockers in `docs/go-to-production.md`) |
+| Platform: gyms, centers, staff, roles, flags, audit, Clerk, deploy | Live on `pro` | Multiple profiles per staff member, gym Maintenance status, Terms & Conditions URL, Default Language, tab-level feature flags, system jobs with Debug/Sandbox runs, Cordel Export/Import, Member mode for superadmins, member self-deletion | `pro` hardening (#3898; Launch blockers in `docs/go-to-production.md`) |
 | Membership Plans, assignments & Product Sets | Live | `user_memberships` replaced by plan snapshots (#2125 finished), several plans per member with Add/Replace, carts and purchases, families and payers, pending cancellation and reactivation, per-member fee scope, Direct Adjustments with a live Final Price (#4435) | — |
 | Billing, payments & fiscal documents | Live (real money not yet verified on `pro`) | Persisted Billing Event status, Pay now, refunds and Refund Receipts, saved-card payments, cancel in every state, VERI*FACTU (records, AEAT submission, Anulación, F3 replacement), invoices per line tax, Payment Provider commission settings (stored only), Payments Dashboard money KPIs and member debt ranking (#4453) | #3902 (live Monei check) |
 | Products & Promotions | Live | Merchandise delivery, One per Member / One-time purchase, Online products, Mandatory Products register, Apply by default, Public/Staff Only Promotions | — |
@@ -28,7 +28,6 @@ Every open issue, with what is left. An issue appears once.
 
 **`pro` launch (manual owner steps, not for the routines)**
 - [#3898](https://github.com/cordel-app/gymdesk/issues/3898) Variables still missing in the `pro` environment: `TZ`, the five `VERIFACTU_SOFTWARE_*`, `COMPLIANCE_CREDENTIALS_ENCRYPTION_KEY`, the four relay hop counts. Checked 2026-12-27: none of them is set, and the unused `DATABASE_URL_MIGRATIONS` secret is still to be removed.
-- [#3901](https://github.com/cordel-app/gymdesk/issues/3901) Scheduled jobs against `pro`: they run and succeed. Left: the Grafana freshness rules and contact point for `pro`.
 - [#3902](https://github.com/cordel-app/gymdesk/issues/3902) A real payment end to end on the live Monei account. A card registration and its webhook worked on 2026-12-24; no charge, receipt or refund has been verified.
 
 **Product**
