@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { overlayStyle, modalStyle, primaryBtnStyle } from '@/components/ui';
+import { ChoiceCard } from '@/components/ChoiceCard';
 import { useToast } from '@/components/Toast';
 import { SupersedePlanDialog, supersededPlanOf } from '@/components/SupersedePlanDialog';
 import { errorTextColor, formFieldErrorStyle, modalActionsRowStyle, inputControlColors, secondaryTextColor, secondaryBtnStyle } from '@/components/formChrome';
@@ -145,14 +146,8 @@ export function NewTrainingPlanDialog({ open, presetTemplate, presetMember, onCl
           <>
             <p style={{ margin: '0 0 16px', color: secondaryTextColor, fontSize: 14 }}>{t('training_plans.new_plan_question')}</p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <button onClick={() => setMode('template')} style={choiceStyle}>
-                <span style={{ fontWeight: 600 }}>{t('training_plans.from_template')}</span>
-                <span style={{ color: secondaryTextColor, fontSize: 13 }}>{t('training_plans.from_template_hint')}</span>
-              </button>
-              <button onClick={() => setMode('scratch')} style={choiceStyle}>
-                <span style={{ fontWeight: 600 }}>{t('training_plans.from_scratch')}</span>
-                <span style={{ color: secondaryTextColor, fontSize: 13 }}>{t('training_plans.from_scratch_hint')}</span>
-              </button>
+              <ChoiceCard title={t('training_plans.from_template')} hint={t('training_plans.from_template_hint')} onClick={() => setMode('template')} />
+              <ChoiceCard title={t('training_plans.from_scratch')} hint={t('training_plans.from_scratch_hint')} onClick={() => setMode('scratch')} />
             </div>
             <div style={{ ...modalActionsRowStyle, marginTop: 20 }}>
               <button onClick={onClose} style={secondaryBtnStyle}>{t('training_plans.cancel')}</button>
@@ -214,9 +209,4 @@ const inputStyle: React.CSSProperties = {
   ...inputControlColors,
   width: '100%', padding: '10px 12px',
   fontSize: 15, boxSizing: 'border-box',
-};
-const choiceStyle: React.CSSProperties = {
-  display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4,
-  padding: '14px 16px', ...inputControlColors,
-  cursor: 'pointer', textAlign: 'left', font: 'inherit',
 };
