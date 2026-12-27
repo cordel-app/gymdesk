@@ -39,7 +39,12 @@ export interface SystemJob {
    * day they do nothing and write no run, so only the first is expected (`domain/jobDelay.ts`).
    */
   oncePerDay?: true;
-  /** Its workflow is disabled in GitHub, so it is not reported as overdue. Remove on enabling it. */
+  /** It takes members' money, so the API never starts it by itself (`docs/decisions.md` #15). */
+  charges?: true;
+  /**
+   * Its workflow is disabled in GitHub, so it is not reported as overdue and the API does not
+   * start it by itself. Remove on enabling it.
+   */
   paused?: true;
   /**
    * #3808: whether the job has a Debug / Sandbox path (`domain/jobDiagnostics.ts`), and what
@@ -50,7 +55,7 @@ export interface SystemJob {
 }
 
 export const SYSTEM_JOBS: readonly SystemJob[] = [
-  { job: 'billing_run', path: '/billing/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['0 6 * * *', '0 10 * * *'], oncePerDay: true, diagnostics: { amount: 'eur' } },
+  { job: 'billing_run', path: '/billing/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['0 6 * * *', '0 10 * * *'], oncePerDay: true, charges: true, diagnostics: { amount: 'eur' } },
   { job: 'recurring_bookings', path: '/recurring-bookings/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['0 3 * * *'], diagnostics: { amount: 'count' } },
   { job: 'billing_cleanup', path: '/billing/cleanup', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['0 6 * * *', '0 10 * * *'], diagnostics: { amount: 'eur' } },
   { job: 'promotion_lifecycle', path: '/promotion-lifecycle/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['0 6 * * *', '0 10 * * *'], diagnostics: { amount: null } },
@@ -94,20 +99,11 @@ export function registryMatchesHistory(): boolean {
     && JOB_RUN_JOBS.every((j) => SYSTEM_JOBS.some((s) => s.job === j));
 }
 
-/** The cadence the API times itself (`api/job-timer.ts`): GitHub's scheduler does not keep it. */
-export const TIMED_JOB_CRON = '*/15 * * * *';
-const TIMED_JOB_INTERVAL_SECONDS = 15 * 60;
-/** Half a tick early, so a clock that ticks every minute does not slip to 16. */
-const TIMED_JOB_TOLERANCE_SECONDS = 30;
-
-/** The jobs the API starts by itself: every job declared at that cadence. */
+/** The jobs the API starts by itself (`api/job-timer.ts`), the most frequent first. */
 export function timedJobs(): SystemJob[] {
-  return SYSTEM_JOBS.filter((j) => j.schedule.includes(TIMED_JOB_CRON));
-}
-
-/** Whether a timed job is due, `ageSeconds` after its last run started (null: it never ran). */
-export function isJobDue(ageSeconds: number | null): boolean {
-  return ageSeconds === null || ageSeconds >= TIMED_JOB_INTERVAL_SECONDS - TIMED_JOB_TOLERANCE_SECONDS;
+  const jobs = SYSTEM_JOBS.filter((j) => !j.charges && !j.paused);
+  const often = (j: SystemJob) => j.schedule.some((cron) => cron.startsWith('*/'));
+  return [...jobs.filter(often), ...jobs.filter((j) => !often(j))];
 }
 
 export type ManualRunRefusal = 'unknown_job' | 'manual_run_not_supported' | 'not_configured' | 'diagnostics_not_supported';

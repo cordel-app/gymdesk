@@ -44,13 +44,10 @@ import { MANUAL_RUN_HEADER, MANUAL_RUN_HEADER_VALUE } from '../domain/systemJobs
  *   > that the booking on May 1st could not be completed because it is a
  *   > festivity or the gym is closed or it was already booked by another event.
  *
- * **It is an endpoint, not an in-process scheduler.** `POST /billing/run` is
- * the precedent: the API exposes the run, something external (a cron, a
- * Kubernetes CronJob, a GitHub Action) fires it nightly, and the same
- * X-Internal-Secret header authenticates it. Putting a timer inside the API
- * process would misbehave the moment the API runs more than one replica — each
- * would run its own copy of the job — and "no new infrastructure" is the
- * codebase's standing answer to that question.
+ * **It is an endpoint.** `POST /billing/run` is the precedent: the API exposes
+ * the run and the X-Internal-Secret header authenticates whoever fires it. The
+ * API's own clock does every night (`job-timer.ts`, once however many API
+ * processes there are), with a GitHub Action as a second trigger.
  *
  * **The window moves, the work does not accumulate.** Nothing here tracks how
  * far a Member has been booked. Each run re-projects the next two months from

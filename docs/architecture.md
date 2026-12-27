@@ -389,7 +389,7 @@ Both are **run state, not editable fields**: they are written by the rejection b
 
 ### Scheduled jobs (GitHub Actions)
 
-The API starts its 15-minute jobs itself (`api/src/api/job-timer.ts`: booking reminders, payment transaction reconcile, reservation conversion). Every recurring job, those three included, is also a scheduled GitHub Actions workflow in `.github/workflows/` that POSTs to an internal API endpoint. Each call goes to `$API_BASE_URL/<path>`, where `API_BASE_URL` is the environment's GitHub variable — since #1086 the admin app's relay prefix (`https://admin.<host>/api/internal`), which forwards the request to the API with its `X-Internal-Secret` header.
+The API starts every job itself at its declared time (`api/src/api/job-timer.ts`), except the billing run, which charges, and a paused one. Every recurring job is also a scheduled GitHub Actions workflow in `.github/workflows/` that POSTs to an internal API endpoint. Each call goes to `$API_BASE_URL/<path>`, where `API_BASE_URL` is the environment's GitHub variable — since #1086 the admin app's relay prefix (`https://admin.<host>/api/internal`), which forwards the request to the API with its `X-Internal-Secret` header.
 
 | Workflow | Schedule (UTC) | POST, in order |
 |---|---|---|
@@ -397,7 +397,7 @@ The API starts its 15-minute jobs itself (`api/src/api/job-timer.ts`: booking re
 | `session-balance-renewals.yml` | Daily at 04:37, second attempt at 10:37 | `/plan-allowance-renewals/run` — renews plan-included Session Benefit allowances into members' Professional Services balances. Its own workflow since #3647 (was step 5 of `billing-run.yml`), so a billing failure never holds it back and its failure never reads as a billing one; idempotent, so the second attempt or a manual *Run workflow* (pick `dev`/`pro`) writes nothing twice |
 | `recurring-booking-run.yml` | Daily at 03:00 | `/recurring-bookings/run` — advances the rolling 2-month recurring-booking window |
 | `verifactu-submission.yml` | Daily at 01:13 (disabled in GitHub since 2026-12-26, see `docs/go-to-production.md`) | `/verifactu-submission/run` — sends pending VERI*FACTU records to the AEAT (#4528; until then inside the booking reminder run), repeating the pass while records are due and AEAT's wait allows |
-| `booking-reminder-run.yml` | Every 15 minutes (second trigger: the API times this job itself, `api/src/api/job-timer.ts`) | `/booking-reminders/run` — sends the 2-hour training reminder and nothing else (#4527; cart and Product Set Draft expiry is Billing Cleanup's, reservation conversion and VERI*FACTU submission have their own jobs) |
+| `booking-reminder-run.yml` | Every 15 minutes (second trigger: GitHub fires it hours apart) | `/booking-reminders/run` — sends the 2-hour training reminder and nothing else (#4527; cart and Product Set Draft expiry is Billing Cleanup's, reservation conversion and VERI*FACTU submission have their own jobs) |
 | `service-reservation-conversion.yml` | Every 15 minutes (second trigger, as above) | `/service-reservation-conversion/run` — turns the Professional Service reservations of started sessions into consumptions (#2604; its own job since #4529); a reservation whose member has no balance is left as it is |
 | `codeql.yml` | Mondays at 08:00 | None — CodeQL security analysis of the code |
 

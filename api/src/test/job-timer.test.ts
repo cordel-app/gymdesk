@@ -1,4 +1,4 @@
-// The API's own clock for the 15-minute jobs (`api/job-timer.ts`), against the real routes.
+// The API's own clock for the system jobs (`api/job-timer.ts`), against the real routes.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { app } from '../app';
 import { db } from '../infra/db';
@@ -14,11 +14,13 @@ const previousSecret = process.env.INTERNAL_JOBS_SECRET;
 let gymId: string;
 let memberId: number;
 
-const runs = async () => {
+const counts = async (): Promise<Record<string, number>> => {
   const { rows } = await db.query<{ job: string; n: number }>(
     'SELECT job, COUNT(*) AS n FROM job_run_log WHERE run_mode IS NULL GROUP BY job ORDER BY job');
   return Object.fromEntries(rows.map((r) => [r.job, Number(r.n)]));
 };
+/** The 15-minute jobs alone: the daily ones depend on the time of day the suite runs at. */
+const runs = async () => Object.fromEntries(Object.entries(await counts()).filter(([job]) => JOBS.includes(job)));
 const eachJob = (n: number) => Object.fromEntries(JOBS.map((j) => [j, n]));
 const ageRuns = (minutes: number) =>
   db.query('UPDATE job_run_log SET started_at = DATE_SUB(started_at, INTERVAL ? MINUTE)', [minutes]);
@@ -54,12 +56,13 @@ afterAll(async () => {
   if (previousSecret === undefined) delete process.env.INTERNAL_JOBS_SECRET;
   else process.env.INTERNAL_JOBS_SECRET = previousSecret;
   await db.query('DELETE FROM job_run_log');
+  await db.query('DELETE FROM recurring_booking_run_log');
   await cleanupTestGyms();
   await db.end();
 });
 
 describe('job timer', () => {
-  it('starts the three 15-minute jobs, and none of the others', async () => {
+  it('starts the three 15-minute jobs', async () => {
     await bookSessionIn(90);
     await jobTimerTick(app);
     expect(await runs()).toEqual(eachJob(1));
@@ -108,6 +111,37 @@ describe('job timer', () => {
     delete process.env.INTERNAL_JOBS_SECRET;
     try { await jobTimerTick(app); } finally { process.env.INTERNAL_JOBS_SECRET = SECRET; }
     expect(await runs()).toEqual({});
+  });
+});
+
+describe('job timer, daily and weekly jobs', () => {
+  const countOf = async (table: string) => Number((await db.query(`SELECT COUNT(*) AS n FROM ${table}`)).rows[0].n);
+  /** Ticks until the later times of today that are already due have run too. */
+  const settle = async () => { for (let i = 0; i < 3; i += 1) await jobTimerTick(app); };
+
+  beforeEach(async () => { await db.query('DELETE FROM recurring_booking_run_log'); });
+
+  it('starts every one whose time has come, each time once, and never the billing run', async () => {
+    const billingRuns = await countOf('billing_run_log');
+    await settle();
+    const first = await counts();
+    for (const job of ['billing_cleanup', 'promotion_lifecycle', 'assignment_lifecycle', 'plan_allowance_renewals',
+      'billing_window_maintenance', 'alerts_retention_cleanup', 'calendar_event_cleanup', 'personal_data_retention']) {
+      expect(first[job], job).toBeGreaterThanOrEqual(1);
+    }
+    expect(await countOf('recurring_booking_run_log')).toBe(1);
+    expect(first.verifactu_submission).toBeUndefined(); // paused
+    expect(await countOf('billing_run_log')).toBe(billingRuns);
+
+    await settle();
+    expect(await counts()).toEqual(first);
+    expect(await countOf('recurring_booking_run_log')).toBe(1);
+  });
+
+  it('counts the run GitHub started, so it does not start it again', async () => {
+    await request.post('/calendar-event-cleanup/run').set('X-Internal-Secret', SECRET).expect(200);
+    await settle();
+    expect((await counts()).calendar_event_cleanup).toBe(1);
   });
 });
 
