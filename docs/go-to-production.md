@@ -18,7 +18,7 @@ only if `pro` cannot run safely without it. Tick items off in the PR that comple
 
 ## 0. Launch blockers
 
-Checked against GitHub on 2026-12-18.
+Checked against GitHub and Grafana on 2026-12-27.
 
 - [ ] **Variables missing in the `pro` environment** (#3898): `TZ`, the five
       `VERIFACTU_SOFTWARE_*`, the secret `COMPLIANCE_CREDENTIALS_ENCRYPTION_KEY`, and the
@@ -39,11 +39,14 @@ Checked against GitHub on 2026-12-18.
       never reuses `dev`'s image), and nothing checks that commit's CI. `ci.yml` runs on the
       PR and not on the merged commit, so check the PR that produced it is green, or run
       `ci.yml` on `main` by hand (`gh workflow run ci.yml --ref main`) before dispatching.
-- [ ] **A real payment on the live Monei account** (#3902, §5): charge, webhook, refund, card
-      verification and the receipt. Needs an explicit go: it moves real money.
-- [ ] **Scheduled jobs against `pro`** (#3901): dispatch each of the six once by hand and
-      read its counters, and the Grafana contact point for `pro` alerts.
-- [ ] **`pro` API logs reach Grafana Cloud Loki** (#3899).
+- [ ] **A real payment on the live Monei account** (#3902, §5): charge, refund and the
+      receipt. Needs an explicit go: it moves real money. A card registration and its webhook
+      worked on 2026-12-24.
+- [x] **Alerts for the scheduled jobs on `pro`** (#3901): two freshness rules on
+      `https://fitness.cordel.tech/api/health/runs`, created 2026-12-27 and sent to the
+      `gymdesk-dev` contact point (email to Xavier and Oscar). The jobs themselves run on `pro`
+      on their schedule and succeed.
+- [x] **`pro` API logs reach Grafana Cloud Loki** (#3899, closed 2026-12-27).
 - [x] **Clerk Production confirmed** (#3897, closed 2026-12-18): `pro` serves `pk_live_…` for
       `clerk.cordel.tech`, the `clerk.` / `accounts.` / `clkmail.` records point at Clerk, and the
       existing users were moved to their Production ids on 2026-12-10 (the one-off
@@ -311,7 +314,7 @@ names for TLS, the four quadlet units on the `:pro` tag, the runner smoke test, 
       configuration today — if a locale is ever added to the frontends, the API must be
       updated in the same deploy or the new language will silently fall back to English.
 
-- [ ] **The API's own logs reach Grafana Cloud Loki** (#1186): `fitness-api.container` named
+- [x] **The API's own logs reach Grafana Cloud Loki** (#1186; checked on `dev` and `pro` 2026-12-27): `fitness-api.container` named
       no log driver, so its stdout never reached the journal the Fleet collector reads, while
       corfront's units carry `LogDriver=journald`. `deploy.yml` writes that line into the unit
       on every deploy (with #1192's env-file change). Verify after the next API deploy with
@@ -542,12 +545,13 @@ hardening:
       and Error → Alerting** so an unreachable endpoint fires too, routed by the default
       policy to the `gymdesk-dev` contact point (email to Xavier and Oscar). Proved on
       2026-10-06 with a temporary inverted copy that fired and resolved within two
-      evaluations. Full setup in `docs/payments.md` → Observability today.
+      evaluations. Full setup in `docs/payments.md` → Observability today. **On 2026-12-27
+      neither `dev` rule was in Grafana any more; only the `pro` pair was created that day (#3901).**
 - [x] **Prove the freshness alert's email arrives**: *Test* on the `gymdesk-dev` contact
       point delivered `[FIRING:1] TestAlert Grafana` from
       `grafana@maroonyogurt3482.grafana.net` on 2026-10-06 18:17 UTC (received by Xavier).
-- [ ] **A production contact point** for the freshness alerts once there is a production
-      stack, tested the same way.
+- [x] **A production contact point** for the freshness alerts: `pro` uses the same stack and the
+      same `gymdesk-dev` contact point, proved above (#3901).
 - [x] **Route the freshness alerts through the admin app before the API goes private**
       (#1166, ahead of #1087): both rules (`gymdesk-billing-run-stale`,
       `gymdesk-recurring-bookings-run-stale`) were repointed from `api.vdicube.com/health/runs`

@@ -2461,6 +2461,19 @@ absence into something an alert outside GitHub can see:
 
 **Grafana Cloud setup (manual, not provisioned from the repo — configured 2026-10-06, #872):**
 
+> On 2026-12-27 the folder and its two rules were no longer in the stack; only the
+> `gymdesk-dev` contact point and the Synthetic Monitoring check remained. That day the folder
+> and a pair of rules for **`pro`** were created (#3901): group `run-freshness-pro`, every 5 min,
+> on `https://fitness.cordel.tech/api/health/runs`, uids `gymdesk-pro-billing-run-stale`
+> (`critical`) and `gymdesk-pro-recurring-bookings-run-stale` (`warning`), label
+> `environment=pro`, everything else as described below. The `dev` pair has not been created
+> again. In the Infinity query leave *summarize* empty: naming the computed column there fails
+> with `unsupported format`.
+>
+> GitHub fires the billing run hours late (06:00 UTC runs between about 12:00 and 15:00), so two
+> runs can be more than 26 h apart, as on 20–21 December 2026 (26.9 h). An alert that resolves
+> the same afternoon is that delay; one still firing in the evening is a run that did not happen.
+
 - Stack `maroonyogurt3482`, folder **Gymdesk** (uid `gymdesk`), rule group `run-freshness`,
   evaluated every **5 min**.
 - Two Grafana-managed alert rules, one per run, each a single **Infinity** query
