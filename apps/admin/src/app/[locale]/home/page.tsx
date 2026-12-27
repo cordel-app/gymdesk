@@ -12,7 +12,7 @@ import { canWriteFeature, canWriteModule, gymRoles } from '@/config/permissions'
 import { MemberCommunicationModal, type CommunicationDraft } from '../members/MemberCommunicationModal';
 import { ClassCommunicationModal } from '../calendar/ClassCommunicationModal';
 import { MassCommunicationModal } from './MassCommunicationModal';
-import { ReminderDetailsModal, ReminderDueWarning, ReminderFormModal } from '@/components/home/ReminderModals';
+import { ReminderDetailsModal, ReminderDueWarning, ReminderFormModal, useReminderDueText } from '@/components/home/ReminderModals';
 import { CommunicationIcon } from '@/components/communicationIcons';
 import type { StaffReminder } from '@/lib/staffReminders';
 import { MembershipTrendsModal } from '@/components/home/MembershipTrendsModal';
@@ -131,6 +131,7 @@ export default function HomePage() {
     && featureFlags['membership.staff_communications'] !== false;
   const [massOpen, setMassOpen] = useState(false);
   const trm = useTranslations('reminders');
+  const reminderDueText = useReminderDueText();
   const [newReminder, setNewReminder] = useState(false);
   const [reminderDetails, setReminderDetails] = useState<StaffReminder | null>(null);
   const [closingReminder, setClosingReminder] = useState<number | null>(null);
@@ -305,7 +306,15 @@ export default function HomePage() {
                   <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0, flex: 1 }}>
                     <ToneIcon tone="neutral" size={32}>{r.icon ? <CommunicationIcon id={r.icon} size={18} /> : <ClipboardCheckIcon size={16} />}</ToneIcon>
                     <button type="button" onClick={() => setReminderDetails(r)}
-                      style={{ minWidth: 0, padding: 0, border: 0, background: 'none', color: 'inherit', font: 'inherit', textAlign: 'left', cursor: 'pointer', overflowWrap: 'anywhere' }}>{r.summary}</button>
+                      style={{ minWidth: 0, padding: 0, border: 0, background: 'none', color: 'inherit', font: 'inherit', textAlign: 'left', cursor: 'pointer', overflowWrap: 'anywhere' }}>
+                      {r.summary}
+                      {/* #4809: a reminder with no end date shows no date line. */}
+                      {r.due_date && (
+                        <span style={{ ...mutedTextStyle, display: 'block', fontSize: 12, marginTop: 2 }} data-testid={`home-reminder-due-${r.id}`}>
+                          {trm('label_due')}: {reminderDueText(r)}
+                        </span>
+                      )}
+                    </button>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'flex-end' }}>
                     <button type="button" style={primaryBtnSmall()} disabled={closingReminder !== null} onClick={() => closeReminder(r.id, 'done')}>{trm('done')}</button>
