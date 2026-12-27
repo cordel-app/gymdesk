@@ -62,7 +62,7 @@ function Ring({ percent }: { percent: number }) {
 }
 
 const styles: Record<string, React.CSSProperties> = {
-  row:     { display: 'flex', gap: 12, marginBottom: 12 },
+  row:     { display: 'flex', gap: 4, marginBottom: 12 },
   item:    { flex: '1 1 0', minWidth: 0, padding: 0, background: 'transparent', border: 'none', borderRadius: 8, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, textAlign: 'center', cursor: 'pointer' },
   donut:   { position: 'relative', display: 'inline-flex', width: SIZE, height: SIZE, flexShrink: 0 },
   ring:    { display: 'block', transform: 'rotate(-90deg)' },
