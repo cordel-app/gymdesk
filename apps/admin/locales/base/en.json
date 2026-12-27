@@ -5485,6 +5485,7 @@
     "pending_invitation_hint": "They haven't accepted their invitation yet, so there is no account to impersonate."
   },
   "calendar": {
+    "linked_event_not_found": "This event no longer exists.",
     "title": "Calendar",
     "new_event": "+ New Event",
     "loading": "Loading…",

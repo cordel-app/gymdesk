@@ -10,6 +10,7 @@
  * formatter arrives as an argument.
  */
 import type { CalendarEventForm } from './CalendarEventModal';
+import { gymWallIso } from '@/lib/gymZoneTime';
 import { calendarEventBadgeStatus, type ServiceOccupancy } from '@/lib/calendarEventFullness';
 
 export type CalendarEventKind = 'session' | 'custom';
@@ -86,6 +87,21 @@ export interface EventTimeFormat {
   date: (value: string) => string;
   time: (value: string) => string;
   allDay: string;
+}
+
+/**
+ * #4819: the view with both ends as the gym's wall time, which is what a custom
+ * event's form already holds; a session's are instants. Format what it returns
+ * with `wallAsUtc()` in the `UTC` zone, so the browser's own zone never counts.
+ */
+export function inGymWallTime(view: CalendarEventView, timeZone: string): CalendarEventView {
+  if (view.kind !== 'session') return view;
+  return { ...view, startsAt: gymWallIso(view.startsAt, timeZone), endsAt: gymWallIso(view.endsAt, timeZone) };
+}
+
+/** A wall time (`YYYY-MM-DDTHH:mm[:ss]`) as the instant whose UTC fields are it; a date is one already. */
+export function wallAsUtc(value: string): string {
+  return /T\d{2}:\d{2}(:\d{2})?$/.test(value) ? `${value}Z` : value;
 }
 
 /** The header's lines under the title: date, then the time range (or All day). */

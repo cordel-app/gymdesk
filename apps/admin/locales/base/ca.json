@@ -5499,6 +5499,7 @@
     "pending_invitation_hint": "Encara no ha acceptat la invitació, així que no hi ha cap compte per suplantar."
   },
   "calendar": {
+    "linked_event_not_found": "Aquest esdeveniment ja no existeix.",
     "title": "Calendari",
     "new_event": "+ Nou Esdeveniment",
     "loading": "Carregant…",

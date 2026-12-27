@@ -5472,6 +5472,7 @@
     "pending_invitation_hint": "Aún no ha aceptado la invitación, así que no hay cuenta que suplantar."
   },
   "calendar": {
+    "linked_event_not_found": "Este evento ya no existe.",
     "title": "Calendario",
     "new_event": "+ Nuevo Evento",
     "loading": "Cargando…",

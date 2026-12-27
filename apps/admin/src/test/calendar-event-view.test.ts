@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import {
-  customEventView, eventCapabilities, eventDetailRows, eventSpan, eventTimeLines, sessionEventView,
-  type EventTimeFormat,
+  customEventView, eventCapabilities, eventDetailRows, eventSpan, eventTimeLines, inGymWallTime, sessionEventView, wallAsUtc,
+  type CalendarEventView, type EventTimeFormat,
 } from '../app/[locale]/calendar/calendarEventView';
+import { DEFAULT_GYM_FORMAT, formatGymDate, formatGymTime } from '@/lib/gymFormat';
 import type { CalendarEventForm } from '../app/[locale]/calendar/CalendarEventModal';
 
 // #1891 stage 3 — one representation behind both calendar detail panels.
@@ -122,6 +123,26 @@ describe('time lines', () => {
     const v = customEventView(form({ starts_at: '2026-10-24T22:00', ends_at: '2026-10-25T02:00' }), lookups);
     expect(eventSpan(v)).toBe('multi_day');
     expect(eventTimeLines(v, fmt)).toEqual(['D(2026-10-24) T(22:00)', 'D(2026-10-25) T(02:00)']);
+  });
+});
+
+describe('#4819: the header shows the gym\'s time whatever the browser\'s zone', () => {
+  const browserZone = process.env.TZ;
+  beforeAll(() => { process.env.TZ = 'America/New_York'; });
+  afterAll(() => { if (browserZone === undefined) delete process.env.TZ; else process.env.TZ = browserZone; });
+  const s = { ...DEFAULT_GYM_FORMAT, time_zone: 'UTC' };
+  const lines = (v: CalendarEventView) => eventTimeLines(inGymWallTime(v, 'Europe/Madrid'), {
+    date: (x) => formatGymDate(wallAsUtc(x), s), time: (x) => formatGymTime(wallAsUtc(x), s), allDay: 'All day',
+  });
+
+  it('a custom event\'s own wall time', () => {
+    expect(lines(customEventView(form({ starts_at: '2027-02-11T18:00', ends_at: '2027-02-11T19:00' }), lookups))).toEqual(['11/02/2027', '18:00 – 19:00']);
+    expect(lines(customEventView(form({ all_day: true, starts_at: '2027-02-11', ends_at: '2027-02-11' }), lookups))).toEqual(['11/02/2027', 'All day']);
+  });
+
+  it('a session\'s instants, on one day even when the browser\'s midnight falls inside it', () => {
+    const v = { ...customEventView(form(), lookups), kind: 'session' as const, startsAt: '2027-02-11T04:30:00.000Z', endsAt: '2027-02-11T05:30:00.000Z' };
+    expect(lines(v)).toEqual(['11/02/2027', '05:30 – 06:30']);
   });
 });
 
