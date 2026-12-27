@@ -88,13 +88,12 @@ describe('the settings the API reads are the settings deploy.yml writes', () => 
     for (const name of INTERNAL_SECRETS) expectForwarded(name, 'secrets');
   });
 
-  it('writes the environment as one Environment= line per variable, like corfront', () => {
+  it('writes the environment to a private file the unit names, like corfront (#1192)', () => {
     expect(ENV_FILE_BLOCK).not.toBe('');
-    // Every KEY=value line becomes an `Environment=` line of the unit, right
-    // under [Container]; there is no EnvironmentFile= any more.
-    expect(DEPLOY).toContain("s/^/Environment=/");
-    expect(DEPLOY).toContain('sed -i "/^\\[Container\\]$/r $UNIT_ENV" "$CF"');
-    expect(DEPLOY).not.toContain('EnvironmentFile=$ENV_FILE');
+    expect(DEPLOY).toContain('chmod 700 "$ENV_DIR"');
+    expect(DEPLOY).toContain('chmod 600 "$ENV_TMP"');
+    expect(DEPLOY).toContain('mv -f "$ENV_TMP" "$ENV_FILE"');
+    expect(DEPLOY).toContain('sed -i "/^\\[Container\\]$/a EnvironmentFile=$ENV_FILE" "$CF"');
   });
 
   it('sends the API’s output to journald, where the log collector reads it (#1186)', () => {
