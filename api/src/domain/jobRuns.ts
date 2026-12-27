@@ -97,6 +97,19 @@ export interface JobRun {
   gym_scope: { id: string; name: string | null } | null;
   /** #3808: whether `GET …/runs/:id/report` answers for this run. */
   report_available: boolean;
+  /**
+   * When this run was due (UTC, ISO 8601) and how many minutes late it started
+   * (`domain/jobDelay.ts`); both `null` when it cannot be told or for a diagnostic run.
+   */
+  expected_at: string | null;
+  delay_minutes: number | null;
+}
+
+/** A job that should already have started and has not. Computed on reading, never stored. */
+export interface OverdueJob {
+  job: JobRunJob;
+  expected_at: string;
+  delay_minutes: number;
 }
 
 /**
@@ -365,5 +378,7 @@ export function normalizeJobRun(row: JobRunRow): JobRun {
     mode,
     gym_scope: mode && row.gym_scope_id ? { id: String(row.gym_scope_id), name: row.gym_scope_name ?? null } : null,
     report_available: mode !== null,
+    expected_at: null,
+    delay_minutes: null,
   };
 }

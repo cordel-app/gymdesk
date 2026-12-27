@@ -35,6 +35,13 @@ export interface SystemJob {
    */
   schedule: readonly string[];
   /**
+   * The later times of `schedule` are only a second chance: once the job completed that UTC
+   * day they do nothing and write no run, so only the first is expected (`domain/jobDelay.ts`).
+   */
+  oncePerDay?: true;
+  /** Its workflow is disabled in GitHub, so it is not reported as overdue. Remove on enabling it. */
+  paused?: true;
+  /**
    * #3808: whether the job has a Debug / Sandbox path (`domain/jobDiagnostics.ts`), and what
    * its report's Amount column counts. `null` = the plain manual Play only, until the job's
    * own stage adds the path.
@@ -43,7 +50,7 @@ export interface SystemJob {
 }
 
 export const SYSTEM_JOBS: readonly SystemJob[] = [
-  { job: 'billing_run', path: '/billing/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['0 6 * * *', '0 10 * * *'], diagnostics: { amount: 'eur' } },
+  { job: 'billing_run', path: '/billing/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['0 6 * * *', '0 10 * * *'], oncePerDay: true, diagnostics: { amount: 'eur' } },
   { job: 'recurring_bookings', path: '/recurring-bookings/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['0 3 * * *'], diagnostics: { amount: 'count' } },
   { job: 'billing_cleanup', path: '/billing/cleanup', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['0 6 * * *', '0 10 * * *'], diagnostics: { amount: 'eur' } },
   { job: 'promotion_lifecycle', path: '/promotion-lifecycle/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['0 6 * * *', '0 10 * * *'], diagnostics: { amount: null } },
@@ -60,7 +67,7 @@ export const SYSTEM_JOBS: readonly SystemJob[] = [
   { job: 'calendar_event_cleanup', path: '/calendar-event-cleanup/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['0 23 * * 0'], diagnostics: null },
   // #4528: submits pending VERI*FACTU records to the AEAT, nightly (until then, inside the
   // 15-minute booking reminder run). Sandbox sends nothing to the AEAT.
-  { job: 'verifactu_submission', path: '/verifactu-submission/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['13 1 * * *'], diagnostics: { amount: null } },
+  { job: 'verifactu_submission', path: '/verifactu-submission/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['13 1 * * *'], paused: true, diagnostics: { amount: null } },
   // #4529: converts the Professional Service reservations of started events into consumptions,
   // every 15 minutes (until then, inside the booking reminder run). Sandbox writes nothing.
   { job: 'service_reservation_conversion', path: '/service-reservation-conversion/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['*/15 * * * *'], diagnostics: { amount: null } },

@@ -116,7 +116,7 @@ export function JobsOverview({ t }: { t: (k: string, v?: any) => string }) {
         <span style={{ color: JOBS_MUTED_TEXT, fontSize: 12.5, maxWidth: 320 }}>{t('gym_scope_hint')}</span>
       </div>
       {/* #4489: the Billing Events table — its surface, header, cells, dividers and expanded row. */}
-      <table style={{ ...jobsTableStyle, minWidth: 1500 }}>
+      <table style={{ ...jobsTableStyle, minWidth: 1720 }}>
         <thead>
           <tr style={jobsHeaderRowStyle}>
             <th style={{ ...jobsHeaderCellStyle, width: 32 }} />
@@ -136,6 +136,7 @@ export function JobsOverview({ t }: { t: (k: string, v?: any) => string }) {
             const busy = running.has(item.job) || item.running;
             const run = item.latest_run;
             const started = run ? formatGymDateTime(run.started_at, fmt) : '';
+            const expected = run?.expected_at ? formatGymDateTime(run.expected_at, fmt) : '—';
             const fb = feedback[item.job];
             const label = t(jobLabelKey(item.job));
             const onToggle = () => toggle(item.job);
@@ -156,7 +157,7 @@ export function JobsOverview({ t }: { t: (k: string, v?: any) => string }) {
                   <td style={jobsCellStyle} title={schedule}>
                     <div style={jobsTruncatedTextStyle(180)}>{schedule}</div>
                   </td>
-                  <JobRunSummaryCells run={run} started={started} t={t} noRunLabel={t('never_run')} />
+                  <JobRunSummaryCells run={run} started={started} expected={expected} t={t} noRunLabel={t('never_run')} />
                   <td style={jobsCellStyle} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
                     <span style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', flexWrap: 'nowrap', whiteSpace: 'nowrap' }}>
                       {/* #3808: every job shows [Sandbox ▶] [Debug ▶] ▶. Sandbox and Debug are offered

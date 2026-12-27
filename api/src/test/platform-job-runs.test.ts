@@ -109,4 +109,45 @@ describe('GET /platform/job-runs (#1996)', () => {
       expect((await get(`?${qs}`)).status, qs).toBe(400);
     }
   });
+
+  it('says when each run was due and how late it started, but not for a Sandbox run', async () => {
+    await db.query(
+      `INSERT INTO job_run_log (job, status, run_mode, started_at, finished_at)
+       VALUES ('assignment_lifecycle', 'completed', NULL, '2099-04-01 12:48:23', '2099-04-01 12:48:24'),
+              ('assignment_lifecycle', 'completed', 'sandbox', '2099-04-01 13:00:00', '2099-04-01 13:00:01'),
+              ('assignment_lifecycle', 'completed', NULL, '2099-04-01 16:02:38', '2099-04-01 16:02:39')`,
+    );
+    const all = await get('?from=2099-04-01&to=2099-04-01');
+    expect(all.body.items.map((r: any) => [r.mode, r.expected_at, r.delay_minutes])).toEqual([
+      [null, '2099-04-01T10:00:00.000Z', 362],
+      ['sandbox', null, null],
+      [null, '2099-04-01T06:00:00.000Z', 408],
+    ]);
+    // Its delay does not depend on which other runs the page holds.
+    const alone = await get('?from=2099-04-01&to=2099-04-01&limit=1');
+    expect(alone.body.items[0].delay_minutes).toBe(362);
+  });
+
+  it('lists a job that should have started and has not, until it runs', async () => {
+    const job = 'booking_reminders';
+    const overdue = async (qs: string) => (await get(qs)).body.overdue as any[];
+    await db.query(`DELETE FROM job_run_log WHERE job = ? AND started_at <= UTC_TIMESTAMP()`, [job]);
+    expect(await overdue(`?job=${job}`)).toEqual([]); // never ran: nothing to be late against
+    await db.query(
+      `INSERT INTO job_run_log (job, status, started_at) VALUES (?, 'completed', UTC_TIMESTAMP() - INTERVAL 195 MINUTE)`, [job]);
+
+    const late = await overdue(`?job=${job}`);
+    expect(late).toHaveLength(1);
+    expect(late[0]).toMatchObject({ job });
+    expect(late[0].delay_minutes).toBeGreaterThanOrEqual(180);
+    expect(late[0].delay_minutes).toBeLessThanOrEqual(181);
+    // It belongs to now: not to a past range, a status or a later page.
+    expect(await overdue(`?job=${job}&to=2020-01-01`)).toEqual([]);
+    expect(await overdue(`?job=${job}&status=completed`)).toEqual([]);
+    expect(await overdue(`?job=${job}&offset=25`)).toEqual([]);
+
+    await db.query(`INSERT INTO job_run_log (job, status, started_at) VALUES (?, 'in_progress', UTC_TIMESTAMP())`, [job]);
+    expect(await overdue(`?job=${job}`)).toEqual([]);
+    await db.query(`DELETE FROM job_run_log WHERE job = ? AND started_at <= UTC_TIMESTAMP()`, [job]);
+  });
 });
