@@ -209,6 +209,21 @@ describe('GET /members/:memberId/bookings/past (#2731)', () => {
     expect(res.body.rows.every((r: any) => r.starts_at < '2099')).toBe(true);
   });
 
+  it('#4818: names each row\'s own occurrence, and lists no booking of a deleted event', async () => {
+    const deleted = await event('2022-01-01 10:00:00', 'completed');
+    const deletedBooking = await book(deleted, memberId, 'booked');
+    await db.query('UPDATE calendar_events SET deleted_at = UTC_TIMESTAMP() WHERE id = ?', [deleted]);
+    const { body } = await staff(request.get(`/members/${memberId}/bookings/past`)).expect(200);
+    const { rows: stored } = await db.query<{ id: number; calendar_event_id: number }>(
+      'SELECT id, calendar_event_id FROM calendar_event_bookings WHERE gym_id = ? AND member_id = ?',
+      [gymId, memberId],
+    );
+    const eventOf = new Map(stored.map((r) => [r.id, r.calendar_event_id]));
+    expect(body.rows.map((b: any) => b.id)).toEqual([ids.eventCancelled, ids.futureCancelled, ids.recentPast, ids.oldPast]);
+    for (const b of body.rows) expect(b.calendar_event_id).toBe(eventOf.get(b.id));
+    expect(body.rows.map((b: any) => b.id)).not.toContain(deletedBooking);
+  });
+
   it('combines filters and counts what matches', async () => {
     const res = await past(`?activity_type_id=${pilates}&center_id=${centerB}&trainer_membership_id=${trainer}&professional_service_id=${serviceId}&status=absent`).expect(200);
     expect(res.body.total).toBe(40);

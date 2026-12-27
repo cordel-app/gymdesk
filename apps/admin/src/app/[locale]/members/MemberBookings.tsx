@@ -34,8 +34,8 @@ import { MemberBookingsOverview } from './MemberBookingsOverview';
  *
  * #4217 stage 1 — both tables show the same columns (Event, Date, Time,
  * Status as a chip, Location, Trainer, Professional Service) under the
- * standard sortable headers (the API orders the rows); an upcoming row opens
- * its own occurrence in the Calendar; Past Events adds a From / To date range,
+ * standard sortable headers (the API orders the rows); a row of either table
+ * (#4818) opens its own occurrence in the Calendar; Past Events adds a From / To date range,
  * the last 60 days on the gym's clock until Staff change it.
  *
  * #4217 stage 2 — the tab opens with `MemberBookingsOverview`: the weekly
@@ -196,8 +196,7 @@ export function MemberBookings({ memberId, schedule }: { memberId: number | stri
       render: (b) => b.professional_service_name || '—',
     },
   ];
-  const pastColumns = columns;
-  // #4217 §4 — an upcoming row opens its own occurrence in the Calendar (`?session=<id>&date=<gym-local day>`, #4209's link).
+  // #4217 §4 / #4818 — a row of either table opens its own occurrence in the Calendar (`?session=<id>&date=<gym-local day>`, #4209's link).
   const calendarColumn: Column<MemberBooking> = {
     key: 'actions',
     header: '',
@@ -231,6 +230,7 @@ export function MemberBookings({ memberId, schedule }: { memberId: number | stri
     },
   };
   const upcomingColumns = [...columns, beneficiariesColumn, calendarColumn];
+  const pastColumns = [...columns, calendarColumn];
 
   const optionSelect = (key: keyof PastBookingFilters, label: string, options: PastBookingOption[]) => (
     <FilterField label={label} htmlFor={`past-${key}-${memberId}`}>
