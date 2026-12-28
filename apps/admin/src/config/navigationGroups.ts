@@ -10,6 +10,12 @@ export interface NavItem {
   /** Stable dot-separated feature key — if flags[featureKey] is false, item is hidden. */
   featureKey?: string;
   requiredRole?: 'superadmin';
+  /**
+   * #4828: the section is declared (its flag, name and place) but has no page yet.
+   * The Feature Flags page lists it; the sidebar never does, for any role, so
+   * nothing links to a route that does not exist. Dropped when its page ships.
+   */
+  planned?: boolean;
   children?: NavItem[];
   /** Draw a divider line above this item (visual grouping within a nav group). */
   separatorAbove?: boolean;
@@ -112,6 +118,8 @@ export interface NavParent {
 
 export const navigationParents: NavParent[] = [
   { id: 'organization', labelKey: 'nav.groups.organization', icon: 'building', featureKey: 'organization' },
+  // #4828: Finance names no flag of its own; each group under it has one.
+  { id: 'finance', labelKey: 'nav.groups.finance', icon: 'banknote' },
 ];
 
 export const navigationGroups: NavGroup[] = [
@@ -301,74 +309,6 @@ export const navigationGroups: NavGroup[] = [
     ],
   },
   {
-    id: 'payments',
-    labelKey: 'nav.groups.payments',
-    icon: 'creditCard',
-    featureKey: 'payments',
-    module: 'PAYMENTS',
-    parentId: 'organization',
-    items: [
-      {
-        href: '/{{locale}}/payments/dashboard',
-        labelKey: 'nav.dashboard',
-        featureKey: 'payments.dashboard',
-      },
-      {
-        href: '/{{locale}}/payments/billing-events',
-        labelKey: 'nav.billing_events',
-        featureKey: 'payments.billing_events',
-      },
-      {
-        // #3613: every purchase of the gym. Gated on the key `GET /payments/purchases` is mounted behind.
-        href: '/{{locale}}/payments/purchases',
-        labelKey: 'nav.purchases',
-        featureKey: 'payments.transactions',
-      },
-    ],
-  },
-  {
-    id: 'financials',
-    labelKey: 'nav.groups.financials',
-    icon: 'banknote',
-    featureKey: 'financials',
-    module: 'FINANCIALS',
-    parentId: 'organization',
-    items: [
-      {
-        href: '/{{locale}}/financials',
-        labelKey: 'nav.dashboard',
-      },
-      {
-        href: '/{{locale}}/plans',
-        labelKey: 'nav.plans',
-        featureKey: 'financials.plans',
-      },
-      {
-        href: '/{{locale}}/promotions',
-        labelKey: 'nav.promotions',
-        featureKey: 'financials.promotions',
-      },
-      {
-        href: '/{{locale}}/financials/products',
-        labelKey: 'nav.products',
-        featureKey: 'financials.products',
-      },
-      {
-        href: '/{{locale}}/financials/assigned-plans',
-        labelKey: 'nav.assigned_plans',
-        featureKey: 'financials.assigned_plans',
-      },
-      {
-        href: '/{{locale}}/financials/taxes',
-        labelKey: 'nav.taxes',
-        featureKey: 'financials.taxes',
-      },
-      // #636: Payment Providers moved to the Cordel group — they are platform-wide
-      // configuration, and a gym only picks one of them. Its `financials.payment_providers`
-      // feature flag is dropped by migration 175.
-    ],
-  },
-  {
     id: 'system',
     labelKey: 'nav.groups.system',
     icon: 'sliders',
@@ -413,6 +353,174 @@ export const navigationGroups: NavGroup[] = [
       // #1052: Website Integration is administered from Cordel → Gyms → [Gym]
       // now — it is the platform's screen, on the card of the gym it belongs to,
       // rather than an item of the gym's own Configuration group.
+    ],
+  },
+  // #4828: Finance. A `planned` item has its flag, name and place declared before its
+  // page exists; it reaches the sidebar when the ticket that ships the page drops the mark.
+  {
+    id: 'finance_dashboard',
+    labelKey: 'nav.groups.finance_dashboard',
+    icon: 'chart',
+    featureKey: 'finance.dashboard',
+    module: 'FINANCIALS',
+    parentId: 'finance',
+    directLink: true,
+    items: [
+      {
+        href: '/{{locale}}/finance/dashboard',
+        labelKey: 'nav.dashboard',
+        featureKey: 'finance.dashboard',
+        planned: true,
+      },
+    ],
+  },
+  {
+    // Finance → Income. The id, the module and the `payments.*` keys are the ones it
+    // had as Payments & Billing: they also gate the Member card and the API routes.
+    id: 'payments',
+    labelKey: 'nav.groups.payments',
+    icon: 'creditCard',
+    featureKey: 'payments',
+    module: 'PAYMENTS',
+    parentId: 'finance',
+    items: [
+      {
+        href: '/{{locale}}/payments/dashboard',
+        labelKey: 'nav.dashboard',
+        featureKey: 'payments.dashboard',
+      },
+      {
+        href: '/{{locale}}/payments/billing-events',
+        labelKey: 'nav.billing_events',
+        featureKey: 'payments.billing_events',
+      },
+      {
+        // #3613: every purchase of the gym. Gated on the key `GET /payments/purchases` is mounted behind.
+        href: '/{{locale}}/payments/purchases',
+        labelKey: 'nav.purchases',
+        featureKey: 'payments.transactions',
+      },
+    ],
+  },
+  {
+    id: 'finance_expenses',
+    labelKey: 'nav.groups.finance_expenses',
+    icon: 'receipt',
+    featureKey: 'finance.expenses',
+    module: 'FINANCIALS',
+    parentId: 'finance',
+    items: [
+      {
+        href: '/{{locale}}/finance/suppliers',
+        labelKey: 'nav.suppliers',
+        featureKey: 'finance.expenses.suppliers',
+        planned: true,
+      },
+      {
+        href: '/{{locale}}/finance/expenses',
+        labelKey: 'nav.expenses',
+        featureKey: 'finance.expenses.expenses',
+        planned: true,
+      },
+      {
+        href: '/{{locale}}/finance/supplier-invoices',
+        labelKey: 'nav.supplier_invoices',
+        featureKey: 'finance.expenses.supplier_invoices',
+        planned: true,
+      },
+    ],
+  },
+  {
+    id: 'finance_treasury',
+    labelKey: 'nav.groups.finance_treasury',
+    icon: 'landmark',
+    featureKey: 'finance.treasury',
+    module: 'FINANCIALS',
+    parentId: 'finance',
+    items: [
+      {
+        href: '/{{locale}}/finance/bank-accounts',
+        labelKey: 'nav.bank_accounts',
+        featureKey: 'finance.treasury.bank_accounts',
+        planned: true,
+      },
+      {
+        href: '/{{locale}}/finance/reconciliation',
+        labelKey: 'nav.reconciliation',
+        featureKey: 'finance.treasury.reconciliation',
+        planned: true,
+      },
+      {
+        href: '/{{locale}}/finance/reports',
+        labelKey: 'nav.financial_reports',
+        featureKey: 'finance.treasury.financial_reports',
+        planned: true,
+      },
+    ],
+  },
+  {
+    id: 'finance_tax',
+    labelKey: 'nav.groups.finance_tax',
+    icon: 'percent',
+    featureKey: 'finance.tax',
+    module: 'FINANCIALS',
+    parentId: 'finance',
+    items: [
+      {
+        href: '/{{locale}}/financials/taxes',
+        labelKey: 'nav.taxes',
+        featureKey: 'finance.tax.taxes',
+      },
+      {
+        href: '/{{locale}}/finance/tax-reports',
+        labelKey: 'nav.tax_reports',
+        featureKey: 'finance.tax.tax_reports',
+        planned: true,
+      },
+      {
+        href: '/{{locale}}/finance/verifactu',
+        labelKey: 'nav.verifactu',
+        featureKey: 'finance.tax.verifactu',
+        planned: true,
+      },
+    ],
+  },
+  {
+    // #4828: Plans, Products & Promotions is a first-level section of its own, outside
+    // Finance. Its id and its `financials.*` keys are unchanged.
+    id: 'financials',
+    labelKey: 'nav.groups.financials',
+    icon: 'tag',
+    featureKey: 'financials',
+    module: 'FINANCIALS',
+    items: [
+      {
+        href: '/{{locale}}/financials',
+        labelKey: 'nav.dashboard',
+      },
+      {
+        href: '/{{locale}}/plans',
+        labelKey: 'nav.plans',
+        featureKey: 'financials.plans',
+      },
+      {
+        href: '/{{locale}}/promotions',
+        labelKey: 'nav.promotions',
+        featureKey: 'financials.promotions',
+      },
+      {
+        href: '/{{locale}}/financials/products',
+        labelKey: 'nav.products',
+        featureKey: 'financials.products',
+      },
+      {
+        href: '/{{locale}}/financials/assigned-plans',
+        labelKey: 'nav.assigned_plans',
+        featureKey: 'financials.assigned_plans',
+      },
+      // #636: Payment Providers moved to the Cordel group — they are platform-wide
+      // configuration, and a gym only picks one of them. Its `financials.payment_providers`
+      // feature flag is dropped by migration 175.
     ],
   },
   {
@@ -549,6 +657,7 @@ export function filterNavGroups(
       ...group,
       items: group.items
         .filter((item) => {
+          if (item.planned) return false;
           if (item.requiredRole === 'superadmin') return isSuperadmin;
           // #3731: an item with tabs is decided by its tabs, so turning the
           // first tab off keeps the others reachable.

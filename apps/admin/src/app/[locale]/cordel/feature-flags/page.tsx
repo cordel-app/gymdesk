@@ -7,11 +7,12 @@ import { useGym } from '@/context/GymContext';
 import { useApiClient } from '@/lib/apiClient';
 import { useToast } from '@/components/Toast';
 import { Tabs, type TabDescriptor } from '@/components/Tabs';
-import { compareFeatureFlagSiblings, featureFlagLabelKey, featureFlagNavPosition, featureKeyShortName } from '@/lib/featureFlagLabels';
+import { compareFeatureFlagSiblings, featureFlagLabelKey, featureFlagNavPosition, featureKeyShortName, isPlannedFeatureFlag } from '@/lib/featureFlagLabels';
 // #1070 §3: the app's one red, so an overridden permission is marked in the
 // colour a destructive menu item and a failed save already use rather than a
 // hue this page invents.
 import { alertTextColor } from '@/components/formChrome';
+import { listNameBadgeStyle } from '@/components/listChrome';
 
 interface FeatureFlag {
   feature_key: string;
@@ -91,7 +92,11 @@ function buildTree(flags: FeatureFlag[]): FlagNode[] {
   };
   roots.forEach(r => sortChildren(r.children));
 
-  return roots;
+  // #4828: a prefix that is no flag itself but holds the sidebar's own groups
+  // (`finance`) is not a row: its groups are the roots, under the parent's heading.
+  return roots.flatMap(r => (
+    !r.flag && r.children.some(c => featureFlagNavPosition(c.key).parentLabelKey) ? r.children : [r]
+  ));
 }
 
 export default function FeatureFlagsPage() {
@@ -196,6 +201,11 @@ export default function FeatureFlagsPage() {
             }}>
               {node.key}
             </span>
+            {isPlannedFeatureFlag(node.key) && (
+              <span title={t('feature_flags.planned_hint')} style={{ ...listNameBadgeStyle, marginLeft: 8 }}>
+                {t('feature_flags.planned')}
+              </span>
+            )}
           </div>
           {roleAccess?.roles.map(r => {
             // #1070 §3: this feature's own override wins over the module level it
@@ -334,20 +344,26 @@ export default function FeatureFlagsPage() {
             {t('feature_flags.empty')}
           </div>
         ) : (
-          tree.map(({ node, position }, i) => (
+          tree.map(({ node, position }, i) => {
+            // #4828: a first-level section listed after a nested one gets a heading of
+            // its own, so it does not read as part of the parent above it.
+            const heading = position.parentLabelKey
+              ?? (tree[i - 1]?.position.parentLabelKey ? featureFlagLabelKey(node.key) : null);
+            return (
             <div key={node.key}>
-              {position.parentLabelKey && tree[i - 1]?.position.parentLabelKey !== position.parentLabelKey && (
+              {heading && tree[i - 1]?.position.parentLabelKey !== heading && (
                 <div style={{
                   padding: '8px 16px', fontSize: 12, fontWeight: 700, textTransform: 'uppercase',
                   letterSpacing: '0.08em', color: 'var(--gd-text-muted, #6b7280)',
                   borderBottom: '1px solid var(--gd-border, #e5e7eb)',
                 }}>
-                  {t(position.parentLabelKey as any)}
+                  {t(heading)}
                 </div>
               )}
               {renderNode(node)}
             </div>
-          ))
+            );
+          })
         )}
       </div>
     </div>

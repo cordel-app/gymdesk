@@ -48,6 +48,7 @@ export const FEATURE_ROOT_MODULE: Record<string, AppModule> = {
   nutrition: 'NUTRITION',
   payments: 'PAYMENTS',
   financials: 'FINANCIALS',
+  finance: 'FINANCIALS',
   system: 'SYSTEM',
 };
 

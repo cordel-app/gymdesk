@@ -135,7 +135,7 @@ import { platformBasePaymentMethodsRouter } from './api/platform-base-payment-me
 import { platformBaseMealsRouter } from './api/platform-base-meals';
 import { platformBaseProductsRouter } from './api/platform-base-products';
 import { platformProfessionalServicesRouter } from './api/platform-professional-services';
-import { requireFeatureEnabled } from './infra/featureFlags';
+import { requireAnyFeatureEnabled, requireFeatureEnabled } from './infra/featureFlags';
 import { clerkWebhookRouter, paymentWebhookRouter } from './api/webhooks';
 import { paymentRequestsRouter } from './api/payment-requests';
 import { paymentMethodsRouter } from './api/payment-methods';
@@ -520,7 +520,7 @@ app.use('/action-types',     requireAuth(), tenantContext, requireModuleAccess('
 app.use('/products',         requireAuth(), tenantContext, requireModuleAccess('FINANCIALS'), requireFeatureEnabled('financials.products'), productsRouter);
 // Reads depend only on the Financials group flag: Plans and Products load /taxes for
 // their tax dropdown. The Taxes page's own flag (financials.taxes) gates writes in the router (#610).
-app.use('/taxes',            requireAuth(), tenantContext, requireModuleAccess('FINANCIALS'), requireFeatureEnabled('financials'), taxesRouter);
+app.use('/taxes',            requireAuth(), tenantContext, requireModuleAccess('FINANCIALS'), requireAnyFeatureEnabled('financials', 'finance.tax.taxes'), taxesRouter);
 app.use('/promotions',       requireAuth(), tenantContext, requireModuleAccess('FINANCIALS'), requireFeatureEnabled('financials.promotions'), promotionsRouter);
 app.use('/promotions/:id',   requireAuth(), tenantContext, requireModuleAccess('FINANCIALS'), requireFeatureEnabled('financials.promotions'), promotionDetailsRouter);
 
