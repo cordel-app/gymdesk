@@ -252,6 +252,7 @@ describe('GET /invoices/:id', () => {
       expect(body.id).toBe(id);
       expect(body.billing_event.id).toBe(refunded.eventId);
       expect(Number(body.billing_event.amount)).toBe(50);
+      expect(body.billing_event.member_name).toBeTruthy();
       expect(body.receipt).toEqual({ number: 'RC-TEST-1', issued_at: PAID_AT });
 
       const none = { related_invoice_id: null, replaces_invoice_id: null, replaced_by_invoice_id: null, refund_payment_request_id: null };

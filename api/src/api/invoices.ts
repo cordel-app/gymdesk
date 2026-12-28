@@ -139,7 +139,7 @@ invoicesRouter.get('/:id', async (req, res, next) => {
   try {
     const { rows } = await db.query<any>(
       `SELECT i.id, i.billing_event_id, be.name AS event_name, be.amount AS event_amount,
-              be.receipt_number, be.receipt_issued_at
+              be.receipt_number, be.receipt_issued_at, m.name AS member_name
          ${FROM_SQL} WHERE i.id = ? AND i.gym_id = ? AND i.status = 'issued'`, [id, gymId]);
     const inv = rows[0];
     if (!inv) return res.status(404).json({ error: 'Invoice not found' });
@@ -163,7 +163,7 @@ invoicesRouter.get('/:id', async (req, res, next) => {
     const detailById = new Map<number, any>(details.map((d: any) => [Number(d.id), d]));
     res.json({
       id: inv.id,
-      billing_event: { id: eventId, name: inv.event_name, amount: inv.event_amount },
+      billing_event: { id: eventId, name: inv.event_name, amount: inv.event_amount, member_name: inv.member_name },
       receipt: { number: inv.receipt_number, issued_at: iso(inv.receipt_issued_at) },
       invoices: invoices.filter((i) => i.status === 'issued').map((i) => {
         const d = detailById.get(Number(i.id));

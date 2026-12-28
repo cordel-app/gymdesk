@@ -48,7 +48,7 @@ interface TracedTransaction {
 
 interface Traceability {
   id: number;
-  billing_event: { id: number; name: string | null; amount: string | null };
+  billing_event: { id: number; name: string | null; amount: string | null; member_name: string | null };
   receipt: { number: string | null; issued_at: string | null };
   invoices: TracedInvoice[];
   transactions: TracedTransaction[];
@@ -140,6 +140,8 @@ export function InvoiceTraceability({ invoiceId, gymFmt }: { invoiceId: number; 
               {eventText}
             </Link>
           ) : eventText}
+          {/* A phone hides the list's Member column, so it is read here. */}
+          {data.billing_event.member_name && <> · {data.billing_event.member_name}</>}
           {data.billing_event.name && <> · {data.billing_event.name}</>}
           {' · '}{money(data.billing_event.amount)}
           {data.receipt.number && <> · {t('invoices_page.receipt', { number: data.receipt.number })}</>}
@@ -159,8 +161,8 @@ export function InvoiceTraceability({ invoiceId, gymFmt }: { invoiceId: number; 
                 const vf = inv.verifactu;
                 return (
                   <tr key={inv.id} style={{ borderBottom: billingEventsInnerDivider }}>
-                    <td style={{ ...cell, fontWeight: inv.id === data.id ? 600 : undefined }}>
-                      {inv.fiscal_number ?? '—'}
+                    <td style={cell}>
+                      <div style={{ fontWeight: inv.id === data.id ? 600 : undefined }}>{inv.fiscal_number ?? '—'}</div>
                       <div style={billingEventsInnerMutedTextStyle}>#{inv.id}</div>
                       {inv.id === data.id && <div style={billingEventsInnerMutedTextStyle}>{t('invoices_page.this_invoice')}</div>}
                       {invoiceLinks(rows[i], rows, refundReceipts).map((link) => (
@@ -173,7 +175,7 @@ export function InvoiceTraceability({ invoiceId, gymFmt }: { invoiceId: number; 
                       )}
                     </td>
                     <td style={cell}>
-                      <span style={listNameBadgeStyle}>
+                      <span style={{ ...listNameBadgeStyle, marginLeft: 0 }}>
                         {t(`billing_events_page.${documentTypeKey(inv.invoice_type, inv.related_invoice_id != null)}` as any)}
                       </span>
                       {inv.rectification_reason && (
