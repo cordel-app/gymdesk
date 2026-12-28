@@ -179,6 +179,18 @@ jobs:
           # #1077 — the iPhone's TestFlight link, shown by Cordel → Mobile builds.
           # Optional: unset leaves the button disabled until the app exists.
           MOBILE_TESTFLIGHT_URL: ${{ vars.MOBILE_TESTFLIGHT_URL }}
+          # #4829 — OCI Document Understanding, on `dev` only: on `pro` every value
+          # below is empty and the script leaves the pro unit alone. The private
+          # key and its passphrase (only if the key has one) reach the container as
+          # podman secrets mounted as files, never through its environment.
+          DEPLOY_ENVIRONMENT: ${{ inputs.environment || 'dev' }}
+          OCI_TENANCY_OCID: ${{ (inputs.environment || 'dev') == 'dev' && vars.OCI_TENANCY_OCID || '' }}
+          OCI_USER_OCID: ${{ (inputs.environment || 'dev') == 'dev' && vars.OCI_USER_OCID || '' }}
+          OCI_FINGERPRINT: ${{ (inputs.environment || 'dev') == 'dev' && vars.OCI_FINGERPRINT || '' }}
+          OCI_REGION: ${{ (inputs.environment || 'dev') == 'dev' && vars.OCI_REGION || '' }}
+          OCI_COMPARTMENT_OCID: ${{ (inputs.environment || 'dev') == 'dev' && vars.OCI_COMPARTMENT_OCID || '' }}
+          OCI_PRIVATE_KEY: ${{ (inputs.environment || 'dev') == 'dev' && secrets.OCI_PRIVATE_KEY || '' }}
+          OCI_PRIVATE_KEY_PASSPHRASE: ${{ (inputs.environment || 'dev') == 'dev' && secrets.OCI_PRIVATE_KEY_PASSPHRASE || '' }}
         run: |
             set -euo pipefail
 
@@ -257,6 +269,25 @@ jobs:
             # file still carry the values inline.
             ls -t "$CF".bak.* 2>/dev/null | tail -n +4 | xargs -r rm -f
 
+            # #4829 — OCI Document Understanding (dev only). All or nothing: with a
+            # value missing the API deploys without OCI and the run says which one,
+            # because nothing in the API needs OCI to start.
+            OCI_CONFIGURED=false
+            if [ "$DEPLOY_ENVIRONMENT" = "dev" ]; then
+              oci_missing=""
+              for v in OCI_TENANCY_OCID OCI_USER_OCID OCI_FINGERPRINT OCI_REGION \
+                       OCI_COMPARTMENT_OCID OCI_PRIVATE_KEY; do
+                if [ -z "${!v:-}" ]; then oci_missing="$oci_missing $v"; fi
+              done
+              if [ -n "$oci_missing" ]; then
+                echo "::warning title=OCI not configured::Missing in GitHub env 'dev':$oci_missing. The API is deployed without OCI Document Understanding."
+              elif [[ "$OCI_PRIVATE_KEY" != "-----BEGIN "* ]]; then
+                echo "::warning title=OCI not configured::OCI_PRIVATE_KEY is not a PEM private key. The API is deployed without OCI Document Understanding."
+              else
+                OCI_CONFIGURED=true
+              fi
+            fi
+
             # One KEY=value per line, taken literally to the end of the line, so a
             # multi-line value must be base64-encoded first (FCM_SERVICE_ACCOUNTS
             # already is). Written to a temporary file and moved into place, so a
@@ -319,6 +350,19 @@ jobs:
             PUBLIC_REGISTRATION_RELAY_HOPS=${PUBLIC_REGISTRATION_RELAY_HOPS:-}
             MOBILE_TESTFLIGHT_URL=${MOBILE_TESTFLIGHT_URL:-}
             ENVEOF
+            if [ "$OCI_CONFIGURED" = true ]; then
+              {
+                echo "OCI_TENANCY_OCID=${OCI_TENANCY_OCID}"
+                echo "OCI_USER_OCID=${OCI_USER_OCID}"
+                echo "OCI_FINGERPRINT=${OCI_FINGERPRINT}"
+                echo "OCI_REGION=${OCI_REGION}"
+                echo "OCI_COMPARTMENT_OCID=${OCI_COMPARTMENT_OCID}"
+                echo "OCI_PRIVATE_KEY_PATH=/run/secrets/oci_private_key"
+                if [ -n "${OCI_PRIVATE_KEY_PASSPHRASE:-}" ]; then
+                  echo "OCI_PRIVATE_KEY_PASSPHRASE_PATH=/run/secrets/oci_private_key_passphrase"
+                fi
+              } >> "$ENV_TMP"
+            fi
             chmod 600 "$ENV_TMP"
             mv -f "$ENV_TMP" "$ENV_FILE"
 
@@ -334,6 +378,29 @@ jobs:
             # Rewritten every deploy, so a hand edit of the line cannot drift.
             sed -i '/^LogDriver=/d' "$CF"
             sed -i "/^\[Container\]$/a LogDriver=journald" "$CF"
+
+            # #4829 — the OCI private key, a podman secret read from stdin (never an
+            # argument: see #1192) and named by one `Secret=` line in the unit, so it
+            # outlives a restart of the container or the host. The unit's lines go
+            # first and come back last: if creating a secret fails in between, the
+            # unit never names one that is not there. On `dev` only; an unset value
+            # removes the secret an earlier deploy created.
+            if [ "$DEPLOY_ENVIRONMENT" = "dev" ]; then
+              sed -i '/^Secret=oci_private_key/d' "$CF"
+              if [ "$OCI_CONFIGURED" = true ]; then
+                printf '%s\n' "$OCI_PRIVATE_KEY" | podman secret create --replace oci_private_key - >/dev/null
+                if [ -n "${OCI_PRIVATE_KEY_PASSPHRASE:-}" ]; then
+                  printf '%s' "$OCI_PRIVATE_KEY_PASSPHRASE" | podman secret create --replace oci_private_key_passphrase - >/dev/null
+                  sed -i "/^\[Container\]$/a Secret=oci_private_key_passphrase,type=mount,mode=0400" "$CF"
+                else
+                  podman secret rm oci_private_key_passphrase >/dev/null 2>&1 || true
+                fi
+                sed -i "/^\[Container\]$/a Secret=oci_private_key,type=mount,mode=0400" "$CF"
+              else
+                podman secret rm oci_private_key >/dev/null 2>&1 || true
+                podman secret rm oci_private_key_passphrase >/dev/null 2>&1 || true
+              fi
+            fi
 
             # Retire the old EnvironmentFile-based secrets file (#448's shape).
             rm -f "$HOME/fitness-api.env"
@@ -357,3 +424,10 @@ jobs:
             echo "=== container env keys (redacted) ==="
             podman inspect fitness-api --format '{{range .Config.Env}}{{println .}}{{end}}' \
               | sed -E 's/=.*/=<set>/' | sort -u
+
+            # #4829 — sign one read-only request to OCI from inside the container.
+            # A failure is a warning: the API is up and serves everything else.
+            if [ "$OCI_CONFIGURED" = true ]; then
+              podman exec fitness-api node ociAuthCheck.cjs || \
+                echo "::warning title=OCI authentication failed::The API is running, but the container could not authenticate against OCI. See the line above."
+            fi

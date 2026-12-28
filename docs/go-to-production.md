@@ -123,6 +123,12 @@ names for TLS, the four quadlet units on the `:pro` tag, the runner smoke test, 
       every deploy. Do not hand-edit the VPS. Any env var added for production must also be
       forwarded in the workflow's `env:` / `envs:` / heredoc block, or it never reaches the
       container.
+- [ ] **Set the OCI Document Understanding credentials on `dev`** (#4829). GitHub environment `dev`:
+      variables `OCI_TENANCY_OCID`, `OCI_USER_OCID`, `OCI_FINGERPRINT`, `OCI_REGION`,
+      `OCI_COMPARTMENT_OCID`; secret `OCI_PRIVATE_KEY` (the PEM as it is), and
+      `OCI_PRIVATE_KEY_PASSPHRASE` only if the key has one. Then run *Deploy API* and look for
+      `OCI authentication OK` at the end of its log. Not a `pro` blocker: `deploy.yml` hands
+      these to `dev` alone.
 - [ ] **Create `COMPLIANCE_CREDENTIALS_ENCRYPTION_KEY` per environment** (#2647 stage 3). A GitHub
       **secret** (forwarded by `deploy.yml`): 32 random bytes, base64 (`openssl rand -base64 32`),
       a different one for dev and pro. It encrypts every uploaded tax-authority certificate and
