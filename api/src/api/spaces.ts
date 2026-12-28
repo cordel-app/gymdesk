@@ -165,6 +165,10 @@ spacesRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
   const translations = readTranslations(req.body);
   if (translations && 'error' in translations) return res.status(400).json({ error: translations.error });
   try {
+    if (center_id != null) {
+      const { rows: centers } = await db.query('SELECT 1 FROM centers WHERE id = ? AND gym_id = ?', [center_id, gymId]);
+      if (centers.length === 0) return res.status(400).json({ error: 'center_id not found for this gym' });
+    }
     const { rowCount } = await db.query(
       `UPDATE spaces SET
         name                 = COALESCE(?, name),

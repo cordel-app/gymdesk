@@ -142,7 +142,7 @@ nutritionLibraryRouter.get('/', async (req, res, next) => {
 nutritionLibraryRouter.post('/', requireModuleWrite('NUTRITION'), async (req, res, next) => {
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
-  const { name, category_ids, quality_ids, image_url } = req.body;
+  const { name, category_ids, quality_ids } = req.body;
   if (!name?.trim()) return res.status(400).json({ error: 'name is required' });
   const catErr = await validateCategoryIds(category_ids);
   if (catErr) return res.status(400).json(catErr);
@@ -172,9 +172,9 @@ nutritionLibraryRouter.post('/', requireModuleWrite('NUTRITION'), async (req, re
     const slug = await allocateGymFoodSlug(gymId, name.trim());
     const { insertId } = await db.query(
       `INSERT INTO nutrition_library_items
-         (gym_id, name, slug, description, image_url, status, created_by)
-       VALUES (?, ?, ?, ?, ?, 'active', ?)`,
-      [gymId, name.trim(), slug, description.value ?? null, image_url ?? null, actor],
+         (gym_id, name, slug, description, status, created_by)
+       VALUES (?, ?, ?, ?, 'active', ?)`,
+      [gymId, name.trim(), slug, description.value ?? null, actor],
     );
 
     await replaceCategories(insertId, category_ids);
@@ -360,7 +360,9 @@ nutritionLibraryRouter.put('/:id', requireModuleWrite('NUTRITION'), async (req, 
     const updates: string[] = [];
     const params: any[] = [actor];
     if (name?.trim())            { updates.push('name = ?');       params.push(name.trim()); }
-    if ('image_url' in req.body) { updates.push('image_url = ?'); params.push(image_url ?? null); }
+    // Only `POST /:id/image` sets an image. A save may clear it; an address it names is ignored,
+    // because it could be anybody's, and the replaced image's object is deleted by its address.
+    if (image_url === null)      { updates.push('image_url = NULL'); }
     // Absent from the body means "leave it alone"; an empty string means "clear it".
     if (description.value !== undefined) { updates.push('description = ?'); params.push(description.value); }
 

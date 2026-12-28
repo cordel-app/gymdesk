@@ -364,6 +364,14 @@ describe('Gym Exercise gender images', () => {
     expect(putKeys()).toHaveLength(0);
   });
 
+  it('answers a signed-out caller before reading the upload', async () => {
+    // Not valid JSON: had the body been read first, the answer would be 400.
+    for (const path of [`/exercises/${exerciseId}/video/male`, `/platform/exercises/${baseExerciseId}/video/male`]) {
+      const res = await request.post(path).set('x-gym-id', gymId).set('Content-Type', 'application/json').send('{"video": ');
+      expect(res.status).toBe(401);
+    }
+  });
+
   it('requires auth and TRAINING write', async () => {
     const anon = await request.post(`/exercises/${exerciseId}/image/male`).set('x-gym-id', gymId).send(IMAGE_BODY);
     expect(anon.status).toBe(401);

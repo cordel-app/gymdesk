@@ -38,9 +38,9 @@ async function handler(req: NextRequest, { params }: { params: Promise<{ path: s
     }
   });
 
-  const body = req.method !== 'GET' && req.method !== 'HEAD'
-    ? await req.arrayBuffer()
-    : undefined;
+  // The body is passed on as it arrives, byte for byte, and never held here: this route runs
+  // before anybody is identified, and each API route has its own size limit.
+  const body = req.method !== 'GET' && req.method !== 'HEAD' ? req.body : undefined;
 
   try {
     const res = await fetch(url, {
@@ -48,7 +48,8 @@ async function handler(req: NextRequest, { params }: { params: Promise<{ path: s
       headers,
       body,
       cache: 'no-store',
-    });
+      duplex: 'half',
+    } as RequestInit);
 
     // #830: read the body as **bytes**, never `res.text()`. Most responses here
     // are JSON, but not all of them: `GET /themes/:id/logo` answers the logo's

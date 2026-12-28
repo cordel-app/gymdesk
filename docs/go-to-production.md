@@ -456,7 +456,7 @@ There is deliberately no HTTP bootstrap endpoint. The old unauthenticated
 ## 4. API surface
 
 - [ ] Every route mounted in `api/src/app.ts` goes through `requireAuth()` unless it is
-      deliberately public: `/health`, `/docs`, `/public`, `/payment-page`, `/billing`,
+      deliberately public: `/health`, `/public`, `/payment-page`, `/billing`,
       `/promotion-lifecycle` and `/recurring-bookings` (`X-Internal-Secret` + the per-route
       internal-run limiter, #783 — no IP restriction), `/themes`, and the two `/webhooks/*`
       routes (signature-verified). Re-audit this list before launch. Note that three of
@@ -465,7 +465,7 @@ There is deliberately no HTTP bootstrap endpoint. The old unauthenticated
       `/api/internal` (#1086), each of which relays to the API — so what is still owed is
       not loosening any of these but deciding whether the API's own host stays reachable
       (#1087).
-- [ ] Decide whether `/docs` (Swagger UI) should be exposed in production.
+- [x] `/docs` (Swagger UI) is not served in production.
 - [ ] **Close out `js/missing-rate-limiting`** (#767): `/products` and `/taxes`
       carried `// lgtm[js/missing-rate-limiting]` comments that suppressed nothing (inline
       suppression is inert here — see *Code scanning* in `docs/architecture.md`), and

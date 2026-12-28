@@ -1383,3 +1383,28 @@ describe('PUT /nutrition-plan-templates/:id/days/:dayId', () => {
     expect(noAuth.status).toBe(401);
   });
 });
+
+describe('a food of another gym', () => {
+  it('is refused in a meal and in a restriction', async () => {
+    const otherGym = await createTestGym('NPT Private Food Gym');
+    const { insertId: foreignFood } = await db.query(
+      "INSERT INTO nutrition_library_items (gym_id, name, status) VALUES (?, 'NPT Private Food', 'active')", [otherGym]);
+    const { insertId: ownFood } = await db.query(
+      "INSERT INTO nutrition_library_items (gym_id, name, status) VALUES (?, 'NPT Own Food', 'active')", [gymId]);
+    const call = (method: 'post' | 'put', path: string, body: Record<string, unknown>) =>
+      request[method](`/nutrition-plan-templates${path}`).set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId).send(body);
+
+    const tpl = (await call('post', '', { name: `NPT Food Isolation ${Date.now()}` })).body.id;
+    const day = (await call('post', `/${tpl}/days`, { weekday: 1 })).body.id;
+    const meal = (await call('post', `/${tpl}/days/${day}/meals`, { base_meal_id: await baseMealId('breakfast') })).body.id;
+    const items = `/${tpl}/days/${day}/meals/${meal}/items`;
+
+    expect((await call('post', items, { nutrition_library_item_id: foreignFood, component_type: 'main_dish' })).status).toBe(400);
+    expect((await call('post', `/${tpl}/restrictions`, { nutrition_library_item_id: foreignFood })).status).toBe(400);
+
+    const own = await call('post', items, { nutrition_library_item_id: ownFood, component_type: 'main_dish' });
+    expect(own.status).toBe(201);
+    expect(own.body.nutrition_library_item_id).toBe(ownFood);
+    expect((await call('put', `${items}/${own.body.id}`, { nutrition_library_item_id: foreignFood })).status).toBe(400);
+  });
+});

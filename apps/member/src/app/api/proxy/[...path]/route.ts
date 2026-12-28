@@ -30,12 +30,12 @@ async function handler(req: NextRequest, { params }: { params: Promise<{ path: s
     }
   });
 
-  // Bytes for the same reason, in the other direction: a request body is
-  // forwarded verbatim rather than decoded and re-encoded.
-  const body = req.method !== 'GET' && req.method !== 'HEAD' ? await req.arrayBuffer() : undefined;
+  // The body is passed on as it arrives, byte for byte, and never held here: this route runs
+  // before anybody is identified, and each API route has its own size limit.
+  const body = req.method !== 'GET' && req.method !== 'HEAD' ? req.body : undefined;
 
   try {
-    const res = await fetch(url, { method: req.method, headers, body });
+    const res = await fetch(url, { method: req.method, headers, body, duplex: 'half' } as RequestInit);
     // #830: bytes, never `res.text()` — the same defect the Admin proxy carried.
     // `GET /themes/:id/logo` answers raw image bytes, which is how the TopBar
     // renders the logo of a theme that still keeps it as a blob (a Base Theme),

@@ -205,14 +205,14 @@ describe('POST /nutrition-library — gym-owned items', () => {
     expect(ids).toEqual([mainDishId, sideId].sort());
   });
 
-  it('creates a gym-owned item with an image_url and returns it', async () => {
+  it('creates an item without the image_url the request names: only the image route sets one', async () => {
     const res = await request
       .post('/nutrition-library')
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId)
       .send({ name: `Gym Item With Image ${Date.now()}`, category_ids: [sideId], image_url: 'https://r2.example/img.png' });
     expect(res.status).toBe(201);
-    expect(res.body.image_url).toBe('https://r2.example/img.png');
+    expect(res.body.image_url).toBeNull();
   });
 
   it('creates a gym-owned item with nutritional qualities and returns them', async () => {
@@ -333,14 +333,15 @@ describe('PUT /nutrition-library/:id — gym-owned items only', () => {
     expect(res.status).toBe(400);
   });
 
-  it('sets image_url on own gym item and returns it', async () => {
+  it('keeps the stored image whatever address the request names', async () => {
+    await db.query("UPDATE nutrition_library_items SET image_url = 'https://r2.example/stored.webp' WHERE id = ?", [ownItemId]);
     const res = await request
       .put(`/nutrition-library/${ownItemId}`)
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId)
-      .send({ image_url: 'https://r2.example/updated.png' });
+      .send({ image_url: 'https://elsewhere.example/other.png' });
     expect(res.status).toBe(200);
-    expect(res.body.image_url).toBe('https://r2.example/updated.png');
+    expect(res.body.image_url).toBe('https://r2.example/stored.webp');
   });
 
   it('clears image_url when explicitly set to null', async () => {

@@ -198,7 +198,7 @@ const STAFF_SELECT = `
 
 const STAFF_FROM = `
   FROM staff s
-  LEFT JOIN staff m ON m.id = s.direct_manager_id AND m.deleted_at IS NULL
+  LEFT JOIN staff m ON m.id = s.direct_manager_id AND m.gym_id = s.gym_id AND m.deleted_at IS NULL
 `;
 
 const VALID_SORT: Record<string, string> = {
@@ -298,6 +298,14 @@ staffRouter.get('/:id/clerk-status', async (req, res, next) => {
   }
 });
 
+/** Whether a record may name this staff member as its direct manager: none, or one of the same gym. */
+async function isManagerOfGym(gymId: string, managerId: unknown): Promise<boolean> {
+  if (managerId == null) return true;
+  const { rows } = await db.query('SELECT 1 FROM staff WHERE id = ? AND gym_id = ?', [managerId, gymId]);
+  return rows.length > 0;
+}
+const MANAGER_NOT_FOUND = 'direct_manager_id not found for this gym';
+
 staffRouter.post('/', requireRole('admin'), async (req, res, next) => {
   const tenantCtx = getTenantContext(req);
   const { gymId } = tenantCtx;
@@ -332,6 +340,7 @@ staffRouter.post('/', requireRole('admin'), async (req, res, next) => {
   if ('error' in centers) return res.status(400).json({ error: centers.error });
 
   try {
+    if (!(await isManagerOfGym(gymId, direct_manager_id))) return res.status(400).json({ error: MANAGER_NOT_FOUND });
     const insertId = await db.transaction(async (tx) => {
       const { insertId } = await tx.query(
         `INSERT INTO staff (
@@ -427,6 +436,7 @@ staffRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
   const parsedProfiles = parseStaffProfilesInput(req.body);
   if ('error' in parsedProfiles) return res.status(400).json({ error: parsedProfiles.error });
   const nextProfiles = parsedProfiles.profiles;
+  if (!(await isManagerOfGym(gymId, direct_manager_id))) return res.status(400).json({ error: MANAGER_NOT_FOUND });
 
   const nextProfile = nextProfiles ? primaryProfile(nextProfiles) : prev.profile;
   const nextRole = roleForProfile(nextProfile);

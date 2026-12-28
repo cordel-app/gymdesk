@@ -57,6 +57,37 @@ describe('staff', () => {
     await createTestMembership(gymId, 'admin');
   });
 
+  describe('direct manager', () => {
+    it('is a staff member of the same gym', async () => {
+      const foreignId = await createStaff(gymBId, { first_name: 'Foreign', last_name: 'Manager', email: 'foreign-manager@gym.test' });
+      const ownId = await createStaff(gymId, { first_name: 'Own', last_name: 'Manager', email: 'own-manager@gym.test' });
+      const call = (method: 'post' | 'put', path: string, body: Record<string, unknown>) =>
+        request[method](path).set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId).send(body);
+
+      const refused = await call('post', '/staff', { ...BASE, email: 'managed-a@gym.test', direct_manager_id: foreignId });
+      expect(refused.status).toBe(400);
+
+      const created = await call('post', '/staff', { ...BASE, email: 'managed-b@gym.test', direct_manager_id: ownId });
+      expect(created.status).toBe(201);
+      const refusedEdit = await call('put', `/staff/${created.body.id}`, { ...BASE, email: 'managed-b@gym.test', direct_manager_id: foreignId });
+      expect(refusedEdit.status).toBe(400);
+      const { rows } = await db.query('SELECT direct_manager_id FROM staff WHERE id = ?', [created.body.id]);
+      expect(rows[0].direct_manager_id).toBe(ownId);
+
+      const cleared = await call('put', `/staff/${created.body.id}`, { ...BASE, email: 'managed-b@gym.test', direct_manager_id: null });
+      expect(cleared.status).toBe(200);
+    });
+
+    it('never names a manager stored from another gym', async () => {
+      const foreignId = await createStaff(gymBId, { first_name: 'Hidden', last_name: 'Person', email: 'hidden@gym.test' });
+      const staffId = await createStaff(gymId, { email: 'legacy-manager@gym.test' });
+      await db.query('UPDATE staff SET direct_manager_id = ? WHERE id = ?', [foreignId, staffId]);
+      const res = await request.get(`/staff/${staffId}`).set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
+      expect(res.status).toBe(200);
+      expect(res.body.direct_manager_name ?? null).toBeNull();
+    });
+  });
+
   describe('POST /staff — create', () => {
     it('creates a staff member and returns 201', async () => {
       const res = await request

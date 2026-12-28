@@ -112,8 +112,10 @@ async function mealExists(dayId: string, mealId: string, gymId: string): Promise
   return rows.length > 0;
 }
 
-async function libraryItemExists(id: number): Promise<boolean> {
-  const { rows } = await db.query('SELECT 1 FROM nutrition_library_item_catalogue WHERE id = ?', [id]);
+/** A food this gym may use: a Base food or one of its own. */
+async function libraryItemExists(gymId: string, id: number): Promise<boolean> {
+  const { rows } = await db.query(
+    'SELECT 1 FROM nutrition_library_item_catalogue WHERE id = ? AND (gym_id IS NULL OR gym_id = ?)', [id, gymId]);
   return rows.length > 0;
 }
 
@@ -954,7 +956,7 @@ nutritionPlanTemplatesRouter.post('/:id/days/:dayId/meals/:mealId/items', requir
   if (!isComponentType(COMPONENT_TYPES, component_type)) {
     return res.status(400).json({ error: `component_type must be one of: ${COMPONENT_TYPES.join(', ')}` });
   }
-  if (!(await libraryItemExists(Number(nutrition_library_item_id)))) {
+  if (!(await libraryItemExists(gymId, Number(nutrition_library_item_id)))) {
     return res.status(400).json({ error: 'nutrition_library_item_id is not a valid nutrition library item' });
   }
 
@@ -1018,7 +1020,7 @@ nutritionPlanTemplatesRouter.put('/:id/days/:dayId/meals/:mealId/items/:itemId',
   const { nutrition_library_item_id, component_type, quantity, unit } = req.body;
 
   if (nutrition_library_item_id !== undefined) {
-    if (!(await libraryItemExists(Number(nutrition_library_item_id)))) {
+    if (!(await libraryItemExists(gymId, Number(nutrition_library_item_id)))) {
       return res.status(400).json({ error: 'nutrition_library_item_id is not a valid nutrition library item' });
     }
     updates.push('nutrition_library_item_id = (SELECT id FROM nutrition_library_items WHERE id = ? AND gym_id IS NOT NULL)'); params.push(Number(nutrition_library_item_id));
@@ -1108,7 +1110,7 @@ nutritionPlanTemplatesRouter.post('/:id/restrictions', requireModuleWrite('NUTRI
   if (!(await templateExists(id, gymId))) return res.status(404).json({ error: 'Nutrition plan template not found' });
   const { nutrition_library_item_id, applies_all_days } = req.body;
   if (!nutrition_library_item_id) return res.status(400).json({ error: 'nutrition_library_item_id is required' });
-  if (!(await libraryItemExists(Number(nutrition_library_item_id)))) {
+  if (!(await libraryItemExists(gymId, Number(nutrition_library_item_id)))) {
     return res.status(400).json({ error: 'nutrition_library_item_id is not a valid nutrition library item' });
   }
   try {
