@@ -518,8 +518,9 @@ app.use('/benefit-types',    requireAuth(), tenantContext, requireModuleAccess('
 app.use('/charge-types',     requireAuth(), tenantContext, requireModuleAccess('FINANCIALS'), requireFeatureEnabled('financials'), chargeTypesRouter);
 app.use('/action-types',     requireAuth(), tenantContext, requireModuleAccess('FINANCIALS'), requireFeatureEnabled('financials'), actionTypesRouter);
 app.use('/products',         requireAuth(), tenantContext, requireModuleAccess('FINANCIALS'), requireFeatureEnabled('financials.products'), productsRouter);
-// Reads depend only on the Financials group flag: Plans and Products load /taxes for
-// their tax dropdown. The Taxes page's own flag (financials.taxes) gates writes in the router (#610).
+// GET /taxes is shared: Finance → Tax → Taxes edits the rates, Plans and Products load them for
+// their tax dropdown, so it is refused only when both are off (#4828). The Taxes page's own flag
+// (finance.tax.taxes) gates writes in the router (#610).
 app.use('/taxes',            requireAuth(), tenantContext, requireModuleAccess('FINANCIALS'), requireAnyFeatureEnabled('financials', 'finance.tax.taxes'), taxesRouter);
 app.use('/promotions',       requireAuth(), tenantContext, requireModuleAccess('FINANCIALS'), requireFeatureEnabled('financials.promotions'), promotionsRouter);
 app.use('/promotions/:id',   requireAuth(), tenantContext, requireModuleAccess('FINANCIALS'), requireFeatureEnabled('financials.promotions'), promotionDetailsRouter);
