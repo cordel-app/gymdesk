@@ -71,6 +71,8 @@ function flagsFor(gymId?: string) {
   return gymId ? r.set('x-gym-id', gymId) : r;
 }
 
+let flagsOff: string[] = [];
+
 beforeAll(async () => {
   staffGym = await createTestGym('Modules Staff Gym');
   otherGym = await createTestGym('Modules Other Gym');
@@ -84,12 +86,16 @@ beforeAll(async () => {
     [memberGym, `modules-member-${Date.now()}@test.com`, TEST_USER_ID],
   );
   // Every platform flag on, whatever another file left behind in this DB.
+  // The ones that were off are put back in `afterAll`: Finance's are seeded off (#4828).
+  const { rows: off } = await db.query<{ feature_key: string }>('SELECT feature_key FROM feature_flags WHERE enabled = 0');
+  flagsOff = off.map((r) => r.feature_key);
   await db.query('UPDATE feature_flags SET enabled = 1');
   invalidateFeatureFlagsCache();
   invalidateGymModulesCache();
 });
 
 afterAll(async () => {
+  for (const key of flagsOff) await db.query('UPDATE feature_flags SET enabled = 0 WHERE feature_key = ?', [key]);
   await cleanupTestGyms();
   await db.end();
 });

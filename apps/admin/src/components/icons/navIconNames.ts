@@ -17,6 +17,11 @@ export const NAV_ICON_NAMES = [
   'apple',
   'creditCard',
   'banknote',
+  'tag',
+  'chart',
+  'receipt',
+  'landmark',
+  'percent',
   'sliders',
   'shield',
 ] as const;

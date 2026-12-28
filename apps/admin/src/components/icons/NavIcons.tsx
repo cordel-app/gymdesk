@@ -107,7 +107,7 @@ export function AppleIcon(props: NavIconProps) {
   );
 }
 
-/** Payments — a card with its stripe. */
+/** Income — a card with its stripe. */
 export function CreditCardIcon(props: NavIconProps) {
   return (
     <IconShell {...props}>
@@ -118,7 +118,7 @@ export function CreditCardIcon(props: NavIconProps) {
   );
 }
 
-/** Financials — a banknote: the money catalogue rather than a single payment. */
+/** Finance — a banknote. */
 export function BanknoteIcon(props: NavIconProps) {
   return (
     <IconShell {...props}>
@@ -126,6 +126,63 @@ export function BanknoteIcon(props: NavIconProps) {
       <circle cx="12" cy="12" r="2.5" />
       <path d="M5.5 10.5v3" />
       <path d="M18.5 10.5v3" />
+    </IconShell>
+  );
+}
+
+/** Plans, Products & Promotions — a price tag. */
+export function TagIcon(props: NavIconProps) {
+  return (
+    <IconShell {...props}>
+      <path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h7L21 12.5 12.5 21 3 11.5Z" />
+      <circle cx="7.8" cy="7.8" r="1.3" />
+    </IconShell>
+  );
+}
+
+/** Finance dashboard — bars on an axis. */
+export function ChartIcon(props: NavIconProps) {
+  return (
+    <IconShell {...props}>
+      <path d="M3.5 3.5v17h17" />
+      <path d="M8 16.5v-4" />
+      <path d="M12.5 16.5v-8" />
+      <path d="M17 16.5v-6" />
+    </IconShell>
+  );
+}
+
+/** Expenses — a torn-off receipt. */
+export function ReceiptIcon(props: NavIconProps) {
+  return (
+    <IconShell {...props}>
+      <path d="M5 3h14v18l-2.3-1.6L14.3 21 12 19.4 9.7 21l-2.4-1.6L5 21Z" />
+      <path d="M9 8h6" />
+      <path d="M9 12.5h6" />
+    </IconShell>
+  );
+}
+
+/** Treasury & Reporting — a bank front. */
+export function LandmarkIcon(props: NavIconProps) {
+  return (
+    <IconShell {...props}>
+      <path d="M3 9.5 12 4l9 5.5Z" />
+      <path d="M6 12.5v5" />
+      <path d="M12 12.5v5" />
+      <path d="M18 12.5v5" />
+      <path d="M3 20.5h18" />
+    </IconShell>
+  );
+}
+
+/** Tax — a percent sign. */
+export function PercentIcon(props: NavIconProps) {
+  return (
+    <IconShell {...props}>
+      <path d="M18.5 5.5l-13 13" />
+      <circle cx="7" cy="7" r="2.5" />
+      <circle cx="17" cy="17" r="2.5" />
     </IconShell>
   );
 }
@@ -176,6 +233,11 @@ export const NAV_ICONS: Record<NavIconName, NavIconComponent> = {
   apple: AppleIcon,
   creditCard: CreditCardIcon,
   banknote: BanknoteIcon,
+  tag: TagIcon,
+  chart: ChartIcon,
+  receipt: ReceiptIcon,
+  landmark: LandmarkIcon,
+  percent: PercentIcon,
   sliders: SlidersIcon,
   shield: ShieldIcon,
 };
