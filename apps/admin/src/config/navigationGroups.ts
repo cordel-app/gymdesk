@@ -400,6 +400,12 @@ export const navigationGroups: NavGroup[] = [
         labelKey: 'nav.purchases',
         featureKey: 'payments.transactions',
       },
+      {
+        // #4828 stage 2: every invoice the gym has issued.
+        href: '/{{locale}}/payments/invoices',
+        labelKey: 'nav.invoices',
+        featureKey: 'payments.invoices',
+      },
     ],
   },
   {

@@ -26,6 +26,9 @@ const ID_CHUNK = 5000;
 /** A real calendar day: `2026-02-31` is a 400, never a rolled-over date. */
 const dayParam = z.preprocess((v) => (v === '' ? undefined : v), z.string().date().optional());
 
+/** An amount; an empty parameter is no filter, never 0. */
+const amountParam = z.preprocess((v) => (v === '' ? undefined : v), z.coerce.number().finite().optional());
+
 /** `?x=a,b` and `?x=a&x=b` alike. */
 const listParam = <T extends [string, ...string[]]>(values: T) => z.preprocess((v) => {
   if (v === undefined) return undefined;
@@ -39,8 +42,8 @@ const invoiceListQuery = z.object({
   to: dayParam,
   status: listParam([...BILLING_EVENT_STATUSES]),
   type: listParam([...INVOICE_LIST_TYPES]),
-  amount_min: z.coerce.number().finite().optional(),
-  amount_max: z.coerce.number().finite().optional(),
+  amount_min: amountParam,
+  amount_max: amountParam,
   limit: z.coerce.number().int().min(1).max(MAX_LIMIT).default(DEFAULT_LIMIT),
   offset: z.coerce.number().int().min(0).default(0),
 });
