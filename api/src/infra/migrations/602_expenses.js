@@ -12,6 +12,7 @@
  * Totals and the payment status are read from the lines and payments, never stored. The
  * composite keys `(gym_id, …)` stop a row pointing at another gym's. An expense with payments
  * cannot be removed physically (RESTRICT).
+ * So a gym's hard delete clears expense_payments, expense_lines, expenses and expense_categories first.
  *
  * Each statement is guarded: MySQL commits DDL implicitly, so a run that stops half way resumes.
  */
