@@ -117,6 +117,27 @@ export function requireFeatureEnabled(key: string) {
 }
 
 /**
+ * #4828: like `requireFeatureEnabled`, for a read several sections share — it is
+ * refused only when every one of them is off (`GET /taxes` serves Finance → Tax →
+ * Taxes and the tax dropdowns of Plans and Products). Each key keeps its own
+ * ancestor rule; same superadmin bypass.
+ */
+export function requireAnyFeatureEnabled(...keys: string[]) {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    if (req.tenantCtx?.isSuperadmin && !req.tenantCtx?.impersonatedUserId) return next();
+    try {
+      const gymId = req.tenantCtx?.gymId ?? null;
+      for (const key of keys) {
+        if (await isFeatureEnabled(key, gymId)) return next();
+      }
+      return res.status(403).json({ error: 'Feature not available.' });
+    } catch (err) {
+      next(err);
+    }
+  };
+}
+
+/**
  * #4580: refuses a request when the gym's own Application Module is off — for
  * a route no single feature key describes (the Members App's standalone cart
  * sells the Products the Products module hides, while `financials.products`

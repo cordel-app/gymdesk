@@ -6,7 +6,8 @@ import { navigationGroups, filterNavGroups } from '@/config/navigationGroups';
 import { canAccessModule, AppRole } from '@/config/permissions';
 
 const ROLES: AppRole[] = ['admin', 'trainer_performance', 'front_desk', 'accountant', 'nutritionist'];
-const moduleGroups = navigationGroups.filter((g) => g.module && g.requiredRole !== 'superadmin');
+// A group whose sections have no page yet is shown to nobody (#4828).
+const moduleGroups = navigationGroups.filter((g) => g.module && g.requiredRole !== 'superadmin' && g.items.some((i) => !i.planned));
 
 describe('menu groups follow the permission matrix', () => {
   for (const role of ROLES) {

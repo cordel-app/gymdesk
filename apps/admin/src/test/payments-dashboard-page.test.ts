@@ -40,7 +40,7 @@ function namespaceKeys(messages: Messages): Set<string> {
 
 describe('Payments → Dashboard navigation (#674)', () => {
   it('adds the Dashboard entry to the Payments group', () => {
-    const payments = navSrc.slice(navSrc.indexOf("id: 'payments'"), navSrc.indexOf("id: 'financials'"));
+    const payments = navSrc.slice(navSrc.indexOf("id: 'payments'"), navSrc.indexOf("id: 'finance_expenses'"));
     expect(payments).toContain("href: '/{{locale}}/payments/dashboard'");
     expect(payments).toContain("labelKey: 'nav.dashboard'");
   });
@@ -56,7 +56,7 @@ describe('Payments → Dashboard navigation (#674)', () => {
   });
 
   it('does not list Transactions in the sidebar (#2502); the page itself stays', () => {
-    const payments = navSrc.slice(navSrc.indexOf("id: 'payments'"), navSrc.indexOf("id: 'financials'"));
+    const payments = navSrc.slice(navSrc.indexOf("id: 'payments'"), navSrc.indexOf("id: 'finance_expenses'"));
     expect(payments).not.toContain('payments/transactions');
     expect(payments).toContain("href: '/{{locale}}/payments/billing-events'");
   });

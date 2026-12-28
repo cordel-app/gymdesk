@@ -82,7 +82,7 @@ taxesRouter.get('/:id', async (req, res, next) => {
 
 // ─── POST / — create custom tax rate ─────────────────────────────────────────
 
-taxesRouter.post('/', requireRole('admin'), requireFeatureEnabled('financials.taxes'), async (req, res, next) => {
+taxesRouter.post('/', requireRole('admin'), requireFeatureEnabled('finance.tax.taxes'), async (req, res, next) => {
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
   const actor = resolveRequestActor(ctx);
@@ -140,7 +140,7 @@ async function getTaxImpact(gymId: string, taxRateId: string) {
   };
 }
 
-taxesRouter.put('/:id', requireRole('admin'), requireFeatureEnabled('financials.taxes'), async (req, res, next) => {
+taxesRouter.put('/:id', requireRole('admin'), requireFeatureEnabled('finance.tax.taxes'), async (req, res, next) => {
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
   const actor = resolveRequestActor(ctx);
@@ -213,7 +213,7 @@ taxesRouter.put('/:id', requireRole('admin'), requireFeatureEnabled('financials.
 
 // ─── POST /:id/activate ───────────────────────────────────────────────────────
 
-taxesRouter.post('/:id/activate', requireRole('admin'), requireFeatureEnabled('financials.taxes'), async (req, res, next) => {
+taxesRouter.post('/:id/activate', requireRole('admin'), requireFeatureEnabled('finance.tax.taxes'), async (req, res, next) => {
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
   const actor = resolveRequestActor(ctx);
@@ -237,7 +237,7 @@ taxesRouter.post('/:id/activate', requireRole('admin'), requireFeatureEnabled('f
 // the gym never holds zero or two (`tax_rates_one_default` backstops the second).
 // Only an active rate may become the default.
 
-taxesRouter.post('/:id/default', requireRole('admin'), requireFeatureEnabled('financials.taxes'), async (req, res, next) => {
+taxesRouter.post('/:id/default', requireRole('admin'), requireFeatureEnabled('finance.tax.taxes'), async (req, res, next) => {
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
   const actor = resolveRequestActor(ctx);
@@ -292,7 +292,7 @@ taxesRouter.post('/:id/default', requireRole('admin'), requireFeatureEnabled('fi
 
 // ─── POST /:id/deactivate ─────────────────────────────────────────────────────
 
-taxesRouter.post('/:id/deactivate', requireRole('admin'), requireFeatureEnabled('financials.taxes'), async (req, res, next) => {
+taxesRouter.post('/:id/deactivate', requireRole('admin'), requireFeatureEnabled('finance.tax.taxes'), async (req, res, next) => {
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
   const actor = resolveRequestActor(ctx);
@@ -313,7 +313,7 @@ taxesRouter.post('/:id/deactivate', requireRole('admin'), requireFeatureEnabled(
 
 // ─── DELETE /:id — soft-delete custom tax rates only ─────────────────────────
 
-taxesRouter.delete('/:id', requireRole('admin'), requireFeatureEnabled('financials.taxes'), async (req, res, next) => {
+taxesRouter.delete('/:id', requireRole('admin'), requireFeatureEnabled('finance.tax.taxes'), async (req, res, next) => {
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
   const actor = resolveRequestActor(ctx);

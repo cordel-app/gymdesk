@@ -99,6 +99,22 @@ export function featureFlagNavPosition(root: string): { order: number; parentLab
 }
 
 /**
+ * #4828 — the keys of the sections declared before their page exists
+ * (`NavItem.planned`), and of a group holding nothing else. The Feature Flags page
+ * marks them, so a flag that shows nothing yet does not read as a broken one.
+ */
+const PLANNED_KEYS: Set<string> = new Set(
+  navigationGroups.flatMap((group) => [
+    ...(group.featureKey && group.items.every((item) => item.planned) ? [group.featureKey] : []),
+    ...group.items.flatMap((item) => (item.planned && item.featureKey ? [item.featureKey] : [])),
+  ]),
+);
+
+export function isPlannedFeatureFlag(featureKey: string): boolean {
+  return PLANNED_KEYS.has(featureKey);
+}
+
+/**
  * #2155 — the position of a flag among its siblings: the order the sidebar
  * lists the item that gates it. The first item declaring a key wins (as in
  * `featureFlagLabelKey`), so two items sharing one flag yield one position.
