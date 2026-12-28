@@ -1505,13 +1505,18 @@ meRouter.post('/bookings', requireRole('member'), requireFeatureEnabled('calenda
     // #2686: a Private event is never self-booked, and is not acknowledged to a
     // member who cannot see it (staff add members through POST /bookings).
     const { rows: privacy } = Number.isInteger(Number(class_session_id)) ? await db.query(
-      `SELECT ${privateOccurrenceSql('ce', 'at')} AS is_private
+      `SELECT ${privateOccurrenceSql('ce', 'at')} AS is_private, ce.ends_at <= UTC_TIMESTAMP() AS has_ended
          FROM calendar_events ce LEFT JOIN activity_types at ON at.id = ce.activity_type_id
         WHERE ce.id = ? AND ce.gym_id = ?`,
       [Number(class_session_id), gymId],
     ) : { rows: [] as any[] };
     if (privacy.length > 0 && Number(privacy[0].is_private) === 1) {
       return res.status(404).json({ error: 'Session not found', code: PRIVATE_EVENT_CODE });
+    }
+    // The calendar stops offering an event at its end time (#1667), so one in progress may still
+    // be booked. Only staff record a booking on an ended event (#4498, a late walk-in).
+    if (privacy.length > 0 && Number(privacy[0].has_ended) === 1) {
+      return res.status(400).json({ error: 'This session has already ended.', code: 'session_ended' });
     }
     // #1985: the service the member picked when several qualify; null = none picked.
     const rawService = req.body.professional_service_id;

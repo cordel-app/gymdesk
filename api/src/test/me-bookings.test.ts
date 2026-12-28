@@ -159,6 +159,38 @@ describe('/me/bookings, /me/upcoming, /me/activity-history — impersonation + c
     });
   });
 
+  describe('POST /me/bookings on an ended session', () => {
+    const book = (sessionId: number) => request
+      .post('/me/bookings')
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId)
+      .set('x-impersonate-as', `member:${memberId}`)
+      .send({ class_session_id: sessionId });
+
+    it('is refused, and a slot filed as not used is not reopened', async () => {
+      const ended = await createSession(gymId, activityTypeId, centerAId, 'DATE_SUB(UTC_TIMESTAMP(), INTERVAL 3 HOUR)');
+      const notUsed = await createSession(gymId, activityTypeId, centerAId, 'DATE_SUB(UTC_TIMESTAMP(), INTERVAL 5 HOUR)');
+      await db.query("UPDATE calendar_events SET status = 'not_used' WHERE id = ?", [notUsed]);
+      for (const id of [ended, notUsed]) {
+        const res = await book(id);
+        expect(res.status).toBe(400);
+        expect(res.body.code).toBe('session_ended');
+      }
+      const { rows } = await db.query('SELECT status FROM calendar_events WHERE id = ?', [notUsed]);
+      expect(rows[0].status).toBe('not_used');
+      const { rows: booked } = await db.query(
+        'SELECT id FROM calendar_event_bookings WHERE calendar_event_id IN (?, ?)', [ended, notUsed]);
+      expect(booked).toHaveLength(0);
+    });
+
+    it('still accepts a session in progress', async () => {
+      const running = await createSession(gymId, activityTypeId, centerAId, 'DATE_SUB(UTC_TIMESTAMP(), INTERVAL 10 MINUTE)');
+      expect((await book(running)).status).toBe(201);
+      await db.query('DELETE FROM calendar_event_bookings WHERE calendar_event_id = ?', [running]);
+      await db.query('DELETE FROM calendar_events WHERE id = ?', [running]);
+    });
+  });
+
   describe('GET /me/bookings', () => {
     it('is 403 for a bare superadmin (no impersonation) — superadmin has no member identity', async () => {
       const res = await request

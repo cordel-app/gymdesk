@@ -118,6 +118,16 @@ afterAll(async () => {
   await db.end(); // must be last
 });
 
+describe('GET /public/gyms/:slug', () => {
+  it('tells an anonymous caller nothing about a gym or its classes', async () => {
+    for (const path of [`/public/gyms/${slug}`, `/public/gyms/${slug}/classes`]) {
+      const res = await request.get(path);
+      expect(res.status).toBe(404);
+      expect(JSON.stringify(res.body)).not.toContain(gymId);
+    }
+  });
+});
+
 describe('POST /public/gyms/:gymRef/registrations — API key guard', () => {
   it('returns 401 with no x-api-key header', async () => {
     const res = await register(ref, undefined, { name: 'Ana', email: uniqueEmail('nokey') });

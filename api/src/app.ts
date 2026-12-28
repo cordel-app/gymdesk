@@ -71,7 +71,6 @@ import { memberDefaultPaymentMethodRouter } from './api/member-default-payment-m
 import { familiesRouter } from './api/families';
 import { trainerAvailabilityRouter } from './api/trainer-availability';
 import { operatingHoursRouter } from './api/operating-hours';
-import { publicRouter } from './api/public';
 import { publicMobileAppsRouter } from './api/public-mobile-apps';
 import { meRouter, meLinkRouter, meGymRouter, meGymsRouter } from './api/me';
 import { themesRouter, themesPublicRouter } from './api/themes';
@@ -236,29 +235,6 @@ app.use('/webhooks/clerk', express.raw({ type: 'application/json' }), clerkWebho
 // express.raw({ type: '*/*' }) captures any content-type Monei may use.
 app.use('/webhooks/payment', express.raw({ type: '*/*' }), paymentWebhookRouter);
 
-// #1420: exercise media (gym and platform). An image upload carries the picked
-// picture and a video upload an MP4 and its captured frame, as base64 in one JSON
-// body with a limit of its own (EXERCISE_IMAGE_MAX_MB / EXERCISE_VIDEO_MAX_MB).
-app.use((req, res, next) => {
-  if (req.method !== 'POST') return next();
-  // #1420: the gender-specific image/video uploads (gym and platform) carry the
-  // picked picture (and, for a video, the MP4) in one JSON body, so they need the
-  // larger limit too, and a budget of their own in front of it.
-  if (EXERCISE_GENDER_MEDIA_UPLOAD_PATH.test(req.path)) {
-    return exerciseGenderMediaUploadRateLimit(req, res, (err?: unknown) =>
-      err ? next(err) : exerciseGenderMediaBodyParser(req, res, next));
-  }
-  return next();
-});
-
-// #4731: the one Save of an Assigned Training Plan carries its whole workout tree, which a long
-// plan takes past the 100 kB default.
-app.use((req, res, next) => (
-  req.method === 'PUT' && TRAINING_PLAN_SAVE_PATH.test(req.path) ? trainingPlanSaveBodyParser(req, res, next) : next()
-));
-
-app.use(express.json());
-
 function requireAuth() {
   return async (req: Request, res: Response, next: NextFunction) => {
     const token = req.headers.authorization?.replace('Bearer ', '');
@@ -272,6 +248,34 @@ function requireAuth() {
     }
   };
 }
+
+const verifySession = requireAuth();
+
+// #1420: exercise media (gym and platform). An image upload carries the picked
+// picture and a video upload an MP4 and its captured frame, as base64 in one JSON
+// body with a limit of its own (EXERCISE_IMAGE_MAX_MB / EXERCISE_VIDEO_MAX_MB).
+app.use((req, res, next) => {
+  if (req.method !== 'POST') return next();
+  // #1420: the gender-specific image/video uploads (gym and platform) carry the
+  // picked picture (and, for a video, the MP4) in one JSON body, so they need the
+  // larger limit too, and a budget of their own in front of it. The caller's session is
+  // verified before either: a signed-out caller must never get a body this size read.
+  if (EXERCISE_GENDER_MEDIA_UPLOAD_PATH.test(req.path)) {
+    return verifySession(req, res, (authErr?: unknown) => (authErr ? next(authErr)
+      : exerciseGenderMediaUploadRateLimit(req, res, (err?: unknown) =>
+        err ? next(err) : exerciseGenderMediaBodyParser(req, res, next))));
+  }
+  return next();
+});
+
+// #4731: the one Save of an Assigned Training Plan carries its whole workout tree, which a long
+// plan takes past the 100 kB default. As above, only a signed-in caller's is read.
+app.use((req, res, next) => {
+  if (req.method !== 'PUT' || !TRAINING_PLAN_SAVE_PATH.test(req.path)) return next();
+  return verifySession(req, res, (err?: unknown) => (err ? next(err) : trainingPlanSaveBodyParser(req, res, next)));
+});
+
+app.use(express.json());
 
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok' });
@@ -289,12 +293,11 @@ if (process.env.NODE_ENV !== 'production') {
   app.get('/docs', swaggerUi.setup(swaggerSpec, { customSiteTitle: 'Gymdesk API' }) as any);
 }
 
-// Public endpoints — no auth, no tenant context (identified by gym id or slug)
+// Public endpoints — no auth, no tenant context
 // #599: website self-registration — per-gym API key, not a Clerk session.
 // #645: :gymRef is `{gymId}-{gym-name}` (a bare slug is still accepted).
 app.use('/public/gyms/:gymRef/registrations', publicRegistrationsRouter);
 app.use('/public/mobile-apps', publicMobileAppsRouter);
-app.use('/public', publicRouter);
 
 // Payment page — no Clerk auth; authenticated by single-use page_token
 app.use('/payment-page', paymentPageRouter);

@@ -201,6 +201,33 @@ describe('Unlimited capacity (#3737)', () => {
 });
 
 describe('PUT /spaces/:id', () => {
+  it('refuses a center of another gym and keeps the stored one', async () => {
+    const { insertId: foreignCenterId } = await db.query(
+      `INSERT INTO centers (gym_id, name) VALUES (?, 'Foreign Center')`, [otherGymId]);
+    const created = await request
+      .post('/spaces')
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId)
+      .send({ name: 'Center Isolation Space', capacity: 10, center_id: centerId });
+    const res = await request
+      .put(`/spaces/${created.body.id}`)
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId)
+      .send({ center_id: foreignCenterId });
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body)).not.toContain('Foreign Center');
+    const { rows } = await db.query('SELECT center_id FROM spaces WHERE id = ?', [created.body.id]);
+    expect(rows[0].center_id).toBe(centerId);
+
+    const same = await request
+      .put(`/spaces/${created.body.id}`)
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId)
+      .send({ center_id: centerId, capacity: 11 });
+    expect(same.status).toBe(200);
+    expect(same.body.center_name).toBe('Main Center');
+  });
+
   it('updates a space', async () => {
     const create = await request
       .post('/spaces')

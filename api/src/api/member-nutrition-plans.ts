@@ -124,8 +124,10 @@ memberNutritionPlansRouter.param('mealId', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-async function libraryItemExists(id: number): Promise<boolean> {
-  const { rows } = await db.query('SELECT 1 FROM nutrition_library_item_catalogue WHERE id = ?', [id]);
+/** A food this gym may use: a Base food or one of its own. */
+async function libraryItemExists(gymId: string, id: number): Promise<boolean> {
+  const { rows } = await db.query(
+    'SELECT 1 FROM nutrition_library_item_catalogue WHERE id = ? AND (gym_id IS NULL OR gym_id = ?)', [id, gymId]);
   return rows.length > 0;
 }
 
@@ -869,7 +871,7 @@ memberNutritionPlansRouter.post('/:id/days/:dayId/meals/:mealId/items', requireM
     const plan = await loadActivePlan(res, id, gymId);
     if (!plan) return;
     if (!(await mealExists(dayId, mealId, gymId))) return res.status(404).json({ error: 'Meal not found' });
-    if (!(await libraryItemExists(Number(nutrition_library_item_id)))) {
+    if (!(await libraryItemExists(gymId, Number(nutrition_library_item_id)))) {
       return res.status(400).json({ error: 'nutrition_library_item_id is not a valid nutrition library item' });
     }
     const { rows: posRows } = await db.query(
@@ -931,7 +933,7 @@ memberNutritionPlansRouter.put('/:id/days/:dayId/meals/:mealId/items/:itemId', r
   const { nutrition_library_item_id, component_type, quantity, unit } = req.body;
 
   if (nutrition_library_item_id !== undefined) {
-    if (!(await libraryItemExists(Number(nutrition_library_item_id)))) {
+    if (!(await libraryItemExists(gymId, Number(nutrition_library_item_id)))) {
       return res.status(400).json({ error: 'nutrition_library_item_id is not a valid nutrition library item' });
     }
     updates.push('nutrition_library_item_id = (SELECT id FROM nutrition_library_items WHERE id = ? AND gym_id IS NOT NULL)'); params.push(Number(nutrition_library_item_id));
@@ -1011,7 +1013,7 @@ memberNutritionPlansRouter.post('/:id/restrictions', requireModuleWrite('NUTRITI
   try {
     const plan = await loadActivePlan(res, id, gymId);
     if (!plan) return;
-    if (!(await libraryItemExists(Number(nutrition_library_item_id)))) {
+    if (!(await libraryItemExists(gymId, Number(nutrition_library_item_id)))) {
       return res.status(400).json({ error: 'nutrition_library_item_id is not a valid nutrition library item' });
     }
     const { rows: posRows } = await db.query(
