@@ -56,6 +56,8 @@ export interface NavTab {
   featureKey: string;
   /** A tab whose page needs another module than its section's (Activities: ORGANIZATION). */
   module?: AppModule;
+  /** #4840: shown only while the gym limits its trainers and nutritionists to their own Members. */
+  onlyWhenMembersLimited?: boolean;
 }
 
 export interface NavGroup {
@@ -153,6 +155,12 @@ export const navigationGroups: NavGroup[] = [
         labelKey: 'nav.members',
         featureKey: 'membership.members',
         // #3731 stage 2: every Member card tab is a child flag of the item.
+        alsoActiveFor: ['/{{locale}}/members/assigned-staff'],
+        // #4840: the page's own tabs; a card tab is inside an expanded Member.
+        tabs: [
+          { id: 'members', href: '/{{locale}}/members', labelKey: 'nav.members', featureKey: 'membership.members' },
+          { id: 'assigned_staff', href: '/{{locale}}/members/assigned-staff', labelKey: 'nav.assigned_staff', featureKey: 'membership.members.assigned_staff', onlyWhenMembersLimited: true },
+        ],
         cardTabs: MEMBER_TABS.map((tab) => ({ featureKey: tab.featureKey, labelKey: `members.${tab.labelKey}` })),
       },
     ],
@@ -198,6 +206,12 @@ export const navigationGroups: NavGroup[] = [
         href: '/{{locale}}/staff',
         labelKey: 'nav.staff',
         featureKey: 'organization.staff',
+        alsoActiveFor: ['/{{locale}}/staff/assigned-members'],
+        // #4840: the second one names Members, so it also needs their module.
+        tabs: [
+          { id: 'staff', href: '/{{locale}}/staff', labelKey: 'nav.staff', featureKey: 'organization.staff' },
+          { id: 'assigned_members', href: '/{{locale}}/staff/assigned-members', labelKey: 'nav.assigned_members', featureKey: 'organization.staff.assigned_members', module: 'MEMBERS', onlyWhenMembersLimited: true },
+        ],
       },
       {
         href: '/{{locale}}/centers',
@@ -685,14 +699,20 @@ export function filterNavGroups(
  * tab is hidden when its flag is off (`=== false`, the sidebar's own reading,
  * a key with no row being enabled) or its module is not readable. A
  * superadmin sees every tab, as they see every sidebar entry.
+ *
+ * #4840: a tab that depends on the gym's setting is hidden from everyone while the
+ * setting is off. The sidebar never says it is on: it links to a page's first tab,
+ * which is never one of these.
  */
 export function visibleNavTabs(
   tabs: NavTab[],
   userRole: RoleSet | 'superadmin',
   flags: Record<string, boolean> = {},
+  { membersLimited = false }: { membersLimited?: boolean } = {},
 ): NavTab[] {
-  if (userRole === 'superadmin') return tabs;
   return tabs.filter((tab) => {
+    if (tab.onlyWhenMembersLimited && !membersLimited) return false;
+    if (userRole === 'superadmin') return true;
     if (tab.module && !canAccessModule(userRole as RoleSet, tab.module)) return false;
     return flags[tab.featureKey] !== false;
   });

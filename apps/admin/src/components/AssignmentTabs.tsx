@@ -1,0 +1,57 @@
+'use client';
+
+import React from 'react';
+import { useLocale, useTranslations } from 'next-intl';
+import { useRouter } from 'next/navigation';
+import { gymRoles } from '@/config/permissions';
+import { Tabs } from '@/components/Tabs';
+import { useGym } from '@/context/GymContext';
+import { useImpersonation } from '@/context/ImpersonationContext';
+import { useFeatureFlags } from '@/context/FeatureFlagsContext';
+import { navigationGroups, visibleNavTabs } from '@/config/navigationGroups';
+
+/**
+ * #4840 — the tab strip of the Members and the Staff pages: the list, and who is assigned to
+ * whom. The tabs are declared on the navigation item and each is its own route; the second one
+ * exists only while the gym limits its trainers and nutritionists to their own Members, so with
+ * *All Members* the page has no strip at all.
+ */
+const PAGES = { members: '/{{locale}}/members', staff: '/{{locale}}/staff' } as const;
+export type AssignmentTabsPage = keyof typeof PAGES;
+
+export function assignmentTabs(page: AssignmentTabsPage) {
+  return navigationGroups.flatMap((g) => g.items).find((item) => item.href === PAGES[page])?.tabs ?? [];
+}
+
+export function AssignmentTabs({ page, active, guard = (go) => go() }: {
+  page: AssignmentTabsPage;
+  active: string;
+  /** Runs before leaving the page, for a page that may hold an unsaved form. */
+  guard?: (go: () => void) => void;
+}) {
+  const t = useTranslations();
+  const locale = useLocale();
+  const router = useRouter();
+  const { flags } = useFeatureFlags();
+  const { isSuperadmin, activeGym } = useGym();
+  const { isImpersonating } = useImpersonation();
+  const role = isSuperadmin && !isImpersonating ? 'superadmin' : (activeGym ? gymRoles(activeGym) : 'member');
+  const tabs = visibleNavTabs(assignmentTabs(page), role, flags, {
+    membersLimited: activeGym?.staff_member_access === 'assigned',
+  });
+  if (tabs.length < 2) return null;
+  return (
+    <div style={{ marginBottom: 16 }}>
+      <Tabs
+        tabs={tabs}
+        active={active}
+        ariaLabel={t(`nav.${page}`)}
+        label={(key) => t(key as any)}
+        onChange={(id) => {
+          const target = tabs.find((tab) => tab.id === id);
+          if (target && id !== active) guard(() => router.push(target.href.replace('{{locale}}', locale)));
+        }}
+      />
+    </div>
+  );
+}

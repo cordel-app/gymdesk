@@ -1,5 +1,7 @@
 {
   "nav": {
+    "assigned_staff": "Personal asignado",
+    "assigned_members": "Miembros asignados",
     "calendar_tabs": "Secciones del calendario",
     "dashboard": "Panel",
     "members": "Miembros",
@@ -3417,6 +3419,10 @@
       "retry_payment": "Reintentar pago",
       "update_recurring_slots": "Actualizar franjas recurrentes",
       "waive": "Condonar",
+      "staff_assigned": "Personal asignado",
+      "staff_unassigned": "Personal desasignado",
+      "staff_assignment_permanent": "Asignación de personal permanente",
+      "staff_assignment_not_permanent": "Asignación de personal ya no permanente",
       "impersonation_started": "Suplantación iniciada",
       "impersonation_ended": "Suplantación finalizada"
     },
@@ -7947,6 +7953,28 @@
     "conflict_message": "Un Producto Obligatorio de Solo Personal no puede incluirse en una Promoción Pública, porque los miembros no pueden inscribirse en ese Producto. No se ha guardado nada: haz el Producto Público, márcalo como Opcional en la Promoción o haz la Promoción Solo Personal.",
     "conflict_item": "{product} — {promotion}",
     "back": "Volver"
+  },
+  "staff_assignments": {
+    "col_member": "Miembro",
+    "col_staff": "Personal",
+    "none": "Nadie",
+    "search": "Buscar",
+    "search_placeholder": "Nombre del miembro o del personal",
+    "loading": "Cargando…",
+    "empty": "No hay nada que mostrar.",
+    "retry": "Reintentar",
+    "permanent": "Permanente",
+    "permanent_hint": "Nunca se quita automáticamente. Una persona puede quitarla.",
+    "from_sessions": "Por sesiones",
+    "from_sessions_hint": "Tienen una sesión juntos, próxima o de los últimos 30 días. Termina sola.",
+    "permanent_for": "Permanente: {name}",
+    "remove": "Quitar a {name}",
+    "edit": "Editar personal asignado",
+    "add_label": "Añadir un entrenador o nutricionista",
+    "add_placeholder": "Selecciona una persona",
+    "add_none": "No se puede asignar a nadie más",
+    "add": "Añadir",
+    "done": "Hecho"
   },
   "gym_settings": {
     "title": "Ajustes del gimnasio",

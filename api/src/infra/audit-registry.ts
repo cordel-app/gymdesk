@@ -24,6 +24,8 @@ export const AUDIT_ACTIONS: string[] = [
   'erase_personal_data', 'anonymize',
   // #4828 stage 5: the encryption key of a gym's supplier IBANs.
   'key_rotation_started', 'key_rotation_completed', 'key_rotation_failed',
+  // #4840: the staff assigned to a Member, and their Permanent mark.
+  'staff_assigned', 'staff_unassigned', 'staff_assignment_permanent', 'staff_assignment_not_permanent',
 ];
 
 interface SimpleEntity {

@@ -10,9 +10,10 @@ import {
 } from '../domain/memberInvitationState';
 import { createSoloFamily } from './family-membership';
 import {
-  assignedStaffByMember, loadAssignableStaff, parseAssignedStaffIds, replaceAssignedStaff,
+  assignStaff, assignedStaffByMember, loadAssignableStaff, membersWithStaff, parseAssignedStaffIds,
+  replaceAssignedStaff, setPermanent, staffOfMember, unassignStaff,
 } from './member-assigned-staff';
-import { Router } from 'express';
+import { Router, type NextFunction, type Request, type Response } from 'express';
 import { createClerkClient } from '@clerk/backend';
 import { db } from '../infra/db';
 import { activeCenterState } from '../infra/centerContext';
@@ -246,10 +247,52 @@ membersRouter.get('/count', async (req, res) => {
   res.json({ count: Number(rows[0].count) });
 });
 
-/** #4787: who the Member form's Assigned staff field offers. */
-membersRouter.get('/assigned-staff-options', requireModuleWrite('MEMBERS'), async (req, res, next) => {
+/** #4787: who can be assigned. Read by every role that opens Members, since each may assign (#4840). */
+membersRouter.get('/assigned-staff-options', async (req, res, next) => {
   try { res.json(await loadAssignableStaff(getTenantContext(req).gymId)); } catch (err) { next(err); }
 });
+
+/** #4840: Members → Assigned Staff. */
+membersRouter.get('/assigned-staff', requireFeatureEnabled('membership.members.assigned_staff'), async (req, res, next) => {
+  try { res.json({ items: await membersWithStaff(req) }); } catch (err) { next(err); }
+});
+
+/**
+ * #4840: one Member's assigned staff. Whoever opens the Member may assign; removing and the
+ * Permanent mark are for the roles that write Members. Every write answers the Member's list.
+ */
+const assignmentRoute = (status: number, write?: (req: Request, memberId: number, staffId: number) => Promise<void>) =>
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const memberId = Number(req.params.id);
+      const staffId = Number(req.params.staffId ?? req.body?.staff_id);
+      if (!Number.isInteger(memberId) || (write && !Number.isInteger(staffId))) {
+        return res.status(400).json({ error: 'Invalid id' });
+      }
+      const { gymId } = getTenantContext(req);
+      const { rows } = await db.query('SELECT id FROM members WHERE id = ? AND gym_id = ? AND deleted_at IS NULL', [memberId, gymId]);
+      if (rows.length === 0) return res.status(404).json({ error: 'Member not found' });
+      await write?.(req, memberId, staffId);
+      res.status(status).json({ items: await staffOfMember(req, memberId) });
+    } catch (err: any) {
+      if (err.status && err.code) return res.status(err.status).json({ error: err.message, code: err.code });
+      next(err);
+    }
+  };
+/** An optional or required boolean of the body; anything else is refused, never coerced. */
+const permanentBody = (required: boolean) => (req: Request, res: Response, next: NextFunction) => {
+  const value = req.body?.is_permanent;
+  if (typeof value === 'boolean' || (!required && value === undefined)) return next();
+  res.status(400).json({ error: 'is_permanent must be a boolean' });
+};
+membersRouter.get('/:id/assigned-staff', assignmentRoute(200));
+membersRouter.post('/:id/assigned-staff', permanentBody(false), (req, res, next) => {
+  if (req.body?.is_permanent === true) return requireModuleWrite('MEMBERS')(req, res, next);
+  next();
+}, assignmentRoute(201, (req, memberId, staffId) => assignStaff(req, memberId, staffId, req.body?.is_permanent === true)));
+membersRouter.put('/:id/assigned-staff/:staffId', requireModuleWrite('MEMBERS'), permanentBody(true),
+  assignmentRoute(200, (req, memberId, staffId) => setPermanent(req, memberId, staffId, req.body.is_permanent)));
+membersRouter.delete('/:id/assigned-staff/:staffId', requireModuleWrite('MEMBERS'), assignmentRoute(200, unassignStaff));
 
 /** The Member's stored row with the staff assigned to them, as the writes answer it. */
 async function withAssignedStaff<T extends { id: number }>(gymId: string, row: T) {
@@ -521,7 +564,7 @@ membersRouter.post('/', requireModuleWrite('MEMBERS'), async (req, res, next) =>
           [gymId, insertId, centerId, centerId === centers.defaultId, resolveRequestActor(tenantCtx)],
         );
       }
-      if (assigned.ids) await replaceAssignedStaff(tx, gymId, insertId, assigned.ids, resolveRequestActor(tenantCtx));
+      if (assigned.ids) await replaceAssignedStaff(tx, req, { id: Number(insertId), name: nameColumns.name }, assigned.ids);
       return insertId;
     });
     const { rows } = await db.query('SELECT * FROM members WHERE id = ?', [insertId]);
@@ -599,7 +642,9 @@ membersRouter.put('/:id', requireModuleWrite('MEMBERS'), async (req, res, next) 
         ],
       );
       if (rowCount > 0 && assigned.ids) {
-        await replaceAssignedStaff(tx, gymId, Number(req.params.id), assigned.ids, resolveRequestActor(tenantCtx));
+        await replaceAssignedStaff(tx, req, {
+          id: Number(current[0].id), name: nameColumns?.name ?? current[0].name,
+        }, assigned.ids);
       }
       return rowCount;
     });

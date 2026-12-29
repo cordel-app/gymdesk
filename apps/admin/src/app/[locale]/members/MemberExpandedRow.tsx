@@ -60,6 +60,7 @@ import { isOnlineMember } from './memberLocation';
 import { MemberProfileLayout, NewMemberValue, WelcomedValue, profileValueStyle } from './MemberProfileLayout';
 import { MemberProfileFieldValue } from './PersonalDataFields';
 import { MemberHealthNotes } from './MemberHealthNotes';
+import { MemberAssignedStaff } from './MemberAssignedStaff';
 import { PaymentMethodValue } from './MemberDefaultPaymentMethod';
 import { defaultPaymentMethodLabel, optionFor, type DefaultPaymentMethodView } from './defaultPaymentMethod';
 import { MemberImagePreview, memberImagePreviewSrc } from '@/components/MemberImageField';
@@ -116,6 +117,7 @@ export function MemberExpandedRow({
   canReadNutrition,
   onEditProfile,
   onHealthNotesSaved,
+  onAssignedStaffChanged,
   onSendInvite,
   isAdmin,
   plans,
@@ -174,6 +176,8 @@ export function MemberExpandedRow({
    * been invited; `undefined` for a role that cannot write Members.
    */
   onSendInvite?: () => void;
+  /** #4840: the Member's assigned staff after a change, for the list row. */
+  onAssignedStaffChanged: (staff: NonNullable<MemberProfile['assigned_staff']>) => void;
   isAdmin: boolean;
   plans: Plan[];
 }) {
@@ -530,7 +534,12 @@ export function MemberExpandedRow({
                   }}
                   assignedStaff={{
                     label: t('members.label_assigned_staff'),
-                    content: <p style={profileValueStyle}>{member.assigned_staff?.map((s) => s.name).join(', ') || EMPTY_VALUE}</p>,
+                    content: (
+                      <MemberAssignedStaff
+                        memberId={memberId} canWrite={canWriteMembers} stored={member.assigned_staff}
+                        onSaved={onAssignedStaffChanged}
+                      />
+                    ),
                   }}
                   paymentMethod={paymentMethod ? {
                     label: t('members.default_payment_method'),

@@ -1,5 +1,7 @@
 {
   "nav": {
+    "assigned_staff": "Assigned Staff",
+    "assigned_members": "Assigned Members",
     "calendar_tabs": "Calendar sections",
     "dashboard": "Dashboard",
     "members": "Members",
@@ -3430,6 +3432,10 @@
       "retry_payment": "Retry payment",
       "update_recurring_slots": "Update recurring slots",
       "waive": "Waive",
+      "staff_assigned": "Staff assigned",
+      "staff_unassigned": "Staff unassigned",
+      "staff_assignment_permanent": "Staff assignment made Permanent",
+      "staff_assignment_not_permanent": "Staff assignment no longer Permanent",
       "impersonation_started": "Impersonation started",
       "impersonation_ended": "Impersonation ended"
     },
@@ -7960,6 +7966,28 @@
     "conflict_message": "A Mandatory Staff Only Product cannot be included in a Public Promotion, because members cannot enroll in that Product. Nothing was saved: make the Product Public, mark it Optional in the Promotion, or make the Promotion Staff Only.",
     "conflict_item": "{product} — {promotion}",
     "back": "Back"
+  },
+  "staff_assignments": {
+    "col_member": "Member",
+    "col_staff": "Staff",
+    "none": "None",
+    "search": "Search",
+    "search_placeholder": "Member or staff name",
+    "loading": "Loading…",
+    "empty": "Nothing to show.",
+    "retry": "Retry",
+    "permanent": "Permanent",
+    "permanent_hint": "Never removed automatically. A person can remove it.",
+    "from_sessions": "From sessions",
+    "from_sessions_hint": "They have a session together, upcoming or in the last 30 days. It ends by itself.",
+    "permanent_for": "Permanent: {name}",
+    "remove": "Remove {name}",
+    "edit": "Edit assigned staff",
+    "add_label": "Add a trainer or nutritionist",
+    "add_placeholder": "Select a person",
+    "add_none": "Nobody else can be assigned",
+    "add": "Add",
+    "done": "Done"
   },
   "gym_settings": {
     "title": "Gym Settings",

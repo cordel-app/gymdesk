@@ -30,9 +30,13 @@ const navFeatureKeys = [...new Set([...NAV.matchAll(/featureKey: '([a-z_.]+)'/g)
 const navTabKeys = [...NAV.matchAll(/\{ id: '[a-z_]+', href: '[^']+', labelKey: '[^']+', featureKey: '([a-z_.]+)'/g)].map((m) => m[1]);
 
 describe('#3731 navigation-to-flags completeness', () => {
-  it('finds the navigation keys and the Calendar tabs', () => {
+  it('finds the navigation keys and the page tabs', () => {
     expect(navFeatureKeys.length).toBeGreaterThan(20);
-    expect(navTabKeys).toEqual(['calendar.calendar', 'calendar.activities', 'calendar.operating_hours']);
+    expect(navTabKeys).toEqual([
+      'membership.members', 'membership.members.assigned_staff',
+      'calendar.calendar', 'calendar.activities', 'calendar.operating_hours',
+      'organization.staff', 'organization.staff.assigned_members',
+    ]);
   });
 
   it('seeds every flag the navigation gates on', () => {
