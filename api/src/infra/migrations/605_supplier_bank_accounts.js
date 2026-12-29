@@ -8,7 +8,8 @@
  *
  * `primary_supplier_id` is the supplier's id on its primary account and NULL on the others, so
  * its unique index allows at most one primary account per supplier. Accounts are deleted
- * physically, so there is no `deleted_at` pair; the audit log keeps who deleted one.
+ * physically, so there is no `deleted_at` pair; the audit log keeps who deleted one. A gym's hard
+ * delete clears supplier_bank_accounts first, then gym_encryption_keys and suppliers.
  */
 exports.config = { transaction: false };
 

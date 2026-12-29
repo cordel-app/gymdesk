@@ -257,7 +257,7 @@ async function redactAuthorship(person: AuditPerson, gymId: string): Promise<voi
   const tables = AUDITED_TABLES.filter((t) => !MONEY_TABLES.includes(t));
   const { rows } = await db.query<{ t: string; c: string }>(
     `SELECT TABLE_NAME AS t, COLUMN_NAME AS c FROM information_schema.COLUMNS
-      WHERE TABLE_SCHEMA = DATABASE() AND COLUMN_NAME IN ('created_by', 'modified_by', 'deleted_by')
+      WHERE TABLE_SCHEMA = DATABASE() AND COLUMN_NAME IN ('created_by', 'modified_by', 'deleted_by', 'verification_checked_by', 'last_viewed_by')
         AND TABLE_NAME IN (${tables.map(() => '?').join(', ')})
         AND TABLE_NAME IN (SELECT TABLE_NAME FROM information_schema.COLUMNS
                             WHERE TABLE_SCHEMA = DATABASE() AND COLUMN_NAME = 'gym_id')`,

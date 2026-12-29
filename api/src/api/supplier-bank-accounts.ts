@@ -21,15 +21,15 @@ const canReveal = requireRole('admin', 'accountant');
 
 // ─── Request shapes ──────────────────────────────────────────────────────────
 
-const ibanField = z.string({ message: 'iban is required' }).max(64, 'iban is not a valid IBAN')
-  .transform(normalizeIban).refine(isValidIban, 'iban is not a valid IBAN');
+const ibanField = z.string({ message: 'iban is required' }).max(64, 'The IBAN is not valid. Check its digits.')
+  .transform(normalizeIban).refine(isValidIban, 'The IBAN is not valid. Check its digits.');
 const updateBody = z.object({
   account_holder: z.string({ message: 'account_holder is required' }).trim()
     .min(1, 'account_holder is required').max(255, 'account_holder must be at most 255 characters').optional(),
   iban: ibanField.optional(),
-  bic: z.string({ message: 'bic must be text' }).max(20, 'bic is not a valid BIC').nullish()
+  bic: z.string({ message: 'bic must be text' }).max(20, 'The BIC is not valid.').nullish()
     .transform((v) => (v ? v.replace(/\s+/g, '').toUpperCase() || null : v === undefined ? undefined : null))
-    .refine((v) => !v || isValidBic(v), 'bic is not a valid BIC'),
+    .refine((v) => !v || isValidBic(v), 'The BIC is not valid.'),
   is_primary: z.boolean({ message: 'is_primary must be true or false' }).optional(),
 });
 const createBody = updateBody.required({ account_holder: true, iban: true });
