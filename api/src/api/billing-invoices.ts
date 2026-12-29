@@ -3,7 +3,7 @@
 // representations of it, stored in the private bucket, never overwritten.
 // Customer data is validated before issue and the number is assigned inside
 // the issuing transaction only (gapless per gym, series and year).
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import { db, Tx } from '../infra/db';
 import { getTenantContext, requireModuleWrite, requireModuleAccess, requireRole } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
@@ -244,12 +244,37 @@ export async function generatePaidRepresentations(gymId: string, eventId: number
 export const billingInvoicesRouter = Router();
 
 /** A refusal the VERI*FACTU writer raised (the invoice was rolled back): answered with its code. */
-function answerVerifactuRefusal(err: any, res: import('express').Response): boolean {
+function answerVerifactuRefusal(err: any, res: Response): boolean {
   if (typeof err?.code === 'string' && err.code.startsWith('verifactu_') && typeof err.status === 'number') {
     res.status(err.status).json({ error: err.message, code: err.code });
     return true;
   }
   return false;
+}
+
+/**
+ * Every invoice of a Billing Event, oldest first, with the links between them, which PDFs are
+ * stored and its VERI*FACTU records. The one read behind the event's Receipts & Invoices and
+ * Finance → Income → Invoices (`invoices.ts`).
+ */
+export async function loadEventInvoices(gymId: string, eventId: number): Promise<any[]> {
+  const { rows } = await db.query<any>(
+    `SELECT id, invoice_type, status, fiscal_number, issued_at, payment_status, related_invoice_id, rectification_reason,
+            replaces_invoice_id, refund_payment_request_id,
+            simplified_not_paid_pdf_key IS NOT NULL AS has_simplified_not_paid,
+            simplified_paid_pdf_key IS NOT NULL AS has_simplified_paid,
+            full_not_paid_pdf_key IS NOT NULL AS has_full_not_paid,
+            full_paid_pdf_key IS NOT NULL AS has_full_paid
+       FROM invoices WHERE gym_id = ? AND billing_event_id = ? ORDER BY id`, [gymId, eventId]);
+  // #2648 stage 5: each invoice's VERI*FACTU records (null when it has none),
+  // kept apart from its payment status.
+  const records = await loadInvoiceVerifactuRecords(db, gymId, rows.map((r: any) => r.id));
+  // #2648 stage 7: which invoice replaced each simplified one, derived (never stored on it).
+  const replacedBy = new Map<number, number>(
+    rows.filter((r: any) => r.replaces_invoice_id).map((r: any) => [r.replaces_invoice_id as number, r.id as number]));
+  return rows.map((r: any) => ({
+    ...r, replaced_by_invoice_id: replacedBy.get(r.id) ?? null, verifactu: records.get(r.id) ?? null,
+  }));
 }
 
 // GET /billing-events/:id/invoices — what exists, for the Generate / View actions.
@@ -260,40 +285,23 @@ billingInvoicesRouter.get('/billing-events/:id/invoices', requireModuleAccess('P
     if (!eventId) return res.status(400).json({ error: 'Invalid id' });
     const ev = await loadEvent(gymId, eventId);
     if (!ev) return res.status(404).json({ error: 'Billing event not found' });
-    const { rows } = await db.query<any>(
-      `SELECT id, invoice_type, status, fiscal_number, issued_at, payment_status, related_invoice_id, rectification_reason,
-              replaces_invoice_id, refund_payment_request_id,
-              simplified_not_paid_pdf_key IS NOT NULL AS has_simplified_not_paid,
-              simplified_paid_pdf_key IS NOT NULL AS has_simplified_paid,
-              full_not_paid_pdf_key IS NOT NULL AS has_full_not_paid,
-              full_paid_pdf_key IS NOT NULL AS has_full_paid
-         FROM invoices WHERE gym_id = ? AND billing_event_id = ? ORDER BY id`, [gymId, eventId]);
-    // #2648 stage 5: each invoice's VERI*FACTU records (null when it has none),
-    // kept apart from its payment status.
-    const records = await loadInvoiceVerifactuRecords(db, gymId, rows.map((r: any) => r.id));
+    const invoices = await loadEventInvoices(gymId, eventId);
     // Whether the Cancel record action is offered: `anulacionRefusal()`, the
     // rule the route enforces, plus the route's own admin gate.
     const integrationEnabled = (await enabledVerifactuIntegration(db, gymId)) != null;
     const isAdmin = getTenantContext(req).role === 'admin';
-    const rectified = new Set(rows.filter((r: any) => r.related_invoice_id).map((r: any) => r.related_invoice_id));
-    // #2648 stage 7: which invoice replaced each simplified one, derived (never stored on it).
-    const replacedBy = new Map<number, number>(
-      rows.filter((r: any) => r.replaces_invoice_id).map((r: any) => [r.replaces_invoice_id as number, r.id as number]));
+    const rectified = new Set(invoices.filter((r) => r.related_invoice_id).map((r) => r.related_invoice_id));
     res.json({
       paid: ev.paid,
-      invoices: rows.map((r: any) => {
-        const vf = records.get(r.id) ?? null;
+      invoices: invoices.map((r) => {
         const refusal = anulacionRefusal({
           integrationEnabled,
-          alta: vf?.alta ? { submissionStatus: vf.alta.submission_status } : null,
-          hasAnulacion: !!vf?.anulacion,
+          alta: r.verifactu?.alta ? { submissionStatus: r.verifactu.alta.submission_status } : null,
+          hasAnulacion: !!r.verifactu?.anulacion,
           isRectified: rectified.has(r.id),
-          isReplaced: replacedBy.has(r.id),
+          isReplaced: r.replaced_by_invoice_id != null,
         });
-        return {
-          ...r, replaced_by_invoice_id: replacedBy.get(r.id) ?? null,
-          verifactu: vf, can_cancel_verifactu: isAdmin && refusal == null,
-        };
+        return { ...r, can_cancel_verifactu: isAdmin && refusal == null };
       }),
     });
   } catch (err) { if (!answerVerifactuRefusal(err, res)) next(err); }
@@ -363,21 +371,25 @@ billingInvoicesRouter.post('/billing-events/:id/invoices', requireModuleWrite('P
   } catch (err) { if (!answerVerifactuRefusal(err, res)) next(err); }
 });
 
-// GET /invoices/:id/pdf?state=paid|not-paid — streamed from the private bucket, no URL.
+/** Streams an invoice's stored PDF (`?state=paid|not-paid`, the paid one first) from the private bucket, no URL. */
+export async function sendInvoicePdf(req: Request, res: Response): Promise<unknown> {
+  const { gymId } = getTenantContext(req);
+  const id = parseInt(String(req.params.id), 10);
+  if (!id) return res.status(400).json({ error: 'Invalid id' });
+  const { rows } = await db.query<any>('SELECT * FROM invoices WHERE id = ? AND gym_id = ?', [id, gymId]);
+  const inv = rows[0];
+  if (!inv) return res.status(404).json({ error: 'Invoice not found' });
+  const wanted = req.query.state === 'not-paid' ? 'not-paid' : req.query.state === 'paid' ? 'paid' : null;
+  const pdf = await readInvoiceDocument(gymId, id, wanted);
+  if (!pdf) return res.status(404).json({ error: 'Invoice document not available' });
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `inline; filename="factura-${inv.fiscal_number}.pdf"`);
+  return res.send(pdf);
+}
+
 billingInvoicesRouter.get('/invoices/:id/pdf', requireModuleAccess('PAYMENTS'), async (req, res, next) => {
   try {
-    const { gymId } = getTenantContext(req);
-    const id = parseInt(String(req.params.id), 10);
-    if (!id) return res.status(400).json({ error: 'Invalid id' });
-    const { rows } = await db.query<any>('SELECT * FROM invoices WHERE id = ? AND gym_id = ?', [id, gymId]);
-    const inv = rows[0];
-    if (!inv) return res.status(404).json({ error: 'Invoice not found' });
-    const wanted = req.query.state === 'not-paid' ? 'not-paid' : req.query.state === 'paid' ? 'paid' : null;
-    const pdf = await readInvoiceDocument(gymId, id, wanted);
-    if (!pdf) return res.status(404).json({ error: 'Invoice document not available' });
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `inline; filename="factura-${inv.fiscal_number}.pdf"`);
-    res.send(pdf);
+    await sendInvoicePdf(req, res);
   } catch (err) { if (!answerVerifactuRefusal(err, res)) next(err); }
 });
 

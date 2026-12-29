@@ -58,7 +58,7 @@ describe('Finance and Plans, Products & Promotions (#4828)', () => {
 
   it('lists the Finance groups in order, each with its sections', () => {
     expect(navigationGroups.filter((g) => g.parentId === 'finance').map((g) => g.id)).toEqual(FINANCE_GROUPS);
-    expect(itemKeys('payments')).toEqual(['dashboard', 'billing_events', 'purchases']);
+    expect(itemKeys('payments')).toEqual(['dashboard', 'billing_events', 'purchases', 'invoices']);
     expect(itemKeys('finance_expenses')).toEqual(['suppliers', 'expenses', 'supplier_invoices']);
     expect(itemKeys('finance_treasury')).toEqual(['bank_accounts', 'reconciliation', 'financial_reports']);
     expect(itemKeys('finance_tax')).toEqual(['taxes', 'tax_reports', 'verifactu']);
