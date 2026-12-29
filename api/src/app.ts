@@ -79,6 +79,7 @@ import { staffRouter, staffLinkRouter } from './api/staff';
 import { staffCentersRouter } from './api/staff-centers';
 import { paymentsTimelineRouter } from './api/payments-timeline';
 import { paymentsRouter } from './api/payments';
+import { invoicesRouter } from './api/invoices';
 import { paymentsDashboardRouter } from './api/payments-dashboard';
 import { nutritionPlanTemplatesRouter } from './api/nutrition-plan-templates';
 import { nutritionLibraryRouter } from './api/nutrition-library';
@@ -552,6 +553,8 @@ app.use('/members/:memberId/class-packages', requireAuth(), tenantContext, requi
 // `/payments` would otherwise match `/payments/dashboard/*` first and 403 it
 // whenever Transactions is switched off.
 app.use('/payments/dashboard', requireAuth(), tenantContext, requireModuleAccess('PAYMENTS'), requireFeatureEnabled('payments.dashboard'), paymentsDashboardRouter);
+// #4828: Finance → Income → Invoices, outside `/payments` so its own flag is the only one that gates it.
+app.use('/invoices',          requireAuth(), tenantContext, requireModuleAccess('PAYMENTS'), requireFeatureEnabled('payments.invoices'), invoicesRouter);
 app.use('/payments',          requireAuth(), tenantContext, requireModuleAccess('PAYMENTS'), requireFeatureEnabled('payments.transactions'), paymentsRouter);
 // #3311 — the Member card's Payments History and Forecast (read-only).
 app.use('/payments',          requireAuth(), tenantContext, requireModuleAccess('PAYMENTS'), requireFeatureEnabled('payments.transactions'), paymentsTimelineRouter);
