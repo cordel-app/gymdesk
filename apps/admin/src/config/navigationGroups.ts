@@ -423,10 +423,10 @@ export const navigationGroups: NavGroup[] = [
         planned: true,
       },
       {
+        // #4833 stage 2: what the gym spends.
         href: '/{{locale}}/finance/expenses',
         labelKey: 'nav.expenses',
         featureKey: 'finance.expenses.expenses',
-        planned: true,
       },
       {
         href: '/{{locale}}/finance/supplier-invoices',
