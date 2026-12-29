@@ -59,6 +59,7 @@ const DETAILS_VIEWS: {
   { file: 'components/assignedPlan/AssignedPlanDetailsModal.tsx',          entityType: 'user_membership', root: 'src' },
   { file: 'financials/taxes/page.tsx',                                    entityType: 'tax_rate' },
   { file: 'finance/suppliers/page.tsx',                                   entityType: 'supplier' },
+  { file: 'finance/suppliers/SupplierBankAccounts.tsx',                   entityType: 'supplier_bank_account' },
   { file: 'financials/products/page.tsx',                           entityType: 'product' },
   { file: 'workout-templates/page.tsx',                                   entityType: 'workout_template' },
   { file: 'training-plans/page.tsx',                                      entityType: 'training_plan' },

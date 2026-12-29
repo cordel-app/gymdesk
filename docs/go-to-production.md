@@ -145,6 +145,12 @@ names for TLS, the four quadlet units on the `:pro` tag, the runner smoke test, 
       stored in plain text and everything works as before. **Losing or changing the key means every
       member has to enter their card again.** After the key is in use, never deploy an API image from
       before #4688: it would send the encrypted value to MONEI.
+- [ ] **Create `FINANCIAL_DATA_ENCRYPTION_KEY` per environment** (#4828 stage 4). A GitHub **secret**
+      (forwarded by `deploy.yml`): `openssl rand -base64 32`, a different one per environment and
+      different from the other keys. **Before deploying, save a copy** in the owner's password manager:
+      losing or changing it makes every supplier IBAN unreadable. Until it exists, adding a supplier's
+      bank account answers 503; nothing is stored in plain text. Needed before turning on
+      `finance.expenses.suppliers`.
 - [ ] **Create `PERSONAL_DATA_ENCRYPTION_KEY` per environment, then encrypt the stored personal data** (#4784).
       In `dev` first, then in `pro` with an explicit go: (1) deploy the code and migration 597;
       (2) create the GitHub **secret** (`openssl rand -base64 32`, a different one per environment and

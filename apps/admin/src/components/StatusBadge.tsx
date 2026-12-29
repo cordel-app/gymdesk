@@ -48,6 +48,8 @@ const COLORS: Record<string, { bg: string; fg: string }> = {
   to_be_reactivated: { bg: '#fff4e0', fg: '#b26a00' },
   // #3358: a cancelling plan the open In Cart cancels today instead.
   to_be_canceled_immediately: { bg: '#fff4e0', fg: '#b26a00' },
+  // #4828 stage 4: a supplier's bank account whose IBAN was checked.
+  verified:     { bg: '#e6f6ec', fg: '#1e7e40' },
   completed:    { bg: '#e6f6ec', fg: '#1e7e40' },
   // #4206: a Merchandise delivery with some units handed over, and one closed with units left.
   partially_delivered: { bg: '#fff4e0', fg: '#b26a00' },

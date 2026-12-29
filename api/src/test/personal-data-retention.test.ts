@@ -214,6 +214,12 @@ describe('POST /personal-data-retention/run', () => {
       `INSERT INTO billing_events (gym_id, member_id, product_set_id, event_type, status, amount, billing_date, source, created_by)
        VALUES (?, ?, ?, 'recurring_payment', 'paid', 40, UTC_DATE(), 'system', ?)`,
       [gym, m.id, await ensureTestProductSet(gym, m.id), m.name]);
+    // #4828 stage 4: who checked a supplier's bank account and who saw its IBAN.
+    await db.query("INSERT INTO gym_encryption_keys (gym_id, version, wrapped_key) VALUES (?, 1, 'x')", [gym]);
+    const { insertId: supplierId } = await db.query("INSERT INTO suppliers (gym_id, supplier_type, name) VALUES (?, 'company', 'S')", [gym]);
+    const { insertId: accountId } = await db.query(
+      `INSERT INTO supplier_bank_accounts (gym_id, supplier_id, account_holder, iban_encrypted, iban_key_version, iban_last4,
+         verification_checked_by, last_viewed_by) VALUES (?, ?, 'S', 'x', 1, '1332', ?, ?)`, [gym, supplierId, m.name, m.name]);
     const document = async () => (await db.query<any>('SELECT * FROM billing_events WHERE id = ?', [eventId])).rows[0];
     const documentBefore = await document();
 
@@ -230,6 +236,9 @@ describe('POST /personal-data-retention/run', () => {
     expect((await entry(acted)).actor_name).toBe('[anonymized]');
     expect(await entry(unrelated)).toMatchObject({ entity_name: 'Main', actor_name: 'Pedro' });
     expect(await document()).toEqual(documentBefore);
+    const { rows: accounts } = await db.query<any>(
+      'SELECT verification_checked_by, last_viewed_by FROM supplier_bank_accounts WHERE id = ?', [accountId]);
+    expect(accounts[0]).toEqual({ verification_checked_by: '[anonymized]', last_viewed_by: '[anonymized]' });
 
     // Nothing the job itself wrote names them either.
     const { rows: left } = await db.query<any>(
