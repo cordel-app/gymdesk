@@ -1,9 +1,9 @@
-// /platform/superadmins — granting the platform role, or inviting someone to it, is
-// recorded in the Audit Log; the app never takes it away. Clerk is mocked; the audit rows are real.
+// /platform/superadmins — a read-only list. The platform role is given and removed only in the
+// Clerk Dashboard, so no route here may write it or invite someone to it. Clerk is mocked.
 
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '../infra/db';
-import { TEST_AUTH_HEADER, TEST_USER_ID, eventually, request } from './helpers';
+import { TEST_AUTH_HEADER, TEST_USER_ID, request } from './helpers';
 
 const clerk = vi.hoisted(() => ({
   users: new Map<string, any>(),
@@ -50,55 +50,49 @@ function addUser(id: string, publicMetadata: Record<string, unknown> = {}) {
   });
 }
 const role = (id: string) => clerk.users.get(id).publicMetadata.platform_role ?? null;
-const grant = (email: string) => request.post('/platform/superadmins').set('Authorization', TEST_AUTH_HEADER).send({ email });
-const revoke = (id: string) => request.delete(`/platform/superadmins/${id}`).set('Authorization', TEST_AUTH_HEADER);
-const auditRow = async (action: string, entityId: string) => {
-  const rows = await eventually(async () => (await db.query<any>(
-    "SELECT * FROM audit_logs WHERE entity_type = 'superadmin' AND action = ? AND entity_id = ?", [action, entityId],
-  )).rows, (r) => r.length > 0);
-  expect(rows).toHaveLength(1);
-  return rows[0];
-};
+const list = () => request.get('/platform/superadmins').set('Authorization', TEST_AUTH_HEADER);
 
-beforeEach(async () => {
-  await db.query("DELETE FROM audit_logs WHERE entity_type = 'superadmin' AND entity_id LIKE ?", [`${RUN}%`]);
+beforeEach(() => {
   clerk.users.clear();
   clerk.createInvitation.mockReset().mockResolvedValue({ id: 'inv' });
   addUser(TEST_USER_ID, { platform_role: 'superadmin' });
   addUser(OTHER, { platform_role: 'superadmin', theme: 'dark' });
   addUser(PLAIN);
 });
-afterAll(async () => {
-  await db.query("DELETE FROM audit_logs WHERE entity_type = 'superadmin' AND entity_id LIKE ?", [`${RUN}%`]);
-  await db.end();
-});
+afterAll(async () => { await db.end(); });
 
-describe('the role is not taken away from the app', () => {
-  it('has no route that revokes a superadmin', async () => {
-    expect((await revoke(OTHER)).status).toBe(404);
-    expect(role(OTHER)).toBe('superadmin');
+describe('GET /platform/superadmins', () => {
+  it('lists only the superadmins', async () => {
+    const res = await list();
+    expect(res.status).toBe(200);
+    expect(res.body.map((u: any) => u.id).sort()).toEqual([OTHER, TEST_USER_ID].sort());
+  });
+
+  it('refuses a caller who is not a superadmin, or is not signed in', async () => {
+    addUser(TEST_USER_ID);
+    expect((await list()).status).toBe(403);
+    expect((await request.get('/platform/superadmins')).status).toBe(401);
   });
 });
 
-describe('POST /platform/superadmins', () => {
-  it('refuses a caller who is not a superadmin, or is not signed in', async () => {
-    addUser(TEST_USER_ID);
-    expect((await grant(emailOf(PLAIN))).status).toBe(403);
-    expect((await request.post('/platform/superadmins').send({ email: emailOf(PLAIN) })).status).toBe(401);
+describe('the role is not written from the app, not even by a superadmin', () => {
+  it('has no route that gives it to an existing account', async () => {
+    const res = await request.post('/platform/superadmins').set('Authorization', TEST_AUTH_HEADER)
+      .send({ email: emailOf(PLAIN) });
+    expect(res.status).toBe(404);
     expect(role(PLAIN)).toBeNull();
   });
 
-  it('gives the role to an existing account and records it', async () => {
-    expect((await grant(emailOf(PLAIN))).status).toBe(201);
-    expect(role(PLAIN)).toBe('superadmin');
-    expect(await auditRow('grant', PLAIN)).toMatchObject({
-      gym_id: null, actor_user_id: TEST_USER_ID, actor_name: 'Root User', entity_name: emailOf(PLAIN),
-    });
+  it('has no route that invites someone to it', async () => {
+    const res = await request.post('/platform/superadmins').set('Authorization', TEST_AUTH_HEADER)
+      .send({ email: emailOf(`${RUN}-new`) });
+    expect(res.status).toBe(404);
+    expect(clerk.createInvitation).not.toHaveBeenCalled();
   });
 
-  it('records the invitation of someone with no account yet', async () => {
-    const email = emailOf(`${RUN}-new`);
-    expect((await grant(email)).body).toEqual({ status: 'invited', email });
-    expect(await auditRow('invite', email)).toMatchObject({ actor_user_id: TEST_USER_ID });
+  it('has no route that takes it away', async () => {
+    const res = await request.delete(`/platform/superadmins/${OTHER}`).set('Authorization', TEST_AUTH_HEADER);
+    expect(res.status).toBe(404);
+    expect(role(OTHER)).toBe('superadmin');
   });
 });
