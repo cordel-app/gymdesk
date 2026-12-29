@@ -211,6 +211,9 @@ export const AUDITED_TABLES: readonly string[] = [
   'expense_payments',
   // #4833 stage 3 (migration 606)
   'expense_documents',
+  // #4833 stage 4 (migration 608)
+  'recurring_expenses',
+  'recurring_expense_lines',
   // #4828 stage 3 (migration 604)
   'suppliers',
   // #4828 stage 4 (migration 605); accounts are deleted physically

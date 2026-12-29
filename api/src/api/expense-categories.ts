@@ -73,7 +73,7 @@ expenseCategoriesRouter.put('/:id', canWrite, async (req, res, next) => {
   } catch (err) { handleDupEntry(err, res, next, DUPLICATE); }
 });
 
-// A category an expense or a supplier uses is made inactive instead: they keep reading it.
+// A category an expense, a recurring expense or a supplier uses is made inactive instead: they keep reading it.
 expenseCategoriesRouter.delete('/:id', canWrite, async (req, res, next) => {
   const ctx = getTenantContext(req);
   const actor = resolveRequestActor(ctx);
@@ -87,9 +87,13 @@ expenseCategoriesRouter.delete('/:id', canWrite, async (req, res, next) => {
         `SELECT 1 FROM expense_lines l JOIN expenses e ON e.id = l.expense_id AND e.gym_id = l.gym_id
           WHERE l.gym_id = ? AND l.category_id = ? AND l.deleted_at IS NULL AND e.deleted_at IS NULL LIMIT 1`,
         [ctx.gymId, rows[0].id]);
+      const { rows: recurring } = await tx.query(
+        `SELECT 1 FROM recurring_expense_lines l JOIN recurring_expenses r ON r.id = l.recurring_expense_id AND r.gym_id = l.gym_id
+          WHERE l.gym_id = ? AND l.category_id = ? AND l.deleted_at IS NULL AND r.deleted_at IS NULL LIMIT 1`,
+        [ctx.gymId, rows[0].id]);
       const { rows: suppliers } = await tx.query(
         'SELECT 1 FROM suppliers WHERE gym_id = ? AND category_id = ? AND deleted_at IS NULL LIMIT 1', [ctx.gymId, rows[0].id]);
-      if (used.length > 0 || suppliers.length > 0) return { status: 409 as const };
+      if (used.length > 0 || recurring.length > 0 || suppliers.length > 0) return { status: 409 as const };
       await tx.query(
         'UPDATE expense_categories SET deleted_at = UTC_TIMESTAMP(), deleted_by = ? WHERE id = ? AND gym_id = ?',
         [actor, rows[0].id, ctx.gymId]);
@@ -97,7 +101,7 @@ expenseCategoriesRouter.delete('/:id', canWrite, async (req, res, next) => {
     });
     if (outcome.status === 404) return res.status(404).json({ error: 'Not found' });
     if (outcome.status === 409) {
-      return res.status(409).json({ error: 'This category is used by an expense or a supplier. Make it inactive instead.', code: 'expense_category_in_use' });
+      return res.status(409).json({ error: 'This category is used by an expense, a recurring expense or a supplier. Make it inactive instead.', code: 'expense_category_in_use' });
     }
     recordAudit(req, { action: 'delete', entityType: 'expense_category', entityId: outcome.category.id, entityName: outcome.category.name });
     res.status(204).send();

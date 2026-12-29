@@ -48,6 +48,7 @@ import { actionTypesRouter } from './api/action-types';
 import { productsRouter } from './api/products';
 import { expenseCategoriesRouter } from './api/expense-categories';
 import { expensesRouter } from './api/expenses';
+import { recurringExpensesRouter } from './api/recurring-expenses';
 import { suppliersRouter } from './api/suppliers';
 import { taxesRouter } from './api/taxes';
 import { promotionsRouter } from './api/promotions';
@@ -529,6 +530,8 @@ app.use('/taxes',            requireAuth(), tenantContext, requireModuleAccess('
 // #4833: Finance → Expenses → Expenses. The categories are part of the same section.
 app.use('/expenses',         requireAuth(), tenantContext, requireModuleAccess('FINANCIALS'), requireFeatureEnabled('finance.expenses.expenses'), expensesRouter);
 app.use('/expense-categories', requireAuth(), tenantContext, requireModuleAccess('FINANCIALS'), requireFeatureEnabled('finance.expenses.expenses'), expenseCategoriesRouter);
+// #4833 stage 4: the page's second tab, a child flag of the section.
+app.use('/recurring-expenses', requireAuth(), tenantContext, requireModuleAccess('FINANCIALS'), requireFeatureEnabled('finance.expenses.expenses.recurring'), recurringExpensesRouter);
 // #4828 stage 3: Finance → Expenses → Suppliers.
 app.use('/suppliers',        requireAuth(), tenantContext, requireModuleAccess('FINANCIALS'), requireFeatureEnabled('finance.expenses.suppliers'), suppliersRouter);
 app.use('/promotions',       requireAuth(), tenantContext, requireModuleAccess('FINANCIALS'), requireFeatureEnabled('financials.promotions'), promotionsRouter);

@@ -23,7 +23,9 @@ export const EXPENSE_FROM_SQL = `FROM expenses e
                     SUM(deductible_tax_amount) AS deductible_tax
                FROM expense_lines WHERE gym_id = ? AND deleted_at IS NULL GROUP BY expense_id) l ON l.expense_id = e.id
   LEFT JOIN (SELECT expense_id, SUM(amount) AS paid
-               FROM expense_payments WHERE gym_id = ? AND deleted_at IS NULL GROUP BY expense_id) p ON p.expense_id = e.id`;
+               FROM expense_payments WHERE gym_id = ? AND deleted_at IS NULL GROUP BY expense_id) p ON p.expense_id = e.id
+  LEFT JOIN suppliers s ON s.id = e.supplier_id AND s.gym_id = e.gym_id
+  LEFT JOIN recurring_expenses r ON r.id = e.recurring_expense_id AND r.gym_id = e.gym_id`;
 
 const TOTAL_SQL = '(COALESCE(l.base, 0) + COALESCE(l.tax, 0))';
 const PAID_SQL = 'COALESCE(p.paid, 0)';
@@ -33,7 +35,8 @@ export const EXPENSE_PAYMENT_STATUS_SQL = `CASE
   WHEN ${PAID_SQL} > 0 THEN 'partially_paid'
   ELSE 'unpaid' END`;
 
-export const EXPENSE_COLUMNS_SQL = `e.id, e.number, e.name, e.status,
+export const EXPENSE_COLUMNS_SQL = `e.id, e.number, e.name, e.status, e.supplier_id, s.name AS supplier_name,
+  e.recurring_expense_id, r.name AS recurring_expense_name,
   DATE_FORMAT(e.issue_date, '%Y-%m-%d') AS issue_date, DATE_FORMAT(e.due_date, '%Y-%m-%d') AS due_date,
   COALESCE(l.base, 0.00) AS base_amount, COALESCE(l.tax, 0.00) AS tax_amount,
   COALESCE(l.deductible_tax, 0.00) AS deductible_tax_amount, ${TOTAL_SQL} AS total_amount,

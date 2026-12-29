@@ -195,7 +195,7 @@ describe('gate: audited tables', () => {
       .join('\n');
     // Created with the columns from the start (professional_service_* ledgers, #1227)
     // or renamed in place (feature_flags): no list entry in the migrations.
-    const bornConformant = ['families', 'purchases', 'professional_service_adjustments', 'professional_service_consumptions', 'feature_flags', 'base_payment_methods', 'base_products', 'base_personal_goals', 'base_nutrition_goals', 'base_meals', 'base_nutrition_library_items', 'base_exercises', 'compliance_integrations', 'gym_tax_configs', 'compliance_credentials', 'plan_merchandise_grants', 'staff_reminders', 'expense_categories', 'expenses', 'expense_lines', 'expense_payments', 'expense_documents', 'suppliers', 'gym_encryption_keys', 'supplier_bank_accounts'];
+    const bornConformant = ['families', 'purchases', 'professional_service_adjustments', 'professional_service_consumptions', 'feature_flags', 'base_payment_methods', 'base_products', 'base_personal_goals', 'base_nutrition_goals', 'base_meals', 'base_nutrition_library_items', 'base_exercises', 'compliance_integrations', 'gym_tax_configs', 'compliance_credentials', 'plan_merchandise_grants', 'staff_reminders', 'expense_categories', 'expenses', 'expense_lines', 'expense_payments', 'expense_documents', 'recurring_expenses', 'recurring_expense_lines', 'suppliers', 'gym_encryption_keys', 'supplier_bank_accounts'];
     for (const table of AUDITED_TABLES) {
       if (bornConformant.includes(table)) continue;
       expect(migrations).toContain(`'${table}'`);

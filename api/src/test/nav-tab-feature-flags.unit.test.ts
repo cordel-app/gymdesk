@@ -36,6 +36,7 @@ describe('#3731 navigation-to-flags completeness', () => {
       'membership.members', 'membership.members.assigned_staff',
       'calendar.calendar', 'calendar.activities', 'calendar.operating_hours',
       'organization.staff', 'organization.staff.assigned_members',
+      'finance.expenses.expenses', 'finance.expenses.expenses.recurring',
     ]);
   });
 
