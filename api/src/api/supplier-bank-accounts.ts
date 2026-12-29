@@ -152,11 +152,9 @@ supplierBankAccountsRouter.put('/:id', canWrite, async (req, res, next) => {
   if (!body) return;
   try {
     const account = await db.transaction(async (tx) => {
-      if (body.iban !== undefined) {
-        // The key before the account: see the lock order in infra/gym-encryption-keys.ts.
-        await findSupplierId(tx, req, 'FOR UPDATE');
-        await holdGymKey(tx, ctx.gymId);
-      }
+      // The key before any account: see the lock order in infra/gym-encryption-keys.ts.
+      await findSupplierId(tx, req, 'FOR UPDATE');
+      await holdGymKey(tx, ctx.gymId);
       const row = await lockAccount(tx, req);
       const actor = resolveRequestActor(ctx);
       const previous: Record<string, unknown> = {};

@@ -169,6 +169,7 @@ describe('gate: audited tables', () => {
     { file: 'api/member-nutrition-plans.ts', table: 'member_nutrition_plans', why: '#4699: copies restrictions_frequency onto the duplicate or version Draft created in the same transaction, which already carries created_by' },
     { file: 'api/nutrition-plan-template-copy.ts', table: 'nutrition_plan_templates', why: '#4699: restrictions_frequency written with the copied content onto the template created in the same transaction, or restored by an edit session Cancel, which its discard_edits audit row records' },
     { file: 'api/supplier-bank-accounts.ts', table: 'supplier_bank_accounts', why: '#4828 stage 4: last_viewed_at/last_viewed_by record who revealed the IBAN; the account itself is not edited' },
+    { file: 'infra/gym-encryption-keys.ts', table: 'supplier_bank_accounts', why: '#4828 stage 5: a key rotation encrypts the same IBAN again; the account itself is not edited, and the rotation is audited against the gym' },
   ];
 
   it('every business UPDATE of a registered table names modified_by or deleted_by', () => {

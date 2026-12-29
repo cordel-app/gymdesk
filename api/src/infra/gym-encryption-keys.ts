@@ -5,7 +5,7 @@
  * raw key exists only in memory, for the call that uses it: it is never returned by a route,
  * logged or audited.
  *
- * Lock order, for a transaction that encrypts: the supplier, then the key, then its accounts.
+ * Lock order, for a transaction that encrypts or locks more than one account: the supplier, then the key, then its accounts.
  * `rotateGymKey()` takes the key and then every account, so a writer that held an account while it
  * waited for the key would deadlock with it. Reading an IBAN locks the account and never the key:
  * the rotation cannot change or delete the key of an account somebody else has locked.
@@ -57,7 +57,7 @@ async function lockGymKeys(tx: Tx, gymId: string, lock: 'FOR SHARE' | 'FOR UPDAT
   return rows;
 }
 
-/** Holds off a rotation of the gym's key. A transaction that will re-encrypt an account calls it before locking the account. */
+/** Holds off a rotation of the gym's key. A transaction that may re-encrypt an account, or lock two, calls it before locking any. */
 export async function holdGymKey(tx: Tx, gymId: string): Promise<void> {
   await lockGymKeys(tx, gymId, 'FOR SHARE');
 }
@@ -136,9 +136,10 @@ export async function rotateGymKey(tx: Tx, gymId: string, expectedVersion: numbe
   for (const { version, wrapped_key } of keys) {
     opened.set(version, openOrFail('A gym encryption key', { gymId, version }, () => unwrapGymKey(master, gymId, version, wrapped_key)));
   }
+  // The index keeps the locks on this gym: a scan of the primary key would lock other gyms' accounts.
   const readAccounts = async () => (await tx.query<SealedAccount>(
-    `SELECT id, supplier_id, iban_last4, iban_encrypted, iban_key_version FROM supplier_bank_accounts
-      WHERE gym_id = ? ORDER BY id FOR UPDATE`, [gymId])).rows;
+    `SELECT id, supplier_id, iban_last4, iban_encrypted, iban_key_version
+       FROM supplier_bank_accounts FORCE INDEX (supplier_bank_accounts_key_index) WHERE gym_id = ? FOR UPDATE`, [gymId])).rows;
   const ownerOf = (a: SealedAccount): IbanOwner => ({ gymId, supplierId: a.supplier_id, last4: a.iban_last4 });
   const open = (a: SealedAccount, key: Buffer) => openOrFail(
     'A supplier IBAN', { gymId, accountId: a.id, version: a.iban_key_version }, () => decryptIban(key, ownerOf(a), a.iban_encrypted));
