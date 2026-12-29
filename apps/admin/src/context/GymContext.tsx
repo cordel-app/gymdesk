@@ -44,6 +44,8 @@ export interface GymOption {
   time_zone?: string;
   date_format?: string;
   time_format?: string;
+  // #4787: which Members a trainer or nutritionist sees; `assigned` shows #4840's two tabs.
+  staff_member_access?: 'all' | 'assigned';
 }
 
 interface GymContextValue {

@@ -165,7 +165,7 @@ export type MemberProfile =
   /** #1367 — when staff welcomed the Member; null = still to welcome. Written by its own route. */
   & { welcomed_at?: string | null }
   /** #4787 — the Personal Trainers and Nutritionists named on the record; written as `assigned_staff_ids`. */
-  & { assigned_staff?: { id: number; name: string }[] };
+  & { assigned_staff?: { id: number; name: string; is_permanent?: boolean }[] };
 
 /**
  * #4781 — the Profile fields the API did not give this reader. One it does not answer

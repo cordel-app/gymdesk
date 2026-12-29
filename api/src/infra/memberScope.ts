@@ -59,6 +59,24 @@ function limitedTo(ctx: TenantContext): number | null {
 const givenBy = (event: string, me: number) =>
   `(${event}.trainer_membership_id <=> ${me} OR ${event}.effective_trainer_membership_id <=> ${me})`;
 
+/** A live booking (`scope_b`) in a session (`scope_e`) recent enough to count. */
+const SESSION_COUNTS = `scope_b.gym_id = scope_e.gym_id
+         AND scope_b.status IN ${LIVE_BOOKING_STATUSES_SQL}
+         AND scope_e.deleted_at IS NULL AND scope_e.status <> 'cancelled'
+         AND scope_e.ends_at >= UTC_TIMESTAMP() - INTERVAL ${SESSION_ACCESS_DAYS} DAY`;
+
+/**
+ * #4840: rule 2 as `(member_id, staff_id)` rows, for the views that show who is whose. Takes one
+ * `gym_id` parameter.
+ */
+export const sessionRelationsSql = `
+  SELECT DISTINCT scope_b.member_id, scope_s.id AS staff_id
+    FROM calendar_events scope_e
+    JOIN calendar_event_bookings scope_b ON scope_b.calendar_event_id = scope_e.id
+    JOIN staff scope_s ON scope_s.gym_id = scope_e.gym_id AND scope_s.deleted_at IS NULL
+     AND scope_s.gym_membership_id IN (scope_e.trainer_membership_id, scope_e.effective_trainer_membership_id)
+   WHERE scope_e.gym_id = ? AND ${SESSION_COUNTS}`;
+
 /** The Members the caller may open. A membership belongs to one gym, so it also keeps the tenant. */
 export function memberScope(ctx: TenantContext): MemberScope {
   const me = limitedTo(ctx);
@@ -70,10 +88,7 @@ export function memberScope(ctx: TenantContext): MemberScope {
     OR EXISTS (
       SELECT 1 FROM calendar_event_bookings scope_b
         JOIN calendar_events scope_e ON scope_e.id = scope_b.calendar_event_id
-       WHERE scope_b.member_id = ${member} AND scope_b.gym_id = scope_e.gym_id
-         AND scope_b.status IN ${LIVE_BOOKING_STATUSES_SQL}
-         AND scope_e.deleted_at IS NULL AND scope_e.status <> 'cancelled'
-         AND scope_e.ends_at >= UTC_TIMESTAMP() - INTERVAL ${SESSION_ACCESS_DAYS} DAY
+       WHERE scope_b.member_id = ${member} AND ${SESSION_COUNTS}
          AND ${givenBy('scope_e', me)}))`;
 }
 
