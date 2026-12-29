@@ -106,8 +106,9 @@ export interface NavGroup {
 }
 
 /**
- * #1819: a first-level sidebar entry that only holds other groups. It is not a
- * page, gates nothing and appears exactly when one of its children does.
+ * #1819: a sidebar entry that only holds other groups. It is not a page, gates
+ * nothing and appears exactly when one of its children does. First-level, or
+ * inside another parent when it names one (`parentId`, #4850).
  * `featureKey` is **not** used to hide it: it names the existing `organization`
  * flag for the Feature Flags page's labels (the flag that gates the General
  * category), so the key and its identifier stay untouched.
@@ -117,12 +118,14 @@ export interface NavParent {
   labelKey: string;
   icon: NavIconName;
   featureKey?: string;
+  /** #4850: the parent this one is listed under (Finance, inside Organization). */
+  parentId?: string;
 }
 
 export const navigationParents: NavParent[] = [
   { id: 'organization', labelKey: 'nav.groups.organization', icon: 'building', featureKey: 'organization' },
   // #4828: Finance names no flag of its own; each group under it has one.
-  { id: 'finance', labelKey: 'nav.groups.finance', icon: 'banknote' },
+  { id: 'finance', labelKey: 'nav.groups.finance', icon: 'banknote', parentId: 'organization' },
 ];
 
 export const navigationGroups: NavGroup[] = [
@@ -323,53 +326,6 @@ export const navigationGroups: NavGroup[] = [
       },
     ],
   },
-  {
-    id: 'system',
-    labelKey: 'nav.groups.system',
-    icon: 'sliders',
-    featureKey: 'system',
-    module: 'SYSTEM',
-    parentId: 'organization',
-    nestedSeparatorAbove: true,
-    items: [
-      {
-        href: '/{{locale}}/audit',
-        labelKey: 'nav.audit',
-        featureKey: 'system.audit',
-      },
-      {
-        href: '/{{locale}}/themes',
-        labelKey: 'nav.themes',
-        featureKey: 'system.themes',
-      },
-      {
-        href: '/{{locale}}/localization',
-        labelKey: 'nav.localization',
-      },
-      {
-        // #3801: the gym's own settings; its first is the Default Welcome Message.
-        href: '/{{locale}}/gym-settings',
-        labelKey: 'nav.gym_settings',
-      },
-      {
-        // #2647: the gym's fiscal identity and tax-compliance configuration.
-        href: '/{{locale}}/tax-compliance',
-        labelKey: 'nav.tax_compliance',
-        // #3731 stage 3: the section had no flag; it has one now, and each of
-        // its tabs is a child flag of it.
-        featureKey: TAX_COMPLIANCE_FEATURE_KEY,
-        cardTabs: TAX_COMPLIANCE_TABS.map((tab) => ({ featureKey: tab.featureKey, labelKey: `tax_compliance.${tab.labelKey}` })),
-      },
-      {
-        href: '/{{locale}}/recycle-bin',
-        labelKey: 'nav.recycle_bin',
-        featureKey: 'system.recycle_bin',
-      },
-      // #1052: Website Integration is administered from Cordel → Gyms → [Gym]
-      // now — it is the platform's screen, on the card of the gym it belongs to,
-      // rather than an item of the gym's own Configuration group.
-    ],
-  },
   // #4828: Finance. A `planned` item has its flag, name and place declared before its
   // page exists; it reaches the sidebar when the ticket that ships the page drops the mark.
   {
@@ -513,13 +469,14 @@ export const navigationGroups: NavGroup[] = [
     ],
   },
   {
-    // #4828: Plans, Products & Promotions is a first-level section of its own, outside
-    // Finance. Its id and its `financials.*` keys are unchanged.
+    // #4828, #4850: Plans, Products & Promotions sits beside Finance inside Organization,
+    // not in it. Its id and its `financials.*` keys are unchanged.
     id: 'financials',
     labelKey: 'nav.groups.financials',
     icon: 'tag',
     featureKey: 'financials',
     module: 'FINANCIALS',
+    parentId: 'organization',
     items: [
       {
         href: '/{{locale}}/financials',
@@ -548,6 +505,53 @@ export const navigationGroups: NavGroup[] = [
       // #636: Payment Providers moved to the Cordel group — they are platform-wide
       // configuration, and a gym only picks one of them. Its `financials.payment_providers`
       // feature flag is dropped by migration 175.
+    ],
+  },
+  {
+    id: 'system',
+    labelKey: 'nav.groups.system',
+    icon: 'sliders',
+    featureKey: 'system',
+    module: 'SYSTEM',
+    parentId: 'organization',
+    nestedSeparatorAbove: true,
+    items: [
+      {
+        href: '/{{locale}}/audit',
+        labelKey: 'nav.audit',
+        featureKey: 'system.audit',
+      },
+      {
+        href: '/{{locale}}/themes',
+        labelKey: 'nav.themes',
+        featureKey: 'system.themes',
+      },
+      {
+        href: '/{{locale}}/localization',
+        labelKey: 'nav.localization',
+      },
+      {
+        // #3801: the gym's own settings; its first is the Default Welcome Message.
+        href: '/{{locale}}/gym-settings',
+        labelKey: 'nav.gym_settings',
+      },
+      {
+        // #2647: the gym's fiscal identity and tax-compliance configuration.
+        href: '/{{locale}}/tax-compliance',
+        labelKey: 'nav.tax_compliance',
+        // #3731 stage 3: the section had no flag; it has one now, and each of
+        // its tabs is a child flag of it.
+        featureKey: TAX_COMPLIANCE_FEATURE_KEY,
+        cardTabs: TAX_COMPLIANCE_TABS.map((tab) => ({ featureKey: tab.featureKey, labelKey: `tax_compliance.${tab.labelKey}` })),
+      },
+      {
+        href: '/{{locale}}/recycle-bin',
+        labelKey: 'nav.recycle_bin',
+        featureKey: 'system.recycle_bin',
+      },
+      // #1052: Website Integration is administered from Cordel → Gyms → [Gym]
+      // now — it is the platform's screen, on the card of the gym it belongs to,
+      // rather than an item of the gym's own Configuration group.
     ],
   },
   {

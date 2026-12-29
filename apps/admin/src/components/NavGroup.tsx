@@ -8,13 +8,16 @@ import { NavGroup as NavGroupType, NavItem as NavItemType } from '@/config/navig
 import { NavIcon } from './icons/NavIcons';
 import { navGroupSeparatorStyle, navItemSeparatorStyle } from './navChrome';
 
+/** How far each level of nesting steps in from the one that holds it. */
+const NAV_INDENT_STEP = 16;
+
 /**
  * #1819: the header look every first-level entry shares — a section header and
  * the Organization entry that holds sections draw the same button, so the
  * chevron, spacing, typography and active treatment cannot drift apart.
  */
 export function navGroupHeaderStyle(
-  { collapsed, active, hovered }: { collapsed: boolean; active: boolean; hovered: boolean },
+  { collapsed, active, hovered, depth = 0 }: { collapsed: boolean; active: boolean; hovered: boolean; depth?: number },
 ): CSSProperties {
   const showActiveParent = active;
   const headerHovered = hovered;
@@ -53,6 +56,8 @@ export function navGroupHeaderStyle(
     letterSpacing: '0.08em',
     gap: '6px',
     whiteSpace: 'nowrap',
+    // #1819, #4850: a nested header steps in 16px a level and is a little smaller.
+    ...(depth > 0 ? { paddingLeft: 16 + depth * NAV_INDENT_STEP, fontSize: 13 } : null),
   };
 }
 
@@ -95,11 +100,11 @@ interface NavGroupProps {
    */
   separatorAbove?: boolean;
   /**
-   * #1819: this group is listed inside the Organization entry — its header and
-   * items are indented one level and its `nestedSeparatorAbove` hairline is
-   * drawn. Everything else (permissions, flags, active state) is unchanged.
+   * #1819: how many parents this group is listed inside — 1 in Organization, 2 in
+   * Finance (#4850). Its header and items step in once for each. Everything else
+   * (permissions, flags, active state) is unchanged.
    */
-  nested?: boolean;
+  depth?: number;
   /** #1819: draw the hairline above this nested group (`NavGroup.nestedSeparatorAbove`). */
   nestedSeparatorAbove?: boolean;
 }
@@ -113,7 +118,7 @@ export function NavGroup({
   isAnyChildActive,
   collapsed = false,
   separatorAbove = false,
-  nested = false,
+  depth = 0,
   nestedSeparatorAbove = false,
 }: NavGroupProps) {
   // A group flagged `directLink` is one page: its header navigates there.
@@ -145,7 +150,7 @@ export function NavGroup({
             padding: '10px 20px',
             minWidth: 0,
             overflowWrap: 'anywhere',
-            ...(nested ? { paddingLeft: 48 } : null),
+            ...(depth > 0 ? { paddingLeft: 32 + depth * NAV_INDENT_STEP } : null),
             color: active ? 'var(--gd-sidebar-selected-text, #fff)' : 'var(--gd-sidebar-text, rgba(255,255,255,0.6))',
             textDecoration: 'none',
             background: active && !isParentOfActive
@@ -217,10 +222,7 @@ export function NavGroup({
   // selected background, text colour and 3px brand rail, no new colour.
   const showActiveParent = collapsed && isAnyChildActive;
 
-  const headerStyle: CSSProperties = {
-    ...navGroupHeaderStyle({ collapsed, active: showActiveParent, hovered: headerHovered }),
-    ...(nested ? { paddingLeft: 32, fontSize: 13 } : null),
-  };
+  const headerStyle = navGroupHeaderStyle({ collapsed, active: showActiveParent, hovered: headerHovered, depth });
 
   return (
     <div>

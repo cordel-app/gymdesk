@@ -1190,8 +1190,8 @@ The sidebar is **config-driven** from `config/navigationGroups.ts`. Groups are c
 | Organization | `admin` | Dashboard, Team, Centers, Rooms, Resources, Trainers, Specialities, Class types, Class packages, Events |
 | Training | — | Dashboard, Exercises, Workout Templates, Training Plan Templates, ‹divider›, Assigned Training Plans (#67, renamed #970) |
 | Nutrition | — | Dashboard (placeholder) |
-| Finance (parent, #4828) | — | Holds five groups: Finance Dashboard, Income (`payments`: Dashboard, Billing Events, Purchases, Invoices), Expenses (Suppliers, `/finance/suppliers`; Expenses, `/finance/expenses`, with its tab Recurring Expenses, #4833), Treasury & Reporting, Tax (Taxes). A section with no page yet is `planned`: listed on the Feature Flags page, never in the sidebar |
-| Plans, Products & Promotions (`financials`) | FINANCIALS | Dashboard, Plans, Promotions, Products, Assigned Plans |
+| Finance (parent, #4828; inside Organization, #4850) | — | Holds five groups: Finance Dashboard, Income (`payments`: Dashboard, Billing Events, Purchases, Invoices), Expenses (Suppliers, `/finance/suppliers`; Expenses, `/finance/expenses`, with its tab Recurring Expenses, #4833), Treasury & Reporting, Tax (Taxes). A section with no page yet is `planned`: listed on the Feature Flags page, never in the sidebar |
+| Plans, Products & Promotions (`financials`; inside Organization, #4850) | FINANCIALS | Dashboard, Plans, Promotions, Products, Assigned Plans |
 | System | `admin` | Audit log (gym-scoped) |
 | Cordel | `superadmin` | Gyms, Users, Audit log (platform-wide, `/cordel/audit`), Themes, Payment Providers (#636) |
 

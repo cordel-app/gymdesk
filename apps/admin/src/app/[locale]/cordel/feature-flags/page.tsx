@@ -7,7 +7,7 @@ import { useGym } from '@/context/GymContext';
 import { useApiClient } from '@/lib/apiClient';
 import { useToast } from '@/components/Toast';
 import { Tabs, type TabDescriptor } from '@/components/Tabs';
-import { compareFeatureFlagSiblings, featureFlagLabelKey, featureFlagNavPosition, featureKeyShortName, isPlannedFeatureFlag } from '@/lib/featureFlagLabels';
+import { compareFeatureFlagSiblings, featureFlagHeadings, featureFlagLabelKey, featureFlagNavPosition, featureKeyShortName, isPlannedFeatureFlag } from '@/lib/featureFlagLabels';
 // #1070 §3: the app's one red, so an overridden permission is marked in the
 // colour a destructive menu item and a failed save already use rather than a
 // hue this page invents.
@@ -95,7 +95,7 @@ function buildTree(flags: FeatureFlag[]): FlagNode[] {
   // #4828: a prefix that is no flag itself but holds the sidebar's own groups
   // (`finance`) is not a row: its groups are the roots, under the parent's heading.
   return roots.flatMap(r => (
-    !r.flag && r.children.some(c => featureFlagNavPosition(c.key).parentLabelKey) ? r.children : [r]
+    !r.flag && r.children.some(c => featureFlagNavPosition(c.key).parentLabelKeys.length > 0) ? r.children : [r]
   ));
 }
 
@@ -157,14 +157,14 @@ export default function FeatureFlagsPage() {
   if (gymLoading || !isSuperadmin) return null;
 
   // #1819: the roots follow the sidebar's order and the ones listed under
-  // Organization sit beneath its heading. Ordering and a heading only — no
+  // Organization, or under Finance inside it (#4850), sit indented beneath its heading. Ordering and a heading only — no
   // flag is renamed, moved or re-keyed.
   const tree = buildTree(flags.filter(f => isMemberWebFlag(f.feature_key) === (tab === 'member_web')))
     .map(node => ({ node, position: featureFlagNavPosition(node.key) }))
     .sort((a, b) => a.position.order - b.position.order || a.node.key.localeCompare(b.node.key));
   const hasOverrides = Object.keys(roleAccess?.overrides ?? {}).length > 0;
 
-  function renderNode(node: FlagNode, depth = 0) {
+  function renderNode(node: FlagNode, indent: number, depth = 0) {
     const flag = node.flag;
     const isToggling = toggling === node.key;
     // #1070 §1: the name the application itself shows for this section, from the
@@ -180,7 +180,7 @@ export default function FeatureFlagsPage() {
           display: 'flex',
           alignItems: 'center',
           padding: '10px 16px',
-          paddingLeft: 16 + depth * 24,
+          paddingLeft: 16 + (indent + depth) * 24,
           borderBottom: '1px solid var(--gd-border, #e5e7eb)',
           gap: 12,
           minWidth: 'max-content',
@@ -277,7 +277,7 @@ export default function FeatureFlagsPage() {
             {flag?.modified_by || '—'}
           </span>
         </div>
-        {node.children.map(child => renderNode(child, depth + 1))}
+        {node.children.map(child => renderNode(child, indent, depth + 1))}
       </div>
     );
   }
@@ -345,22 +345,19 @@ export default function FeatureFlagsPage() {
           </div>
         ) : (
           tree.map(({ node, position }, i) => {
-            // #4828: a first-level section listed after a nested one gets a heading of
-            // its own, so it does not read as part of the parent above it.
-            const heading = position.parentLabelKey
-              ?? (tree[i - 1]?.position.parentLabelKey ? featureFlagLabelKey(node.key) : null);
+            const headings = featureFlagHeadings(tree[i - 1]?.position.parentLabelKeys ?? [], position.parentLabelKeys);
             return (
             <div key={node.key}>
-              {heading && tree[i - 1]?.position.parentLabelKey !== heading && (
-                <div style={{
-                  padding: '8px 16px', fontSize: 12, fontWeight: 700, textTransform: 'uppercase',
+              {headings.map(({ labelKey, depth }) => (
+                <div key={labelKey} style={{
+                  padding: '8px 16px', paddingLeft: 16 + depth * 24, fontSize: 12, fontWeight: 700, textTransform: 'uppercase',
                   letterSpacing: '0.08em', color: 'var(--gd-text-muted, #6b7280)',
                   borderBottom: '1px solid var(--gd-border, #e5e7eb)',
                 }}>
-                  {t(heading)}
+                  {t(labelKey)}
                 </div>
-              )}
-              {renderNode(node)}
+              ))}
+              {renderNode(node, position.parentLabelKeys.length)}
             </div>
             );
           })

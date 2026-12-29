@@ -1,4 +1,5 @@
 import { navigationGroups, navigationParents } from '@/config/navigationGroups';
+import { navParentChain } from '@/lib/navTree';
 
 /**
  * #1070 §1 — what a feature flag is **called** on the Feature Flags page.
@@ -82,20 +83,32 @@ export function featureKeyShortName(featureKey: string): string {
 
 /**
  * #1819 — where a root flag sits in the sidebar's hierarchy, so the Feature
- * Flags page lists the roots in navigation order and names the parent entry
- * (Organization) that holds them. Flag identifiers and their values are
+ * Flags page lists the roots in navigation order and names the parent entries
+ * that hold them, outermost first (Organization, then Finance, #4850). Flag identifiers and their values are
  * untouched: this is ordering and a heading, never a stored grouping.
  *
  * A root the navigation does not gate (the `member_web.*` flags, anything new)
  * has no position and sorts after the navigation's, alphabetically — the order
  * the page used before the hierarchy.
  */
-export function featureFlagNavPosition(root: string): { order: number; parentLabelKey: string | null } {
-  const parentLabel = new Map(navigationParents.map((p) => [p.id, p.labelKey]));
+export function featureFlagNavPosition(root: string): { order: number; parentLabelKeys: string[] } {
   const index = navigationGroups.findIndex((g) => g.featureKey === root);
-  if (index < 0) return { order: Number.MAX_SAFE_INTEGER, parentLabelKey: null };
-  const parentId = navigationGroups[index].parentId;
-  return { order: index, parentLabelKey: parentId ? parentLabel.get(parentId) ?? null : null };
+  if (index < 0) return { order: Number.MAX_SAFE_INTEGER, parentLabelKeys: [] };
+  const chain = navParentChain(navigationGroups[index].parentId, navigationParents);
+  return { order: index, parentLabelKeys: chain.map((parent) => parent.labelKey) };
+}
+
+/**
+ * #4850 — the headings to print above a root, given the parents of the root
+ * before it: only the ones that root was not already under, each at its depth.
+ */
+export function featureFlagHeadings(
+  previous: string[],
+  current: string[],
+): { labelKey: string; depth: number }[] {
+  const firstNew = current.findIndex((labelKey, depth) => previous[depth] !== labelKey);
+  if (firstNew < 0) return [];
+  return current.slice(firstNew).map((labelKey, i) => ({ labelKey, depth: firstNew + i }));
 }
 
 /**
