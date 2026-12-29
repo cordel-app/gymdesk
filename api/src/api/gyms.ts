@@ -296,8 +296,6 @@ export async function createGym(
     ...GYM_CONTACT_FIELDS.filter((k) => contact.changes[k] != null).map((k) => [k, contact.changes[k]] as const),
     ...TAX_PROFILE_FIELDS.filter((k) => fiscal[k] != null).map((k) => [k, fiscal[k]] as const),
     ...(terms.value !== undefined ? [['terms_conditions_url', terms.value] as const] : []),
-    // #4787: a new gym limits its trainers and nutritionists to their own Members from the start.
-    ['staff_member_access', 'assigned'] as const,
     ...(appId.value != null ? [['mobile_app_id', appId.value] as const] : []),
     ...(appScheme.value != null ? [['mobile_app_scheme', appScheme.value] as const] : []),
   ];
