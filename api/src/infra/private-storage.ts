@@ -1,6 +1,7 @@
 // #2567 stage 1 — the PRIVATE Cloudflare R2 client, used exclusively for
 // invoices and receipts, and since #2647 stage 3 for the encrypted material of
-// compliance credentials. It shares nothing with `storage.ts` (the public
+// compliance credentials and since #4833 stage 3 for the documents of a gym's
+// expenses. It shares nothing with `storage.ts` (the public
 // bucket for images): its own credentials, bucket and endpoint, and no public
 // URL — a document leaves this module only as bytes, through an authenticated
 // API route.
@@ -9,6 +10,7 @@ import {
   S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand, ListObjectsV2Command,
 } from '@aws-sdk/client-s3';
 import { isComplianceCredentialKey, parseBillingObjectKey } from '../domain/billingDocumentKeys';
+import { isExpenseDocumentKey } from '../domain/expenseDocuments';
 
 function getConfig() {
   return {
@@ -70,7 +72,7 @@ export async function privateObjectExists(key: string): Promise<boolean> {
 }
 
 /**
- * Writes a PDF at an exact key and refuses to replace an existing one: an
+ * Writes a document at an exact key and refuses to replace an existing one: an
  * issued document is never overwritten. Returns the key (there is no URL).
  */
 export async function putPrivateDocument(key: string, body: Buffer, contentType = 'application/pdf'): Promise<string> {
@@ -136,5 +138,14 @@ export async function deleteSupersededPrivateDocument(oldKey: string, keptKey: s
  */
 export async function deletePrivateCredentialObject(key: string): Promise<void> {
   if (!isComplianceCredentialKey(key)) throw new Error('Only a compliance credential object may be deleted');
+  await getClient().send(new DeleteObjectCommand({ Bucket: requireBucket(), Key: key }));
+}
+
+/**
+ * #4833 stage 3: removes the file of an upload whose `expense_documents` row was not written. A
+ * recorded document's file is never deleted, which `dropUnrecordedExpenseFile()` checks first.
+ */
+export async function deleteUnrecordedExpenseDocumentObject(key: string): Promise<void> {
+  if (!isExpenseDocumentKey(key)) throw new Error('Only an expense document object may be deleted');
   await getClient().send(new DeleteObjectCommand({ Bucket: requireBucket(), Key: key }));
 }

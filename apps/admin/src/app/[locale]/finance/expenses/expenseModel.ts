@@ -49,11 +49,27 @@ export interface ExpensePayment {
   reference: string | null;
 }
 
+/** As the API's `EXPENSE_DOCUMENT_TYPES`. */
+export const EXPENSE_DOCUMENT_TYPE_VALUES = ['invoice', 'receipt', 'payment_proof', 'other'] as const;
+export type ExpenseDocumentType = (typeof EXPENSE_DOCUMENT_TYPE_VALUES)[number];
+
+/** A document's metadata; its file is read apart, from {@link documentFilePath}. */
+export interface ExpenseDocument {
+  id: number;
+  document_type: ExpenseDocumentType;
+  file_name: string;
+  content_type: string;
+  size_bytes: number;
+  created_at: string;
+  created_by: string | null;
+}
+
 /** `GET /expenses/:id`, and what every write but the delete answers. */
 export interface ExpenseDetail extends ExpenseRow {
   notes: string | null;
   lines: ExpenseLine[];
   payments: ExpensePayment[];
+  documents: ExpenseDocument[];
   created_at: string;
   created_by: string | null;
   modified_at: string | null;
@@ -182,11 +198,29 @@ export function paymentFormProblem(f: PaymentFormValues): string | null {
 
 export const paymentPayload = (f: PaymentFormValues) => ({ ...f, reference: f.reference.trim() || null });
 
+// ─── The document form ───────────────────────────────────────────────────────
+
+/** What the file picker offers; the API decides by the file's own bytes. */
+export const EXPENSE_DOCUMENT_ACCEPT = 'application/pdf,image/jpeg,image/png,image/webp';
+/** As the API's `EXPENSE_DOCUMENT_MAX_MB`. */
+export const EXPENSE_DOCUMENT_MAX_MB = 10;
+
+export function documentFileProblem(file: Pick<File, 'size'> | null): string | null {
+  if (!file || file.size === 0) return 'error_document_file';
+  return file.size > EXPENSE_DOCUMENT_MAX_MB * 1024 * 1024 ? 'error_document_size' : null;
+}
+
+/** The file is the body of this POST, so its name and type go in the URL. */
+export const documentUploadPath = (expenseId: number, type: ExpenseDocumentType, fileName: string) =>
+  `/expenses/${expenseId}/documents?${new URLSearchParams({ document_type: type, file_name: fileName })}`;
+export const documentFilePath = (expenseId: number, documentId: number) => `/expenses/${expenseId}/documents/${documentId}/file`;
+
 // ─── Refusals ────────────────────────────────────────────────────────────────
 
 const REFUSAL_CODES = [
   'expense_cancelled', 'expense_not_draft', 'expense_not_confirmed', 'expense_has_payments',
   'expense_overpaid', 'expense_total_below_paid', 'expense_category_in_use',
+  'expense_document_format', 'expense_document_limit', 'expense_documents_unavailable',
 ];
 
 /** The locale key (`expenses_page.*`) of a refusal the API names by code; null for any other error. */
