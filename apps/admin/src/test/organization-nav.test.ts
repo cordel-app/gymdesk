@@ -75,7 +75,9 @@ describe('Finance and Plans, Products & Promotions (#4828)', () => {
       const items = filterNavGroups(navigationGroups, role, on).flatMap((g) => g.items);
       expect(items.some((i) => i.planned), role).toBe(false);
     }
-    expect(isPlannedFeatureFlag('finance.expenses')).toBe(true);
+    expect(isPlannedFeatureFlag('finance.treasury')).toBe(true);
+    expect(isPlannedFeatureFlag('finance.expenses')).toBe(false);
+    expect(isPlannedFeatureFlag('finance.expenses.suppliers')).toBe(false);
     expect(isPlannedFeatureFlag('finance.tax.tax_reports')).toBe(true);
     expect(isPlannedFeatureFlag('finance.tax')).toBe(false);
     expect(isPlannedFeatureFlag('payments')).toBe(false);

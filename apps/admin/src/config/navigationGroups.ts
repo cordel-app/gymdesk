@@ -417,10 +417,10 @@ export const navigationGroups: NavGroup[] = [
     parentId: 'finance',
     items: [
       {
+        // #4828 stage 3: who the gym buys from.
         href: '/{{locale}}/finance/suppliers',
         labelKey: 'nav.suppliers',
         featureKey: 'finance.expenses.suppliers',
-        planned: true,
       },
       {
         href: '/{{locale}}/finance/expenses',
