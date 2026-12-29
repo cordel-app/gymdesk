@@ -2,7 +2,7 @@
 // One `invoices` row is one fiscal invoice; its not-paid and paid PDFs are
 // representations of it, stored in the private bucket, never overwritten.
 // Customer data is validated before issue and the number is assigned inside
-// the issuing transaction only (gapless per gym, type and year).
+// the issuing transaction only (gapless per gym, series and year).
 import { Router } from 'express';
 import { db, Tx } from '../infra/db';
 import { getTenantContext, requireModuleWrite, requireModuleAccess, requireRole } from '../infra/tenantContext';
@@ -10,13 +10,14 @@ import { recordAudit } from '../infra/audit';
 import { resolveRequestActor } from '../domain/auditActor';
 import { isPaymentCollected, RECEIPTABLE_EVENT_TYPES } from '../domain/billingEventStatus';
 import {
-  buildInvoiceKey, invoiceKeyColumn, INVOICE_TYPES, type InvoiceType, type InvoicePaymentState,
+  buildBillingDocumentKey, invoiceKeyColumn, INVOICE_TYPES, type InvoiceType, type InvoicePaymentState,
 } from '../domain/billingDocumentKeys';
 import {
   AUTO_INVOICE_BATCH_SIZE, autoInvoiceEventTypes, autoInvoiceFromDate, shouldAutoIssueSimplified,
-  formatFiscalNumber, formatRectifyingNumber, refundRectificationTarget, type RefundRectificationSkip, invoiceLanguage, parseRectificationReason, parseCustomerInput, parseFiscalSeq, replacementTarget, representationToCreate,
+  formatFiscalNumber, invoiceSeries, type InvoiceSeries, refundRectificationTarget, type RefundRectificationSkip, invoiceLanguage, parseRectificationReason, parseCustomerInput, parseFiscalSeq, replacementTarget, representationToCreate,
 } from '../domain/billingInvoice';
 import { loadDocumentFigures } from './invoice-figures';
+import { documentRefundState, invoiceDocument, readInvoiceDocument } from './billing-document-store';
 import { toCents } from '../domain/billingEventRefund';
 import { anulacionRefusal } from '../domain/verifactuRecords';
 import {
@@ -24,7 +25,7 @@ import {
 } from './verifactu-records';
 import { generateInvoicePdf } from '../lib/invoice-pdf';
 import {
-  isPrivateStorageConfigured, putPrivateDocument, getPrivateDocument,
+  isPrivateStorageConfigured, putPrivateDocument,
 } from '../infra/private-storage';
 
 const AUTO_INVOICE_TYPES = autoInvoiceEventTypes(RECEIPTABLE_EVENT_TYPES);
@@ -85,7 +86,8 @@ async function renderRepresentation(
     // #2648 stage 3: the QR and legend come from the invoice's own Alta record.
     verifactu: await loadInvoiceVerifactuQr(db, ev.gym_id, inv.id),
   });
-  const key = buildInvoiceKey(ev.gym_id, gym.name, inv.id, type, state);
+  const key = buildBillingDocumentKey(ev.gym_id, gym.name,
+    invoiceDocument(inv, state, await documentRefundState(ev.gym_id, ev.id)));
   try {
     await putPrivateDocument(key, pdf);
   } catch (err: any) {
@@ -100,26 +102,44 @@ async function renderRepresentation(
   return key;
 }
 
+/**
+ * #4830 — spends the next number of a series: one sequence per gym, series and
+ * year. The gym row is locked first, and the higher of the counter and the rows
+ * is taken: the rows carry the numbers issued before `invoice_sequences`
+ * existed, the counter the numbers of invoices no longer there.
+ */
+async function issueInvoiceNumber(tx: Tx, gymId: string, type: InvoiceType, series: InvoiceSeries, year: number): Promise<string> {
+  await tx.query('SELECT id FROM gyms WHERE id = ? FOR UPDATE', [gymId]);
+  const { rows } = await tx.query<any>(
+    // A locking read: a plain SELECT would read the transaction's snapshot, taken
+    // before the gym lock was granted, and two concurrent issues would both spend
+    // the same number (#2648 stage 2 found it).
+    'SELECT fiscal_number FROM invoices WHERE gym_id = ? AND invoice_type = ? AND fiscal_year = ? AND series = ? FOR SHARE',
+    [gymId, type, year, series]);
+  const highest = rows.reduce((m: number, r: any) => Math.max(m, parseFiscalSeq(r.fiscal_number ?? '')), 0);
+  await tx.query(
+    'INSERT IGNORE INTO invoice_sequences (gym_id, series, year, last_seq) VALUES (?, ?, ?, 0)', [gymId, series, year]);
+  await tx.query(
+    'UPDATE invoice_sequences SET last_seq = GREATEST(last_seq, ?) + 1 WHERE gym_id = ? AND series = ? AND year = ?',
+    [highest, gymId, series, year]);
+  const { rows: seq } = await tx.query<{ last_seq: number }>(
+    'SELECT last_seq FROM invoice_sequences WHERE gym_id = ? AND series = ? AND year = ?', [gymId, series, year]);
+  return formatFiscalNumber(series, year, Number(seq[0].last_seq));
+}
+
 /** Draft + issue in one transaction: the number is only spent when it commits. */
 async function issueInvoice(
   tx: Tx, gymId: string, ev: EventCtx, type: InvoiceType,
   customer: { name: string; taxId: string; address: string } | null, actor: string | null,
   replacesInvoiceId: number | null = null,
 ): Promise<number> {
-  await tx.query('SELECT id FROM gyms WHERE id = ? FOR UPDATE', [gymId]);
   const year = new Date().getUTCFullYear();
-  const { rows } = await tx.query<any>(
-    // A locking read: a plain SELECT would read the transaction's snapshot, taken
-    // before the gym lock was granted, and two concurrent issues would both spend
-    // the same number (#2648 stage 2 found it).
-    'SELECT fiscal_number FROM invoices WHERE gym_id = ? AND invoice_type = ? AND fiscal_year = ? AND related_invoice_id IS NULL FOR SHARE',
-    [gymId, type, year]);
-  const seq = rows.reduce((m: number, r: any) => Math.max(m, parseFiscalSeq(r.fiscal_number ?? '')), 0) + 1;
+  const fiscalNumber = await issueInvoiceNumber(tx, gymId, type, invoiceSeries(type, false), year);
   const { insertId } = await tx.query(
     `INSERT INTO invoices (gym_id, billing_event_id, invoice_type, status, fiscal_number, fiscal_year,
         customer_name, customer_tax_id, customer_address, issued_at, payment_status, replaces_invoice_id, created_by)
      VALUES (?, ?, ?, 'issued', ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?, ?, ?)`,
-    [gymId, ev.id, type, formatFiscalNumber(type, year, seq), year,
+    [gymId, ev.id, type, fiscalNumber, year,
       customer?.name ?? null, customer?.taxId ?? null, customer?.address ?? null,
       ev.paid ? 'paid' : 'not_paid', replacesInvoiceId, actor],
   );
@@ -352,16 +372,12 @@ billingInvoicesRouter.get('/invoices/:id/pdf', requireModuleAccess('PAYMENTS'), 
     const { rows } = await db.query<any>('SELECT * FROM invoices WHERE id = ? AND gym_id = ?', [id, gymId]);
     const inv = rows[0];
     if (!inv) return res.status(404).json({ error: 'Invoice not found' });
-    const type = inv.invoice_type as InvoiceType;
     const wanted = req.query.state === 'not-paid' ? 'not-paid' : req.query.state === 'paid' ? 'paid' : null;
-    const key: string | null = wanted
-      ? inv[invoiceKeyColumn(type, wanted)]
-      : inv[invoiceKeyColumn(type, 'paid')] ?? inv[invoiceKeyColumn(type, 'not-paid')];
-    if (!key) return res.status(404).json({ error: 'Invoice document not available' });
-    const doc = await getPrivateDocument(key);
+    const pdf = await readInvoiceDocument(gymId, id, wanted);
+    if (!pdf) return res.status(404).json({ error: 'Invoice document not available' });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="factura-${inv.fiscal_number}.pdf"`);
-    res.send(doc.body);
+    res.send(pdf);
   } catch (err) { if (!answerVerifactuRefusal(err, res)) next(err); }
 });
 
@@ -369,7 +385,7 @@ type RectifyOutcome = { status: number; error?: string; id?: number };
 
 /**
  * Issues the rectifying invoice of invoice `id` inside `tx`: its own row and
- * number (R series), linked to the original, with its VERI*FACTU Alta (R1/R5,
+ * number (`SR` or `FR` series, by the original's type), linked to the original, with its VERI*FACTU Alta (R1/R5,
  * by differences). Staff's manual one cancels the original in full and is the
  * only one it takes; a refund's states that refund's figures (#3298 stage 4),
  * so several partial refunds each issue one. The original is never edited. #3298 stage 3: `refundId` names the refund whose completion issued
@@ -399,17 +415,15 @@ export async function rectifyInvoiceInTx(
   if (replacing[0]) {
     return { status: 409, error: 'This simplified invoice was replaced by a complete invoice; rectify the complete invoice instead' };
   }
-  await tx.query('SELECT id FROM gyms WHERE id = ? FOR UPDATE', [gymId]);
   const year = new Date().getUTCFullYear();
-  const { rows: nums } = await tx.query<any>(
-    'SELECT fiscal_number FROM invoices WHERE gym_id = ? AND fiscal_year = ? AND related_invoice_id IS NOT NULL FOR SHARE', [gymId, year]);
-  const seq = nums.reduce((m: number, r: any) => Math.max(m, parseFiscalSeq(r.fiscal_number ?? '')), 0) + 1;
+  const type = orig.invoice_type as InvoiceType;
+  const fiscalNumber = await issueInvoiceNumber(tx, gymId, type, invoiceSeries(type, true), year);
   const { insertId } = await tx.query(
     `INSERT INTO invoices (gym_id, billing_event_id, invoice_type, status, fiscal_number, fiscal_year,
         customer_name, customer_tax_id, customer_address, issued_at, payment_status,
         related_invoice_id, rectification_reason, refund_payment_request_id, created_by)
      VALUES (?, ?, ?, 'issued', ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?, ?, ?, ?, ?)`,
-    [gymId, orig.billing_event_id, orig.invoice_type, formatRectifyingNumber(year, seq), year,
+    [gymId, orig.billing_event_id, type, fiscalNumber, year,
       orig.customer_name, orig.customer_tax_id, orig.customer_address, orig.payment_status,
       id, reason, refundId, actor],
   );

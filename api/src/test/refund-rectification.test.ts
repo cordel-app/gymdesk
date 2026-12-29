@@ -15,6 +15,8 @@ vi.mock('../infra/private-storage', () => ({
   },
   getPrivateDocument: async (key: string) => ({ body: stored.get(key)!, contentType: 'application/pdf' }),
   privateObjectExists: async (key: string) => stored.has(key),
+  sameDocument: (a: Buffer, b: Buffer) => a.equals(b),
+  deleteSupersededPrivateDocument: async (key: string) => { stored.delete(key); },
 }));
 
 const refundPayment = vi.fn();
@@ -105,7 +107,7 @@ describe('Rectifying invoice issued by a refund', () => {
     expect(rect.related_invoice_id).toBe(original.body.id);
     expect(rect.invoice_type).toBe('simplified'); // R5 at VERI*FACTU
     expect(rect.refund_payment_request_id).toBe(second);
-    expect(rect.fiscal_number).toMatch(/^R-\d{4}-\d{4}$/);
+    expect(rect.fiscal_number).toMatch(/^SR-\d{4}-\d{4}$/);
     expect(rect.fiscal_number).not.toBe(invoices[1].fiscal_number);
     // The second states what that refund returned, never the whole invoice again.
     expect(await figuresOf(rect)).toEqual({ total: -25, lines: [['Membership fee', -25]] });

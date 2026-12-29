@@ -145,7 +145,7 @@ describe('POST /payments/:id/receipt — eligibility (#787)', () => {
 
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toContain('application/pdf');
-    expect(await receiptNumberOf(eventId)).toMatch(/^\d{4}-\d{4}$/);
+    expect(await receiptNumberOf(eventId)).toMatch(/^R-\d{4}-\d{4}$/);
   });
 
   it('still issues for a cash payment_recorded with no transaction', async () => {

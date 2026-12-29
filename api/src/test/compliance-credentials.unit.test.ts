@@ -12,7 +12,7 @@ import {
   readPkcs12Certificate,
 } from '../domain/complianceCredentials';
 import { decryptCredentialMaterial, encryptCredentialMaterial, parseEncryptionKey } from '../domain/credentialEncryption';
-import { buildComplianceCredentialKey, isComplianceCredentialKey, buildInvoiceKey } from '../domain/billingDocumentKeys';
+import { buildComplianceCredentialKey, isComplianceCredentialKey, buildBillingDocumentKey } from '../domain/billingDocumentKeys';
 import { FIXTURE_P12_BASE64, FIXTURE_P12_FINGERPRINT, FIXTURE_P12_PASSWORD } from './compliance-certificate-fixture';
 
 const pfx = Buffer.from(FIXTURE_P12_BASE64, 'base64');
@@ -74,7 +74,7 @@ describe('object keys', () => {
     const k = buildComplianceCredentialKey('abc', 'My Gym', '0f8fad5b-d9cb-469f-a165-70867728950e');
     expect(k).toBe('gyms/abc-MyGym/compliance/credentials/0f8fad5b-d9cb-469f-a165-70867728950e.bin');
     expect(isComplianceCredentialKey(k)).toBe(true);
-    expect(isComplianceCredentialKey(buildInvoiceKey('abc', 'My Gym', 1, 'full', 'paid'))).toBe(false);
+    expect(isComplianceCredentialKey(buildBillingDocumentKey('abc', 'My Gym', { kind: 'refund_receipt', number: 'RR-2026-0001' }))).toBe(false);
     expect(isComplianceCredentialKey('gyms/abc/compliance/credentials/../invoices/x.bin')).toBe(false);
     expect(() => buildComplianceCredentialKey('abc', 'g', '../x')).toThrow();
   });

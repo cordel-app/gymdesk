@@ -24,6 +24,7 @@ export const AUDIT_INVENTORY: Readonly<Record<string, readonly [AuditClass, stri
   "staff_profiles": ["parent", "staff (#4060: a Staff member's profile selection, replaced with the record)"],
   "activity_type_schedule_rule_members": ["parent", "activity_type_schedule_rules, itself a child of activity_types"],
   "activity_type_schedule_rules": ["parent", "activity_types (a rule edit is an edit of the Activity Type)"],
+  "invoice_sequences": ["technical", "gapless invoice counter per gym, series and year (#4830)"],
   "invoices": ["ledger", "fiscal invoices (#2567): issued rows are never edited, created_by only"],
   "audit_logs": ["ledger", "is the activity log itself (actor_user_id, actor_name)"],
   "compliance_audit_events": ["ledger", "compliance configuration and submission history (#2647), append-only, created_by only"],

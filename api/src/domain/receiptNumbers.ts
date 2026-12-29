@@ -10,6 +10,9 @@ import { Tx } from '../infra/db';
  * their own copy of the arithmetic, and neither may allocate twice for the
  * same event.
  *
+ * #4830: the number reads `R-YYYY-NNNN`. The sequence carries on from the
+ * receipts issued as `YYYY-NNNN` before it, which keep their numbers.
+ *
  * Gaplessness is what the transaction is for: the sequence bump and the stamp
  * on `billing_events` commit together, so a caller that rolls back gives the
  * number back rather than burning it. The caller owns the transaction, because
@@ -75,7 +78,7 @@ export async function issueReceiptNumber(
     'SELECT last_seq FROM receipt_sequences WHERE gym_id = ? AND year = ?',
     [gymId, year],
   );
-  const receiptNumber = `${year}-${String(seqRows[0].last_seq).padStart(4, '0')}`;
+  const receiptNumber = `R-${year}-${String(seqRows[0].last_seq).padStart(4, '0')}`;
 
   await tx.query(
     'UPDATE billing_events SET receipt_number = ?, receipt_issued_at = UTC_TIMESTAMP(), modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?',
