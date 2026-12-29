@@ -422,8 +422,8 @@ Platform superadmin is **not** a database row. It is Clerk user metadata:
 `tenantContext` (`api/src/infra/tenantContext.ts`). `publicMetadata` can only be written
 with the Clerk secret key, so a user cannot grant it to themselves from a browser.
 
-Because `POST /platform/superadmins` itself requires a superadmin, the **first** one has to
-be created out of band, once per Clerk instance:
+The app has no way to give or remove the role, so every superadmin, the first one included,
+is created in the Clerk Dashboard, once per Clerk instance:
 
 1. Sign up in the production admin app so your user exists in the production Clerk instance.
 2. In the [Clerk Dashboard](https://dashboard.clerk.com) (production instance) → **Users** →
@@ -436,13 +436,12 @@ be created out of band, once per Clerk instance:
 3. Reload the admin app (sign out and back in if the role does not show). `/platform/*`
    and **System → Users** are now available.
 
-Everything after that happens in the admin app, with no dashboard or server access:
+After that:
 
-- **More superadmins** — **System → Users** → `POST /platform/superadmins`. Promotes an
-  existing user, or sends a Clerk invitation that carries `platform_role` so the invitee
-  lands as a superadmin. Grants and invitations are recorded in `audit_logs`. The app
-  never takes the role away: remove `platform_role` from the user's public metadata in the
-  Clerk Dashboard, and keep at least one superadmin.
+- **More superadmins** — the person signs up first, then repeat step 2 for their user.
+  **System → Users** lists who has the role. To remove it, delete `platform_role` from the
+  user's public metadata, and keep at least one superadmin. A pending invitation sent by an
+  earlier version of the app still carries the role: revoke it under **Invitations**.
 - **Gyms** — `POST /platform/gyms` (creates the gym and its first Center).
 
 - [ ] First production superadmin created via the Clerk Dashboard.
