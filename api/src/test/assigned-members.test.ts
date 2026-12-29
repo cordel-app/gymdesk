@@ -372,7 +372,7 @@ describe('the Assigned staff field', () => {
       first_name: 'New', email: `new-${Date.now()}@example.com`, assigned_staff_ids: [w.otherStaffId],
     });
     expect(created.status).toBe(201);
-    const otto = [{ id: w.otherStaffId, name: 'Otto Other' }];
+    const otto = [{ id: w.otherStaffId, name: 'Otto Other', is_permanent: false }];
     expect(created.body.assigned_staff).toEqual(otto);
     const id = created.body.id;
     // A save that does not name the field keeps it.
@@ -392,11 +392,11 @@ describe('the Assigned staff field', () => {
     expect((await get(w, `/members/${id}`)).body).toMatchObject({ first_name: 'Kept', assigned_staff: [] });
   });
 
-  it('is not writable, nor its options readable, by a trainer', async () => {
+  it('is not writable with the record by a trainer, who reads who can be assigned (#4840)', async () => {
     const t = await world(['trainer_performance']);
     const id = await member(t.gymId, 'Mine');
     await assign(t, id);
-    expect((await get(t, '/members/assigned-staff-options')).status).toBe(403);
+    expect((await get(t, '/members/assigned-staff-options')).status).toBe(200);
     expect((await call('put', t, `/members/${id}`).send({ assigned_staff_ids: [] })).status).toBe(403);
   });
 });

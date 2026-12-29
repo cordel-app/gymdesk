@@ -22,6 +22,8 @@ export const AUDIT_ACTIONS: string[] = [
   'reactivate',
   // #4783: the two steps that remove a deleted person's data.
   'erase_personal_data', 'anonymize',
+  // #4840: the staff assigned to a Member, and their Permanent mark.
+  'staff_assigned', 'staff_unassigned', 'staff_assignment_permanent', 'staff_assignment_not_permanent',
 ];
 
 interface SimpleEntity {

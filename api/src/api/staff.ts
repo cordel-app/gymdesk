@@ -12,7 +12,9 @@ import { createClerkClient } from '@clerk/backend';
 import { db } from '../infra/db';
 import { protectedColumns, readPeople, readPerson, setProtectedSql, storeNewPersonFields } from '../infra/personal-data';
 import { soleActiveCenterId } from '../infra/centerContext';
-import { getTenantContext, requireRole } from '../infra/tenantContext';
+import { getTenantContext, requireModuleAccess, requireRole } from '../infra/tenantContext';
+import { requireFeatureEnabled } from '../infra/featureFlags';
+import { staffWithMembers } from './member-assigned-staff';
 import { recordAudit } from '../infra/audit';
 import { parseStaffLocationFlags, staffLocationConflict, STAFF_AT_CENTER_SQL } from '../domain/staffLocations';
 import { AppRole, STAFF_PROFILES, roleForProfile } from '../infra/permissions';
@@ -253,6 +255,12 @@ staffRouter.get('/', async (req, res) => {
   );
   res.json(readPeople('staff', rows).map((row) => visibleStaff(row, roles)));
 });
+
+/** #4840: Staff → Assigned Members. It names Members, so it also needs their module; the caller's own limit applies. */
+staffRouter.get('/assigned-members', requireModuleAccess('MEMBERS'), requireFeatureEnabled('organization.staff.assigned_members'),
+  async (req, res, next) => {
+    try { res.json({ items: await staffWithMembers(req) }); } catch (err) { next(err); }
+  });
 
 staffRouter.get('/:id', async (req, res) => {
   const { gymId, roles } = getTenantContext(req);
