@@ -1,8 +1,8 @@
 'use client';
 
 /**
- * #4833 stage 2 — one expense of the list: its summary and, expanded, its lines (open), its
- * payments (closed) and the rest of its header. Expanding only reads; every change starts in a ⋮.
+ * #4833 — one expense of the list: its summary and, expanded, its lines (open), its payments and
+ * its documents (closed) and the rest of its header. Expanding only reads; every change starts in a ⋮.
  */
 import React, { useState } from 'react';
 import { useTranslations } from 'next-intl';
@@ -24,22 +24,26 @@ const PAYMENT_BADGE: Record<ExpensePaymentStatus, string> = { unpaid: 'pending',
 /** Likewise for the expense's own status. */
 const STATUS_BADGE = { draft: 'draft', confirmed: 'active', cancelled: 'cancelled' } as const;
 
+/** The sections that start closed. */
+export interface ExpenseSections { payments: boolean; documents: boolean }
+
 /** `null` while it loads. */
 export type LoadedExpense = ExpenseDetail | 'error' | null;
 
-export function ExpenseCard({ expense, detail, expanded, gymFmt, menuItems, paymentsOpen, onTogglePayments, onToggle, onRetry, form, renderPayments }: {
+export function ExpenseCard({ expense, detail, expanded, gymFmt, menuItems, openSections, onToggleSection, onToggle, onRetry, form, renderPayments, renderDocuments }: {
   expense: ExpenseRow;
   detail: LoadedExpense;
   expanded: boolean;
   gymFmt: GymFormatSettings;
   menuItems: ContextMenuItem[];
-  paymentsOpen: boolean;
-  onTogglePayments: () => void;
+  openSections: ExpenseSections;
+  onToggleSection: (section: keyof ExpenseSections) => void;
   onToggle: () => void;
   onRetry: () => void;
   /** The edit form, which takes the place of the expanded card. */
   form: React.ReactNode | null;
   renderPayments: (detail: ExpenseDetail) => React.ReactNode;
+  renderDocuments: (detail: ExpenseDetail) => React.ReactNode;
 }) {
   const t = useTranslations('expenses_page');
   const money = (v: string) => formatGymAmount(Number(v), gymFmt);
@@ -96,8 +100,8 @@ export function ExpenseCard({ expense, detail, expanded, gymFmt, menuItems, paym
             <div style={{ marginBottom: 12 }}>{form}</div>
           ) : (
             <ExpandedExpense
-              detail={detail} gymFmt={gymFmt} payments={renderPayments(detail)}
-              paymentsOpen={paymentsOpen} onTogglePayments={onTogglePayments}
+              detail={detail} gymFmt={gymFmt} payments={renderPayments(detail)} documents={renderDocuments(detail)}
+              openSections={openSections} onToggleSection={onToggleSection}
             />
           )}
         </div>
@@ -106,12 +110,13 @@ export function ExpenseCard({ expense, detail, expanded, gymFmt, menuItems, paym
   );
 }
 
-function ExpandedExpense({ detail, gymFmt, payments, paymentsOpen, onTogglePayments }: {
+function ExpandedExpense({ detail, gymFmt, payments, documents, openSections, onToggleSection }: {
   detail: ExpenseDetail;
   gymFmt: GymFormatSettings;
   payments: React.ReactNode;
-  paymentsOpen: boolean;
-  onTogglePayments: () => void;
+  documents: React.ReactNode;
+  openSections: ExpenseSections;
+  onToggleSection: (section: keyof ExpenseSections) => void;
 }) {
   const t = useTranslations('expenses_page');
   const [linesOpen, setLinesOpen] = useState(true);
@@ -120,8 +125,11 @@ function ExpandedExpense({ detail, gymFmt, payments, paymentsOpen, onTogglePayme
       <CollapsibleSection first title={`${t('section_lines')} (${detail.lines.length})`} open={linesOpen} onToggle={() => setLinesOpen((o) => !o)}>
         <ExpenseLines lines={detail.lines} gymFmt={gymFmt} />
       </CollapsibleSection>
-      <CollapsibleSection title={`${t('section_payments')} (${detail.payments.length})`} open={paymentsOpen} onToggle={onTogglePayments}>
+      <CollapsibleSection title={`${t('section_payments')} (${detail.payments.length})`} open={openSections.payments} onToggle={() => onToggleSection('payments')}>
         {payments}
+      </CollapsibleSection>
+      <CollapsibleSection title={`${t('section_documents')} (${detail.documents.length})`} open={openSections.documents} onToggle={() => onToggleSection('documents')}>
+        {documents}
       </CollapsibleSection>
       <div style={cardSectionDividedStyle}>
         <div style={cardSectionLabelStyle}>{t('section_other')}</div>

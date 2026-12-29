@@ -31,7 +31,7 @@ Every open issue, with what is left. An issue appears once.
 - [#3902](https://github.com/cordel-app/gymdesk/issues/3902) A real payment end to end on the live Monei account. A card registration and its webhook worked on 2026-12-24; no charge, receipt or refund has been verified.
 
 **Product**
-- [#4833](https://github.com/cordel-app/gymdesk/issues/4833) Expenses and recurring expenses. Merged: stage 1, the data model and API of expenses, lines, payments and categories; stage 2, the Admin page Expenses → Expenses (its feature flags are still off). Left: expense documents; recurring expenses; the supplier of an expense (`suppliers` exists since #4828 stage 3).
+- [#4833](https://github.com/cordel-app/gymdesk/issues/4833) Expenses and recurring expenses. Merged: stage 1, the data model and API of expenses, lines, payments and categories; stage 2, the Admin page Expenses → Expenses (its feature flags are still off); stage 3, expense documents. Left: recurring expenses; the supplier of an expense (`suppliers` exists since #4828 stage 3).
 - [#4628](https://github.com/cordel-app/gymdesk/issues/4628) EFORGE's own mobile app, the epic of the two below. What is left is under *Mobile app* further down.
 - [#4631](https://github.com/cordel-app/gymdesk/issues/4631) App profile, Google and Firebase clients, CI environment.
 - [#4630](https://github.com/cordel-app/gymdesk/issues/4630) Store accounts, brand material and publication.
