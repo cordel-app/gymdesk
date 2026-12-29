@@ -28,6 +28,30 @@ import type { ExpenseWrite } from './ExpensePayments';
 /** Sends a file: null when it was saved, else the message to show. */
 export type ExpenseUpload = (expenseId: number, type: ExpenseDocumentType, file: File) => Promise<string | null>;
 
+/** Opens or downloads a document of an expense; answers whether it could be read. */
+export function useExpenseDocumentReader() {
+  const { pdfFetch } = useApiClient();
+  return async function read(expenseId: number, d: Pick<ExpenseDocument, 'id' | 'file_name'>, how: 'open' | 'download'): Promise<boolean> {
+    try {
+      const url = URL.createObjectURL(await pdfFetch(documentFilePath(expenseId, d.id)));
+      if (how === 'open') {
+        window.open(url, '_blank');
+        return true;
+      }
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = d.file_name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+}
+
 export function ExpenseDocuments({ expense, gymFmt, canWrite, adding, onAddingDone, write, upload }: {
   expense: ExpenseDetail;
   gymFmt: GymFormatSettings;
@@ -38,7 +62,7 @@ export function ExpenseDocuments({ expense, gymFmt, canWrite, adding, onAddingDo
   upload: ExpenseUpload;
 }) {
   const t = useTranslations('expenses_page');
-  const { pdfFetch } = useApiClient();
+  const readDocument = useExpenseDocumentReader();
   const readOnlyTitle = useReadOnlyTitle(canWrite);
   const [deleting, setDeleting] = useState<ExpenseDocument | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -46,22 +70,7 @@ export function ExpenseDocuments({ expense, gymFmt, canWrite, adding, onAddingDo
 
   async function read(d: ExpenseDocument, how: 'open' | 'download') {
     setError(null);
-    try {
-      const url = URL.createObjectURL(await pdfFetch(documentFilePath(expense.id, d.id)));
-      if (how === 'open') {
-        window.open(url, '_blank');
-        return;
-      }
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = d.file_name;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch {
-      setError(t('document_read_failed'));
-    }
+    if (!await readDocument(expense.id, d, how)) setError(t('document_read_failed'));
   }
 
   async function confirmDelete() {

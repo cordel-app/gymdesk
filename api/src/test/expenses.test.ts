@@ -609,6 +609,61 @@ describe('categories', () => {
   });
 });
 
+// ─── Supplier ────────────────────────────────────────────────────────────────
+
+describe('the supplier of an expense', () => {
+  async function insertSupplier(status = 'active', gym = gymId) {
+    const name = unique('Supplier');
+    const { insertId: id } = await db.query(
+      "INSERT INTO suppliers (gym_id, supplier_type, name, status) VALUES (?, 'company', ?, ?)", [gym, name, status]);
+    return { id, name, status };
+  }
+  async function insertDeletedSupplier() {
+    const supplier = await insertSupplier();
+    await db.query('UPDATE suppliers SET deleted_at = UTC_TIMESTAMP() WHERE id = ?', [supplier.id]);
+    return supplier;
+  }
+
+  it('is optional, is shown by name, and can be changed and removed', async () => {
+    const [first, second] = [await insertSupplier(), await insertSupplier()];
+    expect(await createExpense()).toMatchObject({ supplier_id: null, supplier_name: null });
+    const { id } = await createExpense({ supplier_id: first.id });
+    expect((await call('get', `/expenses/${id}`)).body).toMatchObject({ supplier_id: first.id, supplier_name: first.name });
+    expect((await call('put', `/expenses/${id}`, { supplier_id: second.id })).body).toMatchObject({ supplier_name: second.name });
+    expect((await call('put', `/expenses/${id}`, { name: 'Renamed' })).body.supplier_id).toBe(second.id);
+    expect((await call('put', `/expenses/${id}`, { supplier_id: null })).body.supplier_id).toBeNull();
+  });
+
+  it("another gym's, a deleted or an inactive one is refused", async () => {
+    const own = await createExpense();
+    for (const { id: supplier_id } of [await insertSupplier('active', otherGymId), await insertDeletedSupplier(), await insertSupplier('inactive')]) {
+      expect((await call('post', '/expenses', draft({ supplier_id }))).status).toBe(400);
+      expect((await call('put', `/expenses/${own.id}`, { supplier_id })).status).toBe(400);
+    }
+    expect((await call('get', `/expenses/${own.id}`)).body).toEqual(own);
+  });
+
+  it('the one it has is kept when it becomes inactive', async () => {
+    const supplier = await insertSupplier();
+    const { id } = await createExpense({ supplier_id: supplier.id });
+    await db.query("UPDATE suppliers SET status = 'inactive' WHERE id = ?", [supplier.id]);
+    const res = await call('put', `/expenses/${id}`, { name: 'Edited', supplier_id: supplier.id });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body).toMatchObject({ name: 'Edited', supplier_id: supplier.id });
+  });
+
+  it("GET /expenses/options offers the gym's own suppliers, without the deleted ones", async () => {
+    const active = await insertSupplier();
+    const inactive = await insertSupplier('inactive');
+    const hidden = [await insertDeletedSupplier(), await insertSupplier('active', otherGymId)];
+    const res = await as('expenses-accountant', 'get', '/expenses/options');
+    expect(res.status).toBe(200);
+    expect(res.body.suppliers).toEqual(expect.arrayContaining([active, inactive]));
+    const ids = res.body.suppliers.map((s: any) => s.id);
+    for (const { id } of hidden) expect(ids).not.toContain(id);
+  });
+});
+
 // ─── Audit ───────────────────────────────────────────────────────────────────
 
 it('an expense write is recorded in the audit log', async () => {

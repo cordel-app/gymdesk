@@ -55,7 +55,7 @@ import {
 import { useImpersonation } from '@/context/ImpersonationContext';
 import { useModuleAccess } from '@/lib/useModuleAccess';
 import { Tabs } from '@/components/Tabs';
-import { AssignmentTabs } from '@/components/AssignmentTabs';
+import { NavPageTabs } from '@/components/NavPageTabs';
 import { validateDocumentId } from '@/lib/documentId';
 import { EventLocationRadios } from '@/components/EventLocationRadios';
 import { isMemberFieldRequired, missingMemberFields, requiredLabel } from '@/lib/memberRequiredFields';
@@ -1051,7 +1051,7 @@ export default function MembersPage() {
         <h1 style={{ margin: 0 }}>{t('members.title')}</h1>
         <button onClick={() => guardUnsaved(openAdd)} disabled={!canWrite} title={readOnlyTitle} style={readOnlyStyle(primaryBtnStyle(), !canWrite)}>{t('members.add')}</button>
       </div>
-      <AssignmentTabs page="members" active="members" guard={guardUnsaved} />
+      <NavPageTabs page="members" active="members" guard={guardUnsaved} />
 
       {/* Filters — the same labelled bar every other list wears (#724). The
           same five filters as before, same behaviour; each one now carries its
