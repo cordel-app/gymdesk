@@ -12,7 +12,7 @@ import {
   invoiceListFilterSql, invoiceListType,
 } from '../domain/invoiceList';
 import { parseListSort } from '../domain/listSort';
-import { loadRefundSummaries } from './billing-event-refunds';
+import { loadRefundSummaries } from './billing-event-refund-state';
 import { loadEventInvoices, sendInvoicePdf } from './billing-invoices';
 import { loadGymTimeZone } from './event-times';
 

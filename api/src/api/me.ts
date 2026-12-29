@@ -101,8 +101,7 @@ import { toMinorUnits } from '../payments/money';
 import { receiptPdf } from './receipt-documents';
 import { refundReceiptPdf } from './refund-receipts';
 import { loadMemberPaymentDocuments, ownEventOfDocument } from './member-payment-documents';
-import { invoiceKeyColumn, type InvoiceType } from '../domain/billingDocumentKeys';
-import { getPrivateDocument } from '../infra/private-storage';
+import { readInvoiceDocument } from './billing-document-store';
 import { localizedNameExpr, loadQualitiesMap } from '../domain/nutritionLibrary';
 import { localizedDescriptionSql } from '../domain/nutritionDescriptionTranslations';
 import { localizedExerciseNameExpr } from '../domain/exerciseTranslations';
@@ -150,7 +149,7 @@ import {
 import { attachPastPlanDetails } from './me-past-plan-details';
 import { paymentCoverage, refundCoverage, scheduledExecutionDate } from '../domain/memberPaymentView';
 import { shownBillingEventStatus } from '../domain/billingEventPersistedStatus';
-import { loadRefundSummaries } from './billing-event-refunds';
+import { loadRefundSummaries } from './billing-event-refund-state';
 import { resolveMembershipFee } from '../domain/billingSimulation';
 import { toPersonalFeeBenefit } from '../domain/personalFeeBenefit';
 import { toPlanDuration, toPlanDurationCadence } from '../domain/planDuration';
@@ -4126,13 +4125,11 @@ meRouter.get('/invoices/:id/pdf', requireRole('member'), requireFeatureEnabled('
     }
     const { rows } = await db.query<any>('SELECT * FROM invoices WHERE id = ? AND gym_id = ?', [invoiceId, gymId]);
     const inv = rows[0];
-    const type = inv.invoice_type as InvoiceType;
-    const key: string | null = inv[invoiceKeyColumn(type, 'paid')] ?? inv[invoiceKeyColumn(type, 'not-paid')];
-    if (!key) return res.status(404).json({ error: 'Not found' });
-    const doc = await getPrivateDocument(key);
+    const pdf = await readInvoiceDocument(gymId, invoiceId);
+    if (!pdf) return res.status(404).json({ error: 'Not found' });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="factura-${inv.fiscal_number}.pdf"`);
-    res.send(doc.body);
+    res.send(pdf);
   } catch (err) {
     next(err);
   }

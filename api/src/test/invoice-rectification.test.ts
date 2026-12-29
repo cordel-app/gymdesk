@@ -51,7 +51,7 @@ describe('POST /invoices/:id/rectify', () => {
     const r = await request.post(`/payments/invoices/${originalId}/rectify`).set(auth(gymA)).send({ reason: 'wrong amount' });
     expect(r.status).toBe(201);
     rectId = r.body.id;
-    expect(r.body.fiscal_number).toMatch(/^R-\d{4}-0001$/);
+    expect(r.body.fiscal_number).toMatch(/^SR-\d{4}-0001$/);
     expect(r.body.related_invoice_id).toBe(originalId);
     const { rows } = await db.query<any>('SELECT * FROM invoices WHERE id = ?', [originalId]);
     expect(rows[0].fiscal_number).toBe(o.body.fiscal_number); // original untouched

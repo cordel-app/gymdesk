@@ -401,7 +401,7 @@ describe('POST /billing/run — receipts (#787)', () => {
     expect(res.body.receipts_issued).toBeGreaterThan(0);
 
     const ev = await eventRow(eventId);
-    expect(ev.receipt_number).toMatch(/^\d{4}-\d{4}$/);
+    expect(ev.receipt_number).toMatch(/^R-\d{4}-\d{4}$/);
     expect(ev.receipt_issued_at).not.toBeNull();
     const { rows: sequence } = await db.query<{ last_seq: number }>(
       'SELECT last_seq FROM receipt_sequences WHERE gym_id = ?', [gymId]);

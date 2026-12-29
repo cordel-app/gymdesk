@@ -74,7 +74,7 @@ describe('Refund Receipt issuance', () => {
 
     const receipts = await receiptsOf(e.billingEventId);
     expect(receipts).toHaveLength(2);
-    expect(receipts[0].receipt_number).toMatch(/^R-\d{4}-\d{4}$/);
+    expect(receipts[0].receipt_number).toMatch(/^RR-\d{4}-\d{4}$/);
     expect(receipts[0].receipt_number).not.toBe(receipts[1].receipt_number);
     const [a, b] = receipts.map((r: any) => Number(r.receipt_number.slice(-4)));
     expect(b).toBe(a + 1);

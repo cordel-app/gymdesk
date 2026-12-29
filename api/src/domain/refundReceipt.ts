@@ -4,14 +4,15 @@
  * A Refund Receipt documents one refund Payment Transaction (#2480) that
  * **completed**: a pending refund has not returned the money yet (its outcome
  * is unknown) and a failed one returned nothing, so neither is documented. It
- * has its own numbering series, distinct from a receipt's `YYYY-NNNN`, so the
- * two can never be confused or collide.
+ * has its own numbering series, `RR-YYYY-NNNN`, beside a receipt's `R-YYYY-NNNN`
+ * (#4830). One issued before #4830 keeps its `R-` number, which a receipt may
+ * now carry too: a number names a document only together with its type.
  */
 
 /** The prefix that sets the Refund Receipt series apart from the receipts'. */
-export const REFUND_RECEIPT_PREFIX = 'R';
+export const REFUND_RECEIPT_PREFIX = 'RR';
 
-/** `R-2026-0001`: the series' own per-gym, per-year sequence. */
+/** `RR-2026-0001` (`R-2026-0001` before #4830): the series' own per-gym, per-year sequence. */
 export function formatRefundReceiptNumber(year: number, seq: number): string {
   if (!Number.isInteger(year) || !Number.isInteger(seq) || seq < 1) {
     throw new Error(`Invalid refund receipt sequence: ${year}/${seq}`);
