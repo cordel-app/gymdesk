@@ -88,6 +88,7 @@ export const AUDIT_ENTITY_REGISTRY: Record<string, EntityMeta> = {
   expense:                        { kind: 'simple',   label: 'Expenses',                 table: 'expenses',                nameColumn: 'name' },
   expense_category:               { kind: 'simple',   label: 'Expense Categories',       table: 'expense_categories',      nameColumn: 'name' },
   supplier:                       { kind: 'simple',   label: 'Suppliers',                table: 'suppliers',               nameColumn: 'name' },
+  supplier_bank_account:          { kind: 'simple',   label: 'Supplier Bank Accounts',   table: 'supplier_bank_accounts',  nameColumn: 'account_holder' },
   product:                        { kind: 'simple',   label: 'Products',                 table: 'products',                nameColumn: 'name' },
   professional_service:           { kind: 'simple',   label: 'Professional Services',    table: 'professional_services',   nameColumn: 'name' },
   nutrition_library_item:         { kind: 'simple',   label: 'Nutrition Library',        table: 'nutrition_library_items', nameColumn: 'name' },

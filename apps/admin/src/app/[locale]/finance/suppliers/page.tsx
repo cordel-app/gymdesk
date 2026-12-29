@@ -25,6 +25,7 @@ import { useToast } from '@/components/Toast';
 import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
 import { cardTextLinkStyle, formErrorStyle, formValueStyle, secondaryBtnSmall } from '@/components/formChrome';
 import { cardSurfaceStyle, primaryBtnStyle, readOnlyStyle } from '@/components/ui';
+import { SupplierBankAccounts } from './SupplierBankAccounts';
 import { SupplierForm, codeName } from './SupplierForm';
 import { SupplierLayout } from './SupplierLayout';
 import {
@@ -63,6 +64,8 @@ export default function SuppliersPage() {
 
   const [expanded, setExpanded] = useState<Set<React.Key>>(new Set());
   const [adding, setAdding] = useState(false);
+  /** The supplier whose new bank account is being typed. */
+  const [addingAccountTo, setAddingAccountTo] = useState<number | null>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [statusSavingId, setStatusSavingId] = useState<number | null>(null);
   const [details, setDetails] = useState<Supplier | null>(null);
@@ -136,7 +139,14 @@ export default function SuppliersPage() {
   }
 
   function openEdit(row: Supplier) {
+    setAddingAccountTo(null);
     setEditingId(row.id);
+    setExpanded((prev) => new Set(prev).add(row.id));
+  }
+
+  function openAddAccount(row: Supplier) {
+    setEditingId(null);
+    setAddingAccountTo(row.id);
     setExpanded((prev) => new Set(prev).add(row.id));
   }
 
@@ -202,6 +212,7 @@ export default function SuppliersPage() {
     const write = { disabled: !canWrite, title: readOnlyTitle };
     return [
       { kind: 'edit' as const, label: t('edit'), onClick: () => openEdit(row), ...write },
+      { label: t('add_bank_account'), onClick: () => openAddAccount(row), ...write },
       { kind: 'delete' as const, label: t('delete'), onClick: () => setDeleting(row), danger: true, ...write },
       { kind: 'details' as const, label: t('details'), onClick: () => setDetails(row) },
     ];
@@ -253,6 +264,10 @@ export default function SuppliersPage() {
               {fieldValue(row, field)}
             </div>
           )}
+        />
+        <SupplierBankAccounts
+          supplierId={row.id} gymFmt={gymFmt} canWrite={canWrite}
+          adding={addingAccountTo === row.id} onAddingDone={() => setAddingAccountTo(null)}
         />
       </div>
     );

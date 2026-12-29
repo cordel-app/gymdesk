@@ -587,6 +587,8 @@ app.use('/recycle-bin',      requireAuth(), tenantContext, requireModuleAccess('
 // `Unknown column 'b.result_type' in 'field list'` never reaches a toast.
 // #4341: a payment provider's HTTP refusal is a `502 provider_error` there too.
 app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+  // A body that is not JSON comes attached to its error, and may hold an IBAN or a password.
+  if (err?.type === 'entity.parse.failed') delete err.body;
   console.error(err);
   res.status(httpErrorStatus(err)).json(httpErrorBody(err));
 });

@@ -21,7 +21,7 @@ export async function storeExpenseFile(gymId: string, file: Buffer): Promise<Sto
   const { rows } = await db.query<{ name: string }>('SELECT name FROM gyms WHERE id = ?', [gymId]);
   const key = buildExpenseDocumentKey(gymId, rows[0].name, randomUUID(), contentType);
   await putPrivateDocument(key, file, contentType);
-  return { key, contentType, size: file.length };
+  return { key, contentType, size: file.byteLength };
 }
 
 /** Removes a file no row names. One that is recorded after all, or cannot be checked, stays. */

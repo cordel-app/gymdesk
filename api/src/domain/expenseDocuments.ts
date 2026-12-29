@@ -8,10 +8,10 @@
  */
 import { buildGymFolderPrefix } from '../infra/storage';
 
-/** Mirrored by `chk_expense_documents_document_type` (migration 605). */
+/** Mirrored by `chk_expense_documents_document_type` (migration 606). */
 export const EXPENSE_DOCUMENT_TYPES = ['invoice', 'receipt', 'payment_proof', 'other'] as const;
 
-/** Mirrored by `chk_expense_documents_content_type` (migration 605). */
+/** Mirrored by `chk_expense_documents_content_type` (migration 606). */
 const EXTENSIONS = {
   'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp',
 } as const;

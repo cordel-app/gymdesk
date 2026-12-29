@@ -209,8 +209,11 @@ export const AUDITED_TABLES: readonly string[] = [
   'expenses',
   'expense_lines',
   'expense_payments',
-  // #4833 stage 3 (migration 605)
+  // #4833 stage 3 (migration 606)
   'expense_documents',
   // #4828 stage 3 (migration 604)
   'suppliers',
+  // #4828 stage 4 (migration 605); accounts are deleted physically
+  'gym_encryption_keys',
+  'supplier_bank_accounts',
 ];
