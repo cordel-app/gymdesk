@@ -87,6 +87,7 @@ export const AUDIT_ENTITY_REGISTRY: Record<string, EntityMeta> = {
   // #4833: Finance → Expenses. A line or a payment is audited on its expense.
   expense:                        { kind: 'simple',   label: 'Expenses',                 table: 'expenses',                nameColumn: 'name' },
   expense_category:               { kind: 'simple',   label: 'Expense Categories',       table: 'expense_categories',      nameColumn: 'name' },
+  supplier:                       { kind: 'simple',   label: 'Suppliers',                table: 'suppliers',               nameColumn: 'name' },
   product:                        { kind: 'simple',   label: 'Products',                 table: 'products',                nameColumn: 'name' },
   professional_service:           { kind: 'simple',   label: 'Professional Services',    table: 'professional_services',   nameColumn: 'name' },
   nutrition_library_item:         { kind: 'simple',   label: 'Nutrition Library',        table: 'nutrition_library_items', nameColumn: 'name' },

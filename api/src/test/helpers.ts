@@ -823,6 +823,7 @@ export async function cleanupTestGyms() {
   await db.query(`DELETE FROM expense_payments WHERE gym_id IN (${marks})`, ids);
   await db.query(`DELETE FROM expense_lines WHERE gym_id IN (${marks})`, ids);
   await db.query(`DELETE FROM expenses WHERE gym_id IN (${marks})`, ids);
+  await db.query(`DELETE FROM suppliers WHERE gym_id IN (${marks})`, ids);
   await db.query(`DELETE FROM expense_categories WHERE gym_id IN (${marks})`, ids);
   await db.query(`DELETE FROM tax_rates WHERE gym_id IN (${marks})`, ids);
   await db.query(`DELETE FROM gym_professional_services WHERE gym_id IN (${marks})`, ids);
