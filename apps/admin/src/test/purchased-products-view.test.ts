@@ -233,6 +233,12 @@ describe('purchaseLifecycleStatus (#4164)', () => {
     expect(purchaseLifecycleStatus({ status: 'active', source: 'recurring', billing_frequency: 'month' })).toBe('active');
     expect(purchaseLifecycleStatus({ status: 'to_be_canceled', source: 'recurring', billing_frequency: 'month' })).toBe('to_be_canceled');
   });
+  it('#4848: an activated line that has not started reads Future activation, every other status as itself', () => {
+    const line = { source: 'recurring' as const, billing_frequency: 'month', starts_in_future: true };
+    expect(purchaseLifecycleStatus({ ...line, status: 'active' })).toBe('future_activation');
+    expect(purchaseLifecycleStatus({ ...line, status: 'active', starts_in_future: false })).toBe('active');
+    expect(purchaseLifecycleStatus({ ...line, status: 'pending_payment' })).toBe('pending_payment');
+  });
 });
 
 describe('#4363 — a selector option shows its localized name', () => {

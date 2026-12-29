@@ -609,6 +609,23 @@ describe('GET /user-memberships — lifecycle_status', () => {
     expect(await listLifecycleStatus(umId)).toBe('pending');
   });
 
+  it.each([
+    ['active', 0, 'active'],
+    ['active', 1, 'pending'],
+    ['pending_payment', 1, 'pending_payment'],
+    ['in_cart', 1, 'in_cart'],
+  ])('#4848: a stored %s row starting in %i day(s) reads %s', async (status, days, expected) => {
+    const memberId = await createMember(gymId);
+    const planId = await createPlan(gymId);
+    const { insertId: umId } = await legacyAssignmentQuery(
+      `INSERT INTO user_memberships (gym_id, member_id, membership_plan_id, status, starts_at, base_price)
+       VALUES (?, ?, ?, 'active', DATE_ADD(CURDATE(), INTERVAL ? DAY), 29.99)`,
+      [gymId, memberId, planId, days],
+    );
+    await db.query('UPDATE plan_snapshots SET status = ? WHERE gym_id = ? AND anchor_plan_snapshot_id = ?', [status, gymId, umId]);
+    expect(await listLifecycleStatus(umId)).toBe(expected);
+  });
+
   it("reports 'active' for an ongoing, open-ended row", async () => {
     const memberId = await createMember(gymId);
     const planId = await createPlan(gymId);
