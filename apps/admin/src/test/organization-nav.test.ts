@@ -78,7 +78,7 @@ describe('Finance and Plans, Products & Promotions (#4828)', () => {
     expect(isPlannedFeatureFlag('finance.treasury')).toBe(true);
     expect(isPlannedFeatureFlag('finance.expenses')).toBe(false);
     expect(isPlannedFeatureFlag('finance.expenses.expenses')).toBe(false);
-    expect(isPlannedFeatureFlag('finance.expenses.suppliers')).toBe(true);
+    expect(isPlannedFeatureFlag('finance.expenses.suppliers')).toBe(false);
     expect(isPlannedFeatureFlag('finance.tax.tax_reports')).toBe(true);
     expect(isPlannedFeatureFlag('finance.tax')).toBe(false);
     expect(isPlannedFeatureFlag('payments')).toBe(false);

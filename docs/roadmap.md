@@ -4,7 +4,7 @@ What the product does today, what is still open, and the decisions that shape th
 
 The record of how each ticket landed is its pull request; `docs/changelog.md` is the archive of the tickets shipped until 2026-12-25. Nothing in this file is a diary: the Status table below is rewritten by area when an area's open item closes, never appended to.
 
-## Status (2026-12-28)
+## Status (2026-12-29)
 
 **`pro` is live.** The first real gym (EFORGE) has run on `pro` since 2026-12-12. Since then only critical fixes go to `pro`; everything else ships to `dev` and waits for the next agreed `pro` deploy. *Open work* below lists **7 open issues**: 2 are `pro` launch steps done by hand, 3 are EFORGE's own mobile app, 2 are the Finance area (#4828, #4833). The mobile app is live on both stores.
 
@@ -31,8 +31,8 @@ Every open issue, with what is left. An issue appears once.
 - [#3902](https://github.com/cordel-app/gymdesk/issues/3902) A real payment end to end on the live Monei account. A card registration and its webhook worked on 2026-12-24; no charge, receipt or refund has been verified.
 
 **Product**
-- [#4828](https://github.com/cordel-app/gymdesk/issues/4828) The Finance area. Merged: stage 1, the navigation and feature flags; stage 2, Income → Invoices. Left: Expenses → Suppliers; supplier bank accounts with a per-gym encryption key; key rotation in Cordel → Gyms → [Gym].
-- [#4833](https://github.com/cordel-app/gymdesk/issues/4833) Expenses and recurring expenses. Merged: stage 1, the data model and API of expenses, lines, payments and categories; stage 2, the Admin page Expenses → Expenses (its feature flags are still off). Left: expense documents; recurring expenses; the supplier of an expense, once #4828 has suppliers.
+- [#4828](https://github.com/cordel-app/gymdesk/issues/4828) The Finance area. Merged: stage 1, the navigation and feature flags; stage 2, Income → Invoices; stage 3, Expenses → Suppliers (flag off). Left: supplier bank accounts with a per-gym encryption key; key rotation in Cordel → Gyms → [Gym].
+- [#4833](https://github.com/cordel-app/gymdesk/issues/4833) Expenses and recurring expenses. Merged: stage 1, the data model and API of expenses, lines, payments and categories; stage 2, the Admin page Expenses → Expenses (its feature flags are still off). Left: expense documents; recurring expenses; the supplier of an expense (`suppliers` exists since #4828 stage 3).
 - [#4628](https://github.com/cordel-app/gymdesk/issues/4628) EFORGE's own mobile app, the epic of the two below. What is left is under *Mobile app* further down.
 - [#4631](https://github.com/cordel-app/gymdesk/issues/4631) App profile, Google and Firebase clients, CI environment.
 - [#4630](https://github.com/cordel-app/gymdesk/issues/4630) Store accounts, brand material and publication.

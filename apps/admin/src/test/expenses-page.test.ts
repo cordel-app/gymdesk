@@ -107,8 +107,9 @@ describe('#4833 Expenses in the sidebar', () => {
     .find((g) => g.id === 'finance_expenses')?.items.map((i) => i.labelKey);
 
   it('follows its own flag, its group\'s and the role', () => {
-    expect(items({})).toEqual(['nav.expenses']);
-    expect(items({ 'finance.expenses.expenses': false })).toBeUndefined();
+    expect(items({})).toEqual(['nav.suppliers', 'nav.expenses']);
+    expect(items({ 'finance.expenses.expenses': false })).toEqual(['nav.suppliers']);
+    expect(items({ 'finance.expenses.suppliers': false })).toEqual(['nav.expenses']);
     expect(items({ 'finance.expenses': false })).toBeUndefined();
     expect(items({}, 'nutritionist')).toBeUndefined();
   });
