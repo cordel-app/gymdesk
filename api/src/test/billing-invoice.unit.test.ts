@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  parseCustomerInput, stampText, formatFiscalNumber, parseFiscalSeq, taxBreakdown, representationToCreate, invoiceLanguage,
+  parseCustomerInput, stampText, formatFiscalNumber, invoiceSeries, parseFiscalSeq, taxBreakdown, representationToCreate, invoiceLanguage,
 } from '../domain/billingInvoice';
 import { generateInvoicePdf } from '../lib/invoice-pdf';
 import { autoInvoiceEventTypes, autoInvoiceFromDate, shouldAutoIssueSimplified } from '../domain/billingInvoice';
@@ -18,8 +18,8 @@ describe('#2567 stage 3 invoice rules', () => {
     expect(stampText(invoiceLanguage('fr'), 'paid')).toBe('PAGADA');
   });
   it('numbers have their own series per type', () => {
-    expect(formatFiscalNumber('simplified', 2026, 7)).toBe('S-2026-0007');
-    expect(formatFiscalNumber('full', 2026, 12)).toBe('F-2026-0012');
+    expect(formatFiscalNumber(invoiceSeries('simplified', false), 2026, 7)).toBe('S-2026-0007');
+    expect(formatFiscalNumber(invoiceSeries('full', false), 2026, 12)).toBe('F-2026-0012');
     expect(parseFiscalSeq('F-2026-0012')).toBe(12);
   });
   it('already-paid invoices only get the paid representation', () => {
@@ -44,12 +44,13 @@ describe('#2567 stage 3 invoice rules', () => {
   });
 });
 
-import { formatRectifyingNumber, parseRectificationReason, negateLines, negateTotals } from '../domain/billingInvoice';
+import { parseRectificationReason, negateLines, negateTotals } from '../domain/billingInvoice';
 
 describe('#2567 stage 4 rectifying invoices', () => {
   it('has its own R series', () => {
-    expect(formatRectifyingNumber(2026, 3)).toBe('R-2026-0003');
-    expect(parseFiscalSeq('R-2026-0003')).toBe(3);
+    expect(formatFiscalNumber(invoiceSeries('simplified', true), 2026, 3)).toBe('SR-2026-0003');
+    expect(formatFiscalNumber(invoiceSeries('full', true), 2026, 3)).toBe('FR-2026-0003');
+    expect(parseFiscalSeq('SR-2026-0003')).toBe(3);
   });
   it('requires a reason', () => {
     expect(parseRectificationReason({ reason: '  ' }).ok).toBe(false);

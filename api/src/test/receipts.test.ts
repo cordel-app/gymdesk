@@ -145,7 +145,7 @@ describe('POST /payments/:id/receipt — eligibility (#787)', () => {
 
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toContain('application/pdf');
-    expect(await receiptNumberOf(eventId)).toMatch(/^\d{4}-\d{4}$/);
+    expect(await receiptNumberOf(eventId)).toMatch(/^R-\d{4}-\d{4}$/);
   });
 
   it('still issues for a cash payment_recorded with no transaction', async () => {
@@ -237,10 +237,10 @@ describe('receipt numbering (#787)', () => {
 
     const first = (await receiptNumberOf(cashId))!;
     const second = (await receiptNumberOf(recurringId))!;
-    const [year, a] = first.split('-');
-    const [, b] = second.split('-');
+    const [series, year, a] = first.split('-');
+    const [, , b] = second.split('-');
     // One sequence, not one per event type: consecutive, same year.
-    expect(second.startsWith(`${year}-`)).toBe(true);
+    expect(second.startsWith(`${series}-${year}-`)).toBe(true);
     expect(Number(b)).toBe(Number(a) + 1);
   });
 

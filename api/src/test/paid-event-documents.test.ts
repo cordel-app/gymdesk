@@ -85,7 +85,7 @@ describe('a provider-confirmed product purchase (the reported Locker Rental)', (
     } as any, { via: 'webhook', log });
     expect(out).toMatchObject({ kind: 'settled', status: 'completed' });
     const d = await docs(id);
-    expect(d.receipt).toMatch(/^\d{4}-\d{4}$/);
+    expect(d.receipt).toMatch(/^R-\d{4}-\d{4}$/);
     expect(d.invoices).toHaveLength(1);
     expect(d.invoices[0]).toMatchObject({ invoice_type: 'simplified', status: 'issued', payment_status: 'paid' });
     expect(d.invoices[0].simplified_paid_pdf_key).toBeTruthy();

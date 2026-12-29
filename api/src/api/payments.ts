@@ -11,8 +11,9 @@ import { getTenantContext, requireModuleWrite, requireRole } from '../infra/tena
 import type { Request } from 'express';
 import { isFeatureEnabled, requireFeatureEnabled } from '../infra/featureFlags';
 import {
-  cancelBillingEvent, loadRefundOptions, loadRefundSummaries, refundBillingEvent,
+  cancelBillingEvent, loadRefundOptions, refundBillingEvent,
 } from './billing-event-refunds';
+import { loadRefundSummaries } from './billing-event-refund-state';
 import { loadRefundReceiptsForEvents, refundReceiptPdf } from './refund-receipts';
 import { parseQuery, z } from '../infra/validate';
 import { recordAudit } from '../infra/audit';

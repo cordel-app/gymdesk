@@ -2,13 +2,14 @@
 └── gyms/
     └── {gym_id}-{sanitized_gym_name}/
         ├── invoices/
-        │   ├── {invoice_id}-simplified-not-paid.pdf
-        │   ├── {invoice_id}-simplified-paid.pdf
-        │   ├── {invoice_id}-full-not-paid.pdf
-        │   └── {invoice_id}-full-paid.pdf
+        │   ├── {number}-simplified-{not-paid|paid|partial-refund|refunded}.pdf     — S-2026-0003
+        │   ├── {number}-rectifying-simplified-invoice.pdf                          — SR-2026-0001
+        │   ├── {number}-full-{not-paid|paid|partial-refund|refunded}.pdf           — F-2026-0001
+        │   └── {number}-rectifying-full-invoice.pdf                                — FR-2026-0001
         │
         └── receipts/                                         
-            └── {receipt_id}.pdf
+            ├── {number}-receipt[-partial-refund|-refunded].pdf                     — R-2026-0003
+            └── {number}-refund-receipt.pdf                                         — RR-2026-0001
 
 {bucket}/
 ├── cordel/

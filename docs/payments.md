@@ -1518,15 +1518,15 @@ a manual refund (cash, card terminal) gets it inside the transaction that record
 a Monei refund gets it right after the provider answers `REFUNDED`/`PARTIALLY_REFUNDED`, in a
 transaction of its own whose failure is logged and never undoes the refund (#787's reasoning).
 A pending or failed refund gets none, and each partial refund gets its own. The number is its
-own gapless per-gym, per-year series, `R-YYYY-NNNN` (`refund_receipt_sequences`, never
+own gapless per-gym, per-year series, `RR-YYYY-NNNN` (`refund_receipt_sequences`, never
 `receipt_sequences`), allocated only by `issueRefundReceipt()` (`api/src/api/refund-receipts.ts`)
-under the refund row's lock. The original receipt number, its PDF and every invoice are not
-touched.
+under the refund row's lock. The original receipt and every invoice keep their number and
+contents; their stored PDFs are renamed (*Document numbers and file names* below).
 
 **Every completed refund issues a rectifying invoice of the invoice it refunds, by differences**
 (#3298 stages 3–4, migration 476). Once a refund is `completed`, `issueRefundRectification()`
 (`api/src/api/billing-invoices.ts`) rectifies the event's standing invoice through
-`rectifyInvoiceInTx()`, the manual rectify route's own writer: its own `R-` number, R5 for a
+`rectifyInvoiceInTx()`, the manual rectify route's own writer: its own `SR-` or `FR-` number, R5 for a
 simplified invoice and R1 for a complete one (TipoRectificativa `I`), its VERI*FACTU Alta in the
 same transaction, and `invoices.refund_payment_request_id` naming the refund. The rectifying
 invoice states **that refund's own figures**, negated (`loadDocumentFigures()` in
@@ -1555,7 +1555,7 @@ gym's legal name, NIF and fiscal address; the payer's name and tax id (the event
 invoice's customer data, else the member's NIF/NIE); the refund's date and time, amount,
 currency, method, reference (`provider_refund_ref`, else the transaction id) and refunded
 lines; and the original receipt number, payment date, amount and Billing Event. It is rendered
-once into the private bucket (`refund_receipts.pdf_key`, `buildRefundReceiptKey()`) and served
+once into the private bucket (`refund_receipts.pdf_key`, `buildBillingDocumentKey()`) and served
 by `GET /payments/refund-receipts/:id`, which never issues one. The Billing Events list reports
 `refund_receipts` per event (the ⋮ menu's *View Refund Receipt* entries) and each refund
 transaction its `refund_receipt_number`.
@@ -1567,6 +1567,38 @@ transaction its `refund_receipt_number`.
 > - **No logo**: the receipt and invoice PDFs draw none today; the Refund Receipt follows them.
 > - **The customer is the payer** (`payer_member_id`, else the member), the one the money
 >   went back to.
+
+#### Document numbers and file names (#4830, migration 603)
+
+| Document | Number | File |
+|---|---|---|
+| Simplified invoice | `S-2026-0003` | `invoices/<number>-simplified-{not-paid,paid,partial-refund,refunded}.pdf` |
+| Rectifying simplified invoice | `SR-2026-0001` | `invoices/<number>-rectifying-simplified-invoice.pdf` |
+| Full invoice | `F-2026-0001` | `invoices/<number>-full-{not-paid,paid,partial-refund,refunded}.pdf` |
+| Rectifying full invoice | `FR-2026-0001` | `invoices/<number>-rectifying-full-invoice.pdf` |
+| Receipt | `R-2026-0003` | `receipts/<number>-receipt[-partial-refund,-refunded].pdf` |
+| Refund Receipt | `RR-2026-0001` | `receipts/<number>-refund-receipt.pdf` |
+
+When a refund completes, `renameRefundedDocumentsSafely()` renames the event's paid invoices and
+receipt to the refund state of the payment. It is best-effort: a failure is logged, the PDF stays
+readable under its old name, and the next refund or the migration script renames it.
+
+`npm run billing-documents:migrate-keys` (dry run; `-- --execute` to write, `--gym=<id>` for one
+gym) renames the PDFs stored under the names used before (`<row id>….pdf`) and empties
+`refund_receipts/`. For each PDF it copies, compares, re-points the record, reads the document
+back through it and only then deletes the old object, so it can stop anywhere and be run again.
+What the records cannot decide is printed as `AMBIGUOUS` and left alone.
+
+> **Decisions (#4830)** — change them here if they turn out wrong:
+> - **The series fit the Spanish invoicing regulation** (Real Decreto 1619/2012, arts. 6 and 7):
+>   numbers are consecutive within each series, separate series are allowed when there is a reason
+>   for them, and rectifying invoices must have their own. To be confirmed by the gym's tax adviser.
+> - **Existing series carry on**: the first `R-` receipt follows the last `YYYY-NNNN` one, and
+>   `RR-` follows the last `R-` Refund Receipt. `SR-` and `FR-` start at 1, because they split what
+>   was one `R-` series.
+> - **An unpaid invoice's PDF is `…-not-paid.pdf`** and a refunded full invoice's
+>   `…-full-partial-refund.pdf` / `…-full-refunded.pdf`: the issue names neither.
+> - **A PDF stays in the gym folder it is in**: a gym renamed since keeps its old folder name.
 
 #### A refund goes back through the original payment method (#2797)
 

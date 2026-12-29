@@ -1,7 +1,8 @@
 import { db, type Tx } from '../infra/db';
 import { readMemberDocument } from '../infra/personal-data';
 import { formatRefundReceiptNumber, isDocumentableRefund, refundMethodLabel } from '../domain/refundReceipt';
-import { buildRefundReceiptKey } from '../domain/billingDocumentKeys';
+import { buildBillingDocumentKey } from '../domain/billingDocumentKeys';
+import { readStoredDocument } from './billing-document-store';
 import { generateRefundReceiptPdf } from '../lib/refund-receipt-pdf';
 import {
   isPrivateStorageConfigured, putPrivateDocument, getPrivateDocument,
@@ -197,13 +198,15 @@ export async function refundReceiptPdf(
   const stored = rows[0];
   if (!stored) return null;
   if (stored.pdf_key && isPrivateStorageConfigured()) {
-    return { pdf: (await getPrivateDocument(stored.pdf_key)).body, receiptNumber: stored.receipt_number };
+    const pdf = await readStoredDocument(async () => (await db.query<any>(
+      'SELECT pdf_key FROM refund_receipts WHERE id = ? AND gym_id = ?', [refundReceiptId, gymId])).rows[0]?.pdf_key ?? null);
+    if (pdf) return { pdf, receiptNumber: stored.receipt_number };
   }
   const rendered = await render(gymId, refundReceiptId);
   if (!rendered) return null;
   if (!isPrivateStorageConfigured()) return { pdf: rendered.pdf, receiptNumber: stored.receipt_number };
 
-  const key = buildRefundReceiptKey(gymId, rendered.row.gym_name, refundReceiptId);
+  const key = buildBillingDocumentKey(gymId, rendered.row.gym_name, { kind: 'refund_receipt', number: stored.receipt_number });
   try {
     await putPrivateDocument(key, rendered.pdf);
   } catch (err: any) {

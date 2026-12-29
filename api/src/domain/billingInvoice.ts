@@ -38,13 +38,19 @@ export function parseCustomerInput(body: unknown): { ok: true; value: CustomerIn
   return { ok: true, value: { name, taxId, address } };
 }
 
-/** `S-2026-0001` (simplified) / `F-2026-0001` (full): its own series per type. */
-export function formatFiscalNumber(type: InvoiceType, year: number, seq: number): string {
-  return `${type === 'simplified' ? 'S' : 'F'}-${year}-${String(seq).padStart(4, '0')}`;
+/**
+ * #4830 — the series of each invoice type, one sequence per series, gym and
+ * year: `S` simplified, `SR` rectifying simplified, `F` full, `FR` rectifying
+ * full. A rectifying invoice issued before it keeps its `R-` number.
+ */
+export type InvoiceSeries = 'S' | 'SR' | 'F' | 'FR';
+export function invoiceSeries(type: InvoiceType, rectifying: boolean): InvoiceSeries {
+  if (type === 'simplified') return rectifying ? 'SR' : 'S';
+  return rectifying ? 'FR' : 'F';
 }
-/** `R-2026-0001`: the rectifying series, one per gym and year, whatever the original's type. */
-export function formatRectifyingNumber(year: number, seq: number): string {
-  return `R-${year}-${String(seq).padStart(4, '0')}`;
+/** `S-2026-0001`, `SR-2026-0001`, `F-2026-0001`, `FR-2026-0001`. */
+export function formatFiscalNumber(series: InvoiceSeries, year: number, seq: number): string {
+  return `${series}-${year}-${String(seq).padStart(4, '0')}`;
 }
 
 /** A rectification needs a reason; returns the cleaned text or the error. */

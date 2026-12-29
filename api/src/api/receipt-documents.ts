@@ -5,7 +5,8 @@
 // bytes. A deployment with no private storage keeps rendering on the fly.
 import { db } from '../infra/db';
 import { generateReceiptPdf } from '../lib/receipt-pdf';
-import { buildReceiptKey } from '../domain/billingDocumentKeys';
+import { buildBillingDocumentKey } from '../domain/billingDocumentKeys';
+import { documentRefundState, pointersTo, readStoredDocument } from './billing-document-store';
 import { loadInvoiceFigures } from './invoice-figures';
 import { invoiceLanguage } from '../domain/billingInvoice';
 import { receiptLabels, receiptPaymentMethod } from '../domain/receiptDocument';
@@ -80,14 +81,19 @@ async function render(input: ReceiptPdfInput): Promise<Buffer> {
 export async function receiptPdf(input: ReceiptPdfInput): Promise<Buffer> {
   if (!isPrivateStorageConfigured()) return render(input);
 
-  const { rows } = await db.query<any>(
-    'SELECT pdf_key FROM receipt_documents WHERE billing_event_id = ? AND gym_id = ?',
-    [input.eventId, input.gymId],
-  );
-  if (rows.length > 0) return (await getPrivateDocument(rows[0].pdf_key)).body;
+  const stored = await readStoredDocument(async () => {
+    const { rows } = await db.query<any>(
+      'SELECT pdf_key FROM receipt_documents WHERE billing_event_id = ? AND gym_id = ?',
+      [input.eventId, input.gymId],
+    );
+    return rows[0]?.pdf_key ?? null;
+  });
+  if (stored) return stored;
 
   const { rows: gymRows } = await db.query<any>('SELECT name FROM gyms WHERE id = ?', [input.gymId]);
-  const key = buildReceiptKey(input.gymId, gymRows[0].name, input.eventId);
+  const key = buildBillingDocumentKey(input.gymId, gymRows[0].name, {
+    kind: 'receipt', number: input.receiptNumber, refund: await documentRefundState(input.gymId, input.eventId),
+  });
   const pdf = await render(input);
   try {
     await putPrivateDocument(key, pdf);
@@ -95,6 +101,13 @@ export async function receiptPdf(input: ReceiptPdfInput): Promise<Buffer> {
     // Never overwrite: a concurrent caller (or an earlier half-finished run)
     // already wrote it — serve what is stored.
     if (!/already exists/.test(String(err?.message))) throw err;
+    // #4830: the key is the receipt's number. Never serve it if another event's receipt holds it.
+    if ((await pointersTo(input.gymId, key)).length > 0) {
+      const { rows: own } = await db.query<any>(
+        'SELECT id FROM receipt_documents WHERE billing_event_id = ? AND gym_id = ? AND pdf_key = ?',
+        [input.eventId, input.gymId, key]);
+      if (!own[0]) throw new Error(`Receipt ${input.receiptNumber}: its document name belongs to another Billing Event`);
+    }
     await db.query(
       `INSERT IGNORE INTO receipt_documents (gym_id, billing_event_id, pdf_key, issued_at, created_by)
        VALUES (?, ?, ?, ?, 'System')`,

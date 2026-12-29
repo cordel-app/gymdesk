@@ -18,7 +18,7 @@ import { toPurchaseChannel, type PurchaseChannel } from '../domain/purchaseChann
 import { purchaseTotalAmount } from '../domain/purchaseTotal';
 import { purchaseListFilterSql, type PurchaseListFilter } from '../domain/purchaseListFilters';
 import { db } from '../infra/db';
-import { loadRefundSummaries } from './billing-event-refunds';
+import { loadRefundSummaries } from './billing-event-refund-state';
 import { shownBillingEventStatus } from '../domain/billingEventPersistedStatus';
 import { purchasePayment, type PurchaseAttempt, type PurchasePayment } from '../domain/purchasePayment';
 import { planNameSql } from '../domain/planDisplayName';

@@ -4,6 +4,7 @@ import { db, type Tx } from '../infra/db';
 import { recordPaymentAttempt } from './payment-attempt';
 import { issueRefundReceipt } from './refund-receipts';
 import { issueRefundRectificationSafely } from './billing-invoices';
+import { renameRefundedDocumentsSafely } from './billing-document-store';
 import { getPaymentProvider } from '../payments';
 import { canCancelPending } from '../domain/productSet';
 import {
@@ -141,42 +142,6 @@ export async function loadRefundOptions(gymId: string, billingEventId: number): 
       })),
     },
   };
-}
-
-export interface RefundSummary {
-  refunded_amount: string;
-  refundable_amount: string;
-  refund_state: RefundState;
-}
-
-/** One query for a page of events: what each has refunded and may still refund. */
-export async function loadRefundSummaries(gymId: string, billingEventIds: number[]): Promise<Map<number, RefundSummary>> {
-  const out = new Map<number, RefundSummary>();
-  if (billingEventIds.length === 0) return out;
-  const { rows } = await db.query<any>(
-    `SELECT o.billing_event_id, o.id, o.amount,
-            COALESCE(SUM(CASE WHEN r.status IN ('completed', 'pending') THEN r.amount END), 0) AS reserved,
-            COALESCE(SUM(CASE WHEN r.status = 'completed' THEN r.amount END), 0) AS completed
-       FROM payment_requests o
-       LEFT JOIN payment_requests r ON r.refund_of_payment_request_id = o.id AND r.transaction_type = 'refund'
-      WHERE o.gym_id = ? AND o.billing_event_id IN (${billingEventIds.map(() => '?').join(',')})
-        AND o.transaction_type = 'payment' AND o.status = 'completed'
-        AND o.method IN ('provider', 'cash', 'card_terminal') AND o.amount > 0
-      GROUP BY o.billing_event_id, o.id, o.amount, o.created_at
-      ORDER BY o.created_at DESC, o.id DESC`,
-    [gymId, ...billingEventIds],
-  );
-  for (const r of rows) {
-    const id = Number(r.billing_event_id);
-    if (out.has(id)) continue; // the latest collected attempt is the one refunded
-    const collected = toCents(r.amount);
-    out.set(id, {
-      refunded_amount: fromCents(toCents(r.completed)),
-      refundable_amount: fromCents(Math.max(0, collected - toCents(r.reserved))),
-      refund_state: refundState(collected, toCents(r.completed)),
-    });
-  }
-  return out;
 }
 
 // ── Cancel ────────────────────────────────────────────────────────────────────
@@ -359,7 +324,10 @@ export async function refundBillingEvent(
   const { refundId, refund, original } = prepared.prepared!;
   // #3298 stage 3: a manual refund completed in that transaction; its fiscal
   // correction (when it fully refunds an invoiced payment) follows the commit.
-  if (refund.method !== 'provider') await issueRefundRectificationSafely(gymId, refundId, actor);
+  if (refund.method !== 'provider') {
+    await issueRefundRectificationSafely(gymId, refundId, actor);
+    await renameRefundedDocumentsSafely(gymId, billingEventId);
+  }
 
   let status: 'completed' | 'pending' = 'completed';
   let providerStatus: string | null = null;
@@ -414,6 +382,7 @@ export async function refundBillingEvent(
         console.error(`Refund receipt for refund #${refundId} could not be issued:`, err);
       }
       await issueRefundRectificationSafely(gymId, refundId, actor);
+      await renameRefundedDocumentsSafely(gymId, billingEventId);
     }
   }
 
@@ -583,6 +552,10 @@ export async function applyProviderRefundAnswer(
     }
     await issueRefundRectificationSafely(o.gym_id, id, SYSTEM_ACTOR,
       (msg, err) => log.error({ refundId: id, err: (err as Error)?.message }, msg));
+  }
+  if (settled.completed.length > 0) {
+    await renameRefundedDocumentsSafely(o.gym_id, Number(o.billing_event_id),
+      (msg, err) => log.error({ billingEventId: o.billing_event_id, err: (err as Error)?.message }, msg));
   }
   return settled;
 }
