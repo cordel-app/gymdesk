@@ -1,0 +1,196 @@
+/**
+ * #4833 stage 2 — an expense as `/expenses` answers it, and its forms: what they are seeded with,
+ * what stops them from being sent and the bodies they send. No amount is computed here: the API
+ * works out every base, tax and total (`api/src/domain/expenseAmounts.ts`).
+ */
+import type { ExpensePaymentStatus, ExpenseStatus } from './expenseFilters';
+
+/** Amounts are decimals sent as text. */
+export interface ExpenseRow {
+  id: number;
+  number: string | null;
+  name: string;
+  status: ExpenseStatus;
+  payment_status: ExpensePaymentStatus;
+  issue_date: string;
+  due_date: string | null;
+  base_amount: string;
+  tax_amount: string;
+  deductible_tax_amount: string;
+  total_amount: string;
+  total_paid: string;
+  categories: string[];
+}
+
+export interface ExpenseLine {
+  id: number;
+  description: string;
+  category_id: number | null;
+  category_name: string | null;
+  quantity: string;
+  unit_price: string;
+  discount_percent: string;
+  base_amount: string;
+  tax_rate: string;
+  tax_amount: string;
+  deductible_tax_rate: string;
+  deductible_tax_amount: string;
+}
+
+/** As the API's `EXPENSE_PAYMENT_METHODS`. */
+export const EXPENSE_PAYMENT_METHOD_VALUES = ['bank_transfer', 'direct_debit', 'card', 'cash', 'other'] as const;
+export type ExpensePaymentMethod = (typeof EXPENSE_PAYMENT_METHOD_VALUES)[number];
+
+export interface ExpensePayment {
+  id: number;
+  payment_date: string;
+  amount: string;
+  payment_method: ExpensePaymentMethod;
+  reference: string | null;
+}
+
+/** `GET /expenses/:id`, and what every write but the delete answers. */
+export interface ExpenseDetail extends ExpenseRow {
+  notes: string | null;
+  lines: ExpenseLine[];
+  payments: ExpensePayment[];
+  created_at: string;
+  created_by: string | null;
+  modified_at: string | null;
+  modified_by: string | null;
+}
+
+export interface ExpenseCategory { id: number; name: string; status: 'active' | 'inactive' }
+
+/** What each status allows, as the API enforces it. */
+export const canEditExpense = (e: ExpenseRow) => e.status !== 'cancelled';
+export const canConfirmExpense = (e: ExpenseRow) => e.status === 'draft';
+export const canPayExpense = (e: ExpenseRow) => e.status === 'confirmed' && e.payment_status !== 'paid';
+export const hasPayments = (e: ExpenseRow) => Number(e.total_paid) > 0;
+
+/** `'12.5000'` → `'12.5'`, for a control. */
+const plainDecimal = (value: string) => (value.includes('.') ? value.replace(/\.?0+$/, '') : value);
+
+// ─── The expense form ────────────────────────────────────────────────────────
+
+export interface ExpenseLineForm {
+  /** Tells the rows apart on screen; never sent. */
+  key: string;
+  id?: number;
+  description: string;
+  category_id: string;
+  quantity: string;
+  unit_price: string;
+  discount_percent: string;
+  tax_rate: string;
+  deductible_tax_rate: string;
+}
+
+export interface ExpenseFormValues {
+  number: string;
+  name: string;
+  issue_date: string;
+  due_date: string;
+  notes: string;
+  lines: ExpenseLineForm[];
+}
+
+/** The deductible share starts empty: nothing is assumed to be deductible. */
+export const emptyExpenseLine = (key: string): ExpenseLineForm => ({
+  key, description: '', category_id: '', quantity: '1', unit_price: '', discount_percent: '0', tax_rate: '', deductible_tax_rate: '',
+});
+
+export const emptyExpenseForm = (): ExpenseFormValues => ({
+  number: '', name: '', issue_date: '', due_date: '', notes: '', lines: [emptyExpenseLine('new-0')],
+});
+
+export function expenseFormFrom(e: ExpenseDetail): ExpenseFormValues {
+  return {
+    number: e.number ?? '',
+    name: e.name,
+    issue_date: e.issue_date,
+    due_date: e.due_date ?? '',
+    notes: e.notes ?? '',
+    lines: e.lines.map((l) => ({
+      key: `line-${l.id}`,
+      id: l.id,
+      description: l.description,
+      category_id: l.category_id === null ? '' : String(l.category_id),
+      quantity: plainDecimal(l.quantity),
+      unit_price: plainDecimal(l.unit_price),
+      discount_percent: plainDecimal(l.discount_percent),
+      tax_rate: plainDecimal(l.tax_rate),
+      deductible_tax_rate: plainDecimal(l.deductible_tax_rate),
+    })),
+  };
+}
+
+/** The locale key (`expenses_page.*`) of the first thing missing, or null when the form can be sent. */
+export function expenseFormProblem(f: ExpenseFormValues): string | null {
+  if (!f.name.trim()) return 'error_name';
+  if (!f.issue_date) return 'error_issue_date';
+  if (f.lines.length === 0) return 'error_no_lines';
+  for (const l of f.lines) {
+    if (!l.description.trim() || !l.quantity || !l.unit_price || !l.tax_rate) return 'error_line_fields';
+    if (Number(l.tax_rate) > 0 && !l.deductible_tax_rate) return 'error_deductible';
+  }
+  return null;
+}
+
+/** The body of `POST /expenses` and of `PUT /expenses/:id`. A line left out of it is removed. */
+export function expensePayload(f: ExpenseFormValues) {
+  return {
+    number: f.number.trim() || null,
+    name: f.name.trim(),
+    issue_date: f.issue_date,
+    due_date: f.due_date || null,
+    notes: f.notes.trim() || null,
+    lines: f.lines.map((l) => ({
+      ...(l.id === undefined ? {} : { id: l.id }),
+      description: l.description.trim(),
+      category_id: l.category_id ? Number(l.category_id) : null,
+      quantity: l.quantity,
+      unit_price: l.unit_price,
+      discount_percent: l.discount_percent || '0',
+      tax_rate: l.tax_rate,
+      ...(l.deductible_tax_rate ? { deductible_tax_rate: l.deductible_tax_rate } : {}),
+    })),
+  };
+}
+
+/** The categories a line may take: the active ones, and an inactive one it already has. */
+export function categoryOptions(categories: readonly ExpenseCategory[], heldId: number | null): ExpenseCategory[] {
+  return categories.filter((c) => c.status === 'active' || c.id === heldId);
+}
+
+// ─── The payment form ────────────────────────────────────────────────────────
+
+export interface PaymentFormValues { payment_date: string; amount: string; payment_method: string; reference: string }
+
+export const emptyPaymentForm = (today: string): PaymentFormValues => ({
+  payment_date: today, amount: '', payment_method: 'bank_transfer', reference: '',
+});
+
+export const paymentFormFrom = (p: ExpensePayment): PaymentFormValues => ({
+  payment_date: p.payment_date, amount: plainDecimal(p.amount), payment_method: p.payment_method, reference: p.reference ?? '',
+});
+
+export function paymentFormProblem(f: PaymentFormValues): string | null {
+  if (!f.payment_date) return 'error_payment_date';
+  return Number(f.amount) > 0 ? null : 'error_payment_amount';
+}
+
+export const paymentPayload = (f: PaymentFormValues) => ({ ...f, reference: f.reference.trim() || null });
+
+// ─── Refusals ────────────────────────────────────────────────────────────────
+
+const REFUSAL_CODES = [
+  'expense_cancelled', 'expense_not_draft', 'expense_not_confirmed', 'expense_has_payments',
+  'expense_overpaid', 'expense_total_below_paid', 'expense_category_in_use',
+];
+
+/** The locale key (`expenses_page.*`) of a refusal the API names by code; null for any other error. */
+export function refusalKey(err: unknown): string | null {
+  const code = (err as { body?: { code?: unknown } } | null)?.body?.code;
+  return typeof code === 'string' && REFUSAL_CODES.includes(code) ? `refused_${code}` : null;
+}

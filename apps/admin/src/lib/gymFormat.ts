@@ -73,10 +73,12 @@ export function formatGymDateTimeRange(
     : `${from} – ${endDate} ${formatGymTime(end, s)}`;
 }
 
-export function formatGymAmount(amount: number, s: GymFormatSettings = DEFAULT_GYM_FORMAT): string {
+/** `maxDecimals` above 2 (a unit price) keeps the decimals past the cents that are not zero. */
+export function formatGymAmount(amount: number, s: GymFormatSettings = DEFAULT_GYM_FORMAT, maxDecimals = 2): string {
   if (!Number.isFinite(amount)) return '—';
-  const fixed = Math.abs(amount).toFixed(2);
-  const [int, dec] = fixed.split('.');
+  const fixed = Math.abs(amount).toFixed(Math.max(2, maxDecimals));
+  const [int, allDecimals] = fixed.split('.');
+  const dec = allDecimals.slice(0, 2) + allDecimals.slice(2).replace(/0+$/, '');
   const [group, decimal] = s.number_format === 'dot_decimal' ? [',', '.'] : ['.', ','];
   const grouped = int.replace(/\B(?=(\d{3})+(?!\d))/g, group);
   const symbol = s.currency === 'EUR' ? '€' : s.currency;
