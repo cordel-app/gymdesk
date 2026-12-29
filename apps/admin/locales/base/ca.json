@@ -1,5 +1,7 @@
 {
   "nav": {
+    "assigned_staff": "Personal assignat",
+    "assigned_members": "Membres assignats",
     "calendar_tabs": "Seccions del calendari",
     "dashboard": "Tauler",
     "members": "Membres",
@@ -3369,6 +3371,10 @@
       "retry_payment": "Reintentar pagament",
       "update_recurring_slots": "Actualitzar franges recurrents",
       "waive": "Condonar",
+      "staff_assigned": "Personal assignat",
+      "staff_unassigned": "Personal desassignat",
+      "staff_assignment_permanent": "Assignació de personal permanent",
+      "staff_assignment_not_permanent": "Assignació de personal ja no permanent",
       "impersonation_started": "Suplantació iniciada",
       "impersonation_ended": "Suplantació finalitzada"
     },
@@ -7926,6 +7932,28 @@
     "conflict_message": "Un Producte Obligatori de Només Personal no es pot incloure en una Promoció Pública, perquè els membres no s’hi poden inscriure. No s’ha desat res: fes el Producte Públic, marca’l com a Opcional a la Promoció o fes la Promoció Només Personal.",
     "conflict_item": "{product} — {promotion}",
     "back": "Tornar"
+  },
+  "staff_assignments": {
+    "col_member": "Membre",
+    "col_staff": "Personal",
+    "none": "Ningú",
+    "search": "Cerca",
+    "search_placeholder": "Nom del membre o del personal",
+    "loading": "Carregant…",
+    "empty": "No hi ha res a mostrar.",
+    "retry": "Torna-ho a provar",
+    "permanent": "Permanent",
+    "permanent_hint": "Mai no es treu automàticament. Una persona la pot treure.",
+    "from_sessions": "Per sessions",
+    "from_sessions_hint": "Tenen una sessió junts, propera o dels últims 30 dies. Acaba sola.",
+    "permanent_for": "Permanent: {name}",
+    "remove": "Treu {name}",
+    "edit": "Edita el personal assignat",
+    "add_label": "Afegeix un entrenador o nutricionista",
+    "add_placeholder": "Selecciona una persona",
+    "add_none": "No es pot assignar ningú més",
+    "add": "Afegeix",
+    "done": "Fet"
   },
   "gym_settings": {
     "title": "Configuració del gimnàs",

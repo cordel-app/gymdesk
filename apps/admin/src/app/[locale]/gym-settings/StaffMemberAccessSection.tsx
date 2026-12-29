@@ -3,6 +3,7 @@
 import { useId, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
+import { useGym } from '@/context/GymContext';
 import { primaryBtnSmall } from '@/components/ui';
 import {
   formControlStyle, formErrorStyle, formFieldLabelStyle, formValueStyle, inlineActionsRowStyle, secondaryBtnSmall,
@@ -23,6 +24,7 @@ export function StaffMemberAccessSection({ saved, canWrite, onSaved }: {
 }) {
   const t = useTranslations('gym_settings');
   const { apiFetch } = useApiClient();
+  const { refreshGyms } = useGym();
   const id = useId();
   const [form, setForm] = useState<StaffMemberAccess | null>(null);
   const [saving, setSaving] = useState(false);
@@ -37,6 +39,8 @@ export function StaffMemberAccessSection({ saved, canWrite, onSaved }: {
         method: 'PUT', body: JSON.stringify({ staff_member_access: form }),
       })) as { staff_member_access: StaffMemberAccess };
       onSaved(res.staff_member_access);
+      // #4840: the Assigned Staff and Assigned Members tabs follow the gym the app holds.
+      void refreshGyms();
       setForm(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

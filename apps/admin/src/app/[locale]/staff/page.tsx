@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { useTranslations } from 'next-intl';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useLocale } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { useGym } from '@/context/GymContext';
@@ -27,6 +27,7 @@ import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterB
 import { SortableHeaderLabel, headerAriaSort, sortableHeaderBandStyle } from '@/components/SortableHeader';
 import type { ListSort } from '@/lib/listSort';
 import { useModuleAccess } from '@/lib/useModuleAccess';
+import { AssignmentTabs } from '@/components/AssignmentTabs';
 import { PROFILE_ROLE_MAP } from '@/config/permissions';
 import {
   CONTRACT_OPEN_ENDED_KEY,
@@ -410,6 +411,16 @@ export default function StaffPage() {
       .then(setDetailsCenters)
       .catch(() => setDetailsCenters([]));
   }, [detailsMember]);
+
+  // #4840: a link to one staff member (`?staff=<id>`) opens their card, once.
+  const linkedStaffId = useRef(Number(useSearchParams().get('staff')) || null);
+  useEffect(() => {
+    const linked = rows.find((r) => r.id === linkedStaffId.current);
+    if (!linked) return;
+    linkedStaffId.current = null;
+    openExpand(linked);
+    setTimeout(() => document.getElementById(`staff-row-${linked.id}`)?.scrollIntoView({ block: 'center' }), 0);
+  }, [rows]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function openNew() {
     setForm(emptyForm());
@@ -1193,7 +1204,7 @@ export default function StaffPage() {
     menuItems.push({ kind: 'delete' as const, label: t('action_delete'), onClick: () => setDeleting(member), danger: true, disabled: !canWrite, title: readOnlyTitle });
 
     return (
-      <div key={member.id} style={{ ...cardSurfaceStyle, marginBottom: view === 'cards' ? 0 : 10, overflow: 'hidden' }}>
+      <div key={member.id} id={`staff-row-${member.id}`} style={{ ...cardSurfaceStyle, marginBottom: view === 'cards' ? 0 : 10, overflow: 'hidden' }}>
         {view === 'cards' ? (
           <div style={{ display: 'flex', flexDirection: 'column' }}>
             {member.image_url && (
@@ -1359,6 +1370,7 @@ export default function StaffPage() {
         <h1 style={{ margin: 0 }}>{t('title')}</h1>
         <button onClick={openNew} disabled={!canWrite} title={readOnlyTitle} style={readOnlyStyle(primaryBtnStyle(), !canWrite)}>{t('add')}</button>
       </div>
+      <AssignmentTabs page="staff" active="staff" />
 
       {/* #3932: the Nutrition Plan Templates filter bar — the same four
           filters, labelled, in the shared filter controls. */}
