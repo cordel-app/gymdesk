@@ -204,4 +204,9 @@ export const AUDITED_TABLES: readonly string[] = [
   'gym_tax_configs',
   // #2647 stage 3 (migration 393)
   'compliance_credentials',
+  // #4833 stage 1 (migration 602)
+  'expense_categories',
+  'expenses',
+  'expense_lines',
+  'expense_payments',
 ];

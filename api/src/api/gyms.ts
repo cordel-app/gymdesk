@@ -1,3 +1,4 @@
+import { seedExpenseCategories } from './gym-default-expense-categories';
 import { ROLES_OF_MEMBERSHIP_SQL, membershipRoles } from '../domain/staffProfiles';
 import { applyGymModulesInput, disabledModulesColumn, gymModuleStates, normalizeDisabledModules } from '../domain/gymModules';
 import { invalidateGymModulesCache } from '../infra/featureFlags';
@@ -352,6 +353,7 @@ export async function createGym(
      VALUES (?, 'Standard VAT', 21.00, 1, 1, 'active', UTC_TIMESTAMP(), ?)`,
     [id, actorName],
   );
+  await seedExpenseCategories(id, actorName);
   await db.query(
     `INSERT IGNORE INTO gym_professional_services (gym_id, professional_service_id, status, created_at, created_by)
      SELECT ?, id, 'active', UTC_TIMESTAMP(), ? FROM professional_services WHERE is_system = 1`,
@@ -618,6 +620,7 @@ platformRouter.post('/gyms/:id/duplicate', requireSuperadmin, async (req, res) =
      VALUES (?, 'Standard VAT', 21.00, 1, 1, 'active', UTC_TIMESTAMP(), ?)`,
     [newId, actorName],
   );
+  await seedExpenseCategories(newId, actorName);
   await db.query(
     `INSERT IGNORE INTO gym_professional_services (gym_id, professional_service_id, status, created_at, created_by)
      SELECT ?, id, 'active', UTC_TIMESTAMP(), ? FROM professional_services WHERE is_system = 1`,

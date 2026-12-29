@@ -46,6 +46,8 @@ import { classPackagesRouter } from './api/class-packages';
 import { userClassPackagesRouter } from './api/user-class-packages';
 import { actionTypesRouter } from './api/action-types';
 import { productsRouter } from './api/products';
+import { expenseCategoriesRouter } from './api/expense-categories';
+import { expensesRouter } from './api/expenses';
 import { taxesRouter } from './api/taxes';
 import { promotionsRouter } from './api/promotions';
 import { promotionDetailsRouter } from './api/promotion-details';
@@ -523,6 +525,9 @@ app.use('/products',         requireAuth(), tenantContext, requireModuleAccess('
 // their tax dropdown, so it is refused only when both are off (#4828). The Taxes page's own flag
 // (finance.tax.taxes) gates writes in the router (#610).
 app.use('/taxes',            requireAuth(), tenantContext, requireModuleAccess('FINANCIALS'), requireAnyFeatureEnabled('financials', 'finance.tax.taxes'), taxesRouter);
+// #4833: Finance → Expenses → Expenses. The categories are part of the same section.
+app.use('/expenses',         requireAuth(), tenantContext, requireModuleAccess('FINANCIALS'), requireFeatureEnabled('finance.expenses.expenses'), expensesRouter);
+app.use('/expense-categories', requireAuth(), tenantContext, requireModuleAccess('FINANCIALS'), requireFeatureEnabled('finance.expenses.expenses'), expenseCategoriesRouter);
 app.use('/promotions',       requireAuth(), tenantContext, requireModuleAccess('FINANCIALS'), requireFeatureEnabled('financials.promotions'), promotionsRouter);
 app.use('/promotions/:id',   requireAuth(), tenantContext, requireModuleAccess('FINANCIALS'), requireFeatureEnabled('financials.promotions'), promotionDetailsRouter);
 
