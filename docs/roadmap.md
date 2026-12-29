@@ -6,13 +6,13 @@ The record of how each ticket landed is its pull request; `docs/changelog.md` is
 
 ## Status (2026-12-29)
 
-**`pro` is live.** The first real gym (EFORGE) has run on `pro` since 2026-12-12. Since then only critical fixes go to `pro`; everything else ships to `dev` and waits for the next agreed `pro` deploy. *Open work* below lists **6 open issues**: 2 are `pro` launch steps done by hand, 3 are EFORGE's own mobile app, 1 is the Finance area (#4828). The mobile app is live on both stores.
+**`pro` is live.** The first real gym (EFORGE) has run on `pro` since 2026-12-12. Since then only critical fixes go to `pro`; everything else ships to `dev` and waits for the next agreed `pro` deploy. *Open work* below lists **5 open issues**: 2 are `pro` launch steps done by hand, 3 are EFORGE's own mobile app. The mobile app is live on both stores.
 
 | Area | State | Since October | Open |
 |---|---|---|---|
 | Platform: gyms, centers, staff, roles, flags, audit, Clerk, deploy | Live on `pro` | Multiple profiles per staff member, gym Maintenance status, Terms & Conditions URL, Default Language, tab-level feature flags, system jobs with Debug/Sandbox runs, Cordel Export/Import, Member mode for superadmins, member self-deletion | `pro` hardening (#3898; Launch blockers in `docs/go-to-production.md`) |
 | Membership Plans, assignments & Product Sets | Live | `user_memberships` replaced by plan snapshots (#2125 finished), several plans per member with Add/Replace, carts and purchases, families and payers, pending cancellation and reactivation, per-member fee scope, Direct Adjustments with a live Final Price (#4435) | — |
-| Billing, payments & fiscal documents | Live (real money not yet verified on `pro`) | Persisted Billing Event status, Pay now, refunds and Refund Receipts, saved-card payments, cancel in every state, VERI*FACTU (records, AEAT submission, Anulación, F3 replacement), invoices per line tax, Payment Provider commission settings (stored only), Payments Dashboard money KPIs and member debt ranking (#4453) | #3902 (live Monei check); Finance area (#4828) |
+| Billing, payments & fiscal documents | Live (real money not yet verified on `pro`) | Persisted Billing Event status, Pay now, refunds and Refund Receipts, saved-card payments, cancel in every state, VERI*FACTU (records, AEAT submission, Anulación, F3 replacement), invoices per line tax, Payment Provider commission settings (stored only), Payments Dashboard money KPIs and member debt ranking (#4453), Income → Invoices, Suppliers with encrypted bank accounts and a key per gym (#4828; flag off, needs the secret `FINANCIAL_DATA_ENCRYPTION_KEY`), Expenses with payments, documents and Recurring Expenses (#4833; flags off) | #3902 (live Monei check) |
 | Products & Promotions | Live | Merchandise delivery, One per Member / One-time purchase, Online products, Mandatory Products register, Apply by default, Public/Staff Only Promotions | — |
 | Calendar, bookings & Professional Services | Live | Family wallets, reservations, Pre-booked status, recurring slots with schedule rules, Buffer Time, holidays in schedules, Online events, Sharing Type on the Professional Service (#4493), staff book a Professional Services event the Members App's way with one Save (#4542) | — |
 | Members (admin) | Live | Families and Viewer role, Access Rights lock-out, account links for existing Clerk accounts, Default Payment Method, First / Last Name synced with Clerk (#4451), payer attribution across Owner changes and Viewer financial access (#4645) | — |
@@ -31,7 +31,6 @@ Every open issue, with what is left. An issue appears once.
 - [#3902](https://github.com/cordel-app/gymdesk/issues/3902) A real payment end to end on the live Monei account. A card registration and its webhook worked on 2026-12-24; no charge, receipt or refund has been verified.
 
 **Product**
-- [#4828](https://github.com/cordel-app/gymdesk/issues/4828) The Finance area. Merged: stage 1, the navigation and feature flags; stage 2, Income → Invoices; stage 3, Expenses → Suppliers (flag off); stage 4, supplier bank accounts with a per-gym encryption key (needs the secret `FINANCIAL_DATA_ENCRYPTION_KEY`). Left: key rotation in Cordel → Gyms → [Gym].
 - [#4628](https://github.com/cordel-app/gymdesk/issues/4628) EFORGE's own mobile app, the epic of the two below. What is left is under *Mobile app* further down.
 - [#4631](https://github.com/cordel-app/gymdesk/issues/4631) App profile, Google and Firebase clients, CI environment.
 - [#4630](https://github.com/cordel-app/gymdesk/issues/4630) Store accounts, brand material and publication.

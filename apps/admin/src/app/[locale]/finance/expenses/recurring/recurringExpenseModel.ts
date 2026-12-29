@@ -13,6 +13,8 @@ export type RecurringStatus = (typeof RECURRING_STATUS_VALUES)[number];
 /** As the API's `RECURRING_EXPENSE_FREQUENCIES`. */
 export const RECURRING_FREQUENCY_VALUES = ['weekly', 'monthly', 'yearly'] as const;
 export type RecurringFrequency = (typeof RECURRING_FREQUENCY_VALUES)[number];
+/** Each one's name on screen is the shared label of its unit (`lib/billingFrequency.ts`). */
+export const RECURRING_FREQUENCY_UNIT = { weekly: 'week', monthly: 'month', yearly: 'year' } as const;
 export const RECURRING_MAX_INTERVAL = 99;
 export const RECURRING_MAX_TERMS = 365;
 

@@ -8,11 +8,12 @@ import {
   formActionsRowStyle, formControlStyle, formErrorStyle, formFieldLabelStyle, formHelpTextStyle, secondaryBtnSmall,
 } from '@/components/formChrome';
 import { primaryBtnSmall } from '@/components/ui';
+import { BILLING_FREQUENCY_NAMESPACE, billingFrequencyLabel } from '@/lib/billingFrequency';
 import { ExpenseLinesEditor, expenseGridStyle, expenseWideStyle } from '../ExpenseLinesEditor';
 import { SupplierSelect } from '../SupplierSelect';
 import type { ExpenseCategory, ExpenseSupplier } from '../expenseModel';
 import {
-  RECURRING_FREQUENCY_VALUES, RECURRING_MAX_INTERVAL, RECURRING_MAX_TERMS, patchSchedule, recurringFormProblem,
+  RECURRING_FREQUENCY_UNIT, RECURRING_FREQUENCY_VALUES, RECURRING_MAX_INTERVAL, RECURRING_MAX_TERMS, patchSchedule, recurringFormProblem,
   type FormProblem, type RecurringFormValues,
 } from './recurringExpenseModel';
 
@@ -31,6 +32,7 @@ export function RecurringExpenseForm({ idPrefix, initial, categories, suppliers,
 }) {
   const t = useTranslations('expenses_page');
   const tr = useTranslations('recurring_expenses_page');
+  const tFreq = useTranslations(BILLING_FREQUENCY_NAMESPACE);
   const [form, setForm] = useState(initial);
   const [problem, setProblem] = useState<FormProblem | null>(null);
 
@@ -80,7 +82,7 @@ export function RecurringExpenseForm({ idPrefix, initial, categories, suppliers,
         <div style={expenseGridStyle}>
           {field('frequency', tr('label_frequency'), (id) => (
             <select id={id} value={form.frequency} onChange={(e) => change(patchSchedule(form, { frequency: e.target.value }))} style={formControlStyle}>
-              {RECURRING_FREQUENCY_VALUES.map((f) => <option key={f} value={f}>{tr(`frequency_${f}` as any)}</option>)}
+              {RECURRING_FREQUENCY_VALUES.map((f) => <option key={f} value={f}>{billingFrequencyLabel(RECURRING_FREQUENCY_UNIT[f], tFreq)}</option>)}
             </select>
           ))}
           {field('interval', tr('label_interval'), (id) => (

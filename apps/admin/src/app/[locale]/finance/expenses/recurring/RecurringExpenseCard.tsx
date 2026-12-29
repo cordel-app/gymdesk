@@ -95,7 +95,10 @@ function GeneratedPayments({ payments, gymFmt }: { payments: GeneratedPayment[];
   const t = useTranslations('expenses_page');
   const tr = useTranslations('recurring_expenses_page');
   const columns: Column<GeneratedPayment>[] = [
-    { header: t('payment_date'), mobile: 'name', render: (p) => formatGymDateOnly(p.payment_date, gymFmt) },
+    {
+      header: t('payment_date'), mobile: 'name', title: (p) => formatGymDateOnly(p.payment_date, gymFmt),
+      render: (p) => formatGymDateOnly(p.payment_date, gymFmt),
+    },
     { header: tr('of_expense'), mobile: 'secondary', render: (p) => formatGymDateOnly(p.occurrence_date, gymFmt) },
     { header: t('payment_amount'), mobile: 'secondary', render: (p) => formatGymAmount(Number(p.amount), gymFmt) },
     { header: t('payment_method'), mobile: 'secondary', render: (p) => t(`method_${p.payment_method}` as any) },
