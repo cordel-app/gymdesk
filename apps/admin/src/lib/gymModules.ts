@@ -1,4 +1,4 @@
-// #4580 — Cordel → Gyms → [Gym]: the card's four tabs and the gym's
+// #4580 — Cordel → Gyms → [Gym]: the card's tabs and the gym's
 // Application Modules, as the Modules tab lists them.
 //
 // The module list and its order mirror `api/src/domain/gymModules.ts`, which
@@ -28,6 +28,8 @@ export const GYM_CARD_TABS = [
   { id: 'tax', labelKey: 'tab_tax' },
   { id: 'web', labelKey: 'tab_web' },
   { id: 'modules', labelKey: 'tab_modules' },
+  // #4828 stage 5: the key of the gym's supplier IBANs.
+  { id: 'security', labelKey: 'tab_security' },
 ] as const;
 export type GymCardTab = (typeof GYM_CARD_TABS)[number]['id'];
 

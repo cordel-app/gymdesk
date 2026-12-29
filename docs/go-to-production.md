@@ -150,7 +150,8 @@ names for TLS, the four quadlet units on the `:pro` tag, the runner smoke test, 
       different from the other keys. **Before deploying, save a copy** in the owner's password manager:
       losing or changing it makes every supplier IBAN unreadable. Until it exists, adding a supplier's
       bank account answers 503; nothing is stored in plain text. Needed before turning on
-      `finance.expenses.suppliers`.
+      `finance.expenses.suppliers`. *Rotate key* in Cordel → Gyms → [Gym] replaces a gym's own key, not
+      this secret; a database backup from before a rotation still holds the old key, encrypted.
 - [ ] **Create `PERSONAL_DATA_ENCRYPTION_KEY` per environment, then encrypt the stored personal data** (#4784).
       In `dev` first, then in `pro` with an explicit go: (1) deploy the code and migration 597;
       (2) create the GitHub **secret** (`openssl rand -base64 32`, a different one per environment and

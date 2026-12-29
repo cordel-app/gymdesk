@@ -10,7 +10,7 @@ import { resolveRequestActor } from '../domain/auditActor';
 import { isValidBic, isValidIban, normalizeIban } from '../domain/iban';
 import { recordAuditIn } from '../infra/audit';
 import { db, type Tx } from '../infra/db';
-import { openIban, sealIban } from '../infra/gym-encryption-keys';
+import { holdGymKey, openIban, sealIban } from '../infra/gym-encryption-keys';
 import { getTenantContext, requireModuleWrite, requireRole } from '../infra/tenantContext';
 import { parseBody, z } from '../infra/validate';
 
@@ -152,6 +152,11 @@ supplierBankAccountsRouter.put('/:id', canWrite, async (req, res, next) => {
   if (!body) return;
   try {
     const account = await db.transaction(async (tx) => {
+      if (body.iban !== undefined) {
+        // The key before the account: see the lock order in infra/gym-encryption-keys.ts.
+        await findSupplierId(tx, req, 'FOR UPDATE');
+        await holdGymKey(tx, ctx.gymId);
+      }
       const row = await lockAccount(tx, req);
       const actor = resolveRequestActor(ctx);
       const previous: Record<string, unknown> = {};

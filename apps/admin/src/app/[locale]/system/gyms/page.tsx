@@ -16,6 +16,7 @@ import { StatusToggle } from '@/components/StatusToggle';
 import { StatusFilter } from '@/components/StatusFilter';
 import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
 import { sortableHeaderBandStyle } from '@/components/SortableHeader';
+import { GymFinancialDataSecuritySection } from '@/components/gyms/GymFinancialDataSecuritySection';
 import { GymWebsiteIntegrationSection } from '@/components/gyms/GymWebsiteIntegrationSection';
 import { TaxProfileSection } from '@/app/[locale]/tax-compliance/TaxProfileSection';
 import type { TaxProfileOptions } from '@/app/[locale]/tax-compliance/taxComplianceView';
@@ -648,8 +649,8 @@ export default function SystemGymsPage() {
 
         {(isExpanded || isEditing) && renderStatusToggleRow(gym)}
 
-        {/* #4580: the card's four tabs — General, Tax Information, Web
-            Integration and Modules — in the read-only card and in the Edit
+        {/* #4580: the card's tabs — General, Tax Information, Web Integration,
+            Modules and Financial Data Security (#4828) — in the read-only card and in the Edit
             form alike. The Edit form's draft is the page's, so switching tabs
             discards nothing, and its one Save commits every tab. */}
         {(isExpanded || isEditing) && (
@@ -728,6 +729,12 @@ export default function SystemGymsPage() {
               </>
             )}
             {tabOf(gym.id) === 'modules' && renderModules(gym, true)}
+            {tabOf(gym.id) === 'security' && (
+              <>
+                <SectionHeader title={t('tab_security')} />
+                <GymFinancialDataSecuritySection gymId={gym.id} />
+              </>
+            )}
 
             {editError && <p style={errorStyle}>{editError}</p>}
             <div style={{ ...inlineActionsRowStyle, marginTop: 16 }}>
@@ -824,6 +831,12 @@ export default function SystemGymsPage() {
               </>
             )}
             {tabOf(gym.id) === 'modules' && renderModules(gym, false)}
+            {tabOf(gym.id) === 'security' && (
+              <>
+                <SectionHeader title={t('tab_security')} />
+                <GymFinancialDataSecuritySection gymId={gym.id} />
+              </>
+            )}
           </div>
         )}
       </div>
