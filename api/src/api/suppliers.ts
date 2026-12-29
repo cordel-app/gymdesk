@@ -10,8 +10,11 @@ import { recordAudit } from '../infra/audit';
 import { db, type Tx } from '../infra/db';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { parseBody, parseQuery, z } from '../infra/validate';
+import { supplierBankAccountsRouter } from './supplier-bank-accounts';
 
 export const suppliersRouter = Router();
+
+suppliersRouter.use('/:supplierId/bank-accounts', supplierBankAccountsRouter);
 
 const canWrite = requireModuleWrite('FINANCIALS');
 

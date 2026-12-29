@@ -168,6 +168,7 @@ describe('gate: audited tables', () => {
     { file: 'api/assignment-lifecycle-writer.ts', table: 'user_memberships', why: '#2125 M6b-51c-3: the one writer of an assignment builds its SET list and names modified_by whenever the change carries an actor (every business caller passes one); only the projection\'s date mirror passes none, as it did before' },
     { file: 'api/member-nutrition-plans.ts', table: 'member_nutrition_plans', why: '#4699: copies restrictions_frequency onto the duplicate or version Draft created in the same transaction, which already carries created_by' },
     { file: 'api/nutrition-plan-template-copy.ts', table: 'nutrition_plan_templates', why: '#4699: restrictions_frequency written with the copied content onto the template created in the same transaction, or restored by an edit session Cancel, which its discard_edits audit row records' },
+    { file: 'api/supplier-bank-accounts.ts', table: 'supplier_bank_accounts', why: '#4828 stage 4: last_viewed_at/last_viewed_by record who revealed the IBAN; the account itself is not edited' },
   ];
 
   it('every business UPDATE of a registered table names modified_by or deleted_by', () => {
@@ -194,7 +195,7 @@ describe('gate: audited tables', () => {
       .join('\n');
     // Created with the columns from the start (professional_service_* ledgers, #1227)
     // or renamed in place (feature_flags): no list entry in the migrations.
-    const bornConformant = ['families', 'purchases', 'professional_service_adjustments', 'professional_service_consumptions', 'feature_flags', 'base_payment_methods', 'base_products', 'base_personal_goals', 'base_nutrition_goals', 'base_meals', 'base_nutrition_library_items', 'base_exercises', 'compliance_integrations', 'gym_tax_configs', 'compliance_credentials', 'plan_merchandise_grants', 'staff_reminders', 'expense_categories', 'expenses', 'expense_lines', 'expense_payments', 'suppliers'];
+    const bornConformant = ['families', 'purchases', 'professional_service_adjustments', 'professional_service_consumptions', 'feature_flags', 'base_payment_methods', 'base_products', 'base_personal_goals', 'base_nutrition_goals', 'base_meals', 'base_nutrition_library_items', 'base_exercises', 'compliance_integrations', 'gym_tax_configs', 'compliance_credentials', 'plan_merchandise_grants', 'staff_reminders', 'expense_categories', 'expenses', 'expense_lines', 'expense_payments', 'suppliers', 'gym_encryption_keys', 'supplier_bank_accounts'];
     for (const table of AUDITED_TABLES) {
       if (bornConformant.includes(table)) continue;
       expect(migrations).toContain(`'${table}'`);
