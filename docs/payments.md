@@ -1568,7 +1568,7 @@ transaction its `refund_receipt_number`.
 > - **The customer is the payer** (`payer_member_id`, else the member), the one the money
 >   went back to.
 
-#### Document numbers and file names (#4830, migration 602)
+#### Document numbers and file names (#4830, migration 603)
 
 | Document | Number | File |
 |---|---|---|
