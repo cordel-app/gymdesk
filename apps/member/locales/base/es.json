@@ -594,7 +594,7 @@
       "expired": "Caducada",
       "draft": "Borrador",
       "in_cart": "En el carrito",
-      "pending": "Pendiente",
+      "pending": "Activación futura",
       "pending_payment": "Pendiente de pago",
       "active_cancel_at_period_end": "Se cancela en la fecha de fin",
       "cancels_on_end_date": "Se cancela en la fecha de fin",

@@ -37,6 +37,8 @@ const COLORS: Record<string, { bg: string; fg: string }> = {
   abandoned:    { bg: '#f0f0f0', fg: '#666666' },
   // Payment request statuses
   pending:      { bg: '#fff4e0', fg: '#b26a00' },
+  // #4848: an activated Product line whose start date is ahead, in the tone a future-dated plan wears.
+  future_activation: { bg: '#fff4e0', fg: '#b26a00' },
   // #1108 stage 2: a membership awaiting its first payment wears the waiting tone.
   pending_payment: { bg: '#fff4e0', fg: '#b26a00' },
   // #2625: a cancelled Membership Plan still giving access until its End Date.

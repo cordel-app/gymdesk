@@ -73,6 +73,8 @@ export interface PurchasedProduct {
   source?: 'one_off' | 'recurring';
   /** #3358 stage 2 — the line's committed end date (`null` = open-ended). */
   ends_at?: string | null;
+  /** #4848 — a committed recurring line that has not started yet (`status` stays `active`). */
+  starts_in_future?: boolean;
   /** #3358 stage 2 — whether Cancel Immediately may bring that end date forward to today. */
   can_cancel_immediately?: boolean;
   /** #2856 — the line the member's open Draft carries for this row; `null` when no open Draft carries it. */
@@ -158,10 +160,13 @@ export function paymentStatusKey(status: string | null | undefined): string | nu
  * Product billed **Once** has no recurring lifecycle, so its stored `active` is not shown as one:
  * the Payment Status column already says it was paid. Every other value (In Cart, Pending payment,
  * a recurring line's lifecycle) is shown as stored. Presentation only — nothing is written.
+ * #4848: an active recurring line whose start date is ahead (the API's `starts_in_future`) reads
+ * *Future activation*.
  */
 export function purchaseLifecycleStatus(
-  item: Pick<PurchasedProduct, 'status' | 'source' | 'billing_frequency'>,
+  item: Pick<PurchasedProduct, 'status' | 'source' | 'billing_frequency' | 'starts_in_future'>,
 ): string | null {
+  if (item.status === 'active' && item.starts_in_future) return 'future_activation';
   if (item.source !== 'recurring' && item.billing_frequency === 'once' && item.status === 'active') return null;
   return item.status || null;
 }

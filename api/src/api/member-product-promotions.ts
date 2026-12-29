@@ -29,6 +29,7 @@ import { isNewMemberStatus } from './new-member-eligibility';
 import { type ProductBenefitCategory } from '../domain/productClassification';
 import { toProductBenefit } from '../domain/productBenefitActions';
 import { canCancelLineImmediately, productLineLifecycle } from '../domain/productLineLifecycle';
+import { startsInFuture } from '../domain/futureStart';
 import {
   type AppliedPromotion,
   type MemberProductPromotionOffer,
@@ -385,6 +386,11 @@ export interface MemberPurchasedProduct {
    * `active_cancel_at_period_end` the day it stops, with `cancelled` today.
    */
   ends_at?: string | null;
+  /**
+   * #4848 — a committed recurring line whose start date is still ahead. `status` stays `active`
+   * (the lifecycle and its actions do not change); the Admin shows it as *Future activation*.
+   */
+  starts_in_future?: boolean;
   /** #3358 stage 2 — whether `⋮ → Cancel Immediately` may bring the end date forward to today. */
   can_cancel_immediately?: boolean;
   /**
@@ -954,6 +960,7 @@ async function loadRecurringPurchases(
       purchase_id: row.purchase_id == null ? null : Number(row.purchase_id),
       source: 'recurring' as const,
       ends_at: committedEndsOn,
+      starts_in_future: lifecycle === 'active' && startsInFuture(dayOf(active.starts_at) ?? today, today),
       can_cancel_immediately: !ended && lifecycle != null && canCancelLineImmediately(lifecycle, committedEndsOn, today),
       // A line the Draft removes or cancels is no longer edited from the list.
       draft_line_id: (lifecycle === 'active' || lifecycle === 'active_cancel_at_period_end') && draftLine != null

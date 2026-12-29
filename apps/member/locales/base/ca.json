@@ -594,7 +594,7 @@
       "expired": "Caducada",
       "draft": "Esborrany",
       "in_cart": "A la cistella",
-      "pending": "Pendent",
+      "pending": "Activació futura",
       "pending_payment": "Pendent de pagament",
       "active_cancel_at_period_end": "Es cancel·la a la data de fi",
       "cancels_on_end_date": "Es cancel·la a la data de fi",

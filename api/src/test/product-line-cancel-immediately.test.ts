@@ -149,6 +149,31 @@ afterAll(async () => {
   await db.end();
 });
 
+describe('#4848 — an activated line whose start date is ahead', () => {
+  it('is told apart from a started one, and stops being so on its start date', async () => {
+    const { memberId, productId } = await memberWithLine(`Locker 4848-${uniq()}`);
+    const start = async (date: string) => {
+      const { rowCount } = await db.query(
+        'UPDATE product_periodical_snapshots SET starts_at = ? WHERE gym_id = ? AND product_id = ?', [date, gymId, productId]);
+      expect(rowCount).toBeGreaterThan(0);
+      return line(memberId, productId);
+    };
+    expect(await start(day(7))).toMatchObject({ status: 'active', starts_in_future: true });
+    expect(await start(TODAY)).toMatchObject({ status: 'active', starts_in_future: false });
+  });
+
+  it('is not claimed for a line still in the cart', async () => {
+    const memberId = await member();
+    const productId = await product(`Locker 4848-cart-${uniq()}`);
+    const add = await auth(request.post(base(memberId))).send({ product_id: productId });
+    expect(add.status).toBeLessThan(300);
+    await db.query('UPDATE product_periodical_snapshots SET starts_at = ? WHERE gym_id = ? AND product_id = ?', [day(7), gymId, productId]);
+    const inCart = await line(memberId, productId);
+    expect(inCart.status).toBe('in_cart');
+    expect(inCart.starts_in_future ?? false).toBe(false);
+  });
+});
+
 describe('#3358 stage 2 — a recurring Product line uses the Membership Plan cancellation lifecycle', () => {
   it('reads To Be Canceled while the Draft removes it, then Cancels at End Date once committed', async () => {
     const { memberId, productId } = await memberWithLine(`Locker 3358-a-${uniq()}`);

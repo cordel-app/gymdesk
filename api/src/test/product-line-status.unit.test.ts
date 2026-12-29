@@ -24,6 +24,10 @@ describe('productLineStatus', () => {
   it('reads a line starting later as pending', () => {
     expect(productLineStatus({ ...base, startsAt: '2026-12-01', setStatus: 'active', change: 'inherited' })).toBe('pending');
   });
+  it('#4848: reads it as active from its start date, and never as pending while it is not contracted', () => {
+    expect(productLineStatus({ ...base, startsAt: today, setStatus: 'active', change: 'inherited' })).toBe('active');
+    expect(productLineStatus({ ...base, startsAt: '2026-12-01', setStatus: 'pending_payment', change: 'added' })).toBe('pending_payment');
+  });
   it('gives two lines of one version their own statuses', () => {
     const a = productLineStatus({ ...base, setStatus: 'active', change: 'inherited' });
     const b = productLineStatus({ ...base, endsAt: '2026-11-20', setStatus: 'active', change: 'inherited' });

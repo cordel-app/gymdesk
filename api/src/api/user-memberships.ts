@@ -215,7 +215,7 @@ userMembershipsRouter.use('/:id', async (req, res, next) => {
 // lifecycle_status (#410) is a read-only, date-aware projection of the stored
 // `status` column for reporting/display — it never overrides `status` in the
 // database or in the business logic elsewhere in this file. A future start
-// date reads as 'pending' and a past end date on an otherwise-active row
+// date reads as 'pending' (worded *Future activation*, #4848: nothing else derives it) and a past end date on an otherwise-active row
 // reads as 'expired', without requiring a cron job to flip `status` itself.
 /**
  * The `lifecycle_status` projection itself, so the one place that decides it is
@@ -224,7 +224,7 @@ userMembershipsRouter.use('/:id', async (req, res, next) => {
  * #1051 gave it a second reader: the Member card shows its Assigned Plans with
  * the Assigned Plans page's own table, and a Status column that read the stored
  * `status` on one screen and this projection on the other would label the same
- * future-dated assignment `Active` here and `Pending` there. It takes `um` as
+ * future-dated assignment `Active` here and *Future activation* there. It takes `um` as
  * its table alias, which both callers already use.
  *
  * #2625: a `cancelled` row whose `ends_at` (the last paid day, #1196) is today

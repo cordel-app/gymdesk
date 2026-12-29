@@ -10,7 +10,8 @@
  *   (#4575);
  * - a line carrying an end date has been removed and runs to its last paid day
  *   (#1914), so it reads `cancels_on_end_date`, the plans' own word (#2659);
- * - a line whose start date is still ahead reads `pending`;
+ * - a contracted line whose start date is still ahead reads `pending`, worded *Future activation*
+ *   (#4848);
  * - anything else is `active`.
  *
  * Every value is a key of the Members App's existing `membership.status` map,
