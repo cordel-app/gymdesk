@@ -8,7 +8,7 @@ import { useApiClient } from '@/lib/apiClient';
 import { useGym } from '@/context/GymContext';
 import { DataTable, type Column } from '@/components/DataTable';
 import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
-import { AssignmentTabs } from '@/components/AssignmentTabs';
+import { NavPageTabs } from '@/components/NavPageTabs';
 import { cardTextLinkStyle, cardMutedTextStyle, formErrorStyle, secondaryBtnSmall } from '@/components/formChrome';
 import { RelationMark } from '@/components/RelationMark';
 import { filterAssignmentRows, type AssignmentRow, type Relation } from '@/lib/staffAssignments';
@@ -82,7 +82,7 @@ export function AssignmentsView({ page }: { page: keyof typeof VIEWS }) {
   return (
     <div>
       <h1 style={{ margin: '0 0 16px' }}>{tNav(page)}</h1>
-      <AssignmentTabs page={page} active={view.tab} />
+      <NavPageTabs page={page} active={view.tab} />
       <FilterBar>
         <FilterField label={t('search')} htmlFor="assignments-search">
           <input

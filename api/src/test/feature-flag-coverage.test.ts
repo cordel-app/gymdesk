@@ -91,6 +91,7 @@ describe('the Finance hierarchy (#4828)', () => {
       'finance.expenses': 0,
       'finance.expenses.suppliers': 0,
       'finance.expenses.expenses': 0,
+      'finance.expenses.expenses.recurring': 0,
       'finance.expenses.supplier_invoices': 0,
       'finance.treasury': 0,
       'finance.treasury.bank_accounts': 0,

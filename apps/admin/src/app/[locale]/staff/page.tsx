@@ -27,7 +27,7 @@ import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterB
 import { SortableHeaderLabel, headerAriaSort, sortableHeaderBandStyle } from '@/components/SortableHeader';
 import type { ListSort } from '@/lib/listSort';
 import { useModuleAccess } from '@/lib/useModuleAccess';
-import { AssignmentTabs } from '@/components/AssignmentTabs';
+import { NavPageTabs } from '@/components/NavPageTabs';
 import { PROFILE_ROLE_MAP } from '@/config/permissions';
 import {
   CONTRACT_OPEN_ENDED_KEY,
@@ -1370,7 +1370,7 @@ export default function StaffPage() {
         <h1 style={{ margin: 0 }}>{t('title')}</h1>
         <button onClick={openNew} disabled={!canWrite} title={readOnlyTitle} style={readOnlyStyle(primaryBtnStyle(), !canWrite)}>{t('add')}</button>
       </div>
-      <AssignmentTabs page="staff" active="staff" />
+      <NavPageTabs page="staff" active="staff" />
 
       {/* #3932: the Nutrition Plan Templates filter bar — the same four
           filters, labelled, in the shared filter controls. */}

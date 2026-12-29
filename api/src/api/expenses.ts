@@ -8,10 +8,7 @@
 import { Router } from 'express';
 import type { Request, Response } from 'express';
 import { resolveRequestActor } from '../domain/auditActor';
-import {
-  MAX_AMOUNT_CENTS, amountToCents, centsToAmount, expenseLineAmounts, expenseTotalCents,
-  type ExpenseLineAmounts,
-} from '../domain/expenseAmounts';
+import { amountToCents, centsToAmount, expenseTotalCents } from '../domain/expenseAmounts';
 import {
   EXPENSE_COLUMNS_SQL, EXPENSE_FROM_SQL, EXPENSE_PAYMENT_METHODS, EXPENSE_PAYMENT_STATUSES,
   EXPENSE_SORT, EXPENSE_STATUSES, expenseListFilterSql,
@@ -26,6 +23,10 @@ import { getPrivateDocument, isPrivateStorageConfigured } from '../infra/private
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { parseBody, parseQuery, z } from '../infra/validate';
 import { dropUnrecordedExpenseFile, expenseDocumentBodyParser, storeExpenseFile } from './expense-document-storage';
+import {
+  EXPENSE_LINES, Refusal, checkCategories, checkSupplier, conflict, day, decimal, insertLine, lineFacts, linesField, loadCategoryNames,
+  loadLines, notFound, optionalText, refuseOrNext, replaceLines, requiredText, supplierField,
+} from './expense-lines';
 
 export const expensesRouter = Router();
 
@@ -36,49 +37,10 @@ const MAX_LIMIT = 200;
 
 // ─── Request shapes ──────────────────────────────────────────────────────────
 
-/** A number, or its text, with at most `decimals` decimals: refused when it has more, never rounded. */
-const decimal = (field: string, decimals: number, digits = 10) => {
-  const message = `${field} must be a number from 0 with at most ${decimals} decimals`;
-  return z.union([z.string(), z.number()], { message })
-    .transform((v) => String(v).trim())
-    .refine((v) => new RegExp(`^\\d{1,${digits}}(\\.\\d{1,${decimals}})?$`).test(v), message);
-};
-const percent = (field: string) => decimal(field, 2, 3).refine((v) => Number(v) <= 100, `${field} must be between 0 and 100`);
-const day = (field: string) => z.string({ message: `${field} must be a date (YYYY-MM-DD)` }).date(`${field} must be a date (YYYY-MM-DD)`);
-const text = (field: string, max: number) => z.string({ message: `${field} must be text` }).trim()
-  .max(max, `${field} must be at most ${max} characters`);
-const optionalText = (field: string, max: number) => text(field, max).nullish()
-  .transform((v) => (v === undefined ? undefined : v || null));
-const requiredText = (field: string, max: number) => z.string({ message: `${field} is required` }).trim()
-  .min(1, `${field} is required`).max(max, `${field} must be at most ${max} characters`);
-
-const lineShape = z.object({
-  id: z.number().int().positive().optional(),
-  description: requiredText('description', 500),
-  category_id: z.number({ message: 'category_id must be a category id' }).int().positive().nullish(),
-  quantity: decimal('quantity', 3, 9).refine((v) => Number(v) > 0, 'quantity must be greater than 0').default('1'),
-  unit_price: decimal('unit_price', 4),
-  discount_percent: percent('discount_percent').default('0'),
-  tax_rate: percent('tax_rate'),
-  // Never assumed: a line with tax says how much of it is deductible.
-  deductible_tax_rate: percent('deductible_tax_rate').optional(),
-}).superRefine((line, ctx) => {
-  if (line.deductible_tax_rate === undefined && Number(line.tax_rate) > 0) {
-    ctx.addIssue({ code: 'custom', message: 'deductible_tax_rate is required on a line with tax' });
-  }
-}).transform((line) => {
-  const input = { ...line, deductible_tax_rate: line.deductible_tax_rate ?? '0' };
-  return { ...input, category_id: line.category_id ?? null, ...expenseLineAmounts(input) };
-});
-type Line = z.infer<typeof lineShape>;
-
-const linesField = z.array(lineShape, { message: 'lines must be a list' })
-  .min(1, 'An expense needs at least one line').max(200, 'An expense has at most 200 lines')
-  .refine((lines) => expenseTotalCents(lines) <= MAX_AMOUNT_CENTS, 'The total of the expense is too large');
-
 const createBody = z.object({
   number: optionalText('number', 100),
   name: requiredText('name', 255),
+  supplier_id: supplierField,
   issue_date: day('issue_date'),
   due_date: day('due_date').nullish(),
   notes: optionalText('notes', 5000),
@@ -120,36 +82,15 @@ const listQuery = z.object({
 
 // ─── Reads ───────────────────────────────────────────────────────────────────
 
-/** The names of the categories of each expense's lines, in line order. */
-async function loadCategoryNames(gymId: string, ids: number[]): Promise<Map<number, string[]>> {
-  const names = new Map<number, string[]>(ids.map((id) => [id, []]));
-  if (ids.length === 0) return names;
-  const { rows } = await db.query<{ expense_id: number; name: string }>(
-    `SELECT l.expense_id, c.name FROM expense_lines l
-       JOIN expense_categories c ON c.id = l.category_id AND c.gym_id = l.gym_id
-      WHERE l.gym_id = ? AND l.deleted_at IS NULL AND l.expense_id IN (${ids.map(() => '?').join(', ')})
-      ORDER BY l.expense_id, l.position, l.id`, [gymId, ...ids]);
-  for (const r of rows) {
-    const list = names.get(r.expense_id)!;
-    if (!list.includes(r.name)) list.push(r.name);
-  }
-  return names;
-}
-
 async function loadExpense(gymId: string, id: unknown) {
   const { rows } = await db.query<any>(
     `SELECT ${EXPENSE_COLUMNS_SQL}, e.notes, e.created_at, e.created_by, e.modified_at, e.modified_by
        ${EXPENSE_FROM_SQL} WHERE e.id = ? AND e.gym_id = ? AND e.deleted_at IS NULL`, [gymId, gymId, id, gymId]);
   const expense = rows[0];
   if (!expense) return null;
-  const [names, { rows: lines }, { rows: payments }, { rows: documents }] = await Promise.all([
-    loadCategoryNames(gymId, [expense.id]),
-    db.query<any>(
-      `SELECT l.id, l.description, l.category_id, c.name AS category_name, l.quantity, l.unit_price, l.discount_percent,
-              l.base_amount, l.tax_rate, l.tax_amount, l.deductible_tax_rate, l.deductible_tax_amount,
-              l.created_at, l.created_by, l.modified_at, l.modified_by
-         FROM expense_lines l LEFT JOIN expense_categories c ON c.id = l.category_id AND c.gym_id = l.gym_id
-        WHERE l.gym_id = ? AND l.expense_id = ? AND l.deleted_at IS NULL ORDER BY l.position, l.id`, [gymId, expense.id]),
+  const [names, lines, { rows: payments }, { rows: documents }] = await Promise.all([
+    loadCategoryNames(EXPENSE_LINES, gymId, [expense.id]),
+    loadLines(EXPENSE_LINES, gymId, expense.id),
     db.query<any>(
       `SELECT id, DATE_FORMAT(payment_date, '%Y-%m-%d') AS payment_date, amount, payment_method, reference,
               created_at, created_by, modified_at, modified_by
@@ -179,11 +120,20 @@ expensesRouter.get('/', async (req, res, next) => {
         `SELECT ${EXPENSE_COLUMNS_SQL} ${EXPENSE_FROM_SQL} WHERE ${where}
           ORDER BY ${orderBy} LIMIT ${q.limit} OFFSET ${q.offset}`, params),
     ]);
-    const names = await loadCategoryNames(gymId, rows.map((r) => r.id));
+    const names = await loadCategoryNames(EXPENSE_LINES, gymId, rows.map((r) => r.id));
     res.json({
       items: rows.map((r) => ({ ...r, categories: names.get(r.id) })),
       total: Number(count[0].n), limit: q.limit, offset: q.offset,
     });
+  } catch (err) { next(err); }
+});
+
+// What the forms offer as a supplier, answered here because `/suppliers` has a flag of its own.
+expensesRouter.get('/options', async (req, res, next) => {
+  try {
+    const { rows } = await db.query(
+      'SELECT id, name, status FROM suppliers WHERE gym_id = ? AND deleted_at IS NULL ORDER BY name, id', [getTenantContext(req).gymId]);
+    res.json({ suppliers: rows });
   } catch (err) { next(err); }
 });
 
@@ -197,19 +147,12 @@ expensesRouter.get('/:id', async (req, res, next) => {
 
 // ─── Writes ──────────────────────────────────────────────────────────────────
 
-/** A refused write: thrown inside the transaction, so nothing of it stays. */
-class Refusal extends Error {
-  constructor(readonly status: number, message: string, readonly code?: string) { super(message); }
-}
-const conflict = (code: string, message: string) => new Refusal(409, message, code);
-const notFound = () => new Refusal(404, 'Not found');
-
-interface LockedExpense { id: number; name: string; status: string; totalCents: bigint; paidCents: bigint }
+interface LockedExpense { id: number; name: string; status: string; supplier_id: number | null; totalCents: bigint; paidCents: bigint }
 
 /** Locks the expense for the rest of the transaction, then reads what it totals and what is paid. */
 async function lockExpense(tx: Tx, gymId: string, id: unknown): Promise<LockedExpense> {
-  const { rows } = await tx.query<{ id: number; name: string; status: string }>(
-    'SELECT id, name, status FROM expenses WHERE id = ? AND gym_id = ? AND deleted_at IS NULL FOR UPDATE', [id, gymId]);
+  const { rows } = await tx.query<Pick<LockedExpense, 'id' | 'name' | 'status' | 'supplier_id'>>(
+    'SELECT id, name, status, supplier_id FROM expenses WHERE id = ? AND gym_id = ? AND deleted_at IS NULL FOR UPDATE', [id, gymId]);
   if (!rows[0]) throw notFound();
   const { rows: sums } = await tx.query<{ total: string; paid: string }>(
     `SELECT (SELECT COALESCE(SUM(base_amount + tax_amount), 0) FROM expense_lines
@@ -244,76 +187,6 @@ async function writeExpense(
   return saved;
 }
 
-function refuseOrNext(err: unknown, res: Response, next: (err: unknown) => void): void {
-  if (err instanceof Refusal) res.status(err.status).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
-  else next(err);
-}
-
-/** A category must be the gym's and active, unless the line already had it. The rows stay locked against a delete. */
-async function checkCategories(tx: Tx, gymId: string, lines: readonly Line[], held: ReadonlyMap<number, number | null>): Promise<void> {
-  const ids = [...new Set(lines.map((l) => l.category_id).filter((id): id is number => id !== null))];
-  if (ids.length === 0) return;
-  const { rows } = await tx.query<{ id: number; status: string }>(
-    `SELECT id, status FROM expense_categories
-      WHERE gym_id = ? AND deleted_at IS NULL AND id IN (${ids.map(() => '?').join(', ')}) ORDER BY id FOR SHARE`, [gymId, ...ids]);
-  const status = new Map(rows.map((r) => [r.id, r.status]));
-  for (const line of lines) {
-    if (line.category_id === null) continue;
-    const found = status.get(line.category_id);
-    if (!found) throw new Refusal(400, `Expense category ${line.category_id} does not exist`);
-    const kept = line.id !== undefined && held.get(line.id) === line.category_id;
-    if (found !== 'active' && !kept) throw new Refusal(400, `Expense category ${line.category_id} is inactive`);
-  }
-}
-
-const lineValues = (l: Line, position: number) => [
-  l.category_id, position, l.description, l.quantity, l.unit_price, l.discount_percent, l.base_amount,
-  l.tax_rate, l.tax_amount, l.deductible_tax_rate, l.deductible_tax_amount,
-];
-
-async function insertLine(tx: Tx, gymId: string, expenseId: number, line: Line, position: number, actor: string | null): Promise<void> {
-  await tx.query(
-    `INSERT INTO expense_lines
-       (gym_id, expense_id, created_by, category_id, position, description, quantity, unit_price, discount_percent,
-        base_amount, tax_rate, tax_amount, deductible_tax_rate, deductible_tax_amount)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [gymId, expenseId, actor, ...lineValues(line, position)]);
-}
-
-/** The request's list becomes the expense's lines: one with an id is updated, a new one added, a missing one removed. */
-async function replaceLines(tx: Tx, gymId: string, expenseId: number, lines: readonly Line[], actor: string | null): Promise<void> {
-  const { rows } = await tx.query<{ id: number; category_id: number | null }>(
-    'SELECT id, category_id FROM expense_lines WHERE gym_id = ? AND expense_id = ? AND deleted_at IS NULL', [gymId, expenseId]);
-  const held = new Map(rows.map((r) => [r.id, r.category_id]));
-  const kept = lines.flatMap((l) => (l.id === undefined ? [] : [l.id]));
-  if (new Set(kept).size !== kept.length || kept.some((id) => !held.has(id))) {
-    throw new Refusal(400, 'A line id is not one of this expense, or is repeated');
-  }
-  await checkCategories(tx, gymId, lines, held);
-  const removed = rows.map((r) => r.id).filter((id) => !kept.includes(id));
-  if (removed.length > 0) {
-    await tx.query(
-      `UPDATE expense_lines SET deleted_at = UTC_TIMESTAMP(), deleted_by = ?
-        WHERE gym_id = ? AND expense_id = ? AND id IN (${removed.map(() => '?').join(', ')})`, [actor, gymId, expenseId, ...removed]);
-  }
-  for (const [position, line] of lines.entries()) {
-    if (line.id === undefined) {
-      await insertLine(tx, gymId, expenseId, line, position, actor);
-    } else {
-      await tx.query(
-        `UPDATE expense_lines SET category_id = ?, position = ?, description = ?, quantity = ?, unit_price = ?,
-                discount_percent = ?, base_amount = ?, tax_rate = ?, tax_amount = ?, deductible_tax_rate = ?,
-                deductible_tax_amount = ?, modified_at = UTC_TIMESTAMP(), modified_by = ?
-          WHERE id = ? AND gym_id = ? AND expense_id = ?`, [...lineValues(line, position), actor, line.id, gymId, expenseId]);
-    }
-  }
-}
-
-const lineFacts = (l: Line & ExpenseLineAmounts) => ({
-  description: l.description, category_id: l.category_id, base_amount: l.base_amount, tax_amount: l.tax_amount,
-  deductible_tax_amount: l.deductible_tax_amount,
-});
-
 expensesRouter.post('/', canWrite, async (req, res, next) => {
   const ctx = getTenantContext(req);
   const actor = resolveRequestActor(ctx);
@@ -322,12 +195,13 @@ expensesRouter.post('/', canWrite, async (req, res, next) => {
   if (body.lines.some((l) => l.id !== undefined)) return res.status(400).json({ error: 'A new expense has no line ids' });
   try {
     const id = await db.transaction(async (tx) => {
+      await checkSupplier(tx, ctx.gymId, body.supplier_id, null);
       await checkCategories(tx, ctx.gymId, body.lines, new Map());
       const { insertId } = await tx.query(
-        `INSERT INTO expenses (gym_id, number, name, issue_date, due_date, status, notes, created_by)
-         VALUES (?, ?, ?, ?, ?, 'draft', ?, ?)`,
-        [ctx.gymId, body.number ?? null, body.name, body.issue_date, body.due_date ?? null, body.notes ?? null, actor]);
-      for (const [position, line] of body.lines.entries()) await insertLine(tx, ctx.gymId, insertId, line, position, actor);
+        `INSERT INTO expenses (gym_id, number, name, supplier_id, issue_date, due_date, status, notes, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, ?)`,
+        [ctx.gymId, body.number ?? null, body.name, body.supplier_id ?? null, body.issue_date, body.due_date ?? null, body.notes ?? null, actor]);
+      for (const [position, line] of body.lines.entries()) await insertLine(tx, EXPENSE_LINES, ctx.gymId, insertId, line, position, actor);
       return insertId;
     });
     recordAudit(req, {
@@ -351,12 +225,13 @@ expensesRouter.put('/:id', canWrite, async (req, res, next) => {
     if (body.lines && expenseTotalCents(body.lines) < expense.paidCents) {
       throw conflict('expense_total_below_paid', `The total cannot be less than what is already paid (${centsToAmount(expense.paidCents)}).`);
     }
+    await checkSupplier(tx, gymId, body.supplier_id, expense.supplier_id);
     const { lines, ...header } = body;
     const fields = Object.entries(header).filter(([, v]) => v !== undefined);
     await tx.query(
       `UPDATE expenses SET ${fields.map(([k]) => `${k} = ?, `).join('')}modified_at = UTC_TIMESTAMP(), modified_by = ?
         WHERE id = ? AND gym_id = ?`, [...fields.map(([, v]) => v), actor, expense.id, gymId]);
-    if (lines) await replaceLines(tx, gymId, expense.id, lines, actor);
+    if (lines) await replaceLines(tx, EXPENSE_LINES, gymId, expense.id, lines, actor);
     return { next: { ...Object.fromEntries(fields), ...(lines ? { lines: lines.map(lineFacts) } : {}) } };
   });
 });

@@ -90,6 +90,7 @@ export const AUDIT_ENTITY_REGISTRY: Record<string, EntityMeta> = {
   tax_rate:                       { kind: 'simple',   label: 'Tax Rates',                table: 'tax_rates',               nameColumn: 'name' },
   // #4833: Finance → Expenses. A line, a payment or a document is audited on its expense.
   expense:                        { kind: 'simple',   label: 'Expenses',                 table: 'expenses',                nameColumn: 'name' },
+  recurring_expense:              { kind: 'simple',   label: 'Recurring Expenses',       table: 'recurring_expenses',      nameColumn: 'name' },
   expense_category:               { kind: 'simple',   label: 'Expense Categories',       table: 'expense_categories',      nameColumn: 'name' },
   supplier:                       { kind: 'simple',   label: 'Suppliers',                table: 'suppliers',               nameColumn: 'name' },
   supplier_bank_account:          { kind: 'simple',   label: 'Supplier Bank Accounts',   table: 'supplier_bank_accounts',  nameColumn: 'account_holder' },

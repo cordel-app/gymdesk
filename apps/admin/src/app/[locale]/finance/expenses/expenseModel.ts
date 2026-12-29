@@ -10,6 +10,11 @@ export interface ExpenseRow {
   id: number;
   number: string | null;
   name: string;
+  supplier_id: number | null;
+  supplier_name: string | null;
+  /** The recurring expense it was generated from. */
+  recurring_expense_id: number | null;
+  recurring_expense_name: string | null;
   status: ExpenseStatus;
   payment_status: ExpensePaymentStatus;
   issue_date: string;
@@ -76,6 +81,8 @@ export interface ExpenseDetail extends ExpenseRow {
   modified_by: string | null;
 }
 
+/** `GET /expenses/options`. */
+export interface ExpenseSupplier { id: number; name: string; status: 'active' | 'inactive' }
 export interface ExpenseCategory { id: number; name: string; status: 'active' | 'inactive' }
 
 /** What each status allows, as the API enforces it. */
@@ -105,6 +112,7 @@ export interface ExpenseLineForm {
 export interface ExpenseFormValues {
   number: string;
   name: string;
+  supplier_id: string;
   issue_date: string;
   due_date: string;
   notes: string;
@@ -117,27 +125,30 @@ export const emptyExpenseLine = (key: string): ExpenseLineForm => ({
 });
 
 export const emptyExpenseForm = (): ExpenseFormValues => ({
-  number: '', name: '', issue_date: '', due_date: '', notes: '', lines: [emptyExpenseLine('new-0')],
+  number: '', name: '', supplier_id: '', issue_date: '', due_date: '', notes: '', lines: [emptyExpenseLine('new-0')],
 });
+
+export const expenseLineForms = (lines: readonly ExpenseLine[]): ExpenseLineForm[] => lines.map((l) => ({
+  key: `line-${l.id}`,
+  id: l.id,
+  description: l.description,
+  category_id: l.category_id === null ? '' : String(l.category_id),
+  quantity: plainDecimal(l.quantity),
+  unit_price: plainDecimal(l.unit_price),
+  discount_percent: plainDecimal(l.discount_percent),
+  tax_rate: plainDecimal(l.tax_rate),
+  deductible_tax_rate: plainDecimal(l.deductible_tax_rate),
+}));
 
 export function expenseFormFrom(e: ExpenseDetail): ExpenseFormValues {
   return {
     number: e.number ?? '',
     name: e.name,
+    supplier_id: e.supplier_id === null ? '' : String(e.supplier_id),
     issue_date: e.issue_date,
     due_date: e.due_date ?? '',
     notes: e.notes ?? '',
-    lines: e.lines.map((l) => ({
-      key: `line-${l.id}`,
-      id: l.id,
-      description: l.description,
-      category_id: l.category_id === null ? '' : String(l.category_id),
-      quantity: plainDecimal(l.quantity),
-      unit_price: plainDecimal(l.unit_price),
-      discount_percent: plainDecimal(l.discount_percent),
-      tax_rate: plainDecimal(l.tax_rate),
-      deductible_tax_rate: plainDecimal(l.deductible_tax_rate),
-    })),
+    lines: expenseLineForms(e.lines),
   };
 }
 
@@ -145,8 +156,12 @@ export function expenseFormFrom(e: ExpenseDetail): ExpenseFormValues {
 export function expenseFormProblem(f: ExpenseFormValues): string | null {
   if (!f.name.trim()) return 'error_name';
   if (!f.issue_date) return 'error_issue_date';
-  if (f.lines.length === 0) return 'error_no_lines';
-  for (const l of f.lines) {
+  return expenseLinesProblem(f.lines);
+}
+
+export function expenseLinesProblem(lines: readonly ExpenseLineForm[]): string | null {
+  if (lines.length === 0) return 'error_no_lines';
+  for (const l of lines) {
     if (!l.description.trim() || !l.quantity || !l.unit_price || !l.tax_rate) return 'error_line_fields';
     if (Number(l.tax_rate) > 0 && !l.deductible_tax_rate) return 'error_deductible';
   }
@@ -158,26 +173,37 @@ export function expensePayload(f: ExpenseFormValues) {
   return {
     number: f.number.trim() || null,
     name: f.name.trim(),
+    supplier_id: f.supplier_id ? Number(f.supplier_id) : null,
     issue_date: f.issue_date,
     due_date: f.due_date || null,
     notes: f.notes.trim() || null,
-    lines: f.lines.map((l) => ({
-      ...(l.id === undefined ? {} : { id: l.id }),
-      description: l.description.trim(),
-      category_id: l.category_id ? Number(l.category_id) : null,
-      quantity: l.quantity,
-      unit_price: l.unit_price,
-      discount_percent: l.discount_percent || '0',
-      tax_rate: l.tax_rate,
-      ...(l.deductible_tax_rate ? { deductible_tax_rate: l.deductible_tax_rate } : {}),
-    })),
+    lines: expenseLinesPayload(f.lines),
   };
 }
+
+export const expenseLinesPayload = (lines: readonly ExpenseLineForm[]) => lines.map((l) => ({
+  ...(l.id === undefined ? {} : { id: l.id }),
+  description: l.description.trim(),
+  category_id: l.category_id ? Number(l.category_id) : null,
+  quantity: l.quantity,
+  unit_price: l.unit_price,
+  discount_percent: l.discount_percent || '0',
+  tax_rate: l.tax_rate,
+  ...(l.deductible_tax_rate ? { deductible_tax_rate: l.deductible_tax_rate } : {}),
+}));
 
 /** The categories a line may take: the active ones, and an inactive one it already has. */
 export function categoryOptions(categories: readonly ExpenseCategory[], heldId: number | null): ExpenseCategory[] {
   return categories.filter((c) => c.status === 'active' || c.id === heldId);
 }
+
+/** The suppliers to choose from: the active ones, and the one already there, even if it is inactive or deleted. */
+export function supplierOptions(suppliers: readonly ExpenseSupplier[], held: { id: number; name: string } | null): { id: number; name: string }[] {
+  const offered = suppliers.filter((s) => s.status === 'active' || s.id === held?.id);
+  return held && !offered.some((s) => s.id === held.id) ? [held, ...offered] : offered;
+}
+export const heldSupplier = (e: { supplier_id: number | null; supplier_name: string | null }) =>
+  (e.supplier_id === null ? null : { id: e.supplier_id, name: e.supplier_name ?? '' });
 
 // ─── The payment form ────────────────────────────────────────────────────────
 

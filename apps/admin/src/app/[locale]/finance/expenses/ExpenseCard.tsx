@@ -30,6 +30,64 @@ export interface ExpenseSections { payments: boolean; documents: boolean }
 /** `null` while it loads. */
 export type LoadedExpense = ExpenseDetail | 'error' | null;
 
+/** The card both lists draw: a header that expands, its ⋮ and, expanded, what was loaded for it. */
+export function ExpenseCardShell<T extends object>({ name, badges, subtitle, facts, menuItems, expanded, onToggle, loaded, onRetry, children }: {
+  name: string;
+  badges: React.ReactNode;
+  subtitle?: React.ReactNode;
+  facts: readonly [string, React.ReactNode][];
+  menuItems: ContextMenuItem[];
+  expanded: boolean;
+  onToggle: () => void;
+  /** `null` while it loads. */
+  loaded: T | 'error' | null;
+  onRetry: () => void;
+  children: (loaded: T) => React.ReactNode;
+}) {
+  const t = useTranslations('expenses_page');
+  return (
+    <div style={{ ...cardSurfaceStyle, marginBottom: 10 }}>
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '12px 16px' }}>
+        <div
+          role="button" tabIndex={0} aria-expanded={expanded} aria-label={name}
+          onClick={onToggle}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle(); } }}
+          style={{ flex: 1, minWidth: 0, cursor: 'pointer' }}
+        >
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+            <span aria-hidden style={cardExpandCaretStyle}>{expanded ? '▾' : '▸'}</span>
+            <span style={{ ...itemNameTextStyle, fontWeight: 600, fontSize: 16, minWidth: 0, overflowWrap: 'anywhere' }}>{name}</span>
+            {badges}
+          </div>
+          {subtitle && <div style={{ ...cardMutedTextStyle, marginBottom: 10 }}>{subtitle}</div>}
+          <dl style={{ margin: 0, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: '8px 16px' }}>
+            {facts.map(([label, value]) => (
+              <div key={label} style={{ minWidth: 0 }}>
+                <dt style={{ fontSize: 12, color: mutedTextColor }}>{label}</dt>
+                <dd style={{ margin: 0, fontSize: 14, color: bodyTextColor, overflowWrap: 'anywhere' }}>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+        <ContextMenu items={menuItems} ariaLabel={t('actions_for', { name })} />
+      </div>
+
+      {expanded && (
+        <div style={{ borderTop: `1px solid ${separatorColor}`, padding: '16px 16px 12px' }}>
+          {loaded === null ? (
+            <p style={cardMutedTextStyle}>{t('loading')}</p>
+          ) : loaded === 'error' ? (
+            <div>
+              <p role="alert" style={{ ...formErrorStyle, margin: '0 0 10px' }}>{t('details_error')}</p>
+              <button type="button" style={secondaryBtnSmall} onClick={onRetry}>{t('retry')}</button>
+            </div>
+          ) : children(loaded)}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ExpenseCard({ expense, detail, expanded, gymFmt, menuItems, openSections, onToggleSection, onToggle, onRetry, form, renderPayments, renderDocuments }: {
   expense: ExpenseRow;
   detail: LoadedExpense;
@@ -49,6 +107,7 @@ export function ExpenseCard({ expense, detail, expanded, gymFmt, menuItems, open
   const money = (v: string) => formatGymAmount(Number(v), gymFmt);
   const facts: [string, React.ReactNode][] = [
     [t('col_number'), expense.number ?? '—'],
+    [t('col_supplier'), expense.supplier_name ?? '—'],
     [t('col_category'), expense.categories.length > 0 ? expense.categories.join(', ') : '—'],
     [t('col_base'), money(expense.base_amount)],
     [t('col_tax'), money(expense.tax_amount)],
@@ -58,55 +117,25 @@ export function ExpenseCard({ expense, detail, expanded, gymFmt, menuItems, open
   ];
 
   return (
-    <div style={{ ...cardSurfaceStyle, marginBottom: 10 }} data-expense={expense.id}>
-      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '12px 16px' }}>
-        <div
-          role="button" tabIndex={0} aria-expanded={expanded} aria-label={expense.name}
-          onClick={onToggle}
-          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle(); } }}
-          style={{ flex: 1, minWidth: 0, cursor: 'pointer' }}
-        >
-          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginBottom: 10 }}>
-            <span aria-hidden style={cardExpandCaretStyle}>{expanded ? '▾' : '▸'}</span>
-            <span style={{ ...itemNameTextStyle, fontWeight: 600, fontSize: 16, minWidth: 0, overflowWrap: 'anywhere' }}>{expense.name}</span>
-            <StatusBadge themed status={STATUS_BADGE[expense.status]} label={t(`status_${expense.status}` as any)} />
-            {/* A cancelled expense is not owed. */}
-            {expense.status !== 'cancelled' && (
-              <StatusBadge themed status={PAYMENT_BADGE[expense.payment_status]} label={t(`payment_${expense.payment_status}` as any)} />
-            )}
-          </div>
-          <dl style={{ margin: 0, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: '8px 16px' }}>
-            {facts.map(([label, value]) => (
-              <div key={label} style={{ minWidth: 0 }}>
-                <dt style={{ fontSize: 12, color: mutedTextColor }}>{label}</dt>
-                <dd style={{ margin: 0, fontSize: 14, color: bodyTextColor, overflowWrap: 'anywhere' }}>{value}</dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-        <ContextMenu items={menuItems} ariaLabel={t('actions_for', { name: expense.name })} />
-      </div>
-
-      {(expanded || form) && (
-        <div style={{ borderTop: `1px solid ${separatorColor}`, padding: '16px 16px 4px' }}>
-          {detail === null ? (
-            <p style={{ ...cardMutedTextStyle, marginBottom: 12 }}>{t('loading')}</p>
-          ) : detail === 'error' ? (
-            <div style={{ marginBottom: 12 }}>
-              <p role="alert" style={{ ...formErrorStyle, margin: '0 0 10px' }}>{t('details_error')}</p>
-              <button type="button" style={secondaryBtnSmall} onClick={onRetry}>{t('retry')}</button>
-            </div>
-          ) : form ? (
-            <div style={{ marginBottom: 12 }}>{form}</div>
-          ) : (
-            <ExpandedExpense
-              detail={detail} gymFmt={gymFmt} payments={renderPayments(detail)} documents={renderDocuments(detail)}
-              openSections={openSections} onToggleSection={onToggleSection}
-            />
+    <ExpenseCardShell
+      name={expense.name} facts={facts} menuItems={menuItems} expanded={expanded} onToggle={onToggle} loaded={detail} onRetry={onRetry}
+      badges={(
+        <>
+          <StatusBadge themed status={STATUS_BADGE[expense.status]} label={t(`status_${expense.status}` as any)} />
+          {/* A cancelled expense is not owed. */}
+          {expense.status !== 'cancelled' && (
+            <StatusBadge themed status={PAYMENT_BADGE[expense.payment_status]} label={t(`payment_${expense.payment_status}` as any)} />
           )}
-        </div>
+        </>
       )}
-    </div>
+    >
+      {(d) => form ?? (
+        <ExpandedExpense
+          detail={d} gymFmt={gymFmt} payments={renderPayments(d)} documents={renderDocuments(d)}
+          openSections={openSections} onToggleSection={onToggleSection}
+        />
+      )}
+    </ExpenseCardShell>
   );
 }
 
@@ -133,6 +162,7 @@ function ExpandedExpense({ detail, gymFmt, payments, documents, openSections, on
       </CollapsibleSection>
       <div style={cardSectionDividedStyle}>
         <div style={cardSectionLabelStyle}>{t('section_other')}</div>
+        {detail.recurring_expense_name !== null && <CardDetailRow label={t('generated_from')} value={detail.recurring_expense_name} />}
         <CardDetailRow label={t('issue_date')} value={formatGymDateOnly(detail.issue_date, gymFmt)} />
         <CardDetailRow label={t('col_total')} value={formatGymAmount(Number(detail.total_amount), gymFmt)} />
         <CardDetailRow label={t('notes')} value={<span style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{detail.notes ?? '—'}</span>} />
@@ -141,7 +171,7 @@ function ExpandedExpense({ detail, gymFmt, payments, documents, openSections, on
   );
 }
 
-function CollapsibleSection({ title, open, onToggle, first = false, children }: {
+export function CollapsibleSection({ title, open, onToggle, first = false, children }: {
   title: string;
   open: boolean;
   onToggle: () => void;
@@ -159,7 +189,7 @@ function CollapsibleSection({ title, open, onToggle, first = false, children }: 
   );
 }
 
-function ExpenseLines({ lines, gymFmt }: { lines: ExpenseLine[]; gymFmt: GymFormatSettings }) {
+export function ExpenseLines({ lines, gymFmt }: { lines: ExpenseLine[]; gymFmt: GymFormatSettings }) {
   const t = useTranslations('expenses_page');
   const money = (v: string, decimals?: number) => formatGymAmount(Number(v), gymFmt, decimals);
   const percent = (v: string) => `${formatGymNumber(Number(v), gymFmt)} %`;

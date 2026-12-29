@@ -13,6 +13,7 @@ import { useGym } from '@/context/GymContext';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import type { ContextMenuItem } from '@/components/ContextMenu';
 import { CrudModal } from '@/components/CrudModal';
+import { NavPageTabs } from '@/components/NavPageTabs';
 import { FilterBar, FilterField, filterButtonStyle, filterControlStyle } from '@/components/FilterBar';
 import { MultiSelectFilter } from '@/components/MultiSelectFilter';
 import { SortableHeaderLabel } from '@/components/SortableHeader';
@@ -37,8 +38,8 @@ import {
   type ExpenseFilters, type ExpenseSort,
 } from './expenseFilters';
 import {
-  canConfirmExpense, canEditExpense, canPayExpense, documentUploadPath, emptyExpenseForm, expenseFormFrom, expensePayload, hasPayments, refusalKey,
-  type ExpenseCategory, type ExpenseDetail, type ExpenseFormValues, type ExpenseRow,
+  canConfirmExpense, canEditExpense, canPayExpense, documentUploadPath, emptyExpenseForm, expenseFormFrom, expensePayload, hasPayments, heldSupplier,
+  refusalKey, type ExpenseCategory, type ExpenseDetail, type ExpenseFormValues, type ExpenseRow, type ExpenseSupplier,
 } from './expenseModel';
 
 interface PageResult { items: ExpenseRow[]; total: number; limit: number; offset: number }
@@ -69,6 +70,7 @@ export default function ExpensesPage() {
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [categories, setCategories] = useState<ExpenseCategory[]>([]);
+  const [suppliers, setSuppliers] = useState<ExpenseSupplier[]>([]);
   const [categoriesOpen, setCategoriesOpen] = useState(false);
 
   const [adding, setAdding] = useState(false);
@@ -144,7 +146,16 @@ export default function ExpensesPage() {
     load(0);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gymLoading, load]);
-  useEffect(() => { if (!gymLoading) loadCategories(); }, [gymLoading, loadCategories]);
+  const loadSuppliers = useCallback(async () => {
+    if (!activeGymId) return;
+    try {
+      setSuppliers((await apiFetch<{ suppliers: ExpenseSupplier[] }>('/expenses/options')).suppliers);
+    } catch (err) {
+      toast(apiErrorMessage(err) ?? t('error_generic'));
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeGymId]);
+  useEffect(() => { if (!gymLoading) { loadCategories(); loadSuppliers(); } }, [gymLoading, loadCategories, loadSuppliers]);
 
   async function loadDetail(id: number): Promise<ExpenseDetail | null> {
     const request = ++latestDetail.current;
@@ -301,6 +312,7 @@ export default function ExpensesPage() {
 
   return (
     <div>
+      <NavPageTabs page="expenses" active="expenses" />
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 16 }}>
         <h1 style={{ margin: 0 }}>{t('title')}</h1>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
@@ -323,7 +335,7 @@ export default function ExpensesPage() {
       {adding && (
         <div style={{ ...innerCardStyle, padding: 16, marginBottom: 16 }}>
           <ExpenseForm
-            idPrefix="expense-new" initial={emptyExpenseForm()} categories={categories} saving={saving} error={formError}
+            idPrefix="expense-new" initial={emptyExpenseForm()} categories={categories} suppliers={suppliers} saving={saving} error={formError}
             onSave={create} onCancel={() => { setAdding(false); setFormError(null); }}
           />
         </div>
@@ -412,7 +424,8 @@ export default function ExpensesPage() {
                 }}
                 form={mode === 'edit' && detail && detail !== 'error' ? (
                   <ExpenseForm
-                    idPrefix={`expense-${e.id}`} initial={expenseFormFrom(detail)} categories={categories} saving={saving} error={formError}
+                    idPrefix={`expense-${e.id}`} initial={expenseFormFrom(detail)} categories={categories}
+                    suppliers={suppliers} supplier={heldSupplier(detail)} saving={saving} error={formError}
                     onSave={(values) => saveEdit(e.id, values)} onCancel={close}
                   />
                 ) : null}

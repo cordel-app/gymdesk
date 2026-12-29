@@ -7,9 +7,14 @@ import {
 } from '@/app/[locale]/finance/expenses/expenseFilters';
 import {
   categoryOptions, emptyExpenseForm, expenseFormFrom, expenseFormProblem, expensePayload, paymentFormFrom, paymentFormProblem,
-  EXPENSE_DOCUMENT_MAX_MB, documentFileProblem, documentUploadPath, paymentPayload, refusalKey, type ExpenseDetail,
+  EXPENSE_DOCUMENT_MAX_MB, documentFileProblem, documentUploadPath, paymentPayload, refusalKey, supplierOptions, type ExpenseDetail,
 } from '@/app/[locale]/finance/expenses/expenseModel';
-import { filterNavGroups, navigationGroups } from '@/config/navigationGroups';
+import {
+  DEFAULT_RECURRING_SORT, EMPTY_RECURRING_FILTERS, canGenerate, emptyRecurringForm, patchSchedule, recurringFilterParams,
+  recurringFiltersFromUrl, recurringFormFrom, recurringFormProblem, recurringPayload, recurringRefusalKey, recurringSortFromUrl,
+  recurringUrl, type RecurringExpenseDetail,
+} from '@/app/[locale]/finance/expenses/recurring/recurringExpenseModel';
+import { filterNavGroups, navigationGroups, visibleNavTabs } from '@/config/navigationGroups';
 import { DEFAULT_GYM_FORMAT, formatGymAmount } from '@/lib/gymFormat';
 import en from '../../locales/base/en.json';
 
@@ -18,7 +23,7 @@ const all: ExpenseFilters = {
 };
 
 const saved: ExpenseDetail = {
-  id: 7, number: null, name: 'Rent', status: 'confirmed', payment_status: 'unpaid', issue_date: '2026-01-01', due_date: null,
+  id: 7, number: null, name: 'Rent', supplier_id: 3, supplier_name: 'Landlord', recurring_expense_id: null, recurring_expense_name: null, status: 'confirmed', payment_status: 'unpaid', issue_date: '2026-01-01', due_date: null,
   base_amount: '100.00', tax_amount: '21.00', deductible_tax_amount: '10.50', total_amount: '121.00', total_paid: '0.00',
   categories: ['Rent & Lease'], notes: null, payments: [], documents: [],
   created_at: '2026-01-01T10:00:00Z', created_by: 'Ana', modified_at: null, modified_by: null,
@@ -55,7 +60,7 @@ describe('#4833 Expenses filters', () => {
 describe('#4833 the expense form', () => {
   it('sends back a saved expense unchanged, its lines with their ids', () => {
     expect(expensePayload(expenseFormFrom(saved))).toEqual({
-      number: null, name: 'Rent', issue_date: '2026-01-01', due_date: null, notes: null,
+      number: null, name: 'Rent', supplier_id: 3, issue_date: '2026-01-01', due_date: null, notes: null,
       lines: [{
         id: 9, description: 'Premises', category_id: 4, quantity: '100', unit_price: '1.25', discount_percent: '20', tax_rate: '21', deductible_tax_rate: '50',
       }],
@@ -76,6 +81,13 @@ describe('#4833 the expense form', () => {
     const list = [{ id: 1, name: 'A', status: 'active' as const }, { id: 2, name: 'B', status: 'inactive' as const }];
     expect(categoryOptions(list, null).map((c) => c.id)).toEqual([1]);
     expect(categoryOptions(list, 2).map((c) => c.id)).toEqual([1, 2]);
+  });
+
+  it('offers the active suppliers and the one it already has, even inactive or deleted', () => {
+    const list = [{ id: 1, name: 'A', status: 'active' as const }, { id: 2, name: 'B', status: 'inactive' as const }];
+    expect(supplierOptions(list, null).map((s) => s.id)).toEqual([1]);
+    expect(supplierOptions(list, { id: 2, name: 'B' }).map((s) => s.id)).toEqual([1, 2]);
+    expect(supplierOptions(list, { id: 9, name: 'Gone' }).map((s) => s.name)).toEqual(['Gone', 'A']);
   });
 
   it('seeds and checks a payment', () => {
@@ -101,6 +113,68 @@ describe('#4833 the expense form', () => {
       expect(copy[refusalKey({ body: { code } })!], code).toBeTruthy();
     }
     expect(refusalKey({ body: { error: 'x' } })).toBeNull();
+  });
+});
+
+describe('#4833 stage 4 a recurring expense', () => {
+  const template: RecurringExpenseDetail = {
+    id: 5, number: null, name: 'Rent', status: 'active', supplier_id: 3, supplier_name: 'Landlord', frequency: 'monthly', interval_count: 2,
+    start_date: '2026-01-31', next_occurrence_date: '2026-03-31', end_date: null, finished: false, payment_terms_days: 0, due_date: '2026-03-31',
+    base_amount: '100.00', tax_amount: '21.00', deductible_tax_amount: '10.50', total_amount: '121.00', total_paid: '0.00',
+    categories: [], notes: null, lines: saved.lines, payments: [], documents: [],
+    created_at: '2026-01-01T10:00:00Z', created_by: 'Ana', modified_at: null, modified_by: null,
+  };
+
+  it('sends back a saved one unchanged, zero days to pay included', () => {
+    expect(recurringPayload(recurringFormFrom(template))).toEqual({
+      number: null, name: 'Rent', supplier_id: 3, frequency: 'monthly', interval_count: 2, start_date: '2026-01-31',
+      next_occurrence_date: '2026-03-31', end_date: null, payment_terms_days: 0, notes: null,
+      lines: expensePayload(expenseFormFrom(saved)).lines,
+    });
+  });
+
+  it('leaves the next occurrence to the API once the schedule changes', () => {
+    const form = patchSchedule(recurringFormFrom(template), { frequency: 'weekly' });
+    expect(recurringPayload(form)).toMatchObject({ frequency: 'weekly', next_occurrence_date: null });
+  });
+
+  it('checks the schedule and the lines before sending', () => {
+    const form = recurringFormFrom(template);
+    expect(recurringFormProblem(form)).toBeNull();
+    expect(recurringFormProblem(emptyRecurringForm())?.key).toBe('error_name');
+    expect(recurringFormProblem({ ...form, interval_count: '1.5' })?.key).toBe('error_interval');
+    expect(recurringFormProblem({ ...form, start_date: '' })?.key).toBe('error_start_date');
+    expect(recurringFormProblem({ ...form, end_date: '2026-01-30' })?.key).toBe('refused_recurring_expense_end_before_start');
+    expect(recurringFormProblem({ ...form, payment_terms_days: '366' })?.key).toBe('error_terms');
+    expect(recurringFormProblem({ ...form, lines: [] })).toEqual({ page: 'expenses_page', key: 'error_no_lines' });
+  });
+
+  it('generates only while active and with occurrences left', () => {
+    expect(canGenerate(template)).toBe(true);
+    expect(canGenerate({ ...template, status: 'inactive' })).toBe(false);
+    expect(canGenerate({ ...template, finished: true })).toBe(false);
+  });
+
+  it('keeps its filters and sort in the URL, clean by default', () => {
+    const f = { q: 'rent', status: 'inactive', categoryId: '4' };
+    expect(recurringFiltersFromUrl(recurringFilterParams(f))).toEqual(f);
+    expect(recurringFiltersFromUrl(new URLSearchParams('status=draft&category_id=x'))).toEqual(EMPTY_RECURRING_FILTERS);
+    expect(recurringUrl(EMPTY_RECURRING_FILTERS, DEFAULT_RECURRING_SORT)).toBe('');
+    expect(recurringSortFromUrl(new URLSearchParams(recurringUrl(f, { key: 'total', direction: 'desc' })))).toEqual({ key: 'total', direction: 'desc' });
+  });
+
+  it('has a sentence for every refusal the API names', () => {
+    const copy = en.recurring_expenses_page as Record<string, string>;
+    for (const code of ['end_before_start', 'off_schedule', 'inactive', 'finished', 'moved', 'already_generated']) {
+      expect(copy[recurringRefusalKey({ body: { code: `recurring_expense_${code}` } })!], code).toBeTruthy();
+    }
+  });
+
+  it('is a tab of Expenses with a flag of its own', () => {
+    const tabs = navigationGroups.flatMap((g) => g.items).find((i) => i.labelKey === 'nav.expenses')!.tabs!;
+    const ids = (flags: Record<string, boolean>) => visibleNavTabs(tabs, 'admin', flags).map((tab) => tab.id);
+    expect(ids({})).toEqual(['expenses', 'recurring_expenses']);
+    expect(ids({ 'finance.expenses.expenses.recurring': false })).toEqual(['expenses']);
   });
 });
 

@@ -1,3 +1,4 @@
+import { isFeatureFlagOn } from '@/lib/featureFlagAccess';
 import { AppModule, RoleSet, canAccessModule } from './permissions';
 import type { NavIconName } from '@/components/icons/navIconNames';
 import { MEMBER_TABS } from '@/app/[locale]/members/memberTabs';
@@ -441,6 +442,12 @@ export const navigationGroups: NavGroup[] = [
         href: '/{{locale}}/finance/expenses',
         labelKey: 'nav.expenses',
         featureKey: 'finance.expenses.expenses',
+        alsoActiveFor: ['/{{locale}}/finance/expenses/recurring'],
+        // #4833 stage 4: the templates of the expenses that repeat, behind a flag of their own.
+        tabs: [
+          { id: 'expenses', href: '/{{locale}}/finance/expenses', labelKey: 'nav.expenses', featureKey: 'finance.expenses.expenses' },
+          { id: 'recurring_expenses', href: '/{{locale}}/finance/expenses/recurring', labelKey: 'nav.recurring_expenses', featureKey: 'finance.expenses.expenses.recurring' },
+        ],
       },
       {
         href: '/{{locale}}/finance/supplier-invoices',
@@ -696,8 +703,8 @@ export function filterNavGroups(
 
 /**
  * #3731 — the tabs of an item's page this user may see, in strip order: a
- * tab is hidden when its flag is off (`=== false`, the sidebar's own reading,
- * a key with no row being enabled) or its module is not readable. A
+ * tab is hidden when its flag or an ancestor's is off (`isFeatureFlagOn()`, as
+ * its route is refused) or its module is not readable. A
  * superadmin sees every tab, as they see every sidebar entry.
  *
  * #4840: a tab that depends on the gym's setting is hidden from everyone while the
@@ -714,7 +721,7 @@ export function visibleNavTabs(
     if (tab.onlyWhenMembersLimited && !membersLimited) return false;
     if (userRole === 'superadmin') return true;
     if (tab.module && !canAccessModule(userRole as RoleSet, tab.module)) return false;
-    return flags[tab.featureKey] !== false;
+    return isFeatureFlagOn(flags, tab.featureKey);
   });
 }
 

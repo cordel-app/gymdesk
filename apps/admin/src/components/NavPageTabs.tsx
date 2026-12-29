@@ -11,20 +11,21 @@ import { useFeatureFlags } from '@/context/FeatureFlagsContext';
 import { navigationGroups, visibleNavTabs } from '@/config/navigationGroups';
 
 /**
- * #4840 — the tab strip of the Members and the Staff pages: the list, and who is assigned to
- * whom. The tabs are declared on the navigation item and each is its own route; the second one
- * exists only while the gym limits its trainers and nutritionists to their own Members, so with
- * *All Members* the page has no strip at all.
+ * #4840 — the tab strip of a page whose tabs are declared on its navigation item, each its own
+ * route: Members and Staff (the list, and who is assigned to whom) and Expenses (#4833: the
+ * expenses, and the recurring ones). A strip with fewer than two visible tabs is not drawn: the
+ * assignment tabs exist only while the gym limits its trainers and nutritionists to their own
+ * Members, so with *All Members* those pages have none.
  */
-const PAGES = { members: '/{{locale}}/members', staff: '/{{locale}}/staff' } as const;
-export type AssignmentTabsPage = keyof typeof PAGES;
+const PAGES = { members: '/{{locale}}/members', staff: '/{{locale}}/staff', expenses: '/{{locale}}/finance/expenses' } as const;
+export type NavTabsPage = keyof typeof PAGES;
 
-export function assignmentTabs(page: AssignmentTabsPage) {
+export function navPageTabs(page: NavTabsPage) {
   return navigationGroups.flatMap((g) => g.items).find((item) => item.href === PAGES[page])?.tabs ?? [];
 }
 
-export function AssignmentTabs({ page, active, guard = (go) => go() }: {
-  page: AssignmentTabsPage;
+export function NavPageTabs({ page, active, guard = (go) => go() }: {
+  page: NavTabsPage;
   active: string;
   /** Runs before leaving the page, for a page that may hold an unsaved form. */
   guard?: (go: () => void) => void;
@@ -36,7 +37,7 @@ export function AssignmentTabs({ page, active, guard = (go) => go() }: {
   const { isSuperadmin, activeGym } = useGym();
   const { isImpersonating } = useImpersonation();
   const role = isSuperadmin && !isImpersonating ? 'superadmin' : (activeGym ? gymRoles(activeGym) : 'member');
-  const tabs = visibleNavTabs(assignmentTabs(page), role, flags, {
+  const tabs = visibleNavTabs(navPageTabs(page), role, flags, {
     membersLimited: activeGym?.staff_member_access === 'assigned',
   });
   if (tabs.length < 2) return null;
