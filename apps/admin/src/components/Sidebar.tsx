@@ -7,10 +7,10 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useGym } from '@/context/GymContext';
 import { useImpersonation } from '@/context/ImpersonationContext';
 import { useFeatureFlags } from '@/context/FeatureFlagsContext';
-import { navigationGroups, navigationParents, filterNavGroups, NavItem as NavItemType } from '@/config/navigationGroups';
+import { navigationGroups, navigationParents, filterNavGroups, NavGroup as NavGroupType, NavItem as NavItemType } from '@/config/navigationGroups';
 import { NavGroup } from './NavGroup';
 import { NavParentGroup } from './NavParentGroup';
-import { buildNavEntries, expandedKeysForPath, parentContainsActivePath, parentExpandedKey } from '@/lib/navTree';
+import { buildNavEntries, expandedKeysForPath, parentContainsActivePath, parentExpandedKey, type NavEntry } from '@/lib/navTree';
 import {
   SIDEBAR_DESKTOP_MEDIA_QUERY,
   navGroupContainsActivePath,
@@ -86,8 +86,8 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   useEffect(() => {
     const filteredGroups = filterNavGroups(navigationGroups, userRole, flags);
 
-    // #1819: the group holding the open page and, when it is nested, its parent
-    // (Organization) — one rule, shared with the unit test. It only adds keys,
+    // #1819: the group holding the open page and the parents around it
+    // (Organization, Finance) — one rule, shared with the unit test. It only adds keys,
     // so a category the user opened stays open while they move within it.
     const keys = expandedKeysForPath(
       filteredGroups.map((group) => ({
@@ -98,6 +98,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         // when the sidebar is collapsed.
         items: group.items.map(translateItem),
       })),
+      navigationParents,
       pathname,
     );
     const missing = keys.filter((key) => !expandedGroups.has(key));
@@ -146,7 +147,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
     });
   }
 
-  function renderGroup(group: (typeof translatedGroups)[number], separatorAbove: boolean, nested: boolean) {
+  function renderGroup(group: NavGroupType, separatorAbove: boolean, depth: number) {
     const isAnyChildActive = navGroupContainsActivePath(group, pathname);
     return (
       <NavGroup
@@ -162,9 +163,31 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         // thing that knows this group is the first one on screen for this
         // role, and a leading rule separates a section from nothing.
         separatorAbove={separatorAbove}
-        nested={nested}
-        nestedSeparatorAbove={nested && !!group.nestedSeparatorAbove}
+        depth={depth}
+        nestedSeparatorAbove={depth > 0 && !!group.nestedSeparatorAbove}
       />
+    );
+  }
+
+  function renderEntry(entry: NavEntry, index: number, depth: number) {
+    if (entry.kind === 'group') {
+      return renderGroup(entry.group, depth === 0 && !!entry.group.separatorAbove && index > 0, depth);
+    }
+    const { parent, children } = entry;
+    const key = parentExpandedKey(parent.id);
+    return (
+      <NavParentGroup
+        key={key}
+        parent={parent}
+        label={t(parent.labelKey as any)}
+        isExpanded={expandedGroups.has(key)}
+        onToggle={() => (collapsed ? expandIntoGroup(key) : toggleGroup(key))}
+        isAnyChildActive={parentContainsActivePath(children, pathname)}
+        collapsed={collapsed}
+        depth={depth}
+      >
+        {children.map((child, i) => renderEntry(child, i, depth + 1))}
+      </NavParentGroup>
     );
   }
 
@@ -245,27 +268,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         overscrollBehavior: 'contain',
         WebkitOverflowScrolling: 'touch',
       }}>
-        {buildNavEntries(translatedGroups, navigationParents).map((entry, index) => {
-          if (entry.kind === 'parent') {
-            const { parent, children } = entry;
-            return (
-              <NavParentGroup
-                key={`parent:${parent.id}`}
-                parent={parent}
-                label={t(parent.labelKey as any)}
-                isExpanded={expandedGroups.has(parentExpandedKey(parent.id))}
-                onToggle={() => (collapsed
-                  ? expandIntoGroup(parentExpandedKey(parent.id))
-                  : toggleGroup(parentExpandedKey(parent.id)))}
-                isAnyChildActive={parentContainsActivePath(children, pathname)}
-                collapsed={collapsed}
-              >
-                {children.map((group) => renderGroup(group, false, true))}
-              </NavParentGroup>
-            );
-          }
-          return renderGroup(entry.group, !!entry.group.separatorAbove && index > 0, false);
-        })}
+        {buildNavEntries(translatedGroups, navigationParents).map((entry, index) => renderEntry(entry, index, 0))}
       </nav>
     </aside>
   );

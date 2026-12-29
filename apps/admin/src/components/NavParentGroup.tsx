@@ -13,12 +13,14 @@ interface NavParentGroupProps {
   /** The open page is inside one of the parent's groups. */
   isAnyChildActive: boolean;
   collapsed?: boolean;
-  /** The nested `NavGroup`s, rendered only while the parent is open. */
+  /** #4850: how many parents hold this one — 1 for Finance, inside Organization. */
+  depth?: number;
+  /** The nested entries, rendered only while the parent is open. */
   children: ReactNode;
 }
 
 /**
- * #1819: the first-level entry that holds other sections (Organization). It is
+ * #1819: the entry that holds other sections (Organization, and Finance inside it). It is
  * the same header every section wears, so it reads as a sibling of Home,
  * Members and Calendar; it navigates nowhere — it only opens and closes — and,
  * collapsed to icons, it stands in for the active page inside it exactly as a
@@ -31,6 +33,7 @@ export function NavParentGroup({
   onToggle,
   isAnyChildActive,
   collapsed = false,
+  depth = 0,
   children,
 }: NavParentGroupProps) {
   const [hovered, setHovered] = useState(false);
@@ -46,7 +49,7 @@ export function NavParentGroup({
           title={collapsed ? label : undefined}
           aria-label={collapsed ? label : undefined}
           aria-expanded={collapsed ? undefined : isExpanded}
-          style={navGroupHeaderStyle({ collapsed, active: showActive, hovered })}
+          style={navGroupHeaderStyle({ collapsed, active: showActive, hovered, depth })}
         >
           {!collapsed && (
             <span

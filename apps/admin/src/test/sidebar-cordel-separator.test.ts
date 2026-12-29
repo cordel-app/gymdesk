@@ -75,7 +75,7 @@ describe('which section carries it is navigation config (#1020)', () => {
   it('never draws one above the first visible section', () => {
     // The group declares the divider; the sidebar is the only place that knows
     // whether this group is the first one this role can see.
-    expect(sidebarSrc).toContain('renderGroup(entry.group, !!entry.group.separatorAbove && index > 0, false)');
+    expect(sidebarSrc).toContain('renderGroup(entry.group, depth === 0 && !!entry.group.separatorAbove && index > 0, depth)');
   });
 
   it('changes nothing else about the Cordel item', () => {
