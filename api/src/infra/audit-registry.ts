@@ -22,6 +22,8 @@ export const AUDIT_ACTIONS: string[] = [
   'reactivate',
   // #4783: the two steps that remove a deleted person's data.
   'erase_personal_data', 'anonymize',
+  // #4828 stage 5: the encryption key of a gym's supplier IBANs.
+  'key_rotation_started', 'key_rotation_completed', 'key_rotation_failed',
   // #4840: the staff assigned to a Member, and their Permanent mark.
   'staff_assigned', 'staff_unassigned', 'staff_assignment_permanent', 'staff_assignment_not_permanent',
 ];
@@ -91,6 +93,8 @@ export const AUDIT_ENTITY_REGISTRY: Record<string, EntityMeta> = {
   expense_category:               { kind: 'simple',   label: 'Expense Categories',       table: 'expense_categories',      nameColumn: 'name' },
   supplier:                       { kind: 'simple',   label: 'Suppliers',                table: 'suppliers',               nameColumn: 'name' },
   supplier_bank_account:          { kind: 'simple',   label: 'Supplier Bank Accounts',   table: 'supplier_bank_accounts',  nameColumn: 'account_holder' },
+  // #4828 stage 5: a gym has one current key, so its rows carry the gym's id and name.
+  gym_encryption_key:             { kind: 'simple',   label: 'Gym Encryption Keys',      table: 'gyms',                    nameColumn: 'name', pkColumn: 'id' },
   product:                        { kind: 'simple',   label: 'Products',                 table: 'products',                nameColumn: 'name' },
   professional_service:           { kind: 'simple',   label: 'Professional Services',    table: 'professional_services',   nameColumn: 'name' },
   nutrition_library_item:         { kind: 'simple',   label: 'Nutrition Library',        table: 'nutrition_library_items', nameColumn: 'name' },
