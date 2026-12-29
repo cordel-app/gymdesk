@@ -7,7 +7,7 @@ import {
 } from '@/app/[locale]/finance/expenses/expenseFilters';
 import {
   categoryOptions, emptyExpenseForm, expenseFormFrom, expenseFormProblem, expensePayload, paymentFormFrom, paymentFormProblem,
-  paymentPayload, refusalKey, type ExpenseDetail,
+  EXPENSE_DOCUMENT_MAX_MB, documentFileProblem, documentUploadPath, paymentPayload, refusalKey, type ExpenseDetail,
 } from '@/app/[locale]/finance/expenses/expenseModel';
 import { filterNavGroups, navigationGroups } from '@/config/navigationGroups';
 import { DEFAULT_GYM_FORMAT, formatGymAmount } from '@/lib/gymFormat';
@@ -20,7 +20,7 @@ const all: ExpenseFilters = {
 const saved: ExpenseDetail = {
   id: 7, number: null, name: 'Rent', status: 'confirmed', payment_status: 'unpaid', issue_date: '2026-01-01', due_date: null,
   base_amount: '100.00', tax_amount: '21.00', deductible_tax_amount: '10.50', total_amount: '121.00', total_paid: '0.00',
-  categories: ['Rent & Lease'], notes: null, payments: [],
+  categories: ['Rent & Lease'], notes: null, payments: [], documents: [],
   created_at: '2026-01-01T10:00:00Z', created_by: 'Ana', modified_at: null, modified_by: null,
   lines: [{
     id: 9, description: 'Premises', category_id: 4, category_name: 'Rent & Lease', quantity: '100.000', unit_price: '1.2500',
@@ -85,9 +85,19 @@ describe('#4833 the expense form', () => {
     expect(paymentFormProblem({ ...form, payment_date: '' })).toBe('error_payment_date');
   });
 
+  it('names a document in the URL whatever its characters, and stops a file the API would refuse for its size', () => {
+    const url = new URL(documentUploadPath(7, 'payment_proof', 'Factura nº 7 & «març»?.pdf'), 'http://x');
+    expect(url.pathname).toBe('/expenses/7/documents');
+    expect(Object.fromEntries(url.searchParams)).toEqual({ document_type: 'payment_proof', file_name: 'Factura nº 7 & «març»?.pdf' });
+    expect(documentFileProblem(null)).toBe('error_document_file');
+    expect(documentFileProblem({ size: EXPENSE_DOCUMENT_MAX_MB * 1024 * 1024 })).toBeNull();
+    expect(documentFileProblem({ size: EXPENSE_DOCUMENT_MAX_MB * 1024 * 1024 + 1 })).toBe('error_document_size');
+  });
+
   it('has a sentence for every refusal it names', () => {
     const copy = en.expenses_page as Record<string, string>;
-    for (const code of ['expense_cancelled', 'expense_not_draft', 'expense_not_confirmed', 'expense_has_payments', 'expense_overpaid', 'expense_total_below_paid', 'expense_category_in_use']) {
+    for (const code of ['expense_cancelled', 'expense_not_draft', 'expense_not_confirmed', 'expense_has_payments', 'expense_overpaid', 'expense_total_below_paid', 'expense_category_in_use',
+      'expense_document_format', 'expense_document_limit', 'expense_documents_unavailable']) {
       expect(copy[refusalKey({ body: { code } })!], code).toBeTruthy();
     }
     expect(refusalKey({ body: { error: 'x' } })).toBeNull();

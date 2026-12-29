@@ -26,8 +26,9 @@ import { formatGymDateTime } from '@/lib/gymFormat';
 import { appendListSortParams, nextSort } from '@/lib/listSort';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { useModuleAccess } from '@/lib/useModuleAccess';
-import { ExpenseCard, type LoadedExpense } from './ExpenseCard';
+import { ExpenseCard, type ExpenseSections, type LoadedExpense } from './ExpenseCard';
 import { ExpenseCategoriesPanel } from './ExpenseCategoriesPanel';
+import { ExpenseDocuments, type ExpenseUpload } from './ExpenseDocuments';
 import { ExpenseForm } from './ExpenseForm';
 import { ExpensePayments, type ExpenseWrite } from './ExpensePayments';
 import {
@@ -36,13 +37,13 @@ import {
   type ExpenseFilters, type ExpenseSort,
 } from './expenseFilters';
 import {
-  canConfirmExpense, canEditExpense, canPayExpense, emptyExpenseForm, expenseFormFrom, expensePayload, hasPayments, refusalKey,
+  canConfirmExpense, canEditExpense, canPayExpense, documentUploadPath, emptyExpenseForm, expenseFormFrom, expensePayload, hasPayments, refusalKey,
   type ExpenseCategory, type ExpenseDetail, type ExpenseFormValues, type ExpenseRow,
 } from './expenseModel';
 
 interface PageResult { items: ExpenseRow[]; total: number; limit: number; offset: number }
-/** What is open on the page: one expense at a time, read, edited or taking a payment. */
-interface Open { id: number; mode: 'read' | 'edit' | 'pay' }
+/** What is open on the page: one expense at a time, read, edited or taking a payment or a document. */
+interface Open { id: number; mode: 'read' | 'edit' | 'pay' | 'document' }
 interface Asking { expense: ExpenseRow; action: 'cancel' | 'delete' }
 
 const PAGE_SIZE = 50;
@@ -52,7 +53,7 @@ export default function ExpensesPage() {
   const locale = useLocale();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { apiFetch } = useApiClient();
+  const { apiFetch, uploadFetch } = useApiClient();
   const { activeGymId, loading: gymLoading } = useGym();
   const { canWrite, readOnlyTitle } = useModuleAccess('FINANCIALS', 'finance.expenses.expenses');
   const { toast } = useToast();
@@ -73,7 +74,7 @@ export default function ExpensesPage() {
   const [adding, setAdding] = useState(false);
   const [open, setOpen] = useState<Open | null>(null);
   const [detail, setDetail] = useState<LoadedExpense>(null);
-  const [paymentsOpen, setPaymentsOpen] = useState(false);
+  const [openSections, setOpenSections] = useState<ExpenseSections>({ payments: false, documents: false });
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [asking, setAsking] = useState<Asking | null>(null);
@@ -170,7 +171,7 @@ export default function ExpensesPage() {
   function openExpense(id: number, mode: Open['mode']) {
     setAdding(false);
     setFormError(null);
-    setPaymentsOpen(mode === 'pay');
+    setOpenSections({ payments: mode === 'pay', documents: mode === 'document' });
     setOpen({ id, mode });
     loadDetail(id);
   }
@@ -192,6 +193,15 @@ export default function ExpensesPage() {
   const writeExpense: ExpenseWrite = async (path, method, body) => {
     try {
       showSaved(await apiFetch<ExpenseDetail>(`/expenses${path}`, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }));
+      return null;
+    } catch (err) {
+      return messageOf(err);
+    }
+  };
+
+  const uploadDocument: ExpenseUpload = async (id, type, file) => {
+    try {
+      showSaved(await uploadFetch(documentUploadPath(id, type, file.name), file) as ExpenseDetail);
       return null;
     } catch (err) {
       return messageOf(err);
@@ -279,6 +289,7 @@ export default function ExpensesPage() {
       ...(canEditExpense(e) ? [{ kind: 'edit' as const, label: t('edit'), onClick: () => openExpense(e.id, 'edit'), ...gate }] : []),
       ...(canConfirmExpense(e) ? [{ label: t('confirm'), onClick: () => { confirmExpense(e.id); }, ...gate }] : []),
       ...(canPayExpense(e) ? [{ label: t('add_payment'), onClick: () => openExpense(e.id, 'pay'), ...gate }] : []),
+      ...(canEditExpense(e) ? [{ label: t('add_document'), onClick: () => openExpense(e.id, 'document'), ...gate }] : []),
       ...(canEditExpense(e) ? [{ label: t('cancel_expense'), onClick: () => setAsking({ expense: e, action: 'cancel' }), danger: true, ...paid }] : []),
       { kind: 'delete' as const, label: t('delete'), onClick: () => setAsking({ expense: e, action: 'delete' }), danger: true, ...paid },
       { kind: 'details' as const, label: t('details'), onClick: () => { showDetails(e.id); } },
@@ -393,10 +404,11 @@ export default function ExpensesPage() {
                 // The form is closed by its own Cancel, never by a click on the card.
                 onToggle={() => { if (mode === null) openExpense(e.id, 'read'); else if (mode !== 'edit') close(); }}
                 onRetry={() => { loadDetail(e.id); }}
-                paymentsOpen={paymentsOpen}
-                onTogglePayments={() => {
-                  if (paymentsOpen && mode === 'pay') backToRead(e.id);
-                  setPaymentsOpen(!paymentsOpen);
+                openSections={openSections}
+                onToggleSection={(section) => {
+                  // Closing a section closes the form that was open in it.
+                  if (openSections[section] && mode === (section === 'payments' ? 'pay' : 'document')) backToRead(e.id);
+                  setOpenSections((s) => ({ ...s, [section]: !s[section] }));
                 }}
                 form={mode === 'edit' && detail && detail !== 'error' ? (
                   <ExpenseForm
@@ -408,6 +420,12 @@ export default function ExpensesPage() {
                   <ExpensePayments
                     expense={d} gymFmt={gymFmt} canWrite={canWrite} write={writeExpense}
                     adding={mode === 'pay'} onAddingDone={() => backToRead(e.id)}
+                  />
+                )}
+                renderDocuments={(d) => (
+                  <ExpenseDocuments
+                    expense={d} gymFmt={gymFmt} canWrite={canWrite} write={writeExpense} upload={uploadDocument}
+                    adding={mode === 'document'} onAddingDone={() => backToRead(e.id)}
                   />
                 )}
               />
