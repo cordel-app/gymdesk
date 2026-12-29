@@ -35,9 +35,12 @@ export function ExpenseForm({ idPrefix, initial, categories, saving, error, onSa
   const [problem, setProblem] = useState<string | null>(null);
   const added = useRef(0);
 
-  const set = (patch: Partial<ExpenseFormValues>) => setForm((f) => ({ ...f, ...patch }));
+  const set = (patch: Partial<ExpenseFormValues>) => {
+    setProblem(null);
+    setForm((f) => ({ ...f, ...patch }));
+  };
   const setLine = (key: string, patch: Partial<ExpenseLineForm>) =>
-    setForm((f) => ({ ...f, lines: f.lines.map((l) => (l.key === key ? { ...l, ...patch } : l)) }));
+    set({ lines: form.lines.map((l) => (l.key === key ? { ...l, ...patch } : l)) });
   /** The category the line was opened with, which it may keep once inactive. */
   const heldCategory = (line: ExpenseLineForm) => {
     const held = line.id === undefined ? '' : initial.lines.find((l) => l.id === line.id)?.category_id;

@@ -71,7 +71,7 @@ export function ExpenseCard({ expense, detail, expanded, gymFmt, menuItems, paym
               <StatusBadge themed status={PAYMENT_BADGE[expense.payment_status]} label={t(`payment_${expense.payment_status}` as any)} />
             )}
           </div>
-          <dl style={{ margin: 0, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '8px 16px' }}>
+          <dl style={{ margin: 0, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: '8px 16px' }}>
             {facts.map(([label, value]) => (
               <div key={label} style={{ minWidth: 0 }}>
                 <dt style={{ fontSize: 12, color: mutedTextColor }}>{label}</dt>

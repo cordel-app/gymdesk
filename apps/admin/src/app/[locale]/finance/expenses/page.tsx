@@ -165,6 +165,8 @@ export default function ExpensesPage() {
     setDetail(null);
     setFormError(null);
   }
+  /** Back from a form to the read card, unless another expense was opened meanwhile. */
+  const backToRead = (id: number) => setOpen((o) => (o?.id === id ? { id, mode: 'read' } : o));
   function openExpense(id: number, mode: Open['mode']) {
     setAdding(false);
     setFormError(null);
@@ -183,7 +185,8 @@ export default function ExpensesPage() {
   /** Every write but the delete answers with the expense as it is now: the card shows that. */
   function showSaved(saved: ExpenseDetail) {
     setItems((rows) => rows.map((r) => (r.id === saved.id ? saved : r)));
-    if (open?.id === saved.id) setDetail(saved);
+    // Another expense may have been opened while this one was being saved.
+    setDetail((d) => (d && d !== 'error' && d.id === saved.id ? saved : d));
   }
 
   const writeExpense: ExpenseWrite = async (path, method, body) => {
@@ -226,7 +229,7 @@ export default function ExpensesPage() {
     const refused = await writeExpense(`/${id}`, 'PUT', expensePayload(values));
     setSaving(false);
     if (refused) setFormError(refused);
-    else setOpen({ id, mode: 'read' });
+    else backToRead(id);
   }
 
   async function confirmExpense(id: number) {
@@ -243,7 +246,7 @@ export default function ExpensesPage() {
         const refused = await writeExpense(`/${expense.id}/cancel`, 'POST');
         if (refused) toast(refused);
         // A cancelled expense is not edited, so a form left open would only be refused.
-        else if (open?.id === expense.id) setOpen({ id: expense.id, mode: 'read' });
+        else backToRead(expense.id);
       } else {
         await apiFetch(`/expenses/${expense.id}`, { method: 'DELETE' });
         if (open?.id === expense.id) close();
@@ -392,7 +395,7 @@ export default function ExpensesPage() {
                 onRetry={() => { loadDetail(e.id); }}
                 paymentsOpen={paymentsOpen}
                 onTogglePayments={() => {
-                  if (paymentsOpen && mode === 'pay') setOpen({ id: e.id, mode: 'read' });
+                  if (paymentsOpen && mode === 'pay') backToRead(e.id);
                   setPaymentsOpen(!paymentsOpen);
                 }}
                 form={mode === 'edit' && detail && detail !== 'error' ? (
@@ -404,7 +407,7 @@ export default function ExpensesPage() {
                 renderPayments={(d) => (
                   <ExpensePayments
                     expense={d} gymFmt={gymFmt} canWrite={canWrite} write={writeExpense}
-                    adding={mode === 'pay'} onAddingDone={() => setOpen({ id: e.id, mode: 'read' })}
+                    adding={mode === 'pay'} onAddingDone={() => backToRead(e.id)}
                   />
                 )}
               />
