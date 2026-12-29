@@ -209,6 +209,8 @@ export const AUDITED_TABLES: readonly string[] = [
   'expenses',
   'expense_lines',
   'expense_payments',
+  // #4833 stage 3 (migration 605)
+  'expense_documents',
   // #4828 stage 3 (migration 604)
   'suppliers',
 ];

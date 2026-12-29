@@ -1,9 +1,9 @@
-// #4833 stage 1 — Finance → Expenses → Expenses: the gym's expenses and received invoices, with
-// their lines and payments. The rules:
+// #4833 — Finance → Expenses → Expenses: the gym's expenses and received invoices, with their
+// lines, payments and documents. The rules:
 //  - an expense is created as a draft, then confirmed; only a confirmed one takes payments;
 //  - its payments never add up to more than its total, whichever of the two is changed;
 //  - one with payments is neither cancelled nor deleted until they are removed;
-//  - a cancelled one is not edited again.
+//  - a cancelled one is not edited again, nor are its documents.
 // Every write locks the expense row first, so two of them cannot both pass a check.
 import { Router } from 'express';
 import type { Request, Response } from 'express';
@@ -16,11 +16,16 @@ import {
   EXPENSE_COLUMNS_SQL, EXPENSE_FROM_SQL, EXPENSE_PAYMENT_METHODS, EXPENSE_PAYMENT_STATUSES,
   EXPENSE_SORT, EXPENSE_STATUSES, expenseListFilterSql,
 } from '../domain/expenseList';
+import {
+  EXPENSE_DOCUMENT_TYPES, EXPENSE_MAX_DOCUMENTS, cleanDocumentFileName, inlineDisposition,
+} from '../domain/expenseDocuments';
 import { parseListSort } from '../domain/listSort';
 import { recordAudit } from '../infra/audit';
 import { db, type Tx } from '../infra/db';
+import { getPrivateDocument, isPrivateStorageConfigured } from '../infra/private-storage';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { parseBody, parseQuery, z } from '../infra/validate';
+import { dropUnrecordedExpenseFile, expenseDocumentBodyParser, storeExpenseFile } from './expense-document-storage';
 
 export const expensesRouter = Router();
 
@@ -88,6 +93,14 @@ const paymentBody = z.object({
   reference: optionalText('reference', 255),
 });
 
+/** A document's file is the body of the request, so what describes it is in the query. */
+const documentQuery = z.object({
+  document_type: z.enum(EXPENSE_DOCUMENT_TYPES, { message: `document_type must be one of: ${EXPENSE_DOCUMENT_TYPES.join(', ')}` }),
+  file_name: z.string({ message: 'file_name is required' }).transform(cleanDocumentFileName)
+    .refine((v) => v.length > 0, 'file_name is required')
+    .refine((v) => v.length <= 255, 'file_name must be at most 255 characters'),
+});
+
 const listParam = <T extends readonly [string, ...string[]]>(values: T) => z.preprocess((v) => {
   if (v === undefined) return undefined;
   return (Array.isArray(v) ? v : [v]).flatMap((s) => String(s).split(',').map((x) => x.trim())).filter(Boolean);
@@ -129,7 +142,7 @@ async function loadExpense(gymId: string, id: unknown) {
        ${EXPENSE_FROM_SQL} WHERE e.id = ? AND e.gym_id = ? AND e.deleted_at IS NULL`, [gymId, gymId, id, gymId]);
   const expense = rows[0];
   if (!expense) return null;
-  const [names, { rows: lines }, { rows: payments }] = await Promise.all([
+  const [names, { rows: lines }, { rows: payments }, { rows: documents }] = await Promise.all([
     loadCategoryNames(gymId, [expense.id]),
     db.query<any>(
       `SELECT l.id, l.description, l.category_id, c.name AS category_name, l.quantity, l.unit_price, l.discount_percent,
@@ -142,8 +155,12 @@ async function loadExpense(gymId: string, id: unknown) {
               created_at, created_by, modified_at, modified_by
          FROM expense_payments
         WHERE gym_id = ? AND expense_id = ? AND deleted_at IS NULL ORDER BY payment_date, id`, [gymId, expense.id]),
+    db.query<any>(
+      `SELECT id, document_type, file_name, content_type, size_bytes, created_at, created_by, modified_at, modified_by
+         FROM expense_documents
+        WHERE gym_id = ? AND expense_id = ? AND deleted_at IS NULL ORDER BY id`, [gymId, expense.id]),
   ]);
-  return { ...expense, categories: names.get(expense.id), lines, payments };
+  return { ...expense, categories: names.get(expense.id), lines, payments, documents };
 }
 
 expensesRouter.get('/', async (req, res, next) => {
@@ -203,18 +220,20 @@ async function lockExpense(tx: Tx, gymId: string, id: unknown): Promise<LockedEx
   return { ...rows[0], totalCents: amountToCents(sums[0].total), paidCents: amountToCents(sums[0].paid) };
 }
 
-/** Runs a write on one locked expense and answers with the expense as it is afterwards. */
+/** Runs a write on one locked expense and answers with the expense as it is afterwards. Resolves to whether it was saved. */
 async function writeExpense(
   req: Request, res: Response, next: (err: unknown) => void, status: number, action: string,
   work: (tx: Tx, expense: LockedExpense, actor: string | null, gymId: string) => Promise<{ previous?: unknown; next?: unknown } | void>,
-): Promise<void> {
+): Promise<boolean> {
   const ctx = getTenantContext(req);
+  let saved = false;
   try {
     let locked!: LockedExpense;
     const change = await db.transaction(async (tx) => {
       locked = await lockExpense(tx, ctx.gymId, req.params.id);
       return work(tx, locked, resolveRequestActor(ctx), ctx.gymId);
     });
+    saved = true;
     const expense = await loadExpense(ctx.gymId, locked.id);
     recordAudit(req, {
       action, entityType: 'expense', entityId: locked.id, entityName: expense?.name ?? locked.name, ...(change ?? {}),
@@ -222,6 +241,7 @@ async function writeExpense(
     if (status === 204) res.status(204).send();
     else res.status(status).json(expense);
   } catch (err) { refuseOrNext(err, res, next); }
+  return saved;
 }
 
 function refuseOrNext(err: unknown, res: Response, next: (err: unknown) => void): void {
@@ -318,12 +338,16 @@ expensesRouter.post('/', canWrite, async (req, res, next) => {
   } catch (err) { refuseOrNext(err, res, next); }
 });
 
+const refuseCancelled = (status: string) => {
+  if (status === 'cancelled') throw conflict('expense_cancelled', 'A cancelled expense cannot be edited.');
+};
+
 // A field the request leaves out keeps its value; `lines`, when sent, is the whole list.
 expensesRouter.put('/:id', canWrite, async (req, res, next) => {
   const body = parseBody(req, res, updateBody);
   if (!body) return;
   await writeExpense(req, res, next, 200, 'update', async (tx, expense, actor, gymId) => {
-    if (expense.status === 'cancelled') throw conflict('expense_cancelled', 'A cancelled expense cannot be edited.');
+    refuseCancelled(expense.status);
     if (body.lines && expenseTotalCents(body.lines) < expense.paidCents) {
       throw conflict('expense_total_below_paid', `The total cannot be less than what is already paid (${centsToAmount(expense.paidCents)}).`);
     }
@@ -426,4 +450,75 @@ expensesRouter.delete('/:id/payments/:paymentId', canWrite, (req, res, next) => 
     await tx.query('UPDATE expense_payments SET deleted_at = UTC_TIMESTAMP(), deleted_by = ? WHERE id = ? AND gym_id = ?',
       [actor, id, gymId]);
     return { previous: { payment_id: id, ...before } };
+  }));
+
+// ─── Documents ───────────────────────────────────────────────────────────────
+
+const STORAGE_UNAVAILABLE = { error: 'Document storage is not configured for this deployment', code: 'expense_documents_unavailable' };
+
+// The body is the file itself. It is read only for a caller who may write, up to the size limit.
+expensesRouter.post('/:id/documents', canWrite, expenseDocumentBodyParser, async (req, res, next) => {
+  const q = parseQuery(req, res, documentQuery);
+  if (!q) return;
+  const file: unknown = req.body;
+  if (!Buffer.isBuffer(file) || file.length === 0) return res.status(400).json({ error: 'The body must be the file' });
+  if (!isPrivateStorageConfigured()) return res.status(503).json(STORAGE_UNAVAILABLE);
+  const { gymId } = getTenantContext(req);
+  try {
+    // Nothing is stored for an expense that will refuse it; the write checks again under its lock.
+    const { rows } = await db.query<{ status: string }>(
+      'SELECT status FROM expenses WHERE id = ? AND gym_id = ? AND deleted_at IS NULL', [req.params.id, gymId]);
+    if (!rows[0]) throw notFound();
+    refuseCancelled(rows[0].status);
+    const stored = await storeExpenseFile(gymId, file);
+    if (!stored) throw new Refusal(415, 'The file must be a PDF, JPEG, PNG or WebP', 'expense_document_format');
+    const saved = await writeExpense(req, res, next, 201, 'add_document', async (tx, expense, actor) => {
+      refuseCancelled(expense.status);
+      const { rows: count } = await tx.query<{ n: number }>(
+        'SELECT COUNT(*) AS n FROM expense_documents WHERE gym_id = ? AND expense_id = ? AND deleted_at IS NULL', [gymId, expense.id]);
+      if (Number(count[0].n) >= EXPENSE_MAX_DOCUMENTS) {
+        throw conflict('expense_document_limit', `An expense has at most ${EXPENSE_MAX_DOCUMENTS} documents.`);
+      }
+      const { insertId } = await tx.query(
+        `INSERT INTO expense_documents
+           (gym_id, expense_id, document_type, file_name, content_type, size_bytes, storage_key, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [gymId, expense.id, q.document_type, q.file_name, stored.contentType, stored.size, stored.key, actor]);
+      return { next: { document_id: insertId, ...q, content_type: stored.contentType, size_bytes: stored.size } };
+    });
+    if (!saved) await dropUnrecordedExpenseFile(gymId, stored.key);
+  } catch (err) { refuseOrNext(err, res, next); }
+});
+
+// The one way to a document's file: there is no URL to it, and no answer carries its key.
+expensesRouter.get('/:id/documents/:documentId/file', async (req, res, next) => {
+  const { gymId } = getTenantContext(req);
+  try {
+    const { rows } = await db.query<{ file_name: string; content_type: string; storage_key: string }>(
+      `SELECT d.file_name, d.content_type, d.storage_key
+         FROM expense_documents d JOIN expenses e ON e.id = d.expense_id AND e.gym_id = d.gym_id
+        WHERE d.id = ? AND d.gym_id = ? AND d.expense_id = ? AND d.deleted_at IS NULL AND e.deleted_at IS NULL`,
+      [req.params.documentId, gymId, req.params.id]);
+    if (!rows[0]) throw notFound();
+    if (!isPrivateStorageConfigured()) return res.status(503).json(STORAGE_UNAVAILABLE);
+    const { body } = await getPrivateDocument(rows[0].storage_key);
+    res.setHeader('Content-Type', rows[0].content_type);
+    res.setHeader('Content-Disposition', inlineDisposition(rows[0].file_name));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(body);
+  } catch (err) { refuseOrNext(err, res, next); }
+});
+
+expensesRouter.delete('/:id/documents/:documentId', canWrite, (req, res, next) => writeExpense(req, res, next, 200, 'delete_document',
+  async (tx, expense, actor, gymId) => {
+    refuseCancelled(expense.status);
+    const { rows } = await tx.query<{ id: number; document_type: string; file_name: string }>(
+      `SELECT id, document_type, file_name FROM expense_documents
+        WHERE id = ? AND gym_id = ? AND expense_id = ? AND deleted_at IS NULL`, [req.params.documentId, gymId, expense.id]);
+    if (!rows[0]) throw notFound();
+    const { id, ...before } = rows[0];
+    await tx.query('UPDATE expense_documents SET deleted_at = UTC_TIMESTAMP(), deleted_by = ? WHERE id = ? AND gym_id = ?',
+      [actor, id, gymId]);
+    return { previous: { document_id: id, ...before } };
   }));
