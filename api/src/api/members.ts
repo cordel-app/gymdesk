@@ -782,7 +782,7 @@ async function loadMemberForImage(
     res.status(STORAGE_NOT_INITIALIZED.status).json(STORAGE_NOT_INITIALIZED.body);
     return null;
   }
-  return { gymId, folderPrefix, member: { id: row.id, image_url: row.image_url, image_thumbnail_url: row.image_thumbnail_url } };
+  return { gymId, folderPrefix, member: row };
 }
 
 membersRouter.post('/:id/image', requireModuleWrite('MEMBERS'), memberImageUploadRateLimit, memberImageBodyParser, async (req, res, next) => {

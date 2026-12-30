@@ -1,6 +1,6 @@
 // #1374/#1449 — a **Member's profile image**: `POST`/`DELETE /members/:id/image`,
 // the two WebP objects the server makes from one uploaded original, what the gym
-// may and may not delete, and the random address every upload gets (#4782).
+// may and may not delete, and the new address every upload gets (#4782).
 //
 // Separate from members.test.ts because this file mocks @aws-sdk/client-s3 and
 // moves the CLOUDFLARE_R2_* env around (personal-goal-images.test.ts' shape).
@@ -338,13 +338,13 @@ describe('POST /members/:id/image', () => {
     expect(deletedKeys()).toEqual([putKeys()[0]]);
   });
 
-  it('stores the photo under a random address with nothing of the name in it', async () => {
+  it('stores the photo under the id, the initials and a UUID, never the full name (#4782)', async () => {
+    await db.query("UPDATE members SET first_name = 'Oscar', last_name = 'Segarra' WHERE id = ?", [memberId]);
     await upload(`/members/${memberId}/image`, gymId, await photo());
     const [key, thumbKey] = uploaded();
     const file = key.slice(`${gymPrefix}/members/`.length);
-    expect(file).toMatch(new RegExp(`^${memberId}-[0-9a-f]{32}\\.webp$`));
-    expect(thumbKey).toBe(key.replace(/\.webp$/, '-thumbnail.webp'));
-    for (const part of SANITIZED.split('-')) expect(file.toLowerCase()).not.toContain(part.toLowerCase());
+    expect(file).toMatch(new RegExp(`^${memberId}-OsSe-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\\.webp$`));
+    expect(thumbKey).toBe(key.replace('-OsSe-', '-OsSe-thumbnail-'));
   });
 
   it('gives a second upload another address and deletes the first pair, last', async () => {

@@ -1,12 +1,13 @@
 /**
- * #4782 — moves the stored photos of Members and Staff from addresses that carry the
- * person's name to random ones.
+ * #4782 — moves the stored photos of Members and Staff from addresses of an earlier format
+ * to the current one: `<id>-<initials>-<uuid>` for a Member, `<id>-<random token>` for Staff.
  *
  *   npm run photos:migrate-keys -- [--execute] [--delete-orphans] [--gym=<gym_id>]
  *
- * A dry run unless `--execute`. Safe to run again: a photo already on a random address is
- * left alone, a failed copy or row update leaves the row on its old photo, and an old object
- * is deleted only after its row points at the copy. It also lists the objects in the photo
+ * A dry run unless `--execute`. Safe to run again: a photo already on a current address is
+ * left alone, a failed copy or row update leaves the row on its old photo, the copies an
+ * interrupted run left are used by the next one, and an old object is deleted only after its
+ * copy was compared with it and its row points at the copy. It also lists the objects in the photo
  * folders that no row points at and that are more than a day old (a delete that failed);
  * `--execute --delete-orphans` removes them. Do not use that flag on a bucket another
  * environment shares. The exit code is non-zero when a photo could not be moved.
@@ -41,14 +42,15 @@ async function main() {
   });
   console.log(
     `${execute ? 'Migrated' : 'Dry run —'} ${report.photos} photos: ${report.planned} to move, ${report.moved} moved, `
-    + `${report.unchanged} already random, ${report.skipped} not ours, ${report.changed} changed meanwhile, `
-    + `${report.failed.length} failed, ${report.leftover.length} objects left, `
+    + `${report.unchanged} already current, ${report.skipped} not ours, ${report.changed} changed meanwhile, `
+    + `${report.failed.length} failed, ${report.ambiguous.length} ambiguous, ${report.leftover.length} objects left, `
     + `${report.orphans.length} orphans (${report.orphansDeleted} deleted).`,
   );
   for (const f of report.failed) console.error(`FAILED (${f.step}) ${f.entity} ${f.id}: ${f.error}`);
+  for (const a of report.ambiguous) console.error(`AMBIGUOUS ${a.entity} ${a.id}: another record points at the same photo`);
   for (const l of report.leftover) console.error(`LEFT ${l.key}: ${l.reason}`);
   for (const key of report.orphans) console.log(`ORPHAN ${key}`);
-  if (report.failed.length > 0) process.exitCode = 1;
+  if (report.failed.length + report.ambiguous.length > 0) process.exitCode = 1;
 }
 
 if (require.main === module) {

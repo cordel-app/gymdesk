@@ -14,7 +14,7 @@
 // no platform-owned row and no `cordel/members/` — a gym operation can only ever
 // reach `<gym prefix>/members/`, which the ownership predicate enforces.
 
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { MEMBERS_FOLDER, storageKeyFromObjectUrl } from '../infra/storage';
 import { positiveInteger } from './internalRunRateLimit';
 
@@ -27,47 +27,83 @@ import { positiveInteger } from './internalRunRateLimit';
 export { MEMBERS_FOLDER };
 
 /**
- * The random part of a photo's address (#4782): 128 bits, new for every upload and
- * shared by the master and its thumbnail. Photos are served from public addresses,
- * so the address says nothing about the person and cannot be worked out from the id.
- * Shared with `staffImages.ts`.
+ * The random part of a **Staff** photo's address (#4782): 128 bits, new for every upload
+ * and shared by the master and its thumbnail. A Member's photo uses {@link newMemberPhotoUuid}.
  */
 export function newPhotoToken(): string {
   return randomBytes(16).toString('hex');
 }
 
-/** Whether `key`'s file name is already `<id>-<random token>[-thumbnail].<ext>` (#4782). */
+/** Whether `key`'s file name is already `<id>-<random token>[-thumbnail].<ext>`, a Staff photo's (#4782). */
 export function isRandomPhotoKey(key: string): boolean {
   return /\/\d+-[0-9a-f]{32}(-thumbnail)?\.[a-z0-9]+$/.test(key);
 }
 
+/** What a Member photo's key is built from. */
+export interface MemberPhotoSubject {
+  id: number | string;
+  first_name: string | null;
+  last_name: string | null;
+}
+
+/** The random part of a Member photo's address: new for every upload, shared by the pair. */
+export function newMemberPhotoUuid(): string {
+  return randomUUID();
+}
+
 /**
- * `<gym prefix>/members/<member_id>-<token>.webp` — the key a Member's 1080 × 1080
- * profile image is stored under. `token` is {@link newPhotoToken}'s, never anything
- * read from the member or the request: neither the name nor the uploaded file's own
- * name plays a part in the key (#4782, #713). Every upload gets a new key, so a
- * replacement deletes the previous objects and a rename moves nothing.
+ * At most two letters of one part of a name, `Oscar` → `Os`, and never all of it: a part of
+ * two letters gives one and a part of one gives none. Accents are dropped (`Álvaro` → `Al`)
+ * and so is anything that is not A-Z, so a name in another alphabet gives nothing.
+ */
+function abbreviate(part: string | null): string {
+  const letters = (part ?? '').normalize('NFD').replace(/[^A-Za-z]/g, '');
+  const kept = letters.slice(0, Math.min(2, Math.max(0, letters.length - 1)));
+  return kept.charAt(0).toUpperCase() + kept.slice(1).toLowerCase();
+}
+
+/** `Oscar`, `Segarra` → `OsSe`; empty when neither part gives a letter. */
+export function memberPhotoInitials(member: Pick<MemberPhotoSubject, 'first_name' | 'last_name'>): string {
+  return abbreviate(member.first_name) + abbreviate(member.last_name);
+}
+
+const memberPhotoStem = (folderPrefix: string, member: MemberPhotoSubject): string =>
+  [`${folderPrefix}/${MEMBERS_FOLDER}/${member.id}`, memberPhotoInitials(member)].filter(Boolean).join('-');
+
+/**
+ * `<gym prefix>/members/<member_id>-<initials>-<uuid>.webp`, e.g. `18-OsSe-<uuid>.webp` —
+ * the key a Member's 1080 × 1080 profile image is stored under (#4782). `uuid` is
+ * {@link newMemberPhotoUuid}'s: the address is public and cannot be worked out from the id.
+ * The full name and the uploaded file's own name never play a part. Every upload gets a new
+ * key, so a replacement deletes the previous objects, and a rename moves nothing: the
+ * initials are those of the day the photo was uploaded.
  *
  * The server always encodes WebP; `extension` is only for the script that moves an
  * image stored before #1449 (a `.png`) without re-encoding it.
  */
 export function buildMemberImageKey(
   folderPrefix: string,
-  memberId: number | string,
-  token: string,
+  member: MemberPhotoSubject,
+  uuid: string,
   extension = 'webp',
 ): string {
-  return `${folderPrefix}/${MEMBERS_FOLDER}/${memberId}-${token}.${extension}`;
+  return `${memberPhotoStem(folderPrefix, member)}-${uuid}.${extension}`;
 }
 
-/** `<gym prefix>/members/<member_id>-<token>-thumbnail.webp` — the 256 × 256 sibling. */
+/** `<gym prefix>/members/<member_id>-<initials>-thumbnail-<uuid>.webp` — the 256 × 256 sibling. */
 export function buildMemberImageThumbnailKey(
   folderPrefix: string,
-  memberId: number | string,
-  token: string,
+  member: MemberPhotoSubject,
+  uuid: string,
   extension = 'webp',
 ): string {
-  return `${folderPrefix}/${MEMBERS_FOLDER}/${memberId}-${token}-thumbnail.${extension}`;
+  return `${memberPhotoStem(folderPrefix, member)}-thumbnail-${uuid}.${extension}`;
+}
+
+/** The UUID in a key of the current Member format, or null for a key of any earlier one. */
+export function memberPhotoUuid(key: string): string | null {
+  return /\/\d+-(?:[A-Z][A-Za-z]{0,3}-)?(?:thumbnail-)?([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.[a-z0-9]+$/
+    .exec(key)?.[1] ?? null;
 }
 
 /**
