@@ -15,7 +15,7 @@ import { paymentItemLabel, paymentModalAmountLabel, type PaymentModalItem } from
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 
 export function PaymentModal({
-  title, amount, amountLabel, itemsLabel, items, error, saving, saveDisabled, hideSave,
+  title, amount, amountLabel, itemsLabel, items, error, errorDetail, saving, saveDisabled, hideSave,
   cancelLabel, saveLabel, onCancel, onSave, children,
 }: {
   title: string;
@@ -27,6 +27,8 @@ export function PaymentModal({
   /** The items being paid, already drawn (a flow's own list, or `PaymentItemsTable`). */
   items: ReactNode;
   error?: string | null;
+  /** #4865 — drawn under the error line, only while there is one. */
+  errorDetail?: ReactNode;
   saving?: boolean;
   saveDisabled?: boolean;
   hideSave?: boolean;
@@ -47,6 +49,7 @@ export function PaymentModal({
         </div>
       )}
       error={error}
+      errorDetail={errorDetail}
       saving={saving}
       saveDisabled={saveDisabled}
       hideSave={hideSave}

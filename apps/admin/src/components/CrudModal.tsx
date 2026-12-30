@@ -8,6 +8,8 @@ interface CrudModalProps {
   open: boolean;
   title: string;
   error?: string | null;
+  /** #4865 — optional node under the error line (what is known of a failed confirmation). */
+  errorDetail?: ReactNode;
   saving?: boolean;
   saveDisabled?: boolean;
   hideSave?: boolean;
@@ -29,7 +31,7 @@ interface CrudModalProps {
   scrollBody?: boolean;
 }
 
-export function CrudModal({ open, title, error, saving, saveDisabled, hideSave, cancelLabel, saveLabel, onCancel, onSave, children, extraFooter, headerAside, scrollBody }: CrudModalProps) {
+export function CrudModal({ open, title, error, errorDetail, saving, saveDisabled, hideSave, cancelLabel, saveLabel, onCancel, onSave, children, extraFooter, headerAside, scrollBody }: CrudModalProps) {
   useBodyScrollLock(open && !!scrollBody);
   if (!open) return null;
 
@@ -48,6 +50,7 @@ export function CrudModal({ open, title, error, saving, saveDisabled, hideSave, 
         {scrollBody ? <div data-crud-modal-body style={scrollBodyStyle}>{children}</div> : children}
 
         {error && <p style={{ color: errorTextColor, margin: '8px 0 0', fontSize: 14, flexShrink: 0 }}>{error}</p>}
+        {error && errorDetail}
 
         {/*
           * #1028: a form's action group is left-aligned, from the one shared
