@@ -22,12 +22,12 @@ import { primaryActionColors } from '@/components/ui';
 import { listHeaderCellStyle, listCellStyle, LIST_DIVIDER_COLOR } from '@/components/listChrome';
 import { formatGymAmount, formatGymDateOnly } from '@/lib/gymFormat';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
-import { billingFrequencyLabel, cadenceFrequencyLabel, prepaidPaymentLabel } from '@/lib/billingFrequency';
-import { prepaidBreakdownLabel } from '@/lib/prepaidBreakdown';
+import { billingFrequencyLabel, cadenceFrequencyLabel } from '@/lib/billingFrequency';
 import { lineSourceLabelKey } from '@/lib/billingEventLineSource';
 import type { ContractedItemLike, ImmediateCancellationLike, InitialPaymentLike } from './productsWorkflowView';
+import { LineItemNotes, LineProrationNote } from './LineNotes';
 import { LineReasonText } from './LineReasonText';
-import { futureStartNoteKey, initialPaymentPrepayAction, basePriceFormula, compactInitialPaymentLabel, initialPaymentLineName, contractedMembersText, discountEntries, initialPaymentLineAction, lineReducedToZero, sessionAllowanceNote, splitContracted, waiveNeedsConfirmation } from './productsWorkflowView';
+import { initialPaymentPrepayAction, basePriceFormula, compactInitialPaymentLabel, initialPaymentLineName, contractedMembersText, discountEntries, initialPaymentLineAction, lineReducedToZero, splitContracted, waiveNeedsConfirmation } from './productsWorkflowView';
 import { secondaryBtnSmall } from '@/components/formChrome';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 
@@ -55,7 +55,6 @@ export function InitialPaymentSection({ payment, compact = false, waive = null }
   payment: InitialPaymentLike | null | undefined; compact?: boolean; waive?: InitialPaymentWaiveControl | null;
 }) {
   const t = useTranslations('members');
-  const tFreq = useTranslations('billing_frequency');
   // #3270 (reopened) — the Source column reads the Billing Event lines' own labels, one wording.
   const tLine = useTranslations('billing_events_page');
   const fmt = useGymFormatSettings();
@@ -119,62 +118,13 @@ export function InitialPaymentSection({ payment, compact = false, waive = null }
           {payment.lines.map((l, i) => {
             const action = waive ? initialPaymentLineAction(l) : null;
             const prepay = waive ? initialPaymentPrepayAction(l) : null;
-            const futureNote = futureStartNoteKey(l);
             const waivedAmount = l.effective_date ? l.scheduled_amount ?? l.amount : l.amount;
             const entries = discountEntries(l);
-            // #2883 — a Membership Fee charge that collects a Pre-paid Duration says how many billing
-            // periods its amount covers, in the plan's cadence; the quantity stays the number of fees.
-            const prepaid = prepaidPaymentLabel(l.prepaid_periods, l.prepaid_cadence, tFreq as any);
-            const allowance = sessionAllowanceNote(l);
-            const breakdown = prepaidBreakdownLabel(l.prepaid_breakdown, tFreq as never, money);
             return (
               <tr key={i} data-initial-payment-line>
                 <td style={td}>
                   {initialPaymentLineName(l, feeLabel)}
-                  {l.fee_split && (
-                    // #2970 — the prorated stretch and the full prepaid periods are separate parts of
-                    // this charge, each with its own dates and amount (VAT included).
-                    <span data-fee-split style={{ ...cardHintStyle, margin: 0, display: 'block' }}>
-                      {/* #3440 stage 2 — the review splits such a fee into two lines, each carrying one part. */}
-                      {l.fee_split.prorated && (
-                        <span data-fee-prorated style={{ display: 'block' }}>
-                          {t('checkout_split_prorated', {
-                            start: formatGymDateOnly(l.fee_split.prorated.start, fmt), end: formatGymDateOnly(l.fee_split.prorated.end, fmt),
-                            days: l.fee_split.prorated.days, period: l.fee_split.prorated.period_days, amount: money(l.fee_split.prorated.amount),
-                          })}
-                        </span>
-                      )}
-                      {l.fee_split.prepaid && (
-                        <span data-fee-prepaid style={{ display: 'block' }}>
-                          {t('checkout_split_prepaid', {
-                            periods: l.fee_split.prepaid.periods,
-                            start: formatGymDateOnly(l.fee_split.prepaid.start, fmt), end: formatGymDateOnly(l.fee_split.prepaid.end, fmt),
-                            amount: money(l.fee_split.prepaid.amount),
-                          })}
-                        </span>
-                      )}
-                    </span>
-                  )}
-                  {futureNote && (
-                    // #4696 — the line starts later: when it is charged, and how much then.
-                    <span data-future-start={futureNote} style={{ ...cardHintStyle, margin: 0, display: 'block' }}>
-                      {t(futureNote, { date: formatGymDateOnly(l.effective_date!, fmt), amount: money(l.scheduled_amount!) })}
-                    </span>
-                  )}
-                  {prepaid && <span data-prepaid-periods style={{ ...cardHintStyle, margin: 0, display: 'block' }}>{prepaid}</span>}
-                  {breakdown && (
-                    // #3960 stage 2 — which periods the prepayment collects and how each was priced.
-                    <span data-prepaid-breakdown style={{ ...cardHintStyle, margin: 0, display: 'block' }}>{breakdown}</span>
-                  )}
-                  {allowance && (
-                    // #3645 — how a renewing Session Benefit's quantity was reached in this cycle.
-                    <span data-session-allowance style={{ ...cardHintStyle, margin: 0, display: 'block' }}>
-                      {t('checkout_line_allowance', {
-                        quantity: allowance.quantity, perRenewal: allowance.perRenewal,
-                        frequency: t(allowance.frequencyKey as any), period: t(allowance.periodKey as any),
-                      })}
-                    </span>
-                  )}
+                  <LineItemNotes line={l} style={noteStyle} />
                 </td>
                 <td style={td} data-line-source={l.source ?? ''}>
                   {/* #3270 (reopened) — the line's own persisted source (#3254), never inferred; `—` where none applies. */}
@@ -200,14 +150,7 @@ export function InitialPaymentSection({ payment, compact = false, waive = null }
                       <LineReasonText entry={e} translate={(k, v) => t(k as any, v as any)} formatAmount={(n) => formatGymAmount(n, fmt)} />
                     </span>
                   ))}
-                  {l.proration && (
-                    // #3381 stage 2 — the proration the first charge applied, by the Product's own
-                    // calendar, as its own line beside the treatments: **Proration**: 6 of 30 days.
-                    <span data-line-proration style={{ ...cardHintStyle, margin: 0, display: 'block' }}>
-                      <strong>{t('checkout_line_proration_label')}</strong>
-                      {`: ${t('checkout_line_proration_detail', { days: l.proration.days, period: l.proration.period_days })}`}
-                    </span>
-                  )}
+                  <LineProrationNote proration={l.proration} style={noteStyle} />
                 </td>
                 <td style={tdNum}>{l.tax_rate_percent != null ? `${l.tax_rate_percent}%` : '—'}</td>
                 <td style={tdNum}>{money(l.tax_amount)}</td>
@@ -422,6 +365,8 @@ const thNum: CSSProperties = { ...th, textAlign: 'right' };
 const compactTable: CSSProperties = { ...table, tableLayout: 'auto' };
 const td: CSSProperties = { ...listCellStyle, padding: '6px 8px', fontSize: 13, borderTop: `1px solid ${LIST_DIVIDER_COLOR}` };
 const tdNum: CSSProperties = { ...td, textAlign: 'right', whiteSpace: 'nowrap' };
+/** #4853 — a note under a line, wherever the Summary draws one. */
+const noteStyle: CSSProperties = { ...cardHintStyle, margin: 0, display: 'block' };
 const compactItem: CSSProperties = { ...td, width: '100%', overflowWrap: 'anywhere' };
 const totals: CSSProperties = { marginTop: 8, marginLeft: 'auto', maxWidth: 360, fontSize: 13, display: 'grid', gap: 2 };
 // #3188 (reopened) — the Member's expanded row is itself drawn on the Theme's app background

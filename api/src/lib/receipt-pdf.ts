@@ -3,6 +3,7 @@ import type { InvoiceLine, TaxBreakdown } from '../domain/billingInvoice';
 import type { InvoiceLanguage } from '../domain/billingInvoice';
 import { receiptLabels, type ReceiptPaymentMethod } from '../domain/receiptDocument';
 import { formatTaxRate } from './invoice-pdf';
+import { LINE_NOTE_HEIGHT, LINE_NOTE_SIZE, PAGE_FLOOR, lineNoteRows } from './pdf-line-notes';
 
 export interface ReceiptData {
   receiptNumber: string;
@@ -39,7 +40,7 @@ function formatDate(d: Date): string {
 export async function generateReceiptPdf(data: ReceiptData): Promise<Buffer> {
   const t = receiptLabels(data.lang);
   const doc = await PDFDocument.create();
-  const page = doc.addPage([595, 842]); // A4
+  let page = doc.addPage([595, 842]); // A4
 
   const helveticaBold = await doc.embedFont(StandardFonts.HelveticaBold);
   const helvetica = await doc.embedFont(StandardFonts.Helvetica);
@@ -110,6 +111,9 @@ export async function generateReceiptPdf(data: ReceiptData): Promise<Buffer> {
   drawHLine(y);
   y -= 20;
 
+  // #4853: notes make the table taller, so what no longer fits goes on a new page.
+  const room = (h: number) => { if (y - h < PAGE_FLOOR) { page = doc.addPage([595, 842]); y = height - margin; } };
+
   // --- Line table (#2884: each line states its own rate and tax) ---
   const col = { qty: 0.42, rate: 0.5, tax: 0.6, amount: 0.8 };
   drawText(t.concept, margin, y, 10, true);
@@ -122,13 +126,26 @@ export async function generateReceiptPdf(data: ReceiptData): Promise<Buffer> {
   y -= 16;
 
   for (const l of data.lines) {
+    const notes = lineNoteRows(l.notes, helvetica, contentWidth);
+    room(notes.length > 0 ? LINE_NOTE_HEIGHT : 0);
     drawText(l.name.slice(0, 34), margin, y, 10);
     drawText(String(l.quantity), margin + contentWidth * col.qty, y, 10);
     drawText(formatTaxRate(l.rate), margin + contentWidth * col.rate, y, 10);
     drawText(formatCurrency(l.tax, data.currency), margin + contentWidth * col.tax, y, 10);
     drawText(formatCurrency(l.amount, data.currency), margin + contentWidth * col.amount, y, 10);
-    y -= 16;
+    if (notes.length > 0) {
+      y -= 11;
+      for (const n of notes) {
+        room(0);
+        page.drawText(n, { x: margin, y, size: LINE_NOTE_SIZE, font: helvetica, color: rgb(0.4, 0.4, 0.4) });
+        y -= LINE_NOTE_HEIGHT;
+      }
+      y -= 6;
+    } else {
+      y -= 16;
+    }
   }
+  room(116);
 
   y -= 4;
   drawHLine(y, 1);

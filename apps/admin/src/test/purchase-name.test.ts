@@ -50,7 +50,9 @@ describe('purchase name (#3270)', () => {
     expect(full).toContain('data-line-source={l.source');
     expect(src).not.toContain("t('checkout_col_price')");
     const treatments = src.slice(src.indexOf('data-line-treatments'));
-    expect(treatments.indexOf("t('checkout_line_proration_label')")).toBeGreaterThan(-1);
+    // #4853: the line is drawn by the notes component the Billing Event Lines share.
+    expect(treatments.indexOf('<LineProrationNote')).toBeGreaterThan(-1);
+    expect(read('LineNotes.tsx')).toContain("t('checkout_line_proration_label')");
     expect(src).toContain('basePriceFormula(l.base_price_breakdown, money)');
   });
 });
