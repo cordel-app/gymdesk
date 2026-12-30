@@ -99,7 +99,7 @@ interface BillingEventDetails {
     prepaid_at?: string | null; prepaid_amount?: string | null; prepaid_by_event_id?: number | null;
     /** #4696 — on that initial payment's line: the future charge it settles. */
     covers_as?: 'prepaid' | 'waived' | null; covers_date?: string | null;
-    /** #4853 — the notes the Initial Payment Summary showed beneath the item; null where it showed none. */
+    /** #4853 — the notes that explain the line, as the Summary words them; null where it has none. */
     notes?: LineNotesLike | null }[];
   can_retry: boolean;
   can_record_manual_payment: boolean;

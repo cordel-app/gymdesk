@@ -1,8 +1,8 @@
 /**
  * #4853 — the notes the Initial Payment Summary shows with a line, kept on its Billing Event Line and
- * printed beneath it on receipts and invoices.
+ * printed beneath it on receipts and invoices. #4855 — a future payment's lines keep and print them too.
  *
- * `initialPaymentLineNotes()` takes the facts from `initialPaymentBreakdown()`, the very reading the
+ * `chargeLineNotes()` takes the facts from `initialPaymentBreakdown()`, the very reading the
  * Summary draws, so a stored note cannot differ from the one staff saw; nothing is priced here. The
  * Admin words them with its own locale files. A document has no locale files, so `TEXT` restates
  * those messages, key for key, and `line-notes.unit.test.ts` fails when one drifts.
@@ -15,7 +15,7 @@
 import type { InvoiceLanguage } from './billingInvoice';
 import type { BillingEventLineRow, LineReason } from './billingEventLines';
 import { chargeLineView, initialPaymentBreakdown, type InitialPaymentLine } from './checkoutSummary';
-import { formatGymAmount, formatGymDateOnly, type GymLocalization } from './gymLocalization';
+import { formatGymAmount, formatGymDate, formatGymDateOnly, type GymLocalization } from './gymLocalization';
 import { INITIAL_PAYMENT_WAIVE_CODE } from './initialPaymentWaiver';
 
 /** The Summary's own fields its notes are worded from; `null` / `false` where it showed none. */
@@ -23,8 +23,8 @@ export type LineNotes = Pick<InitialPaymentLine,
   'fee_split' | 'effective_date' | 'scheduled_amount' | 'prepaid' | 'waived'
   | 'prepaid_periods' | 'prepaid_cadence' | 'prepaid_breakdown' | 'session_allowance' | 'proration'>;
 
-/** The notes of an Initial Payment line as the Summary shows them; `null` when it shows none. */
-export function initialPaymentLineNotes(line: BillingEventLineRow): LineNotes | null {
+/** The notes of a charge line, an initial or a scheduled one, as the Summary words them; `null` when it has none. */
+export function chargeLineNotes(line: BillingEventLineRow): LineNotes | null {
   const [l] = initialPaymentBreakdown([chargeLineView(line)], null).lines;
   if (!l.fee_split && !l.effective_date && !l.prepaid_periods && !l.prepaid_breakdown
     && !l.session_allowance && !l.proration) return null;
@@ -44,7 +44,7 @@ export function storedLineNotes(raw: unknown): LineNotes | null {
 
 // ── The notes as a document prints them ─────────────────────────────────────
 
-/** The Admin's messages (`members.*` and `billing_frequency.*`), word for word. */
+/** The Admin's messages (`members.*`, `billing_frequency.*` and `billing_events_page.line_prepaid`), word for word. */
 export const LINE_NOTE_TEXT: Record<InvoiceLanguage, Record<string, string>> = {
   en: {
     checkout_discount_percent: '{percent}% discount',
@@ -98,6 +98,7 @@ export const LINE_NOTE_TEXT: Record<InvoiceLanguage, Record<string, string>> = {
     breakdown_promotion: '{count, plural, one {# prepaid period} other {# prepaid periods}} at Promotion price ({amount})',
     breakdown_regular: '{count, plural, one {# prepaid period} other {# prepaid periods}} at regular price ({amount})',
     prepaid_periods: '{count, plural, one {# period} other {# periods}} pre-payment',
+    line_prepaid: 'Pre-paid on {date}: {amount} (Billing Event #{event})',
   },
   es: {
     checkout_discount_percent: '{percent}% de descuento',
@@ -151,6 +152,7 @@ export const LINE_NOTE_TEXT: Record<InvoiceLanguage, Record<string, string>> = {
     breakdown_promotion: '{count, plural, one {# periodo prepagado} other {# periodos prepagados}} al precio de la promoción ({amount})',
     breakdown_regular: '{count, plural, one {# periodo prepagado} other {# periodos prepagados}} al precio habitual ({amount})',
     prepaid_periods: 'Prepago de {count, plural, one {# periodo} other {# periodos}}',
+    line_prepaid: 'Prepagado el {date}: {amount} (evento de facturación n.º {event})',
   },
   ca: {
     checkout_discount_percent: '{percent}% de descompte',
@@ -204,6 +206,7 @@ export const LINE_NOTE_TEXT: Record<InvoiceLanguage, Record<string, string>> = {
     breakdown_promotion: '{count, plural, one {# període prepagat} other {# períodes prepagats}} al preu de la promoció ({amount})',
     breakdown_regular: '{count, plural, one {# període prepagat} other {# períodes prepagats}} al preu habitual ({amount})',
     prepaid_periods: 'Prepagament de {count, plural, one {# període} other {# períodes}}',
+    line_prepaid: 'Prepagat el {date}: {amount} (esdeveniment de facturació núm. {event})',
   },
 };
 
@@ -230,14 +233,16 @@ const ALLOWANCE_PERIODS: Record<string, string> = { '1_month': 'month', '4_week'
 export interface DocumentNotesInput {
   notes: LineNotes | null;
   reasons: readonly LineReason[];
+  /** #4696 — on a scheduled line, what an initial payment already collected of it. */
+  prepayment?: { at: Date; amount: number; eventId: number | null } | null;
   quantity: number;
   lang: InvoiceLanguage;
-  settings: Pick<GymLocalization, 'date_format' | 'number_format' | 'currency'>;
+  settings: Pick<GymLocalization, 'time_zone' | 'date_format' | 'number_format' | 'currency'>;
 }
 
 /**
  * Every note of a line, one string each, in the Summary's order: what the charge is made of, then its
- * treatments, then its proration.
+ * treatments, its proration and, last, its prepayment (#4855).
  */
 export function documentLineNotes(input: DocumentNotesInput): string[] {
   const { notes: n, reasons, quantity, lang, settings } = input;
@@ -278,6 +283,10 @@ export function documentLineNotes(input: DocumentNotesInput): string[] {
   if (n?.proration) {
     out.push(`${t('checkout_line_proration_label')}: ${t('checkout_line_proration_detail',
       { days: n.proration.days, period: n.proration.period_days })}`);
+  }
+  if (input.prepayment) {
+    const p = input.prepayment;
+    out.push(t('line_prepaid', { date: formatGymDate(p.at, settings), amount: `${p.amount.toFixed(2)} EUR`, event: p.eventId ?? '—' }));
   }
   return out;
 }

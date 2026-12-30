@@ -1048,7 +1048,7 @@ paymentsRouter.get('/billing-events/:id', async (req, res, next) => {
         prepaid_by_event_id: l.prepaid_by_event_id != null ? Number(l.prepaid_by_event_id) : null,
         covers_as: l.covers_as ?? null,
         covers_date: l.covers_date ?? null,
-        // #4853: the notes the Initial Payment Summary showed beneath the item.
+        // #4853: the notes that explain the line, as the Initial Payment Summary words them.
         notes: storedLineNotes(l.notes),
       })),
       can_retry: actions.retry,
