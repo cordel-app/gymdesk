@@ -17,7 +17,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
-import { cardHintStyle, formControlStyle, formErrorStyle, formFieldLabelStyle, inlineActionsRowStyle, innerCardStyle, secondaryBtnSmall } from '@/components/formChrome';
+import { cardHintStyle, compactDateControlStyle, formControlStyle, formErrorStyle, formFieldLabelStyle, inlineActionsRowStyle, innerCardStyle, secondaryBtnSmall } from '@/components/formChrome';
 import { primaryBtnSmall } from '@/components/ui';
 import { StatusBadge } from '@/components/StatusBadge';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -45,6 +45,9 @@ const valueCellStyle: React.CSSProperties = { padding: '8px 0', fontSize: 14, wh
 
 /** #2854: the selected Product's circular thumbnail, left of the Product selector. */
 export const PRODUCT_SELECT_THUMBNAIL_SIZE = 40;
+
+/** Today as the API counts it (UTC), the default start date of a recurring Product. */
+const todayDate = () => new Date().toISOString().slice(0, 10);
 
 /** #3059: an item named in the billing-frequency confirmation. */
 export interface FrequencyPromptItem {
@@ -113,6 +116,8 @@ export function useAddProductForm({
   // #4339 stage 2 — the Direct Adjustment (Gym Manager only): an action and its value as typed.
   const [adjustment, setAdjustment] = useState<AdjustmentDraft>(NO_ADJUSTMENT_DRAFT);
   const [quantity, setQuantity] = useState('1');
+  // #4861: the date a recurring Product starts on, past or future.
+  const [startsAt, setStartsAt] = useState(todayDate());
   const [quote, setQuote] = useState<PurchaseQuote | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -141,7 +146,7 @@ export function useAddProductForm({
     if (!enabled) {
       // A closed form starts fresh the next time it opens.
       setProductId(null); setPromotionIds([]); setAdjustment(NO_ADJUSTMENT_DRAFT); setQuote(null); setError(null); setOutcome(null);
-      setAssignedMemberId(memberId); setQuantity('1'); setDialogConfirmedKey(null);
+      setAssignedMemberId(memberId); setQuantity('1'); setStartsAt(todayDate()); setDialogConfirmedKey(null);
       return;
     }
     if (edit) {
@@ -195,8 +200,8 @@ export function useAddProductForm({
     setConfirmedKey(selectionKey);
     setDialogConfirmedKey(selectionKey);
     // #3236: confirming saves at once — the required Products are added and the Promotion
-    // applied without a separate Save. An unsavable form (bad quantity or discount) only confirms.
-    if (quantityValid && adjustmentValid) {
+    // applied without a separate Save. An unsavable form (bad quantity, date or discount) only confirms.
+    if (quantityValid && adjustmentValid && startsAtValid) {
       if (edit) void saveEdit(true);
       else void create(false, true);
     }
@@ -219,6 +224,10 @@ export function useAddProductForm({
   const quantityMax = oneTimeRow ? 99 : 999;
   const quantityValue = Number(quantity);
   const quantityValid = Number.isInteger(quantityValue) && quantityValue >= 1 && quantityValue <= quantityMax;
+
+  // #4861: only an added recurring Product takes a start date; a cleared input cannot be saved.
+  const choosesStartDate = !edit && !!product?.recurring;
+  const startsAtValid = !choosesStartDate || startsAt !== '';
 
   async function saveEdit(requiredConfirmed = false) {
     if (!edit) return;
@@ -261,7 +270,7 @@ export function useAddProductForm({
         body: JSON.stringify({
           product_id: productId, promotion_ids: promotionIds, ...adjustmentFields,
           ...(showAssignee ? { assigned_member_id: assignedMemberId } : {}),
-          ...(product.recurring ? { quantity: quantityValue } : { draft: true, quantity: quantityValue }),
+          ...(product.recurring ? { quantity: quantityValue, starts_at: startsAt } : { draft: true, quantity: quantityValue }),
           ...(confirmBillingFrequency ? { confirm_billing_frequency: true } : {}),
           ...(requiredProducts.length > 0 && (requiredConfirmed || !requiredPending) ? { confirm_required_products: true } : {}),
         }),
@@ -295,7 +304,7 @@ export function useAddProductForm({
   }
 
   const canCreate = !busy && !outcome && !requiredPending && productId != null && quote != null && adjustmentValid
-    && quantityValid;
+    && quantityValid && startsAtValid;
   return {
     edit, quantity, setQuantity, quantityValid, quantityMax,
     t, tFreq, isAdmin, embedded, recurringOnly, onClose, money,
@@ -303,6 +312,7 @@ export function useAddProductForm({
     requiredProducts, requiredPending, selectionKey, setConfirmedKey, confirmRequired, cancelRequired, togglePromotion,
     frequencyPrompt, setFrequencyPrompt, pickProduct, create, canCreate,
     assignees, assignedMemberId, setAssignedMemberId, showAssignee,
+    choosesStartDate, startsAt, setStartsAt,
   };
 }
 
@@ -415,7 +425,20 @@ export function addProductDraftCells(
         ))}
       </select>
     ) : '—',
-    date: today,
+    // #4861: a recurring Product's start date is chosen here; anything else keeps today's date.
+    date: f.choosesStartDate && !f.outcome ? (
+      <input
+        id="add-product-start-date"
+        type="date"
+        aria-label={t('add_product_start_date')}
+        title={t('add_product_start_date_help')}
+        style={compactDateControlStyle}
+        value={f.startsAt}
+        disabled={f.busy}
+        onChange={(e) => f.setStartsAt(e.target.value)}
+        data-add-product-start-date
+      />
+    ) : today,
     price: product?.price_incl_tax != null ? f.money(product.price_incl_tax) : '—',
     tax: quote && quote.tax_rate_percent != null ? `${quote.tax_rate_percent}%` : '—',
     promotion: quote && quote.promotions.length > 0 ? quote.promotions.map((p) => p.promotion_name).join(', ') : '—',
@@ -548,6 +571,7 @@ export function AddProductDetails({ form: f }: { form: AddProductForm }) {
           {quote.recurring ? t('add_product_simulation_recurring_hint') : t('add_product_simulation_one_time', { amount: f.money(quote.final_price) })}
         </p>
       )}
+      {f.choosesStartDate && !outcome && <p style={cardHintStyle}>{t('add_product_start_date_help')}</p>}
       {outcome?.kind === 'one_time_draft' && <p style={{ fontSize: 14 }}>{t('add_product_purchase_draft_saved')}</p>}
       {outcome?.kind === 'draft_updated' && <p style={{ fontSize: 14 }}>{t('add_product_draft_updated')}</p>}
       <AddProductFeedback form={f} />
@@ -586,6 +610,12 @@ export function AddProductPurchase(props: Parameters<typeof useAddProductForm>[0
               onChange={(e) => form.setQuantity(e.target.value)}
               data-edit-product-quantity
             />
+          </div>
+        )}
+        {form.choosesStartDate && !form.outcome && (
+          <div style={{ flex: '0 0 160px' }}>
+            <label style={formFieldLabelStyle} htmlFor="add-product-start-date">{t('add_product_start_date')}</label>
+            {cells.date}
           </div>
         )}
         {form.showAssignee && !form.outcome && (

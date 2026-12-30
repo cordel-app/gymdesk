@@ -733,7 +733,7 @@ const DUPLICATE_SUBMISSION_SECONDS = 10;
  * 400 and an outright deletion, since a Draft has charged nothing.
  */
 export async function addService(
-  tx: Tx, draft: LockedDraft, body: any, opts: { legacy?: boolean; recurringByFrequency?: boolean; allowRepeat?: boolean } = {},
+  tx: Tx, draft: LockedDraft, body: any, opts: { legacy?: boolean; recurringByFrequency?: boolean; allowRepeat?: boolean; allowPastStart?: boolean } = {},
 ): Promise<{ ok: true; id: number } | DraftRefusal> {
   const productId = Number(body?.product_id);
   if (!Number.isInteger(productId) || productId <= 0) return { kind: 'invalid', message: 'product_id must be a positive integer' };
@@ -742,13 +742,14 @@ export async function addService(
 
   // #3167: an ad-hoc recurring Product is its own line, independent of the Membership Plan, so by
   // default it starts today, even when the plan starts later (the plan's date is never moved). An
-  // explicit date may not precede both the plan's start and today.
+  // explicit date may not precede both the plan's start and today, except on a staff purchase
+  // (`allowPastStart`, #4861), whose elapsed periods the Initial Payment charges (`initialCharge()`).
   const today = new Date().toISOString().slice(0, 10);
   const startsAt = body?.starts_at == null || body.starts_at === ''
     ? today
     : String(body.starts_at);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(startsAt)) return { kind: 'invalid', message: 'starts_at must be YYYY-MM-DD' };
-  if (startsAt < draft.starts_at && startsAt < today) {
+  if (!opts.allowPastStart && startsAt < draft.starts_at && startsAt < today) {
     return { kind: 'invalid', message: 'starts_at cannot be earlier than the Assigned Plan start date' };
   }
   const { rows: window } = await tx.query<any>('SELECT ends_at FROM product_sets WHERE id = ? AND gym_id = ?', [draft.id, draft.gym_id]);

@@ -169,6 +169,9 @@ export async function initialCharge(
   const planned = await planScheduledEvents(gymId, productSetId, startsAt, projection.cycles, exec,
     { newPlansOnly: addsAPlan, ...projection.opts });
   let first = firstCycleEvents(planned, startsAt, today);
+  // #4861: a charge dated in the past still settles today for a replacing version (what the running
+  // plan owed today was paid by its own version), so the forecast must not list today again.
+  let coversToday = false;
   // #3167: a recurring Product added to a first version whose plan starts later starts today, on
   // its own; its first stretch (prorated, or a whole year) is due now, beside the plan's first cycle.
   if (opts.previousProductSetId == null && !addsAPlan) {
@@ -184,6 +187,8 @@ export async function initialCharge(
     // added beside a running one that starts tomorrow, or started last week, owed nothing at all.
     const { events: addedFirst, assignments: addedAssignments } = await addedPlansFirstCycle(gymId, productSetId, today, exec);
     const previous = await planScheduledEvents(gymId, opts.previousProductSetId, startsAt, 1, exec);
+    // #4861: a new recurring Product line back-dated by staff owes every period since its start.
+    const backdated = await backdatedLinesDue(exec, gymId, productSetId, opts.previousProductSetId, today);
     // #3165: a recurring line is recognised across versions by its purchase (`line_ref`, #1865),
     // never by its Product: a second line of a Product the member already holds is a new
     // obligation, owed in full. A plan's own Product lines carry no `line_ref` and match by Product.
@@ -202,6 +207,7 @@ export async function initialCharge(
           // (Recurring Product lines ride on the first plan's assignment, so the line's source decides.)
           if (lineSource(l) === 'plan' && addedAssignments.has(l.user_membership_id)) return [];
           if (l.kind === 'membership_fee' || l.product_id == null) return [];
+          if (l.line_ref != null && backdated.refs.has(Number(l.line_ref))) return [];
           const had = carried.get(carriedLineKey(l)!) ?? 0;
           const quantity = Number(l.quantity);
           if (quantity <= had) return [];
@@ -222,6 +228,8 @@ export async function initialCharge(
       .filter((e) => e.lines.length > 0);
     // The added plans' first cycle, its fee and its own included Products, beside what else is new.
     first = mergeEvents(first, addedFirst);
+    first = mergeEvents(first, backdated.events);
+    coversToday = backdated.events.length > 0;
   }
   // #4696: only what is due by today is charged; what starts later is listed with its own date.
   first = first.filter((e) => !startsInFuture(e.date, today));
@@ -296,7 +304,7 @@ export async function initialCharge(
     cartPurchases: cart.map((p) => ({ id: p.id, amount: p.amount, product_name: p.product_name })),
     // #4696: money is never dated in the future: what is collected before the start date is dated today.
     ...(chargeDate !== startsAt ? { billingDate: chargeDate } : {}),
-    coveredDates: [...new Set(first.map((e) => e.date))].sort(),
+    coveredDates: [...new Set([...first.map((e) => e.date), ...(coversToday ? [today] : [])])].sort(),
     linePeriods: engineLines.flatMap((l, index) => {
       const period = recurringLinePeriod(l, engineEvents[index]);
       return period ? [{ index: split.index[index], ...period }] : [];
@@ -372,8 +380,8 @@ const earliestDate = (events: Array<{ date: string }>): string | null =>
 
 /**
  * #3167 — the events of a first version dated before its own start date and due by today: the
- * first stretch of a recurring Product line that starts before the plan does. Lines start today
- * (`addService()`), so this is that stretch alone; a later date of the line's schedule is a
+ * first stretch of a recurring Product line that starts before the plan does and, when staff
+ * back-dated the line (#4861), every period since; a later date of the line's schedule is a
  * scheduled obligation, never part of the initial payment.
  */
 async function linesDueBeforeStart(exec: Exec, gymId: string, productSetId: number, startsAt: string, today: string) {
@@ -387,8 +395,62 @@ async function linesDueBeforeStart(exec: Exec, gymId: string, productSetId: numb
   if (raw == null) return [];
   const earliest = (raw instanceof Date ? raw.toISOString() : String(raw)).slice(0, 10);
   if (earliest >= startsAt) return [];
-  const planned = await planScheduledEvents(gymId, productSetId, earliest, MAX_EARLY_CYCLES, exec);
-  return planned.filter((e) => e.date < startsAt && e.date <= today);
+  const { cycles, opts } = firstCycleProjection(earliest, today);
+  const planned = await planScheduledEvents(gymId, productSetId, earliest, Math.max(cycles, MAX_EARLY_CYCLES), exec, opts);
+  return planned
+    .filter((e) => e.date < startsAt && e.date <= today)
+    // Before today only the Product lines' own periods are owed here, never a plan's.
+    .map((e) => (e.date < today ? { ...e, lines: e.lines.filter((l) => l.line_ref != null) } : e))
+    .filter((e) => e.lines.length > 0);
+}
+
+/**
+ * #4861 — what a replacing version owes for the recurring Product lines it adds with a start date in
+ * the past: the prorated first stretch and every period of the line's schedule up to today, today
+ * included. A back-dated plan leaves today's period to the scheduled obligations; a line may share
+ * its schedule with obligations the replaced version already persisted, where a period of that
+ * `(schedule, date)` is never generated again, so it is charged here, as a line starting today is.
+ */
+async function backdatedLinesDue(
+  exec: Exec, gymId: string, productSetId: number, previousProductSetId: number, today: string,
+) {
+  const refsByStart = await newLineRefsByStart(exec, gymId, productSetId, previousProductSetId, '<', today);
+  const events: Awaited<ReturnType<typeof planScheduledEvents>> = [];
+  for (const [start, refs] of refsByStart) {
+    const { cycles, opts } = firstCycleProjection(start, today);
+    for (const e of await planScheduledEvents(gymId, productSetId, start, cycles, exec, opts)) {
+      if (e.date > today) continue;
+      const lines = e.lines.filter((l) => l.line_ref != null && refs.has(Number(l.line_ref)));
+      if (lines.length > 0) events.push({ ...e, lines });
+    }
+  }
+  return { events, refs: new Set([...refsByStart.values()].flatMap((refs) => [...refs])) };
+}
+
+/**
+ * The recurring Product lines this version adds (absent from the version it replaces, by `line_ref`)
+ * that start before (`<`) or after (`>`) today, grouped by start date.
+ */
+async function newLineRefsByStart(
+  exec: Exec, gymId: string, productSetId: number, previousProductSetId: number | null, side: '<' | '>', today: string,
+): Promise<Map<string, Set<number>>> {
+  const { rows } = await exec.query<{ line_ref: number; starts_at: unknown }>(
+    `SELECT s.line_ref, s.starts_at
+       FROM product_set_periodical_snapshots lnk
+       JOIN product_periodical_snapshots s ON s.id = lnk.product_periodical_snapshot_id
+      WHERE s.gym_id = ? AND lnk.product_set_id = ? AND s.starts_at ${side} ? AND s.line_ref IS NOT NULL
+        AND (s.ends_at IS NULL OR s.ends_at >= s.starts_at)
+        AND NOT EXISTS (SELECT 1 FROM product_set_periodical_snapshots pl
+                          JOIN product_periodical_snapshots p ON p.id = pl.product_periodical_snapshot_id
+                         WHERE pl.product_set_id = ? AND p.line_ref = s.line_ref)
+      ORDER BY s.starts_at, s.source_id`,
+    [gymId, productSetId, today, previousProductSetId ?? 0]);
+  const refsByStart = new Map<string, Set<number>>();
+  for (const r of rows) {
+    const start = (r.starts_at instanceof Date ? r.starts_at.toISOString() : String(r.starts_at)).slice(0, 10);
+    refsByStart.set(start, (refsByStart.get(start) ?? new Set()).add(Number(r.line_ref)));
+  }
+  return refsByStart;
 }
 
 /** The identity of an engine line (`initialPaymentLineKeys()`, `obligationKey()`). */
@@ -410,22 +472,7 @@ async function futureFirstLines(
   for (const e of events) {
     if (startsInFuture(e.date, today)) out.push(...e.lines.map((line) => ({ date: e.date, line })));
   }
-  const { rows } = await exec.query<{ line_ref: number; starts_at: unknown }>(
-    `SELECT s.line_ref, s.starts_at
-       FROM product_set_periodical_snapshots lnk
-       JOIN product_periodical_snapshots s ON s.id = lnk.product_periodical_snapshot_id
-      WHERE s.gym_id = ? AND lnk.product_set_id = ? AND s.starts_at > ? AND s.line_ref IS NOT NULL
-        AND (s.ends_at IS NULL OR s.ends_at >= s.starts_at)
-        AND NOT EXISTS (SELECT 1 FROM product_set_periodical_snapshots pl
-                          JOIN product_periodical_snapshots p ON p.id = pl.product_periodical_snapshot_id
-                         WHERE pl.product_set_id = ? AND p.line_ref = s.line_ref)
-      ORDER BY s.starts_at, s.source_id`,
-    [gymId, productSetId, today, previousProductSetId ?? 0]);
-  const refsByStart = new Map<string, Set<number>>();
-  for (const r of rows) {
-    const start = (r.starts_at instanceof Date ? r.starts_at.toISOString() : String(r.starts_at)).slice(0, 10);
-    refsByStart.set(start, (refsByStart.get(start) ?? new Set()).add(Number(r.line_ref)));
-  }
+  const refsByStart = await newLineRefsByStart(exec, gymId, productSetId, previousProductSetId, '>', today);
   for (const [start, refs] of refsByStart) {
     for (const e of await planScheduledEvents(gymId, productSetId, start, 1, exec)) {
       for (const line of e.lines) {
