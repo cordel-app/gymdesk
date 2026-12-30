@@ -27,6 +27,8 @@ import { apiErrorMessage, useApiClient } from '@/lib/apiClient';
 import { PaymentMethodSelect, PaymentModal } from '@/components/PaymentModal';
 import { cardHintStyle, cardSectionLabelStyle, formErrorStyle } from '@/components/formChrome';
 import type { BillingEventSimulationData } from '@/components/BillingEventSimulation';
+import { ConfirmationErrorDetail } from '@/components/ConfirmationErrorDetail';
+import { readConfirmationDiagnostic, type ConfirmationDiagnostic } from '@/lib/confirmationDiagnostic';
 import { ProductSetForecast } from './MemberProductSet';
 import { InitialPaymentSection } from './CheckoutSummarySections';
 import type { InitialPaymentLike, SubmittedCart } from './productsWorkflowView';
@@ -86,6 +88,8 @@ export function ReviewChangesModal({
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // #4865 — the step, reason and request id of the confirmation that failed, under its error line.
+  const [diagnostic, setDiagnostic] = useState<ConfirmationDiagnostic | null>(null);
   const [method, setMethod] = useState<string>('');
   const [notice, setNotice] = useState<string | null>(null);
   const standalone = productSetId == null && standaloneCartMemberId != null;
@@ -107,7 +111,7 @@ export function ReviewChangesModal({
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
-    setReview(null); setForecast(null); setError(null); setNotice(null); setMethod(''); setLoading(true);
+    setReview(null); setForecast(null); setError(null); setDiagnostic(null); setNotice(null); setMethod(''); setLoading(true);
     Promise.all([
       apiFetch<Review>(reviewPath),
       // A standalone cart has no recurring charge, so no forecast to read.
@@ -139,6 +143,7 @@ export function ReviewChangesModal({
     inFlight.current = true;
     setBusy(true);
     setError(null);
+    setDiagnostic(null);
     try {
       // Revalidate and recalculate at the moment of confirmation.
       const fresh = await apiFetch<Review>(reviewPath);
@@ -197,6 +202,7 @@ export function ReviewChangesModal({
       }
     } catch (err: any) {
       setError(describe(err));
+      setDiagnostic(readConfirmationDiagnostic(err));
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -221,6 +227,7 @@ export function ReviewChangesModal({
       itemsLabel={t('review_initial_payment')}
       items={initialItems}
       error={error ?? notice}
+      errorDetail={error && diagnostic ? <ConfirmationErrorDetail diagnostic={diagnostic} /> : undefined}
       saving={busy}
       saveDisabled={!actions.pay}
       cancelLabel={t('cancel')}

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import pinoHttp, { type Options } from 'pino-http';
 import { logger } from '../lib/logger';
 
@@ -14,6 +15,8 @@ export function maskUrlTokens(url: unknown): unknown {
 }
 
 export const requestLoggerOptions: Options = {
+  // #4865: shown to staff to find the log line, so it is unique across restarts. pino-http's own is a counter.
+  genReqId: () => randomUUID(),
   // Receives what pino's own request serializer already built.
   serializers: {
     req: (req) => {

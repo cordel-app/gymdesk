@@ -102,7 +102,7 @@ describe('app.ts wiring', () => {
   const app = readFileSync(join(API_SRC, 'app.ts'), 'utf8');
 
   it('answers through the shared decision, not err.message', () => {
-    expect(app).toContain('res.status(httpErrorStatus(err)).json(httpErrorBody(err))');
+    expect(app).toContain('res.status(httpErrorStatus(err)).json({ ...httpErrorBody(err), ...confirmationDiagnosticOf(err) })');
     expect(app).not.toContain("err?.message || 'Internal server error'");
   });
 

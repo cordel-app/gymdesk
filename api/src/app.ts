@@ -173,6 +173,7 @@ import { internalRunRateLimitConfig, spendsInternalRunBudget } from './domain/in
 import { API_RATE_LIMIT_WINDOW_MS, apiRateLimitKey, apiRateLimitMax } from './domain/apiRateLimit';
 import { internalRunClientKey, trustProxyHops } from './domain/forwardedClient';
 import { httpErrorBody, httpErrorStatus } from './domain/httpErrorResponse';
+import { confirmationDiagnosticOf } from './infra/cartConfirmation';
 
 export const app = express();
 
@@ -593,9 +594,10 @@ app.use('/recycle-bin',      requireAuth(), tenantContext, requireModuleAccess('
 // message, anything else is a generic 500 — so a driver message such as
 // `Unknown column 'b.result_type' in 'field list'` never reaches a toast.
 // #4341: a payment provider's HTTP refusal is a `502 provider_error` there too.
+// #4865: a failed cart confirmation also tells staff the step, in codes, and the request id.
 app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
   // A body that is not JSON comes attached to its error, and may hold an IBAN or a password.
   if (err?.type === 'entity.parse.failed') delete err.body;
   console.error(err);
-  res.status(httpErrorStatus(err)).json(httpErrorBody(err));
+  res.status(httpErrorStatus(err)).json({ ...httpErrorBody(err), ...confirmationDiagnosticOf(err) });
 });
