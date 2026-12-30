@@ -1,6 +1,8 @@
 // #4865 — a failed cart confirmation names the stage that failed and logs the original error.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import express from 'express';
 import mysql from 'mysql2/promise';
+import supertest from 'supertest';
 
 const output = vi.hoisted(() => ({ lines: [] as string[] }));
 // Only where the lines go is replaced: the logger is pino with the real redaction.
@@ -31,7 +33,7 @@ vi.mock('../payments', async (importOriginal) => {
 import { db } from '../infra/db';
 import { ProviderHttpError } from '../domain/providerCallError';
 import { settlePaymentRequest } from '../api/payment-settlement';
-import { failureFields } from '../infra/cartConfirmation';
+import { confirmationDiagnosticOf, confirmationRoute, confirmationStage, failureFields } from '../infra/cartConfirmation';
 import { logger } from '../lib/logger';
 import { withMemberPay } from './memberPay';
 import { cleanupTestGyms, createTestGym, createTestMembership, request, TEST_AUTH_HEADER } from './helpers';
@@ -45,7 +47,7 @@ const auth = (r: any) => r.set('Authorization', TEST_AUTH_HEADER).set('x-gym-id'
 const entries = () => output.lines.map((l) => JSON.parse(l));
 const entry = (msg: string) => entries().filter((e) => e.msg === msg);
 
-async function draft(withCard = false): Promise<{ id: number; email: string }> {
+async function draft(withCard = false, price = 30): Promise<{ id: number; email: string }> {
   seq += 1;
   const email = `ccl-${Date.now()}-${seq}@test.com`;
   const { insertId: memberId } = await db.query('INSERT INTO members (gym_id, name, email) VALUES (?, ?, ?)', [gymId, 'Log Member', email]);
@@ -57,7 +59,7 @@ async function draft(withCard = false): Promise<{ id: number; email: string }> {
   const { insertId: planId } = await db.query(
     `INSERT INTO membership_plans (gym_id, name, lifecycle_status, enrollment_status, member_limit) VALUES (?, ?, 'active', 'public', '1')`,
     [gymId, `CCL-${Date.now()}-${seq}`]);
-  await db.query(`INSERT INTO membership_plan_prices (gym_id, membership_plan_id, price, valid_from, status) VALUES (?, ?, 30, '2020-01-01', 'active')`, [gymId, planId]);
+  await db.query(`INSERT INTO membership_plan_prices (gym_id, membership_plan_id, price, valid_from, status) VALUES (?, ?, ?, '2020-01-01', 'active')`, [gymId, planId, price]);
   await db.query(`INSERT INTO billing_policies (gym_id, membership_plan_id, recurring_billing_interval, recurring_billing_unit) VALUES (?, ?, 1, 'month')`, [gymId, planId]);
   const res = await auth(request.post('/product-sets')).send({ member_id: memberId, membership_plan_id: planId, starts_at: TODAY });
   expect(res.status).toBe(201);
@@ -99,13 +101,16 @@ afterAll(async () => {
 });
 
 describe('cart confirmation logging (#4865)', () => {
-  it('names the activation stage that failed and keeps the database error, answering the same 500', async () => {
+  it('names the activation stage that failed and keeps the database error, telling staff only codes and the request id', async () => {
     const { id } = await draft();
     await breakActivation();
     const res = await auth(request.post(`/product-sets/${id}/pay`)).send({ method: 'cash' });
 
     expect(res.status).toBe(500);
-    expect(res.body).toEqual({ error: 'Internal server error' });
+    expect(res.body).toEqual({
+      error: 'Internal server error',
+      diagnostic: { stage: 'generate_billing_events', reason: 'data_not_saved', request_id: expect.stringMatching(/^[0-9a-f-]{36}$/) },
+    });
     expect(await statusOf(id)).toBe('in_cart');
     const [failed, ...more] = entry('Cart confirmation failed');
     expect(more).toEqual([]);
@@ -114,9 +119,35 @@ describe('cart confirmation logging (#4865)', () => {
       stagePath: 'confirm_cart > activate_product_set > generate_billing_events',
       error: { message: 'simulated obligation failure', code: 'ER_SIGNAL_EXCEPTION', sqlState: '45000' },
     });
-    expect(failed.requestId).toBeDefined();
+    expect(failed.requestId).toBe(res.body.diagnostic.request_id);
     expect(failed.error.stack).toContain('simulated obligation failure');
     expect(failed.completedStages.map((s: any) => s.stage)).toContain('write_initial_billing_event');
+  });
+
+  it('a free activation that fails tells staff the step too', async () => {
+    const { id } = await draft(false, 0);
+    // A free cart owes nothing, so the step that cannot be saved is the version turning active.
+    await admin.query(
+      `CREATE TRIGGER ${TRIGGER} BEFORE UPDATE ON product_sets FOR EACH ROW
+       BEGIN IF NEW.gym_id = ${admin.escape(gymId)} AND NEW.status = 'active' THEN
+         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'simulated status failure'; END IF; END`);
+    const res = await auth(request.post(`/product-sets/${id}/activate`)).send({});
+    expect(res.status).toBe(500);
+    expect(res.body.diagnostic).toMatchObject({ stage: 'move_to_active', reason: 'data_not_saved' });
+    expect(JSON.stringify(res.body)).not.toContain('simulated');
+  });
+
+  it('a member is told nothing about the step that failed', async () => {
+    const app = express();
+    app.use((req, _res, next) => {
+      Object.assign(req, { id: 'req-1', tenantCtx: { gymId, roles: [req.headers['x-role']], isSuperadmin: false } });
+      next();
+    });
+    app.post('/pay', confirmationRoute('member_pay', () => confirmationStage('confirm_cart', async () => { throw new Error('inside'); })));
+    app.use((err: any, _req: any, res: any, _next: any) => res.status(500).json(confirmationDiagnosticOf(err)));
+    expect((await supertest(app).post('/pay').set('x-role', 'member')).body).toEqual({});
+    expect((await supertest(app).post('/pay').set('x-role', 'admin')).body)
+      .toEqual({ diagnostic: { stage: 'confirm_cart', reason: null, request_id: 'req-1' } });
   });
 
   it('logs one line with the stages of a confirmation that worked', async () => {

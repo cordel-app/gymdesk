@@ -9,12 +9,16 @@
  *    (its stages and how long each took) and one line when an error leaves it.
  *  - `failureFields(err)` is what a `catch` that does not rethrow puts in its own log line.
  *
+ *  - `confirmationDiagnosticOf(err)` is what the global error handler adds to a 5xx answer of such a
+ *    route, for staff only: codes and the request id, never the error's own text.
+ *
  * What is logged of an error is `describeError()`'s allow-list. Context fields are ids only.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { logger } from '../lib/logger';
 import { describeError, type ErrorDetails } from '../domain/errorDetails';
+import { confirmationReason, type ConfirmationDiagnostic, type ConfirmationStage } from '../domain/confirmationDiagnostic';
 import { httpErrorStatus } from '../domain/httpErrorResponse';
 import { getTenantContext } from './tenantContext';
 
@@ -40,9 +44,17 @@ interface Confirmation {
 const storage = new AsyncLocalStorage<Confirmation>();
 
 /** The stages an error crossed, outermost first, and the ids they were given. */
-const failures = new WeakMap<object, { stages: string[]; ids: ConfirmationIds }>();
+const failures = new WeakMap<object, { stages: ConfirmationStage[]; ids: ConfirmationIds }>();
 
-export async function confirmationStage<T>(stage: string, fn: () => Promise<T>, ids: ConfirmationIds = {}): Promise<T> {
+/** What staff are told about an error that left a confirmation route. */
+const diagnostics = new WeakMap<object, ConfirmationDiagnostic>();
+
+export function confirmationDiagnosticOf(err: unknown): { diagnostic?: ConfirmationDiagnostic } {
+  const diagnostic = err !== null && typeof err === 'object' ? diagnostics.get(err) : undefined;
+  return diagnostic ? { diagnostic } : {};
+}
+
+export async function confirmationStage<T>(stage: ConfirmationStage, fn: () => Promise<T>, ids: ConfirmationIds = {}): Promise<T> {
   const started = Date.now();
   try {
     const result = await fn();
@@ -82,7 +94,7 @@ export function logConvertedError(err: unknown, answer: string): void {
 }
 
 /** A step that answered a refusal instead of throwing one. */
-export function logStageRefusal(stage: string, outcome: string, ids: ConfirmationIds = {}): void {
+export function logStageRefusal(stage: ConfirmationStage, outcome: string, ids: ConfirmationIds = {}): void {
   const current = storage.getStore();
   (current?.log ?? logger).warn({ ...current?.fields, ...ids, stage, outcome }, 'Cart confirmation refused');
 }
@@ -108,11 +120,20 @@ export function confirmationRoute(
         gymId: getTenantContext(req).gymId, ...(idField && id ? { [idField]: id } : {}),
       },
     };
+    // A member is told nothing about the inside of the checkout.
+    const { roles, isSuperadmin } = getTenantContext(req);
+    const forStaff = isSuperadmin || roles.some((role) => role !== 'member');
     const failed = (err: unknown) => {
       const fields = { ...failureFields(err), completedStages: confirmation.stages };
       // A deliberate 4xx is an answer; anything else is a failure to look into.
       if (httpErrorStatus(err) < 500) log.warn(fields, 'Cart confirmation refused');
-      else log.error(fields, 'Cart confirmation failed');
+      else {
+        log.error(fields, 'Cart confirmation failed');
+        if (forStaff && err !== null && typeof err === 'object') {
+          const stage = failures.get(err)?.stages.at(-1) ?? null;
+          diagnostics.set(err, { stage, reason: confirmationReason(err, stage), request_id: req.id == null ? null : String(req.id) });
+        }
+      }
     };
     await storage.run(confirmation, async () => {
       let handedOver = false;
