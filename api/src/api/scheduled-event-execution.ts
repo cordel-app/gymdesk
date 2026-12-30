@@ -10,7 +10,7 @@ import { getPaymentProvider } from '../payments';
 import { toMinorUnits } from '../payments/money';
 import { classifyProviderStatus, normaliseProviderStatus } from '../domain/providerPaymentStatus';
 import { recordProviderCallError } from './provider-call-error';
-import { logUnreadablePaymentToken, tryReadPaymentToken } from './payment-token';
+import { logUnreadablePaymentToken, tryReadCardCredentials } from './payment-token';
 import type { TokenReading } from '../domain/paymentTokenEncryption';
 import { issueReceiptNumber } from '../domain/receiptNumbers';
 import { recordStatusChange } from './billing-events';
@@ -113,7 +113,7 @@ export interface DueEvent {
   amount: string | number;
   /** #3727: the event's name, sent as the provider's payment description. */
   name: string | null;
-  /** As stored (#4688): `readEventToken()` gives the token to charge. */
+  /** As stored, encrypted: `readEventCard()` gives the credentials to charge. */
   payment_token: string | null;
   sequence_id: string | null;
   provider: string | null;
@@ -165,16 +165,18 @@ async function loadDueEvents(where: string, params: unknown[], gymId: string | n
   return rows;
 }
 
-/** #4688: the payer's token, or why it cannot be read; null with no stored card. */
-function readEventToken(event: DueEvent): TokenReading | null {
-  if (!event.payment_token) return null;
-  return tryReadPaymentToken({ gymId: event.gym_id, memberId: Number(event.payer_member_id) }, event.payment_token);
+/**
+ * #4688: the payer's credentials, or why they cannot be read; null with no stored card. Read when
+ * the event's turn comes, not with the selection: the gym's key may be rotated during the run (#4860).
+ */
+async function readEventCard(event: DueEvent): Promise<TokenReading | null> {
+  if (!event.payment_token || !event.sequence_id) return null;
+  return tryReadCardCredentials(db, { gymId: event.gym_id, memberId: Number(event.payer_member_id) });
 }
 
 function decisionPayer(event: DueEvent, reading: TokenReading | null): DecisionPayer {
   return {
-    payment_token: event.payment_token, sequence_id: event.sequence_id,
-    token_readable: reading?.ok ?? false, default_payment_method: event.payer_default_payment_method,
+    has_card: reading != null, card_readable: reading?.ok ?? false, default_payment_method: event.payer_default_payment_method,
   };
 }
 
@@ -279,7 +281,7 @@ export async function executeDueScheduledEvents(opts: {
     let attemptId = 0;
     let orderId = '';
     let amount = Number(event.amount);
-    const reading = readEventToken(event);
+    const reading = await readEventCard(event);
 
     // Phase 1 — decide (`decideDueEvent()`, the one rule a Sandbox asks too), and
     // write the attempt row before any provider call.
@@ -403,7 +405,7 @@ export async function executeDueScheduledEvents(opts: {
       await opts.onEvent?.(event, amount, { kind: 'token_unreadable' });
       continue;
     }
-    const paymentToken = reading.token;
+    const { paymentToken, sequenceId } = reading;
 
     let providerStatus: string | null = null;
     let providerMessage: string | null = null;
@@ -416,7 +418,7 @@ export async function executeDueScheduledEvents(opts: {
         amount: toMinorUnits(amount),
         currency: 'EUR',
         paymentToken,
-        sequenceId: event.sequence_id as string,
+        sequenceId,
         // #3727: the charge carries its Billing Event's name as MONEI's description.
         ...(event.name ? { description: event.name } : {}),
       });
@@ -461,7 +463,7 @@ export async function executeDueScheduledEvents(opts: {
       // recorded on the attempt as every other token charge does (#4126).
       const failure = await recordProviderCallError({
         gymId: event.gym_id, paymentRequestId: attemptId, billingEventId: event.id, orderId, err,
-        secrets: [paymentToken, event.sequence_id], actor: SYSTEM_ACTOR, context: 'scheduled events',
+        secrets: [paymentToken, sequenceId], actor: SYSTEM_ACTOR, context: 'scheduled events',
         ...(log ? { log } : {}),
       });
       outcome = 'unknown';
@@ -526,7 +528,7 @@ export async function simulateDueScheduledEvents(opts: {
     const decision = decideDueEvent(
       ev ? { status: ev.status, event_type: ev.event_type, amount, overdue_at: ev.overdue_at } : null,
       attempts.map(toDecisionAttempt),
-      decisionPayer(event, readEventToken(event)),
+      decisionPayer(event, await readEventCard(event)),
       MAX_FAILED_DAYS,
     );
     out.push({ event, amount, decision });

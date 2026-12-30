@@ -29,10 +29,10 @@ export interface DecisionAttempt extends EarlierAttempt {
 }
 
 export interface DecisionPayer {
-  payment_token: string | null;
-  sequence_id: string | null;
-  /** #4688: whether the stored token can be decrypted. */
-  token_readable: boolean;
+  /** Both credentials of a card are stored. */
+  has_card: boolean;
+  /** #4688: whether they can be decrypted. */
+  card_readable: boolean;
   default_payment_method: string | null;
 }
 
@@ -70,10 +70,10 @@ export function decideDueEvent(
   const failedDays = new Set(attempts.filter((a) => a.method === 'provider').map((a) => a.attempt_day));
   if (failedDays.size >= maxFailedDays) return { kind: 'skip', reason: 'max_failed_days' };
   if (ev.amount === 0) return { kind: 'waive' };
-  if (!payer.payment_token || !payer.sequence_id) {
+  if (!payer.has_card) {
     return ev.event_type === 'failed_billing' ? { kind: 'skip', reason: 'already_failed_no_card' } : { kind: 'no_token' };
   }
-  if (!payer.token_readable) return { kind: 'token_unreadable' };
+  if (!payer.card_readable) return { kind: 'token_unreadable' };
   return { kind: 'charge' };
 }
 

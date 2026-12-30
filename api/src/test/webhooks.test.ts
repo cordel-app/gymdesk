@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
 import { cleanupTestGyms, createTestGym, ensureTestProductSet, request, billingEventsOfAssignment, legacyAssignmentQuery } from './helpers';
+import { openedCardOf } from './paymentTokenFixture';
 
 const MONEI_WEBHOOK_SECRET = 'test-webhook-secret';
 
@@ -303,7 +304,8 @@ async function readStoredCard(gymId: string, memberId: number) {
     'SELECT payment_token, sequence_id, card_last4, card_brand FROM payment_methods WHERE gym_id = ? AND member_id = ?',
     [gymId, memberId],
   );
-  return rows;
+  const opened = await openedCardOf(memberId);
+  return rows.map((r) => ({ ...r, ...opened }));
 }
 
 function randomCard(): MoneiCard {
@@ -557,7 +559,7 @@ describe('POST /webhooks/payment — card update (#788)', () => {
       'SELECT payment_token, sequence_id, card_last4, card_brand, updated_at FROM payment_methods WHERE gym_id = ? AND member_id = ?',
       [gymId, memberId],
     );
-    return rows[0] ?? null;
+    return rows[0] ? { ...rows[0], ...(await openedCardOf(memberId)) } : null;
   }
 
   it('stores the new token and records no payment at all', async () => {

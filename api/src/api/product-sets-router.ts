@@ -50,7 +50,7 @@ import { chargeGuard, EarlierAttempt } from '../domain/chargeGuard';
 import { classifyProviderStatus, normaliseProviderStatus } from '../domain/providerPaymentStatus';
 import { loadPaymentMethodOptions } from './payment-method-options';
 import { recordProviderCallError } from './provider-call-error';
-import { PaymentTokenUnreadable, readPaymentToken } from './payment-token';
+import { PaymentTokenUnreadable, readCardCredentials } from './payment-token';
 import { getPaymentProvider } from '../payments';
 import type { ExecuteRecurringResult } from '../payments/types';
 import { toMinorUnits } from '../payments/money';
@@ -440,20 +440,16 @@ productSetsRouter.post('/:id/pay', requireModuleWrite('PAYMENTS'), confirmationR
     const { rows: ct } = await db.query<{ id: number }>("SELECT id FROM charge_types WHERE code = 'membership_fee' LIMIT 1");
     const chargeTypeId = ct[0]?.id ?? null;
 
-    let token: { payment_token: string; sequence_id: string; provider: string | null } | null = null;
+    let token: Awaited<ReturnType<typeof readCardCredentials>> = null;
     if (flow.flow === 'monei') {
-      const { rows: pm } = await db.query<any>(
-        `SELECT payment_token, sequence_id, provider FROM payment_methods
-          WHERE gym_id = ? AND member_id = ? AND payment_token IS NOT NULL AND sequence_id IS NOT NULL
-          ORDER BY COALESCE(updated_at, created_at) DESC, id DESC LIMIT 1`, [gymId, memberId]);
-      if (!pm[0]) return res.status(409).json({ error: 'monei_token_missing', message: 'This member does not have a Monei payment token.' });
       // #4688: read before anything is written.
       try {
-        token = { ...pm[0], payment_token: readPaymentToken({ gymId, memberId }, pm[0].payment_token, 'save-and-pay', req.log) };
+        token = await readCardCredentials(db, { gymId, memberId }, 'save-and-pay', req.log);
       } catch (err) {
         if (err instanceof PaymentTokenUnreadable) return res.status(err.status).json({ error: err.code, message: err.message });
         throw err;
       }
+      if (!token) return res.status(409).json({ error: 'monei_token_missing', message: 'This member does not have a Monei payment token.' });
     }
 
     const orderId = `PS-${String(gymId).slice(0, 8)}-${set.id}-${crypto.randomUUID().slice(0, 8)}`;
@@ -504,7 +500,7 @@ productSetsRouter.post('/:id/pay', requireModuleWrite('PAYMENTS'), confirmationR
     try {
       answer = await confirmationStage('charge_stored_card', async () => getPaymentProvider().executeRecurring({
         orderId, amount: toMinorUnits(charge.amount), currency: 'EUR',
-        paymentToken: token!.payment_token, sequenceId: token!.sequence_id,
+        paymentToken: token!.paymentToken, sequenceId: token!.sequenceId,
         // #3727: the initial event's name (its purchase's, #3287) is MONEI's description.
         description: await paymentDescriptionForEvent(db, gymId, eventId, 'Membership'),
       }));
@@ -513,7 +509,7 @@ productSetsRouter.post('/:id/pay', requireModuleWrite('PAYMENTS'), confirmationR
       // status — the charge may have been processed — and the error is recorded for staff.
       await recordProviderCallError({
         gymId, paymentRequestId: attemptId, billingEventId: eventId, orderId, err,
-        secrets: [token!.payment_token, token!.sequence_id], actor, context: 'save-and-pay', log: req.log,
+        secrets: [token!.paymentToken, token!.sequenceId], actor, context: 'save-and-pay', log: req.log,
       });
     }
     const result = answer;
@@ -542,7 +538,7 @@ productSetsRouter.post('/:id/pay', requireModuleWrite('PAYMENTS'), confirmationR
     } catch (err) {
       // The provider answered but recording its answer failed: the attempt stays pending —
       // an unknown outcome the charge guard treats as unresolved. Never reported as paid.
-      req.log?.error({ ...failureFields(err, [token!.payment_token, token!.sequence_id]), paymentRequestId: attemptId, billingEventId: eventId },
+      req.log?.error({ ...failureFields(err, [token!.paymentToken, token!.sequenceId]), paymentRequestId: attemptId, billingEventId: eventId },
         'save-and-pay: recording the provider answer failed');
       outcome = 'unknown';
     }

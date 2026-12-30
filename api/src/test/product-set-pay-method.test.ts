@@ -34,7 +34,7 @@ vi.mock('../payments', async (importOriginal) => {
 });
 
 import { withMemberPay } from './memberPay';
-import { encryptStoredCardOf, makeStoredCardUnreadable, withPaymentTokensKey } from './paymentTokenFixture';
+import { encryptStoredCardOf, makeStoredCardUnreadable } from './paymentTokenFixture';
 import { cleanupTestGyms, createTestGym, createTestMembership, request, TEST_AUTH_HEADER, proratedToNextFirst } from './helpers';
 
 let gymId: string;
@@ -292,8 +292,6 @@ describe('POST /product-sets/:id/pay (#1664)', () => {
 });
 
 describe('Save & Pay with an encrypted stored token (#4688)', () => {
-  withPaymentTokensKey();
-
   it('sends MONEI the original token', async () => {
     providerBehaviour = 'succeed';
     const m = await member(true);

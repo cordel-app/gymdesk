@@ -105,10 +105,10 @@ export function recordPlatformAudit(req: Request | null, payload: PlatformAuditP
 /**
  * #4828 stage 5: a superadmin's action on one gym, from a platform route (which has no tenant
  * context). The row belongs to that gym. It is awaited, and a failed insert reaches the caller:
- * inside a transaction it rolls the action back.
+ * inside a transaction it rolls the action back. With no request, `payload.actor` says who acted.
  */
 export function recordGymPlatformAuditIn(
-  on: Pick<Tx, 'query'>, req: Request, gymId: string, payload: AuditPayload,
+  on: Pick<Tx, 'query'>, req: Request | null, gymId: string, payload: PlatformAuditPayload,
 ): Promise<void> {
   return writePlatformAudit(on, req, gymId, payload);
 }

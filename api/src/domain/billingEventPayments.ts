@@ -1,7 +1,7 @@
 import { providerResponseOf } from './providerResponse';
 import { resolveEventPayerFor } from '../api/payer-resolution';
 import { recordPaymentAttempt } from '../api/payment-attempt';
-import { PaymentTokenUnreadable, readPaymentToken } from '../api/payment-token';
+import { PaymentTokenUnreadable, readCardCredentials } from '../api/payment-token';
 import { SYSTEM_ACTOR } from './auditActor';
 import { eventAssignmentSql, eventCarriedAssignmentsSql } from './billingEventOwnership';
 import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL, assignmentOfAnchorSql, assignmentOfLegacyIdSql } from './planAssignments';
@@ -296,12 +296,15 @@ export async function retryBillingEventPayment(
   const payer = event.member_id != null
     ? await resolveEventPayerFor(db, gymId, { member_id: event.member_id, payer_member_id: event.payer_member_id })
     : { payerMemberId: null as number | null };
-  const { rows: pmRows } = await db.query<{ payment_token: string | null; sequence_id: string | null; provider: string }>(
-    'SELECT payment_token, sequence_id, provider FROM payment_methods WHERE member_id = ? AND gym_id = ? LIMIT 1',
-    [payer.payerMemberId, gymId],
-  );
-  const pm = pmRows[0];
-  if (!pm?.payment_token || !pm?.sequence_id) {
+  // #4688: an unreadable token is not a rejection — nothing is attempted, so nothing is paused.
+  let card: Awaited<ReturnType<typeof readCardCredentials>> = null;
+  try {
+    if (payer.payerMemberId != null) card = await readCardCredentials(db, { gymId, memberId: payer.payerMemberId }, 'retry payment');
+  } catch (err) {
+    if (err instanceof PaymentTokenUnreadable) return { failure: { status: err.status, error: err.message } };
+    throw err;
+  }
+  if (!card) {
     return {
       failure: {
         status: 400,
@@ -309,15 +312,7 @@ export async function retryBillingEventPayment(
       },
     };
   }
-
-  // #4688: an unreadable token is not a rejection — nothing is attempted, so nothing is paused.
-  let paymentToken: string;
-  try {
-    paymentToken = readPaymentToken({ gymId, memberId: payer.payerMemberId! }, pm.payment_token, 'retry payment');
-  } catch (err) {
-    if (err instanceof PaymentTokenUnreadable) return { failure: { status: err.status, error: err.message } };
-    throw err;
-  }
+  const { paymentToken, sequenceId, provider } = card;
 
   const previousStatus = persistedStatusOf(event.persisted_status);
   const amount = parseFloat(event.amount!);
@@ -340,7 +335,7 @@ export async function retryBillingEventPayment(
       const attempt = Number(now!.last_attempt ?? 0) + 1;
       const id = await insertTransaction({
         ev: event, chargeTypeId, amount, status: 'pending', source: 'retry', attempt,
-        provider: pm.provider, providerOrder: orderId, providerRef: null,
+        provider, providerOrder: orderId, providerRef: null,
         responseCode: null, responseMessage: null, notes: null, actor,
         payerMemberId: payer.payerMemberId, exec: tx,
       });
@@ -359,14 +354,14 @@ export async function retryBillingEventPayment(
         amount: toMinorUnits(amount),
         currency: 'EUR',
         paymentToken,
-        sequenceId: pm.sequence_id,
+        sequenceId,
         // #3727: a retry carries its Billing Event's name as MONEI's description.
         ...(event.name ? { description: event.name } : {}),
       });
     } catch (err) {
       const failure = await recordProviderCallError({
         gymId, paymentRequestId: staged.id, billingEventId: event.id, orderId, err,
-        secrets: [paymentToken, pm.sequence_id], actor, context: 'retry payment',
+        secrets: [paymentToken, sequenceId], actor, context: 'retry payment',
       });
       attempts.push({
         payment_request_id: staged.id, attempt: staged.attempt, status: 'pending', provider_ref: null,
