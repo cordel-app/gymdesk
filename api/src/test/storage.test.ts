@@ -215,7 +215,7 @@ describe('initializeGymBucket()', () => {
       .toEqual(['gyms/gym_123-GymName/goals/']);
   });
 
-  // #1374: `members/` holds a Member's profile image — `members/<member_id>-<token>.webp`
+  // #1374: `members/` holds a Member's profile image — `members/<member_id>-<initials>-<uuid>.webp`
   // directly under it — so it is appended last, with no leaf.
   it('creates members/ after goals/, and with no leaf below it', async () => {
     setConfigured();

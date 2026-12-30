@@ -123,7 +123,7 @@ describe('gate: audited tables', () => {
     { file: 'api/center-image-storage.ts', table: 'centers', why: 'image references re-point after a rename; the PUT that triggered it already recorded modified_by' },
     { file: 'api/base-product-image-storage.ts', table: 'base_products', why: 'image references re-point after a rename; the PUT that triggered it already recorded modified_by' },
     { file: 'api/payment-method-image-storage.ts', table: 'base_payment_methods', why: 'image references re-point after a rename; the PUT that triggered it already recorded modified_by' },
-    { file: 'api/person-photo-key-migration.ts', table: 'members', why: '#4782: the operator script re-points the photo at the copy under its random key; the Member itself is not edited' },
+    { file: 'api/person-photo-key-migration.ts', table: 'members', why: '#4782: the operator script re-points the photo at the copy under its new key; the Member itself is not edited' },
     { file: 'api/person-photo-key-migration.ts', table: 'staff', why: '#4782: the operator script re-points the photo at the copy under its random key; the Staff record itself is not edited' },
     { file: 'api/billing-event-persisted-status.ts', table: 'billing_events', why: 'persisted status re-derived from the write that just changed the event or its attempt (#3816 stage 1); that write records the modifier' },
     { file: 'api/checkout-deadline.ts', table: 'billing_events', why: '#3865: the checkout deadline (expires_at) set when the event is created and restarted by the attempt just inserted; a clock, not a business edit of the event' },

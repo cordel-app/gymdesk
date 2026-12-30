@@ -27,7 +27,8 @@ import {
   memberImageFolderKeys,
   memberImageMaxBytes,
   memberImageUploadRateLimitMax,
-  newPhotoToken,
+  newMemberPhotoUuid,
+  type MemberPhotoSubject,
 } from '../domain/memberImages';
 import { apiRateLimitKey } from '../domain/apiRateLimit';
 import { type ProcessedMemberImage, processMemberImage } from '../domain/memberImageProcessing';
@@ -46,14 +47,14 @@ import {
 import { logger } from '../lib/logger';
 
 /** The columns the image routes need of a member. */
-export interface MemberImageRow {
+export interface MemberImageRow extends MemberPhotoSubject {
   id: number;
   image_url: string | null;
   image_thumbnail_url: string | null;
 }
 
 /** The columns the routes select to build a {@link MemberImageRow}. */
-export const MEMBER_IMAGE_COLUMNS = 'id, image_url, image_thumbnail_url';
+export const MEMBER_IMAGE_COLUMNS = 'id, first_name, last_name, image_url, image_thumbnail_url';
 
 /** An answer the route sends as-is: a status and a JSON body. */
 export interface MemberImageRefusal {
@@ -240,8 +241,8 @@ const swapMemberImage = (args: Omit<Parameters<typeof swapPhotoReferences>[0], '
   });
 
 /**
- * Uploads the master and the thumbnail under new keys (#4782: a random part per
- * upload, never the member's name) and only then points the row at **both**, in
+ * Uploads the master and the thumbnail under new keys (#4782: a new UUID per upload,
+ * never the member's full name) and only then points the row at **both**, in
  * one `UPDATE`, deleting the previous objects last. Answers the two new URLs, or
  * the 502 the route sends when R2 refused either upload — in which case the row
  * still points at whatever it pointed at before, and what was uploaded is removed.
@@ -257,9 +258,9 @@ export async function storeMemberImage(args: {
   modifiedBy: string | null;
 }): Promise<{ image_url: string; image_thumbnail_url: string } | MemberImageRefusal> {
   const { gymId, folderPrefix, member, images, modifiedBy } = args;
-  const token = newPhotoToken();
-  const key = buildMemberImageKey(folderPrefix, member.id, token);
-  const thumbnailKey = buildMemberImageThumbnailKey(folderPrefix, member.id, token);
+  const uuid = newMemberPhotoUuid();
+  const key = buildMemberImageKey(folderPrefix, member, uuid);
+  const thumbnailKey = buildMemberImageThumbnailKey(folderPrefix, member, uuid);
   const url = buildStorageObjectUrl(key) as string;
   const thumbnailUrl = buildStorageObjectUrl(thumbnailKey) as string;
 

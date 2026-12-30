@@ -1,19 +1,23 @@
-// #4782: moves every stored Member and Staff photo whose address still carries the
-// person's name to a random one. Run by `npm run photos:migrate-keys`.
+// #4782: moves every stored Member and Staff photo to an address of the current format:
+// `<id>-<initials>-<uuid>` for a Member, `<id>-<random token>` for Staff. Run by
+// `npm run photos:migrate-keys`.
 //
 // Per person, in this order, so the only copy is never lost:
-//   1. copy the master and the thumbnail to their new keys (a failure changes nothing);
+//   1. copy the master and the thumbnail to their new keys and compare each copy with its
+//      source, byte for byte (a failure changes nothing);
 //   2. re-point the row at both in one `UPDATE`, guarded on the pair it was read with;
 //   3. delete the old objects.
-// A second run finds random keys and does nothing. A run that stopped between 1 and 2
-// leaves copies no row points at, and one that failed at 3 leaves the old objects: both
-// are what the orphan pass below lists, and deletes only when asked to.
+// A second run finds current keys and does nothing. A run that stopped between 1 and 2
+// leaves copies no row points at: the next run finds them by their name and content and
+// finishes with them, so a retry makes no duplicates. One that stopped before 3 leaves the
+// old objects, which the orphan pass below lists, and deletes only when asked to.
 
 import { db } from '../infra/db';
 import {
   buildStorageObjectUrl,
   copyStorageObject,
   deleteStorageObject,
+  getStorageObject,
   listStorageObjects,
   storageKeyFromObjectUrl,
 } from '../infra/storage';
@@ -23,7 +27,10 @@ import {
   buildMemberImageThumbnailKey,
   isGymOwnedMemberImageUrl,
   isRandomPhotoKey,
+  memberPhotoUuid,
+  newMemberPhotoUuid,
   newPhotoToken,
+  type MemberPhotoSubject,
 } from '../domain/memberImages';
 import {
   STAFF_FOLDER,
@@ -36,7 +43,7 @@ import {
 export const ORPHAN_MIN_AGE_MS = 24 * 60 * 60 * 1000;
 const MAX_LISTED_OBJECTS = 200_000;
 
-interface PhotoRow {
+interface PhotoRow extends MemberPhotoSubject {
   id: number;
   image_url: string | null;
   image_thumbnail_url: string | null;
@@ -48,6 +55,10 @@ interface PhotoKind {
   select: string;
   repoint: string;
   owned: (url: string | null, prefix: string) => boolean;
+  /** The random part of a new pair of keys. */
+  newToken: () => string;
+  /** The random part of a key already in the current format, null for any other key. */
+  tokenOf: (key: string) => string | null;
   masterKey: typeof buildMemberImageKey;
   thumbnailKey: typeof buildMemberImageThumbnailKey;
 }
@@ -57,40 +68,47 @@ const KINDS: PhotoKind[] = [
   {
     entity: 'member',
     folder: MEMBERS_FOLDER,
-    select: `SELECT id, image_url, image_thumbnail_url FROM members
+    select: `SELECT id, first_name, last_name, image_url, image_thumbnail_url FROM members
               WHERE gym_id = ? AND (image_url IS NOT NULL OR image_thumbnail_url IS NOT NULL) ORDER BY id`,
     repoint: `UPDATE members SET image_url = ?, image_thumbnail_url = ?
                WHERE id = ? AND gym_id = ? AND image_url <=> ? AND image_thumbnail_url <=> ?`,
     owned: isGymOwnedMemberImageUrl,
+    newToken: newMemberPhotoUuid,
+    tokenOf: memberPhotoUuid,
     masterKey: buildMemberImageKey,
     thumbnailKey: buildMemberImageThumbnailKey,
   },
   {
     entity: 'staff',
     folder: STAFF_FOLDER,
-    select: `SELECT id, image_url, image_thumbnail_url FROM staff
+    select: `SELECT id, first_name, last_name, image_url, image_thumbnail_url FROM staff
               WHERE gym_id = ? AND (image_url IS NOT NULL OR image_thumbnail_url IS NOT NULL) ORDER BY id`,
     repoint: `UPDATE staff SET image_url = ?, image_thumbnail_url = ?
                WHERE id = ? AND gym_id = ? AND image_url <=> ? AND image_thumbnail_url <=> ?`,
     owned: isOwnedStaffImageUrl,
-    masterKey: buildStaffImageKey,
-    thumbnailKey: buildStaffImageThumbnailKey,
+    newToken: newPhotoToken,
+    tokenOf: (key) => (isRandomPhotoKey(key) ? /-([0-9a-f]{32})/.exec(key.slice(key.lastIndexOf('/')))?.[1] ?? null : null),
+    masterKey: (prefix, staff, token, extension) => buildStaffImageKey(prefix, staff.id, token, extension),
+    thumbnailKey: (prefix, staff, token, extension) => buildStaffImageThumbnailKey(prefix, staff.id, token, extension),
   },
 ];
 
 export interface PersonPhotoKeyMigrationReport {
   /** People with a photo. */
   photos: number;
-  /** Photos whose address still carried a name. */
+  /** Photos whose address is of an earlier format. */
   planned: number;
   moved: number;
-  /** Already on a random address. */
+  /** Already on an address of the current format. */
   unchanged: number;
   /** The address is not an object of this gym's folder (an external URL): left as stored. */
   skipped: number;
   /** The photo was replaced or removed while it was being copied; the row was left alone. */
   changed: number;
-  failed: { entity: string; id: number; step: 'copy' | 'update'; error: string }[];
+  /** `copy` covers a missing source object, `verify` a copy that differs from its source. */
+  failed: { entity: string; id: number; step: 'copy' | 'verify' | 'update'; error: string }[];
+  /** People whose photo object another row points at too: left for a person to decide. */
+  ambiguous: { entity: string; id: number }[];
   /** Moved, but the old object could not be deleted. */
   leftover: { key: string; reason: string }[];
   /** Objects in the photo folders that no row points at, older than a day. */
@@ -120,8 +138,42 @@ async function discard(keys: string[], report: PersonPhotoKeyMigrationReport): P
   }
 }
 
+/** One object to move: where it is and where it goes. */
+interface Move { from: string; to: string }
+
+const sameObject = async (a: string, b: string): Promise<boolean> => {
+  const [left, right] = [await getStorageObject(a), await getStorageObject(b)];
+  return left.body.equals(right.body);
+};
+
+/**
+ * Where the pair goes. The copies an interrupted run left are taken up again: keys of this
+ * person that `existing` holds, no part of the stored photo, and equal to it in content.
+ */
+async function planMoves(
+  kind: PhotoKind, prefix: string, row: PhotoRow, master: string | null, thumbnail: string | null, existing: Set<string>,
+): Promise<{ master: Move | null; thumbnail: Move | null; resumed: boolean }> {
+  const planFor = (token: string, resumed: boolean) => ({
+    resumed,
+    master: master ? { from: master, to: kind.masterKey(prefix, row, token, extensionOf(master)) } : null,
+    thumbnail: thumbnail ? { from: thumbnail, to: kind.thumbnailKey(prefix, row, token, extensionOf(thumbnail)) } : null,
+  });
+  const own = `${prefix}/${kind.folder}/${row.id}-`;
+  const tokens = new Set([...existing].filter((key) => key.startsWith(own)).map(kind.tokenOf));
+  for (const token of tokens) {
+    if (!token) continue;
+    const plan = planFor(token, true);
+    const copies = [plan.master, plan.thumbnail].filter((m): m is Move => m !== null && existing.has(m.to));
+    if (copies.length === 0 || copies.some((m) => m.to === master || m.to === thumbnail)) continue;
+    let same = true;
+    for (const { from, to } of copies) same = same && await sameObject(from, to);
+    if (same) return plan;
+  }
+  return planFor(kind.newToken(), false);
+}
+
 async function movePhoto(
-  kind: PhotoKind, gymId: string, prefix: string, row: PhotoRow,
+  kind: PhotoKind, gymId: string, prefix: string, row: PhotoRow, existing: Set<string>, shared: Set<string>,
   options: Options, report: PersonPhotoKeyMigrationReport,
 ): Promise<void> {
   const log = options.log ?? (() => {});
@@ -132,8 +184,13 @@ async function movePhoto(
     report.skipped += 1;
     return;
   }
-  if (held.every(isRandomPhotoKey)) {
+  if (held.every((key) => kind.tokenOf(key) !== null)) {
     report.unchanged += 1;
+    return;
+  }
+  // Moving it would delete the object under the other row.
+  if (held.some((key) => shared.has(key))) {
+    report.ambiguous.push({ entity: kind.entity, id: row.id });
     return;
   }
   report.planned += 1;
@@ -143,21 +200,24 @@ async function movePhoto(
     return;
   }
 
-  const token = newPhotoToken();
-  const newMaster = master && kind.masterKey(prefix, row.id, token, extensionOf(master));
-  const newThumbnail = thumbnail && kind.thumbnailKey(prefix, row.id, token, extensionOf(thumbnail));
   const copied: string[] = [];
+  let step: 'copy' | 'verify' = 'copy';
+  let plan: Awaited<ReturnType<typeof planMoves>>;
   try {
-    if (master && newMaster) {
-      await copyStorageObject(master, newMaster);
-      copied.push(newMaster);
+    plan = await planMoves(kind, prefix, row, master, thumbnail, existing);
+    const moves = [plan.master, plan.thumbnail].filter((move): move is Move => move !== null);
+    for (const { from, to } of moves) {
+      if (existing.has(to)) continue;
+      await copyStorageObject(from, to);
+      // Only a pair this run started is this run's to discard.
+      if (!plan.resumed) copied.push(to);
     }
-    if (thumbnail && newThumbnail) {
-      await copyStorageObject(thumbnail, newThumbnail);
-      copied.push(newThumbnail);
+    step = 'verify';
+    for (const { from, to } of moves) {
+      if (!await sameObject(from, to)) throw new Error('The copy differs from its source');
     }
   } catch (err) {
-    report.failed.push({ entity: kind.entity, id: row.id, step: 'copy', error: message(err) });
+    report.failed.push({ entity: kind.entity, id: row.id, step, error: message(err) });
     await discard(copied, report);
     return;
   }
@@ -165,14 +225,14 @@ async function movePhoto(
   let repointed: boolean;
   try {
     const result = await db.query(kind.repoint, [
-      newMaster ? buildStorageObjectUrl(newMaster) : row.image_url,
-      newThumbnail ? buildStorageObjectUrl(newThumbnail) : row.image_thumbnail_url,
+      plan.master ? buildStorageObjectUrl(plan.master.to) : row.image_url,
+      plan.thumbnail ? buildStorageObjectUrl(plan.thumbnail.to) : row.image_thumbnail_url,
       row.id, gymId, row.image_url, row.image_thumbnail_url,
     ]);
     repointed = result.rowCount > 0;
   } catch (err) {
     // The outcome is unknown (the connection may have dropped after the write), so the
-    // copies stay: unreferenced ones are orphans, referenced ones are the photo.
+    // copies stay: the next run takes up unreferenced ones, referenced ones are the photo.
     report.failed.push({ entity: kind.entity, id: row.id, step: 'update', error: message(err) });
     return;
   }
@@ -222,7 +282,7 @@ async function sweepOrphans(
 export async function migratePersonPhotoKeys(options: Options): Promise<PersonPhotoKeyMigrationReport> {
   const report: PersonPhotoKeyMigrationReport = {
     photos: 0, planned: 0, moved: 0, unchanged: 0, skipped: 0, changed: 0,
-    failed: [], leftover: [], orphans: [], orphansDeleted: 0,
+    failed: [], ambiguous: [], leftover: [], orphans: [], orphansDeleted: 0,
   };
   // Deleted gyms included: their people's photos are still at public addresses.
   const { rows: gyms } = await db.query<{ id: string; storage_folder_prefix: string }>(
@@ -233,9 +293,23 @@ export async function migratePersonPhotoKeys(options: Options): Promise<PersonPh
   );
   for (const gym of gyms) {
     for (const kind of KINDS) {
+      const folder = `${gym.storage_folder_prefix}/${kind.folder}/`;
+      const existing = new Set(options.execute
+        ? (await listStorageObjects(folder, MAX_LISTED_OBJECTS)).map(({ key }) => key) : []);
       const { rows } = await db.query<PhotoRow>(kind.select, [gym.id]);
       report.photos += rows.length;
-      for (const row of rows) await movePhoto(kind, gym.id, gym.storage_folder_prefix, row, options, report);
+      const seen = new Set<string>();
+      const shared = new Set<string>();
+      for (const row of rows) {
+        for (const key of new Set([row.image_url, row.image_thumbnail_url].map(storageKeyFromObjectUrl))) {
+          if (!key) continue;
+          if (seen.has(key)) shared.add(key);
+          seen.add(key);
+        }
+      }
+      for (const row of rows) {
+        await movePhoto(kind, gym.id, gym.storage_folder_prefix, row, existing, shared, options, report);
+      }
       await sweepOrphans(kind, gym.id, gym.storage_folder_prefix, options, report);
     }
   }

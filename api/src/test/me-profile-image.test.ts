@@ -164,12 +164,12 @@ describe('auth and gating', () => {
 });
 
 describe('POST /me/profile/image', () => {
-  it("stores the photo on the caller's own row, under a random address (#4782), and answers the profile", async () => {
+  it("stores the photo on the caller's own row, under an address of its own (#4782), and answers the profile", async () => {
     const res = await upload((await photo()));
     expect(res.status).toBe(200);
     const [key, thumbKey] = putKeys();
     expect(putKeys()).toHaveLength(2);
-    expect(key.slice(`${gymPrefix}/members/`.length)).toMatch(new RegExp(`^${memberId}-[0-9a-f]{32}\\.webp$`));
+    expect(key.slice(`${gymPrefix}/members/`.length)).toMatch(new RegExp(`^${memberId}-(?:[A-Z][A-Za-z]{0,3}-)?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\\.webp$`));
     expect(await imageUrlOf(memberId)).toBe(url(key));
     expect(await thumbUrlOf(memberId)).toBe(url(thumbKey));
     // The answer is GET /me/profile's shape, not the staff row.

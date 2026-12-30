@@ -17,35 +17,71 @@ import {
   memberImageFolderKeys,
   memberImageMaxBytes,
   memberImageUploadRateLimitMax,
+  memberPhotoInitials,
+  memberPhotoUuid,
+  newMemberPhotoUuid,
   newPhotoToken,
 } from '../domain/memberImages';
 
 const PREFIX = 'gyms/gym_abc-Fitness-Club';
 
 describe('member image keys (#1374 §1, #1449, #4782)', () => {
-  const TOKEN = '0123456789abcdef0123456789abcdef';
+  const UUID = '550e8400-e29b-41d4-a716-446655440000';
+  const OSCAR = { id: 18, first_name: 'Oscar', last_name: 'Segarra' };
 
-  it('is <prefix>/members/<member_id>-<token>.webp, and -thumbnail before the extension', () => {
-    expect(buildMemberImageKey(PREFIX, 42, TOKEN)).toBe(`${PREFIX}/members/42-${TOKEN}.webp`);
-    expect(buildMemberImageThumbnailKey(PREFIX, 42, TOKEN)).toBe(`${PREFIX}/members/42-${TOKEN}-thumbnail.webp`);
-  });
-
-  it('spells the folder as the storage constant, lowercase', () => {
+  it('is <id>-<initials>-<uuid>.webp, and <id>-<initials>-thumbnail-<uuid>.webp', () => {
     expect(MEMBERS_FOLDER).toBe('members');
-    expect(buildMemberImageKey(PREFIX, 1, TOKEN)).toContain(`/${MEMBERS_FOLDER}/`);
+    expect(buildMemberImageKey(PREFIX, OSCAR, UUID)).toBe(`${PREFIX}/members/18-OsSe-${UUID}.webp`);
+    expect(buildMemberImageThumbnailKey(PREFIX, OSCAR, UUID)).toBe(`${PREFIX}/members/18-OsSe-thumbnail-${UUID}.webp`);
   });
 
-  it('makes a different 128-bit token each time', () => {
-    const tokens = new Set(Array.from({ length: 50 }, () => newPhotoToken()));
-    expect(tokens.size).toBe(50);
-    for (const token of tokens) expect(token).toMatch(/^[0-9a-f]{32}$/);
+  it('abbreviates each part of the name to two letters, never the whole of it', () => {
+    const cases: [string | null, string | null, string][] = [
+      ['Oscar', 'Segarra', 'OsSe'],
+      ['OSCAR', 'segarra vila', 'OsSe'],
+      ['Álvaro', 'Ñíguez', 'AlNi'],
+      ["D'Arcy", '  de la Cruz', 'DaDe'],
+      ['Ada', null, 'Ad'],
+      ['Bo', 'Li', 'BL'],
+      ['J', 'Smith', 'Sm'],
+      ['李', '王', ''],
+      [null, '', ''],
+    ];
+    for (const [first_name, last_name, expected] of cases) {
+      expect(memberPhotoInitials({ first_name, last_name }), `${first_name} ${last_name}`).toBe(expected);
+    }
   });
 
-  it('tells a random address from one that carries a name', () => {
-    expect(isRandomPhotoKey(buildMemberImageKey(PREFIX, 42, newPhotoToken()))).toBe(true);
-    expect(isRandomPhotoKey(buildMemberImageThumbnailKey(PREFIX, 42, newPhotoToken(), 'png'))).toBe(true);
-    for (const name of ['42-Maria-Jose-Perez.webp', '42-Maria-thumbnail.webp', '42-member.png', '42-Ada.webp']) {
-      expect(isRandomPhotoKey(`${PREFIX}/members/${name}`), name).toBe(false);
+  it('leaves the initials out when the name gives none', () => {
+    const nameless = { id: 7, first_name: null, last_name: null };
+    expect(buildMemberImageKey(PREFIX, nameless, UUID)).toBe(`${PREFIX}/members/7-${UUID}.webp`);
+    expect(buildMemberImageThumbnailKey(PREFIX, nameless, UUID)).toBe(`${PREFIX}/members/7-thumbnail-${UUID}.webp`);
+  });
+
+  it('makes a different UUID each time', () => {
+    expect(new Set(Array.from({ length: 50 }, () => newMemberPhotoUuid())).size).toBe(50);
+  });
+
+  it('reads the UUID back from a key of this format only', () => {
+    for (const member of [OSCAR, { id: 7, first_name: null, last_name: null }, { id: 8, first_name: 'Bo', last_name: null }]) {
+      const uuid = newMemberPhotoUuid();
+      expect(memberPhotoUuid(buildMemberImageKey(PREFIX, member, uuid))).toBe(uuid);
+      expect(memberPhotoUuid(buildMemberImageThumbnailKey(PREFIX, member, uuid, 'png'))).toBe(uuid);
+    }
+    for (const name of [
+      '42-Maria-Jose-Perez.webp', '42-Maria-thumbnail.webp', '42-member.png', `42-Oscar-Segarra-${UUID}.webp`,
+      `42-${newPhotoToken()}.webp`, `42-${newPhotoToken()}-thumbnail.webp`,
+    ]) {
+      expect(memberPhotoUuid(`${PREFIX}/members/${name}`), name).toBeNull();
+    }
+  });
+
+  it("tells a Staff photo's random address from one that carries a name", () => {
+    expect(newPhotoToken()).toMatch(/^[0-9a-f]{32}$/);
+    expect(isRandomPhotoKey(`${PREFIX}/staff/42-${newPhotoToken()}.webp`)).toBe(true);
+    expect(isRandomPhotoKey(`${PREFIX}/staff/42-${newPhotoToken()}-thumbnail.png`)).toBe(true);
+    for (const name of ['42-Maria-Jose-Perez.webp', '42-Maria-thumbnail.webp', '42-Ada.webp']) {
+      expect(isRandomPhotoKey(`${PREFIX}/staff/${name}`), name).toBe(false);
     }
   });
 
