@@ -10,7 +10,7 @@ import { PRODUCT_PURCHASE_SOURCE } from '../domain/memberProductPurchase';
 import { recordedPayer } from '../domain/payerResolution';
 import { hasRecurringCredentials } from '../domain/checkoutTokenisation';
 import { loadStoredCredentials } from './checkout-tokenisation';
-import { storedPaymentToken } from './payment-token';
+import { storeCardCredentials } from './payment-token';
 import { db, type Tx } from '../infra/db';
 import { getPaymentProvider } from '../payments';
 import type { WebhookPayload } from '../payments/types';
@@ -116,22 +116,26 @@ async function closeSiblingAttempts(
 }
 
 /** #2123: the card belongs to whoever pays — the Family Owner for a family obligation. */
-async function storeCard(tx: Tx, pr: RequestRow, payload: WebhookPayload): Promise<void> {
+async function storeCard(tx: Tx, pr: RequestRow, payload: WebhookPayload, log: Log): Promise<boolean> {
   const payer = recordedPayer(pr);
-  const token = payload.paymentToken == null ? null
-    : storedPaymentToken({ gymId: pr.gym_id, memberId: Number(payer) }, payload.paymentToken);
+  // #4860: with no usable encryption key the card is not saved; the payment is recorded all the same.
+  const card = await storeCardCredentials(tx, { gymId: pr.gym_id, memberId: Number(payer) },
+    { paymentToken: payload.paymentToken!, sequenceId: payload.sequenceId! }, log);
+  if (!card) return false;
   await tx.query(
     `INSERT INTO payment_methods
-       (gym_id, member_id, provider, payment_token, sequence_id, card_last4, card_brand, updated_at)
-     VALUES (?, ?, 'monei', ?, ?, ?, ?, UTC_TIMESTAMP())
+       (gym_id, member_id, provider, payment_token, sequence_id, token_key_version, card_last4, card_brand, updated_at)
+     VALUES (?, ?, 'monei', ?, ?, ?, ?, ?, UTC_TIMESTAMP())
      ON DUPLICATE KEY UPDATE
        payment_token = VALUES(payment_token),
        sequence_id   = VALUES(sequence_id),
+       token_key_version = VALUES(token_key_version),
        card_last4    = VALUES(card_last4),
        card_brand    = VALUES(card_brand),
        updated_at    = UTC_TIMESTAMP()`,
-    [pr.gym_id, payer, token, payload.sequenceId, payload.cardLast4, payload.cardBrand],
+    [pr.gym_id, payer, card.payment_token, card.sequence_id, card.token_key_version, payload.cardLast4, payload.cardBrand],
   );
+  return true;
 }
 
 async function isEventCancelled(tx: Tx, gymId: string, billingEventId: number | null): Promise<boolean> {
@@ -241,8 +245,9 @@ async function settleInTransaction(
           && payload.paymentToken && payload.sequenceId) {
         const payerId = recordedPayer(pr);
         if (payerId != null && !hasRecurringCredentials(await loadStoredCredentials(tx, pr.gym_id, payerId))) {
-          await storeCard(tx, pr, payload);
-          log.info({ ...ctx, paymentRequestId: pr.id }, 'Payment settlement: card stored from a later delivery');
+          if (await storeCard(tx, pr, payload, log)) {
+            log.info({ ...ctx, paymentRequestId: pr.id }, 'Payment settlement: card stored from a later delivery');
+          }
         }
       }
       log.info({ ...ctx, status: pr.status }, 'Payment settlement: already processed, skipping');
@@ -283,7 +288,7 @@ async function settleInTransaction(
       );
 
       if (payload.paymentToken && payload.sequenceId) {
-        await storeCard(tx, pr, payload);
+        await storeCard(tx, pr, payload, log);
       } else {
         // Nothing reusable to store, so the old card still stands. Logged
         // rather than failed: asking again cannot conjure a token.
@@ -310,7 +315,7 @@ async function settleInTransaction(
       );
 
       if (payload.paymentToken && payload.sequenceId) {
-        await storeCard(tx, pr, payload);
+        await storeCard(tx, pr, payload, log);
       }
 
       // The purchase's `product_purchase` Billing Event was written with the
@@ -364,7 +369,7 @@ async function settleInTransaction(
       await closeSiblingAttempts(tx, pr.gym_id, pr.billing_event_id, pr.id, via);
 
       if (payload.paymentToken && payload.sequenceId) {
-        await storeCard(tx, pr, payload);
+        await storeCard(tx, pr, payload, log);
       }
 
       if (eventCancelled) {

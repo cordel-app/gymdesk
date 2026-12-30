@@ -96,6 +96,8 @@ export const AUDIT_ENTITY_REGISTRY: Record<string, EntityMeta> = {
   supplier_bank_account:          { kind: 'simple',   label: 'Supplier Bank Accounts',   table: 'supplier_bank_accounts',  nameColumn: 'account_holder' },
   // #4828 stage 5: a gym has one current key, so its rows carry the gym's id and name.
   gym_encryption_key:             { kind: 'simple',   label: 'Gym Encryption Keys',      table: 'gyms',                    nameColumn: 'name', pkColumn: 'id' },
+  // #4860: the same, for the key of the gym's MONEI credentials.
+  gym_payment_token_key:          { kind: 'simple',   label: 'Gym Payment Token Keys',   table: 'gyms',                    nameColumn: 'name', pkColumn: 'id' },
   product:                        { kind: 'simple',   label: 'Products',                 table: 'products',                nameColumn: 'name' },
   professional_service:           { kind: 'simple',   label: 'Professional Services',    table: 'professional_services',   nameColumn: 'name' },
   nutrition_library_item:         { kind: 'simple',   label: 'Nutrition Library',        table: 'nutrition_library_items', nameColumn: 'name' },

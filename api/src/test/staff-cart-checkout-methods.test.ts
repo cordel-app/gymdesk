@@ -39,7 +39,7 @@ vi.mock('../payments', async (importOriginal) => {
 import { db } from '../infra/db';
 import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
 import { TEST_PURCHASES } from './productSnapshotReads';
-import { encryptStoredCardOf, makeStoredCardUnreadable, withPaymentTokensKey } from './paymentTokenFixture';
+import { encryptStoredCardOf, makeStoredCardUnreadable } from './paymentTokenFixture';
 
 let gymId: string;
 let seq = 0;
@@ -325,8 +325,6 @@ describe('POST /members/:id/product-purchases/checkout with a method (#3733)', (
 });
 
 describe('a cart paid with an encrypted stored token (#4688)', () => {
-  withPaymentTokensKey();
-
   it('sends MONEI the original token', async () => {
     const m = await member(true);
     await encryptStoredCardOf(m);

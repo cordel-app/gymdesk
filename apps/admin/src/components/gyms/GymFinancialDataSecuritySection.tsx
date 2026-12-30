@@ -124,7 +124,7 @@ export function GymFinancialDataSecuritySection({ gymId }: { gymId: string }) {
   );
 }
 
-function Fact({ label, value }: { label: string; value: string }) {
+export function Fact({ label, value }: { label: string; value: string }) {
   return (
     <div>
       <dt style={{ fontSize: 11, fontWeight: 600, color: mutedTextColor, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{label}</dt>
@@ -133,4 +133,4 @@ function Fact({ label, value }: { label: string; value: string }) {
   );
 }
 
-const textStyle: React.CSSProperties = { fontSize: 13, lineHeight: 1.5, margin: '0 0 12px' };
+export const textStyle: React.CSSProperties = { fontSize: 13, lineHeight: 1.5, margin: '0 0 12px' };

@@ -37,6 +37,7 @@ vi.mock('../payments', async (importOriginal) => {
 });
 
 import { cleanupTestGyms, createTestGym, createTestMembership, request, TEST_AUTH_HEADER } from './helpers';
+import { openedCardOf } from './paymentTokenFixture';
 import { withMemberPay } from './memberPay';
 
 const WEBHOOK_SECRET = 'test-payment-confirm-webhook';
@@ -385,9 +386,7 @@ describe('a card verification MONEI approves as AUTHORIZED', () => {
   }
 
   async function storedToken(memberId: number): Promise<string | null> {
-    const { rows } = await db.query<{ payment_token: string }>(
-      'SELECT payment_token FROM payment_methods WHERE gym_id = ? AND member_id = ?', [gymId, memberId]);
-    return rows[0]?.payment_token ?? null;
+    return (await openedCardOf(memberId))?.payment_token ?? null;
   }
 
   it('completes the request and stores the token from the return page\'s confirmation', async () => {

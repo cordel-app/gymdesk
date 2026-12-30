@@ -49,7 +49,7 @@ import { activateWithEvents } from './product-set-configuration';
 import { syncBillingEventStatuses, syncBillingEventStatusesForRequests } from './billing-event-persisted-status';
 import { billingAuditState, recordPaymentOutcomeAudit } from './billing-event-audit';
 import { recordProviderCallError } from './provider-call-error';
-import { PaymentTokenUnreadable, readPaymentToken } from './payment-token';
+import { PaymentTokenUnreadable, readCardCredentials } from './payment-token';
 import { classifyProviderStatus, normaliseProviderStatus } from '../domain/providerPaymentStatus';
 import { payNowDefaultMethodCode } from '../domain/billingEventPayNow';
 import type { ExecuteRecurringResult } from '../payments/types';
@@ -189,16 +189,13 @@ async function chargeTypeIdFor(ev: PayNowContext): Promise<number | null> {
   return rows[0]?.id ?? null;
 }
 
-/** #4167: the payer's stored MONEI credentials (both halves), never returned to a client. The token is as stored (#4688). */
-interface StoredCredentials { payment_token: string; sequence_id: string; provider: string | null }
-
-async function loadPayerCredentials(exec: Pick<Tx, 'query'>, gymId: string, payerMemberId: number): Promise<StoredCredentials | null> {
-  const { rows } = await exec.query<StoredCredentials>(
-    `SELECT payment_token, sequence_id, provider FROM payment_methods
+/** #4167: whether the payer holds both stored MONEI credentials. */
+async function hasPayerCredentials(gymId: string, payerMemberId: number): Promise<boolean> {
+  const { rows } = await db.query(
+    `SELECT 1 FROM payment_methods
       WHERE gym_id = ? AND member_id = ? AND payment_token IS NOT NULL AND payment_token <> ''
-        AND sequence_id IS NOT NULL AND sequence_id <> ''
-      ORDER BY COALESCE(updated_at, created_at) DESC, id DESC LIMIT 1`, [gymId, payerMemberId]);
-  return rows[0] ?? null;
+        AND sequence_id IS NOT NULL AND sequence_id <> '' LIMIT 1`, [gymId, payerMemberId]);
+  return rows.length > 0;
 }
 
 export interface PayNowStateResult {
@@ -219,10 +216,9 @@ export async function payNowState(gymId: string, billingEventId: number): Promis
   const payer = await resolveEventPayerFor(db, gymId, ev!);
   const { rows } = await db.query<{ default_payment_method: string | null }>(
     'SELECT default_payment_method FROM members WHERE id = ? AND gym_id = ?', [payer.payerMemberId, gymId]);
-  const credentials = await loadPayerCredentials(db, gymId, payer.payerMemberId);
   return {
     ok: true, amount: ev!.amount!, status: statusOf(ev!),
-    has_monei_token: credentials != null,
+    has_monei_token: await hasPayerCredentials(gymId, payer.payerMemberId),
     default_method: payNowDefaultMethodCode(rows[0]?.default_payment_method ?? null),
   };
 }
@@ -260,17 +256,16 @@ export async function payNowAutomated(
     if (failure) return { failure };
     const event = ev!;
     const payer = await resolveEventPayerFor(tx, gymId, event);
-    const credentials = await loadPayerCredentials(tx, gymId, payer.payerMemberId);
-    if (!credentials) {
-      return { failure: { status: 409, error: 'monei_token_missing', message: 'The payer has no stored MONEI payment token and sequence id; choose another payment method.' } };
-    }
     // #4688: before anything is written, so an unreadable token leaves the event as it was.
-    let paymentToken: string;
+    let credentials: Awaited<ReturnType<typeof readCardCredentials>>;
     try {
-      paymentToken = readPaymentToken({ gymId, memberId: payer.payerMemberId }, credentials.payment_token, 'pay now (automated)', log);
+      credentials = await readCardCredentials(tx, { gymId, memberId: payer.payerMemberId }, 'pay now (automated)', log);
     } catch (err) {
       if (err instanceof PaymentTokenUnreadable) return { failure: { status: err.status, error: err.code, message: err.message } };
       throw err;
+    }
+    if (!credentials) {
+      return { failure: { status: 409, error: 'monei_token_missing', message: 'The payer has no stored MONEI payment token and sequence id; choose another payment method.' } };
     }
     const attempts = await loadAttempts(tx, event.id);
     const unopened = closableBeforeCollecting(pendingView(attempts), new Date());
@@ -289,12 +284,12 @@ export async function payNowAutomated(
           status, provider, provider_order, source, attempt, method, created_by, created_at)
        VALUES (?, ${ANCHOR_PLAN_SNAPSHOT_VALUE_SQL}, ?, ?, ?, 'EUR', ?, ?, 'pending', ?, ?, 'admin', ?, 'provider', ?, UTC_TIMESTAMP())`,
       [gymId, event.user_membership_id, gymId, event.member_id, payer.payerMemberId, amount.toFixed(2),
-        await chargeTypeIdFor(event), event.id, credentials.provider ?? 'monei', orderId, attempt, actor],
+        await chargeTypeIdFor(event), event.id, credentials.provider, orderId, attempt, actor],
     );
     await recordPaymentAttempt(tx, insertId, null, { methodCode: 'monei' });
     return {
       staged: {
-        event, paymentToken, sequenceId: credentials.sequence_id, orderId, amount, attemptId: Number(insertId), previousStatus: statusOf(event),
+        event, paymentToken: credentials.paymentToken, sequenceId: credentials.sequenceId, orderId, amount, attemptId: Number(insertId), previousStatus: statusOf(event),
       },
     };
   });

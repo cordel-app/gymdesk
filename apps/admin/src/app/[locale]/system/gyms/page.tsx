@@ -17,6 +17,7 @@ import { StatusFilter } from '@/components/StatusFilter';
 import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
 import { sortableHeaderBandStyle } from '@/components/SortableHeader';
 import { GymFinancialDataSecuritySection } from '@/components/gyms/GymFinancialDataSecuritySection';
+import { GymPaymentTokenSecuritySection } from '@/components/gyms/GymPaymentTokenSecuritySection';
 import { GymWebsiteIntegrationSection } from '@/components/gyms/GymWebsiteIntegrationSection';
 import { TaxProfileSection } from '@/app/[locale]/tax-compliance/TaxProfileSection';
 import type { TaxProfileOptions } from '@/app/[locale]/tax-compliance/taxComplianceView';
@@ -731,8 +732,10 @@ export default function SystemGymsPage() {
             {tabOf(gym.id) === 'modules' && renderModules(gym, true)}
             {tabOf(gym.id) === 'security' && (
               <>
-                <SectionHeader title={t('tab_security')} />
+                <SectionHeader title={t('section_supplier_iban')} />
                 <GymFinancialDataSecuritySection gymId={gym.id} />
+                <SectionHeader title={t('section_monei_tokens')} />
+                <GymPaymentTokenSecuritySection gymId={gym.id} />
               </>
             )}
 
@@ -833,8 +836,10 @@ export default function SystemGymsPage() {
             {tabOf(gym.id) === 'modules' && renderModules(gym, false)}
             {tabOf(gym.id) === 'security' && (
               <>
-                <SectionHeader title={t('tab_security')} />
+                <SectionHeader title={t('section_supplier_iban')} />
                 <GymFinancialDataSecuritySection gymId={gym.id} />
+                <SectionHeader title={t('section_monei_tokens')} />
+                <GymPaymentTokenSecuritySection gymId={gym.id} />
               </>
             )}
           </div>
