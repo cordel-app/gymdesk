@@ -251,6 +251,17 @@ export function parsePurchaseQuantity(raw: unknown): number | null {
   return Number.isInteger(n) && n >= 1 && n <= MAX_PURCHASE_QUANTITY ? n : null;
 }
 
+/**
+ * #4861 — the start date a recurring Product is added with: absent = `null` (today), any real
+ * calendar date, past or future, as given; anything else is `undefined` (a 400).
+ */
+export function parseRecurringStartDate(raw: unknown): string | null | undefined {
+  if (raw == null || raw === '') return null;
+  if (typeof raw !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) return undefined;
+  const d = new Date(`${raw}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === raw ? raw : undefined;
+}
+
 /** A purchase's total: the unit price times the quantity, cents-exact. */
 export function purchaseTotal(unitAmount: number, quantity: number): number {
   return Math.round(unitAmount * 100) * quantity / 100;

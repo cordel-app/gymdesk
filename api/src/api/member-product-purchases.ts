@@ -51,7 +51,7 @@ import {
   pricingRefusalResponse,
   vatPortion,
 } from '../domain/productPurchasePricing';
-import { purchaseBlockResponse, parsePurchaseQuantity } from '../domain/memberProductPurchase';
+import { purchaseBlockResponse, parsePurchaseQuantity, parseRecurringStartDate } from '../domain/memberProductPurchase';
 import { editRecurringPurchaseLine, ensureRecurringDraft, startRecurringPurchaseDraft, BillingFrequencyDiffers } from './recurring-purchase-draft';
 import { cancelServiceImmediately, isRefusal, lockDraft, removeService } from './product-set-draft';
 import { DateTime } from 'luxon';
@@ -415,6 +415,11 @@ async function createPurchase(req: any, res: any, next: any, isRequiredExtra: bo
     }
 
     const today = todayUtc();
+    // #4861: the date the line starts on, past or future; today when the request names none.
+    const startsAt = parseRecurringStartDate((req.body ?? {}).starts_at);
+    if (startsAt === undefined) {
+      return res.status(400).json({ error: 'invalid_start_date', message: 'starts_at must be a valid YYYY-MM-DD date' });
+    }
 
     // A refusal is a returned value, which `db.transaction` would commit: the
     // line added before a refused Promotion would stay in the Draft while the
@@ -426,7 +431,7 @@ async function createPurchase(req: any, res: any, next: any, isRequiredExtra: bo
         const r = await startRecurringPurchaseDraft(tx, {
           gymId, memberId, productId, promotionIds, directAdjustment: discount.adjustment,
           confirmFrequencyChange: (req.body ?? {}).confirm_billing_frequency === true,
-          actor: { name: actorName }, today, assignedMemberId, staff: true, quantity: recurringQuantity,
+          actor: { name: actorName }, today, assignedMemberId, staff: true, quantity: recurringQuantity, startsAt,
         });
         if (r.kind !== 'ok') throw new DraftRefusal(r);
         return r;
@@ -443,7 +448,7 @@ async function createPurchase(req: any, res: any, next: any, isRequiredExtra: bo
 
     recordAudit(req, {
       action: 'create', entityType: 'product_set', entityId: out.productSetId,
-      next: { recurring_purchase_product_id: productId, quantity: recurringQuantity, direct_adjustment: discount.adjustment, assigned_member_id: assignedMemberId },
+      next: { recurring_purchase_product_id: productId, quantity: recurringQuantity, starts_at: startsAt ?? today, direct_adjustment: discount.adjustment, assigned_member_id: assignedMemberId },
     });
     res.status(201).json({ kind: 'recurring_draft', product_set_id: out.productSetId, price: priced.price });
   } catch (err: any) {
