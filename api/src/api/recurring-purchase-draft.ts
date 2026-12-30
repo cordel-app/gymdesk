@@ -157,6 +157,8 @@ export async function startRecurringPurchaseDraft(tx: Tx, input: {
   staff?: boolean;
   /** #3101: units of the new line (1 when absent); the caller has validated it. */
   quantity?: number;
+  /** #4861: the date staff chose for the line, past or future (`YYYY-MM-DD`, validated by the caller); today when absent. */
+  startsAt?: string | null;
 }): Promise<RecurringDraftOutcome> {
   const ensured = await ensureRecurringDraft(tx, input);
   if (ensured.kind === 'in_flight') return ensured;
@@ -196,13 +198,14 @@ export async function startRecurringPurchaseDraft(tx: Tx, input: {
     }
   }
 
-  // #3167: a newly added Product starts today, never on a later plan start date.
-  const startsAt = input.today;
+  // #3167: a newly added Product starts today unless staff chose its date (#4861), never on the
+  // plan's start date by itself.
+  const startsAt = input.startsAt ?? input.today;
 
   // Buying a recurring Product the member already has is a line of its own
   // (#1865 stage 2): its own price, discount, schedule and lifecycle, so
   // changing or removing one purchase never touches another.
-  const added = await addService(tx, locked, { product_id: input.productId, quantity: input.quantity ?? 1, starts_at: startsAt, assigned_member_id: input.assignedMemberId ?? null }, { recurringByFrequency: true, allowRepeat: true });
+  const added = await addService(tx, locked, { product_id: input.productId, quantity: input.quantity ?? 1, starts_at: startsAt, assigned_member_id: input.assignedMemberId ?? null }, { recurringByFrequency: true, allowRepeat: true, allowPastStart: true });
   if ('kind' in added) return added;
 
   if (input.directAdjustment != null) {

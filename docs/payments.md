@@ -310,6 +310,16 @@ cancellation's end date see every period it paid. The Draft forecast's Initial P
 the same lines (`coveredDates` lists each elapsed date). A start date today or later is unchanged,
 and a version that replaces a running one keeps its one-cycle rule (its inherited lines were paid).
 
+**A back-dated recurring Product owes the same, on its own schedule (#4861).** Staff may add a
+recurring Product with a `starts_at` in the past or future (`POST /members/:id/product-purchases`).
+A past date charges the prorated stretch and every elapsed period of the line in the Initial
+Payment, for a first version (`linesDueBeforeStart()`) and for one replacing a running version
+(`backdatedLinesDue()`, new lines only, by `line_ref`). Example: €30/month from 15 September, added on
+30 December → €16 + 3 × €30 = €106 today, then €30 on 1 January. In a replacing version a period
+starting **today** is part of that payment, as it is for a line that starts today: the schedule's
+period may already hold the replaced version's obligation, so it would never be generated again. A
+future date is a deferred line (#4696): €0.00 today, its prorated stretch on its own date.
+
 **A recurring Product follows its own frequency calendar** (#3165 stage 2). When a recurring
 Product line is given a schedule (`allocateItemSchedules()`), it joins an existing schedule — the
 plan's included — only when that schedule bills on the Product's own calendar
@@ -1156,7 +1166,8 @@ by `ensureSchedule()` and `allocateSchedule()` to every new schedule.
   `buildServiceStream()`): started 23 Nov 2026 → 8 of 30 days, 21 Feb 2026 → 8 of 28, 21 Feb
   2024 → 9 of 29. Since #3280 the plan's own fee above and a Product the plan includes divide by
   the same month length; weekly (7), 4-weekly (28) and yearly (never prorated) are unchanged.
-- **A recurring Product added beside a plan that starts later** (#3167) starts today, on its own:
+- **A recurring Product added beside a plan that starts later** (#3167) starts today unless staff
+  choose another date (#4861), on its own:
   the line's `starts_at` is today and the plan keeps its start date. Its first stretch (prorated
   to the next date of the schedule it joins, a whole year for a yearly Product) is due now, so the
   first version's initial payment carries it, dated today, and the plan's first cycle waits for its
