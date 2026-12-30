@@ -1,8 +1,8 @@
 /**
- * #4828 stages 4 and 5 — the one place that reads or writes `gym_encryption_keys`.
+ * #4828 stages 4 and 5, #4858 — the one place that reads or writes `gym_encryption_keys`.
  *
- * A gym's key is created the first time it is needed; the current one is the highest version. The
- * raw key exists only in memory, for the call that uses it: it is never returned by a route,
+ * A gym's key is created with the gym. One from before that gets its key from Cordel, or with its
+ * first supplier bank account. The current key is the highest version. The raw key exists only in memory, for the call that uses it: it is never returned by a route,
  * logged or audited.
  *
  * Lock order, for a transaction that encrypts or locks more than one account: the supplier, then the key, then its accounts.
@@ -11,7 +11,7 @@
  * the rotation cannot change or delete the key of an account somebody else has locked.
  */
 import {
-  FINANCIAL_DATA_KEY_ENV, decryptIban, encryptIban, financialDataMasterKey, newGymKey, unwrapGymKey, wrapGymKey, type IbanOwner,
+  FINANCIAL_DATA_KEY_ENV, decryptIban, encryptIban, financialDataMasterKey, formerFinancialDataMasterKey, newGymKey, unwrapGymKey, wrapGymKey, type IbanOwner,
 } from '../domain/financialDataEncryption';
 import { logger } from '../lib/logger';
 import type { Tx } from './db';
@@ -42,6 +42,15 @@ function openOrFail<T>(what: string, context: object, fn: () => T): T {
   }
 }
 
+/** Opens a stored gym key, also one still wrapped under the master key's former name until its next rotation. */
+function unwrap(master: Buffer, gymId: string, version: number, wrapped: string): Buffer {
+  try { return unwrapGymKey(master, gymId, version, wrapped); } catch (err) {
+    const former = formerFinancialDataMasterKey();
+    if (!former) throw err;
+    return unwrapGymKey(former, gymId, version, wrapped);
+  }
+}
+
 /** The deployment can encrypt: the master key exists and has the right size. It says nothing about the stored keys. */
 export const canEncryptFinancialData = (): boolean => financialDataMasterKey() !== null;
 
@@ -62,25 +71,54 @@ export async function holdGymKey(tx: Tx, gymId: string): Promise<void> {
   await lockGymKeys(tx, gymId, 'FOR SHARE');
 }
 
-/** The gym's current key. Its row stays share-locked until the transaction ends. */
-async function currentGymKey(tx: Tx, gymId: string, actor: string | null): Promise<{ key: Buffer; version: number }> {
+/** The gym's current key. Its row stays share-locked until the transaction ends. `created`: this call created it. */
+async function currentGymKey(tx: Tx, gymId: string, actor: string | null): Promise<{ key: Buffer; version: number; created: boolean }> {
   const master = masterKey();
   // Read without a lock first: two first accounts at once would otherwise each hold the gap the
   // other inserts into. The second insert waits for the first and then keeps its key.
   const { rows: existing } = await tx.query('SELECT 1 FROM gym_encryption_keys WHERE gym_id = ? LIMIT 1', [gymId]);
-  if (!existing[0]) {
+  const candidate = existing[0] ? null : wrapGymKey(master, gymId, 1, newGymKey());
+  if (candidate) {
     await tx.query(
       `INSERT INTO gym_encryption_keys (gym_id, version, wrapped_key, created_by) VALUES (?, 1, ?, ?)
-       ON DUPLICATE KEY UPDATE version = version`, [gymId, wrapGymKey(master, gymId, 1, newGymKey()), actor]);
+       ON DUPLICATE KEY UPDATE version = version`, [gymId, candidate, actor]);
   }
   const row = (await lockGymKeys(tx, gymId, 'FOR SHARE')).at(-1)!;
   const { version, wrapped_key } = row;
-  return { version, key: openOrFail('A gym encryption key', { gymId, version }, () => unwrapGymKey(master, gymId, version, wrapped_key)) };
+  const key = openOrFail('A gym encryption key', { gymId, version }, () => unwrap(master, gymId, version, wrapped_key));
+  return { version, key, created: wrapped_key === candidate };
 }
 
-export async function sealIban(tx: Tx, owner: IbanOwner, iban: string, actor: string | null): Promise<{ encrypted: string; version: number }> {
-  const { key, version } = await currentGymKey(tx, owner.gymId, actor);
-  return { encrypted: encryptIban(key, owner, iban), version };
+/** `keyCreated`: the gym had no key and this call gave it one, which the caller audits. */
+export async function sealIban(
+  tx: Tx, owner: IbanOwner, iban: string, actor: string | null,
+): Promise<{ encrypted: string; version: number; keyCreated: boolean }> {
+  const { key, version, created } = await currentGymKey(tx, owner.gymId, actor);
+  return { encrypted: encryptIban(key, owner, iban), version, keyCreated: created };
+}
+
+/**
+ * #4858: gives a gym its first key, in the caller's transaction. The stored value is read back and
+ * opened before it counts. A gym that already has a key keeps it: `GymKeyConflict`.
+ */
+export async function createGymKey(tx: Tx, gymId: string, actor: string | null): Promise<{ version: number }> {
+  const master = masterKey();
+  const conflict = () => new GymKeyConflict('This gym already has an encryption key. Reload to see it.');
+  const { rows: existing } = await tx.query('SELECT 1 FROM gym_encryption_keys WHERE gym_id = ? LIMIT 1', [gymId]);
+  if (existing[0]) throw conflict();
+  const key = newGymKey();
+  try {
+    await tx.query('INSERT INTO gym_encryption_keys (gym_id, version, wrapped_key, created_by) VALUES (?, 1, ?, ?)',
+      [gymId, wrapGymKey(master, gymId, 1, key), actor]);
+  } catch (err) {
+    throw (err as { code?: string }).code === 'ER_DUP_ENTRY' ? conflict() : err;
+  }
+  const saved = await lockGymKeys(tx, gymId, 'FOR SHARE');
+  // Another request created a key and rotated it since the first read.
+  if (saved.length > 1) throw conflict();
+  const opened = openOrFail('A gym encryption key', { gymId, version: 1 }, () => unwrapGymKey(master, gymId, 1, saved[0].wrapped_key));
+  if (!opened.equals(key)) throw new FinancialDataUnreadable();
+  return { version: 1 };
 }
 
 export async function openIban(tx: Tx, owner: IbanOwner, stored: { encrypted: string; version: number }): Promise<string> {
@@ -89,7 +127,7 @@ export async function openIban(tx: Tx, owner: IbanOwner, stored: { encrypted: st
     'SELECT wrapped_key FROM gym_encryption_keys WHERE gym_id = ? AND version = ?', [owner.gymId, stored.version]);
   const context = { gymId: owner.gymId, supplierId: owner.supplierId, version: stored.version };
   return openOrFail('A supplier IBAN', context, () =>
-    decryptIban(unwrapGymKey(master, owner.gymId, stored.version, rows[0].wrapped_key), owner, stored.encrypted));
+    decryptIban(unwrap(master, owner.gymId, stored.version, rows[0].wrapped_key), owner, stored.encrypted));
 }
 
 // ─── Rotation (#4828 stage 5) ────────────────────────────────────────────────
@@ -128,13 +166,13 @@ export async function rotateGymKey(tx: Tx, gymId: string, expectedVersion: numbe
   const master = masterKey();
   const keys = await lockGymKeys(tx, gymId, 'FOR UPDATE');
   const current = keys.at(-1);
-  if (!current) throw new GymKeyConflict('This gym has no encryption key yet. It is created with its first supplier bank account.');
+  if (!current) throw new GymKeyConflict('This gym has no encryption key yet. Generate it first.');
   if (current.version !== expectedVersion) throw new GymKeyConflict('The key of this gym has already been rotated. Reload to see the current one.');
 
   // Also when no account uses it: a key this deployment cannot open is not replaced silently.
   const opened = new Map<number, Buffer>();
   for (const { version, wrapped_key } of keys) {
-    opened.set(version, openOrFail('A gym encryption key', { gymId, version }, () => unwrapGymKey(master, gymId, version, wrapped_key)));
+    opened.set(version, openOrFail('A gym encryption key', { gymId, version }, () => unwrap(master, gymId, version, wrapped_key)));
   }
   // The index keeps the locks on this gym: a scan of the primary key would lock other gyms' accounts.
   const readAccounts = async () => (await tx.query<SealedAccount>(

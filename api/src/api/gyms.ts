@@ -7,9 +7,10 @@ import { generateSlug } from '../domain/entitySlug';
 import { allocateGlobalSlug } from './entity-slugs';
 import { Request, Router } from 'express';
 import { randomUUID } from 'node:crypto';
-import { db } from '../infra/db';
+import { db, type Tx } from '../infra/db';
 import { requireSuperadmin } from '../infra/tenantContext';
-import { recordAudit } from '../infra/audit';
+import { recordAudit, recordGymPlatformAuditIn } from '../infra/audit';
+import { canEncryptFinancialData, createGymKey } from '../infra/gym-encryption-keys';
 import {
   buildGymFolderPrefix,
   describeStorageError,
@@ -239,6 +240,23 @@ export type GymWriteResult =
 
 type GymWriteRequest = Request & { superadminName?: string | null };
 
+/**
+ * #4858: a gym is created with its own encryption key, so without a master key none is created.
+ * Checked before anything is written.
+ */
+const NO_MASTER_KEY = {
+  error: 'A gym cannot be created: SUPPLIER_IBAN_ENCRYPTION_KEY is missing or not valid in this deployment. Nothing was created.',
+  code: 'encryption_key_not_configured',
+};
+
+/** The new gym's key and its audit row, in the transaction that inserts the gym. */
+async function giveGymItsKey(tx: Tx, req: Request, gym: { id: string; name: string }, actor: string | null): Promise<void> {
+  const next = await createGymKey(tx, gym.id, actor);
+  await recordGymPlatformAuditIn(tx, req, gym.id, {
+    action: 'key_generated', entityType: 'gym_encryption_key', entityId: gym.id, entityName: gym.name, next,
+  });
+}
+
 const refuseGym = (status: number, body: Record<string, unknown>): GymWriteResult => ({ ok: false, status, body });
 
 /** Reads one gym as the superadmin routes answer it (theme and provider joined). */
@@ -321,6 +339,8 @@ export async function createGym(
     if (themeRows.length === 0) return refuseGym(400, { error: 'theme_id must reference an active theme' });
   }
 
+  if (!canEncryptFinancialData()) return refuseGym(503, NO_MASTER_KEY);
+
   // #2951: generated once from the name by the shared rule and never changed
   // afterwards (PUT does not read it). An explicit slug is still accepted on
   // create, normalised by the same rule, and a taken one is a 409.
@@ -331,11 +351,14 @@ export async function createGym(
   const actorName = resolvePlatformActor(req.superadminName ?? null);
 
   try {
-    await db.query(
-      `INSERT INTO gyms (id, name, slug, plan, theme_id, payment_provider_id, description, status, created_by${extra.map(([k]) => `, ${k}`).join('')})
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?${extra.map(() => ', ?').join('')})`,
-      [id, name, slug, plan ?? 'free', theme_id ?? null, providerId, description?.trim() || null, 'active', actorName, ...extra.map(([, v]) => v)],
-    );
+    await db.transaction(async (tx) => {
+      await tx.query(
+        `INSERT INTO gyms (id, name, slug, plan, theme_id, payment_provider_id, description, status, created_by${extra.map(([k]) => `, ${k}`).join('')})
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?${extra.map(() => ', ?').join('')})`,
+        [id, name, slug, plan ?? 'free', theme_id ?? null, providerId, description?.trim() || null, 'active', actorName, ...extra.map(([, v]) => v)],
+      );
+      await giveGymItsKey(tx, req, { id, name }, actorName);
+    });
   } catch (err: any) {
     if (isMobileAppIdConflict(err)) return refuseGym(409, MOBILE_APP_ID_TAKEN);
     if (err.code === 'ER_DUP_ENTRY') return refuseGym(409, { error: 'Slug already taken' });
@@ -597,6 +620,7 @@ platformRouter.post('/gyms/:id/duplicate', requireSuperadmin, async (req, res) =
     [req.params.id],
   );
   if (source.length === 0) return res.status(404).json({ error: 'Gym not found' });
+  if (!canEncryptFinancialData()) return res.status(503).json(NO_MASTER_KEY);
   const src = source[0];
   const newName = `Copy of ${src.name}`;
   const newSlug = await allocateGlobalSlug('gyms', newName);
@@ -604,13 +628,17 @@ platformRouter.post('/gyms/:id/duplicate', requireSuperadmin, async (req, res) =
   const actorName = resolvePlatformActor(req.superadminName);
   // #636: the copy keeps the source gym's Payment Provider — the column is NOT
   // NULL, and a duplicate that silently switched providers would be a surprise.
-  await db.query(
-    `INSERT INTO gyms (id, name, slug, plan, theme_id, payment_provider_id, description, status, created_by, disabled_modules, staff_member_access)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    // #4580: the copy keeps the source gym's Application Modules.
-    [newId, newName, newSlug, src.plan, src.theme_id ?? null, src.payment_provider_id, src.description ?? null, 'active', actorName,
-      disabledModulesColumn(normalizeDisabledModules(src.disabled_modules)), src.staff_member_access],
-  );
+  await db.transaction(async (tx) => {
+    await tx.query(
+      `INSERT INTO gyms (id, name, slug, plan, theme_id, payment_provider_id, description, status, created_by, disabled_modules, staff_member_access)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      // #4580: the copy keeps the source gym's Application Modules.
+      [newId, newName, newSlug, src.plan, src.theme_id ?? null, src.payment_provider_id, src.description ?? null, 'active', actorName,
+        disabledModulesColumn(normalizeDisabledModules(src.disabled_modules)), src.staff_member_access],
+    );
+    // #4858: the copy gets a key of its own, never the source's.
+    await giveGymItsKey(tx, req, { id: newId, name: newName }, actorName);
+  });
   // #4086: the copy has no Center either; none is created for it.
   // #4087: the copy gets the same tax rate and, like a new gym, no Products.
   await db.query(
