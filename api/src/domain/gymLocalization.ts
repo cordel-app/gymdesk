@@ -124,6 +124,12 @@ function dateTimeParts(value: Date, timeZone: string, hour12: boolean): Record<s
   return out;
 }
 
+/** #4855: the calendar day of an instant in the gym's zone and date format, as both apps' `formatGymDate()`. */
+export function formatGymDate(value: Date, s: Pick<GymLocalization, 'time_zone' | 'date_format'> = DEFAULT_GYM_LOCALIZATION): string {
+  const p = dateTimeParts(value, s.time_zone, false);
+  return formatGymDateOnly(`${p.year}-${p.month}-${p.day}`, s);
+}
+
 /** `value` as the gym writes a date and time, e.g. `23/11/2026 11:56`. */
 export function formatGymDateTime(value: Date, s: FormatSettings = DEFAULT_GYM_LOCALIZATION): string {
   const hour12 = s.time_format === '12h';
