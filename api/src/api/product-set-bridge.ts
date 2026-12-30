@@ -1,4 +1,5 @@
 import { CANCELS_AT_PERIOD_END_STATUS, isCancelledAssignmentStatus } from '../domain/assignmentStatus';
+import { noteConfirmation } from '../infra/cartConfirmation';
 import { loadPaidThrough } from './cancellation-entitlement';
 import { syncPlanSnapshot } from './plan-snapshot-sync';
 import { linkRecurringLines } from './recurring-line-writer';
@@ -167,6 +168,7 @@ export async function importAssignmentAsProductSet(
     `SELECT id, status FROM product_sets ps WHERE gym_id = ? AND ${productSetOfLegacyAssignmentSql('?')} FOR UPDATE`, [gymId, userMembershipId]);
   if (linked.length > 0) {
     const set = linked[0];
+    noteConfirmation({ productSetId: Number(set.id) });
     // #1325 PR 3e: a Draft assignment is created set-first, so its version is
     // already the Draft here — Save & Pay moves it to Pending Payment with its
     // initial event, and a commit with nothing to pay activates it.

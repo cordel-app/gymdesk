@@ -17,6 +17,7 @@
 // server-side from the Product's id, so the UI is never the enforcement.
 
 import { localizeCatalogueNames } from './catalogue-names';
+import { confirmationRoute } from '../infra/cartConfirmation';
 import { lockPurchase, updatePurchase } from './purchase-writer';
 import { closeDelivery, closeDeliveryOnCancel, loadDeliveryHistory, openDeliveryRemaining, recordDelivery } from './merchandise-deliveries';
 import { expireCarts } from './cart-expiry';
@@ -760,7 +761,7 @@ memberProductPurchasesRouter.get('/cart-summary', localizeCatalogueNames(), asyn
  * Product Set carries) together: one Billing Event, one payment request (`startCartCheckout()`).
  * `purchase_ids` narrows it to the ones named; without it, every one in the cart is paid.
  */
-memberProductPurchasesRouter.post('/checkout', requireModuleWrite('MEMBERS'), async (req, res, next) => {
+memberProductPurchasesRouter.post('/checkout', requireModuleWrite('MEMBERS'), confirmationRoute('staff_cart_checkout', async (req, res, next) => {
   const tenantCtx = getTenantContext(req);
   const { gymId } = tenantCtx;
   const memberId = memberIdOf(req);
@@ -801,7 +802,7 @@ memberProductPurchasesRouter.post('/checkout', requireModuleWrite('MEMBERS'), as
     if (err instanceof CartCheckoutRefused) return res.status(err.status).json({ error: err.code, message: err.message });
     next(err);
   }
-});
+}, 'memberId'));
 
 /**
  * #3554 — Cancel a cart of standalone one-time Products (no Draft Product Set carries them): every

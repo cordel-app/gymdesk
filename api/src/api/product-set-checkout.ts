@@ -1,4 +1,5 @@
 import { startCheckoutDeadline } from './checkout-deadline';
+import { confirmationStage, noteConfirmation } from '../infra/cartConfirmation';
 import { planSnapshotInheritedSql } from './plan-snapshot-lines';
 import { recordPaymentAttempt } from './payment-attempt';
 import { AttemptMethod } from '../domain/paymentAttemptMethod';
@@ -512,11 +513,20 @@ export async function writeLines(tx: Tx, gymId: string, eventId: number, lines: 
  * Writes the initial `payment_recorded` event of a ProductSet with its lines
  * (idempotent: an unpaid one is reused) and returns its id.
  */
-export async function ensureInitialEvent(tx: Tx, input: {
+export async function ensureInitialEvent(tx: Tx, input: InitialEventInput): Promise<number> {
+  const id = await confirmationStage('write_initial_billing_event', () => writeInitialEvent(tx, input),
+    { gymId: input.gymId, productSetId: input.productSetId });
+  noteConfirmation({ billingEventId: Number(id) });
+  return id;
+}
+
+interface InitialEventInput {
   gymId: string; productSetId: number; memberId: number; startsAt: string; charge: InitialCharge; chargeTypeId: number | null;
   /** #1182: the plain-text actor snapshot written as `created_by`. */
   actor: string | null;
-}): Promise<number> {
+}
+
+async function writeInitialEvent(tx: Tx, input: InitialEventInput): Promise<number> {
   // #3553: a waived Admin commit writes its event before the version moves; its cart is named first
   // (a no-op once the cart has left `in_cart`, so a retry keeps the name already sent).
   await nameSetCheckoutFromContents(tx, input.gymId, input.productSetId);
@@ -654,7 +664,7 @@ export async function createProductSetCheckout(input: {
   const description = open != null
     ? await paymentDescriptionForEvent(db, input.gymId, open.id, purchaseDescription)
     : purchaseDescription;
-  const result = await getPaymentProvider().createPaymentRequest({
+  const result = await confirmationStage('create_provider_payment', async () => getPaymentProvider().createPaymentRequest({
     orderId,
     amount: toMinorUnits(charge.amount),
     currency: 'EUR',
@@ -665,9 +675,9 @@ export async function createProductSetCheckout(input: {
     notificationUrl: process.env.PAYMENT_NOTIFICATION_URL ?? '',
     // #4437: the request is recorded on the owner (no `payer_member_id`), so the card is theirs.
     startRecurringSequence: await checkoutStartsRecurringSequence(db, input.gymId, input.memberId),
-  });
+  }), { gymId: input.gymId, productSetId: input.productSetId, orderId });
 
-  const out = await db.transaction(async (tx) => {
+  const out = await confirmationStage('write_payment_request', () => db.transaction(async (tx) => {
     // #4121: the version's row lock serialises two Pays, so the initial event an Admin hand-off to the
     // Members App left unwritten is created exactly once (the second Pay finds and reuses it).
     await tx.query('SELECT id FROM product_sets WHERE id = ? AND gym_id = ? FOR UPDATE', [input.productSetId, input.gymId]);
@@ -693,7 +703,8 @@ export async function createProductSetCheckout(input: {
     await recordPaymentAttempt(tx, insertId);
     await tx.query('UPDATE product_sets SET payment_request_id = ? WHERE id = ?', [insertId, input.productSetId]);
     return { paymentRequestId: Number(insertId), billingEventId, reusedToken: null as string | null };
-  });
+  }), { gymId: input.gymId, productSetId: input.productSetId, orderId });
+  noteConfirmation({ billingEventId: out.billingEventId, paymentRequestId: out.paymentRequestId });
 
   const checkoutUrl = await payerCheckoutUrl({
     gymId: input.gymId, memberId: input.memberId, pageToken: out.reusedToken ?? pageToken, requestLocale: input.requestLocale,
@@ -729,10 +740,10 @@ export async function commitCharge(gymId: string, set: any, exec: Exec = db, opt
   const startsAt = nextVersion
     ? todayUtc()
     : (set.starts_at instanceof Date ? set.starts_at.toISOString() : String(set.starts_at)).slice(0, 10);
-  const charge = await initialCharge(gymId, Number(set.id), startsAt, exec, {
+  const charge = await confirmationStage('price_initial_payment', () => initialCharge(gymId, Number(set.id), startsAt, exec, {
     previousProductSetId: nextVersion ? Number(set.previous_product_set_id) : null,
     applyWaivers: opts.applyWaivers,
-  });
+  }), { gymId, productSetId: Number(set.id) });
   return { startsAt, charge };
 }
 

@@ -1,4 +1,5 @@
 import { providerResponseOf } from '../domain/providerResponse';
+import { confirmationRoute, confirmationStage, failureFields, logConvertedError, noteConfirmation } from '../infra/cartConfirmation';
 import { localizeCatalogueNames } from './catalogue-names';
 import { namesDirectAdjustment } from '../domain/lineDirectAdjustment';
 import { productSetCarriedAssignmentsSql, productSetFirstCarriedAssignmentSql } from '../domain/planAssignments';
@@ -293,7 +294,7 @@ async function saveAndPayHandler(req: any, res: any, opts: { member?: boolean } 
   }
 
   if (set.status === 'in_cart') {
-    const moved = await db.transaction(async (tx) => {
+    const moved = await confirmationStage('submit_for_payment', () => db.transaction(async (tx) => {
       // #3312 stage 2: re-price under the set's lock (every Draft writer takes it through
       // `lockDraft()`), so an edit that landed after the read above refuses this checkout instead
       // of being charged at the figure computed before it.
@@ -317,7 +318,7 @@ async function saveAndPayHandler(req: any, res: any, opts: { member?: boolean } 
       // Member card's plan rows read In Cart beside a PS status of Pending Payment.
       return submitForPayment(tx, gymId, Number(set.id), null,
         { actor: actorOf(req).name, source: opts.member ? 'member' : 'admin' });
-    });
+    }));
     if (moved.kind === 'amount_changed') return res.status(409).json(amountChangedBody(moved.amount));
     if (moved.kind !== 'ok') return res.status(409).json({ error: moved.kind });
   }
@@ -349,7 +350,15 @@ async function saveAndPayHandler(req: any, res: any, opts: { member?: boolean } 
     checkout_url: checkout.checkoutUrl, amount: charge.amount,
   });
 }
-productSetsRouter.post('/:id/save-and-pay', requireModuleWrite('PAYMENTS'), (req, res) => saveAndPayHandler(req, res));
+productSetsRouter.post('/:id/save-and-pay', requireModuleWrite('PAYMENTS'),
+  confirmationRoute('save_and_pay', (req, res) => saveAndPayHandler(req, res), 'productSetId'));
+
+/** A refusal thrown to roll its transaction back (`{ kind }`) becomes the 409 it names; anything else goes on. */
+function refusalOfError(err: any): { kind: string } | Promise<never> {
+  if (!err?.kind) return Promise.reject(err);
+  logConvertedError(err, `409 ${err.kind}`);
+  return { kind: String(err.kind) };
+}
 
 /** The free commit of a Draft that owes nothing today (`member`: #2496 stage 5's audit source). */
 async function activateHandler(req: any, res: any, opts: { member?: boolean } = {}) {
@@ -369,8 +378,9 @@ async function activateHandler(req: any, res: any, opts: { member?: boolean } = 
   // #3284 stage 4: a cart staff waived down to €0.00 is not a free one — its waived first period is
   // recorded as the initial event (with a `waive` attempt) before activation, so it is never charged.
   if (isWaivedToZero(charge)) {
-    const waived = await db.transaction((tx) => commitWaivedInitialPayment(tx, { gymId, set, actor: actorOf(req).name }))
-      .catch((err: any) => (err?.kind ? { kind: String(err.kind) } : Promise.reject(err)));
+    const waived = await confirmationStage('commit_waived_initial_payment',
+      () => db.transaction((tx) => commitWaivedInitialPayment(tx, { gymId, set, actor: actorOf(req).name })))
+      .catch(refusalOfError);
     if (waived.kind === 'amount_changed') return res.status(409).json(amountChangedBody((waived as any).amount));
     if (waived.kind !== 'ok') return res.status(409).json({ error: waived.kind });
     const done = waived as { billingEventId: number; eventsCreated: number };
@@ -381,7 +391,8 @@ async function activateHandler(req: any, res: any, opts: { member?: boolean } = 
     return res.json({ product_set_id: Number(set.id), status: 'active', events_created: done.eventsCreated, billing_event_id: done.billingEventId });
   }
 
-  const out = await db.transaction((tx) => activateWithEvents(tx, { gymId, productSetId: Number(set.id), today: todayUtc(), actor: actorOf(req).name }));
+  const out = await confirmationStage('activation_transaction',
+    () => db.transaction((tx) => activateWithEvents(tx, { gymId, productSetId: Number(set.id), today: todayUtc(), actor: actorOf(req).name })));
   if (out.kind !== 'ok') return res.status(409).json({ error: out.kind });
   recordAudit(req, {
     action: 'activate', entityType: 'product_set', entityId: set.id,
@@ -389,7 +400,8 @@ async function activateHandler(req: any, res: any, opts: { member?: boolean } = 
   });
   res.json({ product_set_id: Number(set.id), status: 'active', events_created: (out as any).eventsCreated ?? 0 });
 }
-productSetsRouter.post('/:id/activate', requireModuleWrite('PAYMENTS'), (req, res) => activateHandler(req, res));
+productSetsRouter.post('/:id/activate', requireModuleWrite('PAYMENTS'),
+  confirmationRoute('activate', (req, res) => activateHandler(req, res), 'productSetId'));
 
 /**
  * #1664 — Save & Pay with the method staff chose in the confirmation modal.
@@ -404,7 +416,7 @@ productSetsRouter.post('/:id/activate', requireModuleWrite('PAYMENTS'), (req, re
  * Until this call the version is a Draft; a second submission finds it past
  * `draft` under the row lock and is refused, so it cannot pay twice.
  */
-productSetsRouter.post('/:id/pay', requireModuleWrite('PAYMENTS'), async (req, res, next) => {
+productSetsRouter.post('/:id/pay', requireModuleWrite('PAYMENTS'), confirmationRoute('save_and_pay_with_method', async (req, res, next) => {
   const { gymId } = getTenantContext(req);
   try {
     const code = String(req.body?.method ?? '');
@@ -445,7 +457,7 @@ productSetsRouter.post('/:id/pay', requireModuleWrite('PAYMENTS'), async (req, r
     }
 
     const orderId = `PS-${String(gymId).slice(0, 8)}-${set.id}-${crypto.randomUUID().slice(0, 8)}`;
-    const staged = await db.transaction(async (tx) => {
+    const staged = await confirmationStage('confirm_cart', () => db.transaction(async (tx) => {
       const { rows: locked } = await tx.query<{ status: string }>(
         'SELECT status FROM product_sets WHERE id = ? AND gym_id = ? FOR UPDATE', [Number(set.id), gymId]);
       if (locked[0]?.status !== 'in_cart') return { kind: 'not_committable' as const, status: locked[0]?.status };
@@ -474,9 +486,10 @@ productSetsRouter.post('/:id/pay', requireModuleWrite('PAYMENTS'), async (req, r
         if (activated.kind !== 'ok') throw Object.assign(new Error(activated.kind), { kind: activated.kind });
       }
       return { kind: 'ok' as const, eventId, attemptId: Number(insertId) };
-    }).catch((err: any) => (err?.kind ? { kind: String(err.kind) } : Promise.reject(err)));
+    }), { orderId }).catch(refusalOfError);
     if (staged.kind !== 'ok') return res.status(409).json({ error: staged.kind, ...(staged as any) });
     const { eventId, attemptId } = staged as { eventId: number; attemptId: number };
+    noteConfirmation({ billingEventId: eventId, paymentRequestId: attemptId, orderId });
 
     if (flow.flow === 'manual') {
       // #3511: a payment taken at the desk gets its receipt and simplified invoice.
@@ -489,12 +502,12 @@ productSetsRouter.post('/:id/pay', requireModuleWrite('PAYMENTS'), async (req, r
     let outcome: 'paid' | 'failed' | 'pending' | 'unknown' = 'unknown';
     let answer: ExecuteRecurringResult | null = null;
     try {
-      answer = await getPaymentProvider().executeRecurring({
+      answer = await confirmationStage('charge_stored_card', async () => getPaymentProvider().executeRecurring({
         orderId, amount: toMinorUnits(charge.amount), currency: 'EUR',
         paymentToken: token!.payment_token, sequenceId: token!.sequence_id,
         // #3727: the initial event's name (its purchase's, #3287) is MONEI's description.
         description: await paymentDescriptionForEvent(db, gymId, eventId, 'Membership'),
-      });
+      }));
     } catch (err) {
       // #4126: the provider threw or never answered. The attempt stays pending with no provider
       // status — the charge may have been processed — and the error is recorded for staff.
@@ -512,7 +525,7 @@ productSetsRouter.post('/:id/pay', requireModuleWrite('PAYMENTS'), async (req, r
       const settled = result.success === true && cls === 'settled';
       const internal = settled ? 'completed' : cls === 'in_flight' ? 'pending' : 'failed';
       const response = providerResponseOf(result);
-      await db.transaction(async (tx) => {
+      await confirmationStage('record_provider_answer', () => db.transaction(async (tx) => {
         await tx.query(
           `UPDATE payment_requests SET status = ?, provider_ref = ?, provider_status = ?, failure_code = ?, failure_message = ?,
                   completed_at = ${internal === 'completed' ? 'UTC_TIMESTAMP()' : 'NULL'}, modified_at = UTC_TIMESTAMP(), modified_by = ?
@@ -523,13 +536,13 @@ productSetsRouter.post('/:id/pay', requireModuleWrite('PAYMENTS'), async (req, r
           const a = await activateWithEvents(tx, { gymId, productSetId: Number(set.id), today: todayUtc(), actor });
           if (a.kind !== 'ok') throw new Error(a.kind);
         }
-      });
+      }));
       outcome = internal === 'completed' ? 'paid' : internal === 'pending' ? 'pending' : 'failed';
       if (outcome === 'paid') ensurePaidEventDocumentsLater(gymId, eventId, req.log);
     } catch (err) {
       // The provider answered but recording its answer failed: the attempt stays pending —
       // an unknown outcome the charge guard treats as unresolved. Never reported as paid.
-      req.log?.error({ paymentRequestId: attemptId, billingEventId: eventId, err: (err as Error).message },
+      req.log?.error({ ...failureFields(err, [token!.payment_token, token!.sequence_id]), paymentRequestId: attemptId, billingEventId: eventId },
         'save-and-pay: recording the provider answer failed');
       outcome = 'unknown';
     }
@@ -539,7 +552,7 @@ productSetsRouter.post('/:id/pay', requireModuleWrite('PAYMENTS'), async (req, r
       outcome, billing_event_id: eventId, amount: charge.amount,
     });
   } catch (err) { next(err); }
-});
+}, 'productSetId'));
 
 /**
  * A first payment taken in cash: recorded as a request of method `cash` (no
@@ -547,14 +560,14 @@ productSetsRouter.post('/:id/pay', requireModuleWrite('PAYMENTS'), async (req, r
  * version is activated in the same transaction. Only a `pending_payment` set —
  * Save & Pay wrote the event — and only once.
  */
-productSetsRouter.post('/:id/record-payment', requireModuleWrite('PAYMENTS'), async (req, res) => {
+productSetsRouter.post('/:id/record-payment', requireModuleWrite('PAYMENTS'), confirmationRoute('record_payment', async (req, res) => {
   const { gymId } = getTenantContext(req);
   const set = await loadSet(gymId, req.params.id);
   if (!set) return res.status(404).json({ error: 'ProductSet not found' });
   if (set.status !== 'pending_payment') return res.status(409).json({ error: 'not_pending_payment', status: set.status });
 
   const { rows: ct } = await db.query<{ id: number }>("SELECT id FROM charge_types WHERE code = 'membership_fee' LIMIT 1");
-  const out = await db.transaction(async (tx) => {
+  const out = await confirmationStage('record_cash_payment', () => db.transaction(async (tx) => {
     const { rows: ev } = await tx.query<{ id: number; amount: string }>(
       `SELECT be.id, be.amount FROM billing_events be
         WHERE be.gym_id = ? AND be.product_set_id = ? AND be.event_type = 'payment_recorded'
@@ -575,14 +588,14 @@ productSetsRouter.post('/:id/record-payment', requireModuleWrite('PAYMENTS'), as
     await recordPaymentAttempt(tx, cashAttemptId);
     const activated = await activateWithEvents(tx, { gymId, productSetId: Number(set.id), today: todayUtc(), actor: actorOf(req).name });
     return { kind: activated.kind, billingEventId: Number(ev[0].id) };
-  });
+  }));
   if (out.kind === 'no_open_event') return res.status(409).json({ error: 'no_open_event' });
   if (out.kind !== 'ok') return res.status(409).json({ error: out.kind });
   // #2648 stage 6: the paid event gets its simplified invoice (best-effort).
   ensurePaidEventDocumentsLater(gymId, out.billingEventId, req.log);
   recordAudit(req, { action: 'record_payment', entityType: 'product_set', entityId: set.id, next: { status: 'active', method: 'cash' } });
   res.json({ product_set_id: Number(set.id), status: 'active', billing_event_id: out.billingEventId });
-});
+}, 'productSetId'));
 
 /**
  * Cancels an in-flight version. A Draft is deleted; a Pending Payment checkout
@@ -1165,19 +1178,19 @@ meProductSetsRouter.get('/:id/review', localizeCatalogueNames(), async (req, res
  * handlers, same `commitCharge()` figure the review showed; the member is the
  * session's and must own the Draft, and the body names nothing.
  */
-meProductSetsRouter.post('/:id/save-and-pay', savedMethodChoiceOfCaller, async (req, res, next) => {
+meProductSetsRouter.post('/:id/save-and-pay', savedMethodChoiceOfCaller, confirmationRoute('member_save_and_pay', async (req, res, next) => {
   try {
     if (!(await writableOwnedSet(req, res))) return;
     return await saveAndPayHandler(req, res, { member: true });
   } catch (err) { next(err); }
-});
+}, 'productSetId'));
 
-meProductSetsRouter.post('/:id/activate', async (req, res, next) => {
+meProductSetsRouter.post('/:id/activate', confirmationRoute('member_activate', async (req, res, next) => {
   try {
     if (!(await writableOwnedSet(req, res))) return;
     return await activateHandler(req, res, { member: true });
   } catch (err) { next(err); }
-});
+}, 'productSetId'));
 
 meProductSetsRouter.get('/:id/billing-event-simulation', async (req, res, next) => {
   if (!(await ownedSet(req, res))) return;

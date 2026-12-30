@@ -1,4 +1,5 @@
 import { moveCheckoutAssignments, type CheckoutMover } from './plan-assignment-sync';
+import { confirmationStage } from '../infra/cartConfirmation';
 import { Tx } from '../infra/db';
 import { restorePendingCancellations } from './plan-pending-cancellation';
 import { restorePendingReactivations } from './plan-pending-reactivation';
@@ -161,15 +162,15 @@ export async function submitForPayment(
   if (row.status !== 'in_cart') return { kind: 'not_allowed', status: row.status };
   if (Number(row.expired) === 1) return { kind: 'expired' };
   // #3553: an Admin Save & Pay names its cart after what it pays for, before anything moves.
-  await nameSetCheckoutFromContents(tx, gymId, id);
+  await confirmationStage('name_cart', () => nameSetCheckoutFromContents(tx, gymId, id));
   // #2624 stage 4: the Promotions applied while it was a Draft are captured now.
   const { confirmDraftPromotionSnapshots } = await import('./membership-promotions');
-  await confirmDraftPromotionSnapshots(tx, gymId, id);
+  await confirmationStage('confirm_promotion_snapshots', () => confirmDraftPromotionSnapshots(tx, gymId, id));
   // #2657 stage 3: a committed plan holds its Individual Products one line per member.
   const { syncPlanLineAllocations } = await import('./plan-line-allocation');
-  await syncPlanLineAllocations(tx, gymId, id, { split: true });
+  await confirmationStage('allocate_plan_lines', () => syncPlanLineAllocations(tx, gymId, id, { split: true }));
   // #2746: the one-time Products in the cart move with it.
-  await moveSetPurchases(tx, gymId, id, 'in_cart', 'pending_payment');
+  await confirmationStage('move_cart_purchases', () => moveSetPurchases(tx, gymId, id, 'in_cart', 'pending_payment'));
   await tx.query(
     `UPDATE product_sets SET status = 'pending_payment', payment_request_id = ?, pending_at = UTC_TIMESTAMP() WHERE id = ? AND status = 'in_cart'`,
     [paymentRequestId, id],
@@ -177,8 +178,8 @@ export async function submitForPayment(
   // #3816 stage 1: an initial event with no attempt yet reads `pending` while its set awaits payment.
   await syncBillingEventStatusesForSets(tx, [id]);
   // #4471 stage 2: every plan of the cart moves with its checkout (one a commit already moved is left).
-  await moveCheckoutAssignments(tx, gymId, id, { from: ['in_cart'], to: 'pending_payment' }, who);
-  await syncPlanSnapshot(tx, gymId, id);
+  await confirmationStage('move_plan_assignments', () => moveCheckoutAssignments(tx, gymId, id, { from: ['in_cart'], to: 'pending_payment' }, who));
+  await confirmationStage('sync_plan_snapshots', () => syncPlanSnapshot(tx, gymId, id));
   await touchPurchases(tx, gymId, [row.purchase_id]);
   return { kind: 'ok', productSet: { ...row, status: 'pending_payment' } };
 }
@@ -197,13 +198,13 @@ export async function activate(tx: Tx, gymId: string, id: number): Promise<MoveO
   if (row.status === 'in_cart' && Number(row.expired) === 1) return { kind: 'expired' };
   if (row.status === 'in_cart') {
     // #3553: a free Admin commit names its cart too (a cancellation-only cart included).
-    await nameSetCheckoutFromContents(tx, gymId, id);
+    await confirmationStage('name_cart', () => nameSetCheckoutFromContents(tx, gymId, id));
     // #2624 stage 4: a free commit confirms the Draft's Promotion snapshots too.
     const { confirmDraftPromotionSnapshots } = await import('./membership-promotions');
-    await confirmDraftPromotionSnapshots(tx, gymId, id);
+    await confirmationStage('confirm_promotion_snapshots', () => confirmDraftPromotionSnapshots(tx, gymId, id));
     // #2657 stage 3: and splits its Individual Products into one line per member.
     const { syncPlanLineAllocations } = await import('./plan-line-allocation');
-    await syncPlanLineAllocations(tx, gymId, id, { split: true });
+    await confirmationStage('allocate_plan_lines', () => syncPlanLineAllocations(tx, gymId, id, { split: true }));
   }
 
   const previous = await lockActive(tx, gymId, Number(row.owner_member_id));
@@ -218,10 +219,10 @@ export async function activate(tx: Tx, gymId: string, id: number): Promise<MoveO
     // them). Idempotent: only `applied` rows move, and `revoked` ones stay revoked.
     // #3026 stage 3d-3c: a line-owned one on its Product snapshot row (the only kind since 3d-3d).
     const { supersedeProductPromotionsOfSet } = await import('./product-promotion-writer');
-    await supersedeProductPromotionsOfSet(tx, gymId, Number(previous.id), SYSTEM_ACTOR);
+    await confirmationStage('supersede_previous_promotions', () => supersedeProductPromotionsOfSet(tx, gymId, Number(previous.id), SYSTEM_ACTOR));
     // #3026 stage 3c-3: and on the plan snapshots only the predecessor links.
     const { supersedePlanPromotionsOfSet } = await import('./plan-promotion-writer');
-    await supersedePlanPromotionsOfSet(tx, gymId, Number(previous.id), SYSTEM_ACTOR);
+    await confirmationStage('supersede_previous_promotions', () => supersedePlanPromotionsOfSet(tx, gymId, Number(previous.id), SYSTEM_ACTOR));
   }
   await tx.query(
     `UPDATE product_sets SET status = 'active', activated_at = UTC_TIMESTAMP() WHERE id = ?`,
@@ -229,11 +230,11 @@ export async function activate(tx: Tx, gymId: string, id: number): Promise<MoveO
   );
   await syncBillingEventStatusesForSets(tx, [id]);
   // #2746: and become the member's with it (a duplicate activation returned above, so this runs once).
-  await activateSetPurchases(tx, gymId, id);
+  await confirmationStage('activate_cart_purchases', () => activateSetPurchases(tx, gymId, id));
   // M6b-6: the superseded set first, so its own snapshots state how their plans ended before the new
   // Active set looks for an ended plan no snapshot states (`carryClosedAssignments()`).
-  if (previous) await syncPlanSnapshot(tx, gymId, Number(previous.id));
-  await syncPlanSnapshot(tx, gymId, id);
+  if (previous) await confirmationStage('sync_plan_snapshots', () => syncPlanSnapshot(tx, gymId, Number(previous.id)));
+  await confirmationStage('sync_plan_snapshots', () => syncPlanSnapshot(tx, gymId, id));
   await touchPurchases(tx, gymId, [row.purchase_id]);
   return { kind: 'ok', productSet: { ...row, status: 'active' } };
 }

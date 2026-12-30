@@ -111,6 +111,7 @@ export const db = {
   /** Runs fn inside a transaction on a single connection. */
   async transaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
     const conn = await pool.getConnection();
+    let usable = true;
     try {
       await conn.beginTransaction();
       const tx: Tx = { query: (sql, params) => run(conn, sql, params ?? []) };
@@ -123,10 +124,17 @@ export const db = {
       await conn.commit();
       return result;
     } catch (err) {
-      await conn.rollback();
+      try {
+        await conn.rollback();
+      } catch (rollbackErr) {
+        // #4865: a lost connection fails its rollback too; the caller gets the error that came first.
+        console.error({ err: rollbackErr }, 'could not roll back the transaction');
+        usable = false;
+      }
       throw err;
     } finally {
-      conn.release();
+      // A connection that could not roll back is closed, which rolls it back.
+      if (usable) conn.release(); else conn.destroy();
     }
   },
 
