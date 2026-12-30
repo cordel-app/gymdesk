@@ -28,7 +28,7 @@ import { resolveRequestActor } from '../domain/auditActor';
 import { resolvePayerFor } from './payer-resolution';
 import { settleFromProviderLookup } from './payment-settlement';
 import { recordProviderCallError } from './provider-call-error';
-import { PaymentTokenUnreadable, readPaymentToken } from './payment-token';
+import { PaymentTokenUnreadable, readCardCredentials } from './payment-token';
 
 /** What the member is shown of their saved method: never the token. */
 export interface SavedMethodView {
@@ -37,8 +37,8 @@ export interface SavedMethodView {
   last4: string | null;
 }
 
-/** `payment_token` as stored: `readPaymentToken()` turns it into the token to charge. */
-interface StoredMethod { payment_token: string; sequence_id: string; card_brand: string | null; card_last4: string | null }
+/** What a screen shows of it: `readCardCredentials()` gives what charges it. */
+interface StoredMethod { card_brand: string | null; card_last4: string | null }
 
 /**
  * The stored method `memberId` may pay with themselves: their own row, with a token and its
@@ -49,9 +49,9 @@ async function loadStoredMethod(gymId: string, memberId: number): Promise<Stored
   const payer = await resolvePayerFor(db, gymId, memberId);
   if (payer.viaFamily) return null;
   const { rows } = await db.query<StoredMethod>(
-    `SELECT payment_token, sequence_id, card_brand, card_last4 FROM payment_methods
+    `SELECT card_brand, card_last4 FROM payment_methods
       WHERE gym_id = ? AND member_id = ? AND payment_token IS NOT NULL AND payment_token <> ''
-        AND sequence_id IS NOT NULL
+        AND sequence_id IS NOT NULL AND sequence_id <> ''
       ORDER BY COALESCE(updated_at, created_at) DESC, id DESC LIMIT 1`,
     [gymId, memberId]);
   return rows[0] ?? null;
@@ -92,7 +92,9 @@ export async function payWithSavedMethod(input: {
   const method = await loadStoredMethod(gymId, memberId);
   if (!method) throw new SavedMethodRefused(409, 'saved_method_unavailable', 'No saved payment method can be used');
   // #4688: read before the page token is spent, so an unreadable card leaves the hosted link usable.
-  const paymentToken = readPaymentToken({ gymId, memberId }, method.payment_token, 'saved method payment', log);
+  const credentials = await readCardCredentials(db, { gymId, memberId }, 'saved method payment', log);
+  if (!credentials) throw new SavedMethodRefused(409, 'saved_method_unavailable', 'No saved payment method can be used');
+  const { paymentToken, sequenceId } = credentials;
 
   const attempt = await db.transaction(async (tx) => {
     const { rows } = await tx.query<any>(
@@ -129,7 +131,7 @@ export async function payWithSavedMethod(input: {
     // pending and the member can pay the same payment through the hosted checkout.
     await recordProviderCallError({
       gymId, paymentRequestId: attempt.id, billingEventId: attempt.billingEventId, orderId: attempt.providerOrder, err,
-      secrets: [paymentToken, method.sequence_id], actor: input.actor, context: 'saved method payment', log,
+      secrets: [paymentToken, sequenceId], actor: input.actor, context: 'saved method payment', log,
     });
     return { outcome: 'error' };
   }
@@ -149,7 +151,7 @@ export async function payWithSavedMethod(input: {
     return { outcome: 'pending' };
   } catch (err) {
     // Confirmed, but the read-back failed: the webhook (or the cleanup) settles it.
-    log.warn({ gymId, ...failureFields(err, [paymentToken, method.sequence_id]), paymentRequestId: attempt.id }, 'saved method payment: provider read-back failed');
+    log.warn({ gymId, ...failureFields(err, [paymentToken, sequenceId]), paymentRequestId: attempt.id }, 'saved method payment: provider read-back failed');
     return { outcome: 'pending' };
   }
 }
@@ -173,7 +175,7 @@ export function savedMethodChoice(resolveMember: (req: Request) => Promise<numbe
         return res.status(409).json({ error: 'saved_method_unavailable', message: 'No saved payment method can be used' });
       }
       // #4688: a card that cannot be read is refused here too, before the route writes anything.
-      readPaymentToken({ gymId: ctx.gymId, memberId }, method.payment_token, 'saved method payment', (req as any).log);
+      await readCardCredentials(db, { gymId: ctx.gymId, memberId }, 'saved method payment', (req as any).log);
       const sendJson = res.json.bind(res);
       res.json = ((body: any) => {
         const pageToken = res.statusCode < 300 ? pageTokenOfCheckoutUrl(body?.checkoutUrl ?? body?.checkout_url) : null;

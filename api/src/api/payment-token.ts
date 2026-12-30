@@ -1,22 +1,29 @@
 /**
- * #4688 — the one place the API writes or reads `payment_methods.payment_token`.
+ * #4688, #4860 — what a settlement and a charge call for a card's MONEI credentials,
+ * `payment_methods.payment_token` and `sequence_id`. Both are stored encrypted with the gym's own
+ * key (`infra/gym-payment-token-keys.ts`).
  *
- * `storedPaymentToken()` gives the value to store (encrypted when the key is configured);
- * `readPaymentToken()` gives back the token MONEI issued, for the call that charges it. A row
- * that is still plain reads as it is. "Has a saved card" stays a SQL check on the column and
- * never comes here.
+ * `storeCardCredentials()` gives the values to store; `readCardCredentials()` gives back what
+ * MONEI issued, for the call that charges it. "Has a saved card" stays a SQL check on the columns
+ * and never comes here.
  *
- * A value that cannot be decrypted is an error of that charge (`PaymentTokenUnreadable`): it is
- * never sent to MONEI, never read as "no card saved" and never a decline, so callers read the
- * token before they write an attempt. Neither the stored value nor the token is logged.
+ * Credentials that cannot be decrypted are an error of that charge (`PaymentTokenUnreadable`):
+ * they are never sent to MONEI, never read as "no card saved" and never a decline, so callers read
+ * them before they write an attempt. Neither a stored value nor a credential is logged.
  */
 import {
-  PAYMENT_TOKENS_KEY_ENV, decryptPaymentToken, encryptPaymentToken, paymentTokensKey,
-  type TokenOwner, type TokenReading, type UnreadableReason,
+  PAYMENT_TOKENS_KEY_ENV, type CardCredentials, type TokenOwner, type TokenReading, type UnreadableReason,
 } from '../domain/paymentTokenEncryption';
+import { SYSTEM_ACTOR } from '../domain/auditActor';
+import { recordGymPlatformAuditIn } from '../infra/audit';
+import type { Tx } from '../infra/db';
+import {
+  PaymentKeyUnreadable, PaymentTokensKeyMissing, canEncryptPaymentTokens, openCard, sealCard, type SealedCard,
+} from '../infra/gym-payment-token-keys';
 import { logger } from '../lib/logger';
 
 type ErrorLog = { error: (obj: object, msg: string) => void };
+type Q = Pick<Tx, 'query'>;
 
 export class PaymentTokenUnreadable extends Error {
   readonly status = 503;
@@ -26,35 +33,64 @@ export class PaymentTokenUnreadable extends Error {
   }
 }
 
-export function storedPaymentToken(owner: TokenOwner, token: string): string {
-  const key = paymentTokensKey();
-  return key ? encryptPaymentToken(key, owner, token) : token;
+/** #4860: the system gave the gym its first payment tokens key. The row holds the version alone. */
+export function auditPaymentKeyCreated(tx: Tx, gymId: string, version: number): Promise<void> {
+  return recordGymPlatformAuditIn(tx, null, gymId, {
+    action: 'key_generated', entityType: 'gym_payment_token_key', entityId: gymId, next: { version },
+    actor: { userId: null, name: SYSTEM_ACTOR }, source: 'system',
+  });
 }
 
-/** The reading alone, for a caller that decides what an unreadable token means (the billing run). */
-export function tryReadPaymentToken(owner: TokenOwner, stored: string): TokenReading {
-  return decryptPaymentToken(paymentTokensKey(), owner, stored);
+/**
+ * The values to store for a card the provider just issued, written by the caller in the same
+ * transaction. `null` when they cannot be encrypted: the card is then not saved, and never saved
+ * in plain text, but the payment that brought it is still recorded.
+ */
+export async function storeCardCredentials(tx: Tx, owner: TokenOwner, card: CardCredentials, log: ErrorLog = logger): Promise<SealedCard | null> {
+  let sealed: SealedCard;
+  try {
+    sealed = await sealCard(tx, owner, card, SYSTEM_ACTOR);
+  } catch (err) {
+    if (!(err instanceof PaymentTokensKeyMissing) && !(err instanceof PaymentKeyUnreadable)) throw err;
+    log.error({ gymId: owner.gymId, memberId: owner.memberId, variable: PAYMENT_TOKENS_KEY_ENV },
+      'A card could not be encrypted, so it was not saved: the member has to register it again');
+    return null;
+  }
+  if (sealed.keyCreated) await auditPaymentKeyCreated(tx, owner.gymId, sealed.token_key_version);
+  return sealed;
+}
+
+/** The reading alone, for a caller that decides what unreadable credentials mean (the billing run). `null` with no card. */
+export async function tryReadCardCredentials(on: Q, owner: TokenOwner): Promise<TokenReading | null> {
+  return (await openCard(on, owner))?.reading ?? null;
 }
 
 export function logUnreadablePaymentToken(owner: TokenOwner, reason: UnreadableReason, context: string, log: ErrorLog = logger): void {
   log.error({ gymId: owner.gymId, memberId: owner.memberId, reason },
-    `${context}: the stored payment token cannot be decrypted; nothing was charged`);
+    `${context}: the stored payment credentials cannot be decrypted; nothing was charged`);
 }
 
-/** The token to charge. Logs and throws `PaymentTokenUnreadable` when it cannot be decrypted. */
-export function readPaymentToken(owner: TokenOwner, stored: string, context: string, log?: ErrorLog): string {
-  const read = tryReadPaymentToken(owner, stored);
-  if (read.ok) return read.token;
-  logUnreadablePaymentToken(owner, read.reason, context, log);
-  throw new PaymentTokenUnreadable(read.reason);
+/**
+ * The member's stored credentials, to charge them. `null` when they have no card with both. Logs
+ * and throws `PaymentTokenUnreadable` when they cannot be decrypted.
+ */
+export async function readCardCredentials(
+  on: Q, owner: TokenOwner, context: string, log?: ErrorLog,
+): Promise<(CardCredentials & { provider: string }) | null> {
+  const card = await openCard(on, owner);
+  if (!card) return null;
+  const { reading, provider } = card;
+  if (!reading.ok) {
+    logUnreadablePaymentToken(owner, reading.reason, context, log);
+    throw new PaymentTokenUnreadable(reading.reason);
+  }
+  return { paymentToken: reading.paymentToken, sequenceId: reading.sequenceId, provider };
 }
 
 /** Called once, when the API starts. */
 export function warnWithoutPaymentTokensKey(log: { warn: (obj: object, msg: string) => void } = logger): void {
-  if (paymentTokensKey()) return;
+  if (canEncryptPaymentTokens()) return;
   const set = !!process.env[PAYMENT_TOKENS_KEY_ENV]?.trim();
   log.warn({ variable: PAYMENT_TOKENS_KEY_ENV },
-    set
-      ? 'The payment tokens key is not 32 bytes of base64: it is ignored and new payment tokens are stored in plain text'
-      : 'No payment tokens key is configured: new payment tokens are stored in plain text');
+    `${set ? 'The payment tokens key is not 32 bytes of base64' : 'No payment tokens key is configured'}: new cards are not saved, and encrypted ones cannot be charged`);
 }

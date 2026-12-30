@@ -27,8 +27,7 @@ import { verifyToken } from '@clerk/backend';
 import { db } from '../infra/db';
 import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
 import { TEST_PURCHASES } from './productSnapshotReads';
-import { TEST_TOKENS_KEY, withPaymentTokensKey } from './paymentTokenFixture';
-import { decryptPaymentToken } from '../domain/paymentTokenEncryption';
+import { openedCardOf, setPaymentTokensKey, storedCardOf } from './paymentTokenFixture';
 
 const SECRET = 'test-4437-webhook';
 let gymId: string;
@@ -75,9 +74,8 @@ async function checkout(m: { clerk: string }, amount = '25.00') {
   return { purchaseId: added.body.purchase_id as number, eventId: res.body.billingEventId as number, order: rows[0].provider_order as string };
 }
 
-const cardOf = async (memberId: number) =>
-  (await db.query<any>('SELECT payment_token, sequence_id, card_last4 FROM payment_methods WHERE gym_id = ? AND member_id = ?',
-    [gymId, memberId])).rows;
+/** What the stored card holds, decrypted. */
+const cardOf = async (memberId: number) => [await openedCardOf(memberId)].filter((c) => c != null);
 
 beforeAll(async () => {
   process.env.MONEI_API_KEY = 'test-api-key';
@@ -143,22 +141,42 @@ describe('a first Members App payment (#4437)', () => {
   });
 });
 
-describe('settlement with the tokens key configured (#4688)', () => {
-  withPaymentTokensKey();
-
-  it('stores the token encrypted, the rest as they are, and still counts as a stored card', async () => {
+describe('a settled card is stored encrypted (#4688, #4860)', () => {
+  it('with the key of its gym, which it creates and audits, and still counts as a stored card', async () => {
     const m = await member();
     const { order } = await checkout(m);
     await webhook(order, 'SUCCEEDED', {
       paymentToken: 'tok_enc', sequenceId: 'seq_enc', paymentMethod: { card: { last4: '4242', brand: 'visa' } },
     });
-    const [card] = await cardOf(m.id);
-    expect(card).toMatchObject({ sequence_id: 'seq_enc', card_last4: '4242' });
-    expect(card.payment_token).toMatch(/^v1:/);
-    expect(decryptPaymentToken(TEST_TOKENS_KEY, { gymId, memberId: m.id }, card.payment_token)).toEqual({ ok: true, token: 'tok_enc' });
+    const card = await storedCardOf(m.id);
+    expect(card).toMatchObject({ card_last4: '4242', token_key_version: 1 });
+    for (const value of [card.payment_token, card.sequence_id]) expect(value).toMatch(/^v2:/);
+    expect(await cardOf(m.id)).toEqual([{ payment_token: 'tok_enc', sequence_id: 'seq_enc' }]);
+    // One key for the gym, whatever the number of cards stored, and one audit row.
+    const { rows: keys } = await db.query<any>('SELECT version, created_by FROM gym_payment_token_keys WHERE gym_id = ?', [gymId]);
+    expect(keys).toEqual([{ version: 1, created_by: 'System' }]);
+    const { rows: audit } = await db.query<any>(
+      "SELECT action, new_values, source FROM audit_logs WHERE gym_id = ? AND entity_type = 'gym_payment_token_key'", [gymId]);
+    expect(audit).toEqual([{ action: 'key_generated', new_values: { version: 1 }, source: 'system' }]);
 
     created.length = 0;
     await checkout(m);
     expect(created[0].startRecurringSequence).toBe(false);
   });
+
+  it.each([['no master key', undefined], ['a master key of the wrong size', 'c2hvcnQ=']])(
+    'records the payment and saves no card, never in plain text, with %s', async (_what, key) => {
+      const m = await member();
+      const { eventId, order } = await checkout(m);
+      const restore = setPaymentTokensKey(key);
+      try {
+        expect((await webhook(order, 'SUCCEEDED', { paymentToken: 'tok_nokey', sequenceId: 'seq_nokey' })).status).toBe(200);
+      } finally { restore(); }
+      const { rows } = await db.query<any>('SELECT status FROM payment_requests WHERE billing_event_id = ?', [eventId]);
+      expect(rows.map((r: any) => r.status)).toEqual(['completed']);
+      expect(await storedCardOf(m.id)).toBeNull();
+      // Delivered again once the key is there, the card is saved.
+      await webhook(order, 'SUCCEEDED', { paymentToken: 'tok_nokey', sequenceId: 'seq_nokey' });
+      expect(await cardOf(m.id)).toEqual([{ payment_token: 'tok_nokey', sequence_id: 'seq_nokey' }]);
+    });
 });

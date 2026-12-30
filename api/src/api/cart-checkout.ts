@@ -45,7 +45,8 @@ import { getPaymentProvider } from '../payments';
 import { logger } from '../lib/logger';
 import type { ExecuteRecurringResult } from '../payments/types';
 import { recordProviderCallError } from './provider-call-error';
-import { PaymentTokenUnreadable, readPaymentToken } from './payment-token';
+import { PaymentTokenUnreadable, readCardCredentials } from './payment-token';
+import type { CardCredentials } from '../domain/paymentTokenEncryption';
 import { toMinorUnits } from '../payments/money';
 import { withPurposeParam } from '../domain/storedCards';
 import {
@@ -300,21 +301,16 @@ export async function startCartCheckout(input: {
   // #2123: the Family Owner pays (no card is stored from a one-time purchase).
   const payer = await resolvePayerFor(db, gymId, memberId);
   // #3733 — a stored Monei token is the payer's (#2123: never looked up by the beneficiary).
-  let token: { payment_token: string; sequence_id: string; provider: string | null } | null = null;
+  let token: Awaited<ReturnType<typeof readCardCredentials>> = null;
   if (flow === 'monei' && !free) {
-    const { rows: pm } = await db.query<any>(
-      `SELECT payment_token, sequence_id, provider FROM payment_methods
-        WHERE gym_id = ? AND member_id = ? AND payment_token IS NOT NULL AND sequence_id IS NOT NULL
-        ORDER BY COALESCE(updated_at, created_at) DESC, id DESC LIMIT 1`, [gymId, payer.payerMemberId ?? memberId]);
-    if (!pm[0]) throw new CartCheckoutRefused(409, 'monei_token_missing', 'This member does not have a Monei payment token.');
     // #4688: read before anything is written.
     try {
-      const owner = { gymId, memberId: payer.payerMemberId ?? memberId };
-      token = { ...pm[0], payment_token: readPaymentToken(owner, pm[0].payment_token, 'cart checkout') };
+      token = await readCardCredentials(db, { gymId, memberId: payer.payerMemberId ?? memberId }, 'cart checkout');
     } catch (err) {
       if (err instanceof PaymentTokenUnreadable) throw new CartCheckoutRefused(err.status, err.code, err.message, undefined, { cause: err });
       throw err;
     }
+    if (!token) throw new CartCheckoutRefused(409, 'monei_token_missing', 'This member does not have a Monei payment token.');
   }
   // Only the Members App flow opens a hosted page; the others call no provider before the rows exist.
   const result = flow === 'members_app' && !free && !handOff
@@ -475,13 +471,13 @@ async function movePurchasesToEvent(
  */
 async function chargeStoredToken(
   gymId: string, paymentRequestId: number, billingEventId: number, orderId: string, amount: number, currency: string,
-  token: { payment_token: string; sequence_id: string }, actor: string | null,
+  token: CardCredentials, actor: string | null,
 ): Promise<'paid' | 'failed' | 'pending' | 'unknown'> {
   let answer: ExecuteRecurringResult;
   try {
     answer = await confirmationStage('charge_stored_card', async () => getPaymentProvider().executeRecurring({
       orderId, amount: toMinorUnits(amount), currency,
-      paymentToken: token.payment_token, sequenceId: token.sequence_id,
+      paymentToken: token.paymentToken, sequenceId: token.sequenceId,
       // #3727: the event's name (its purchase's, #3287) is MONEI's description.
       description: await paymentDescriptionForEvent(db, gymId, billingEventId, 'Product purchase'),
     }));
@@ -490,7 +486,7 @@ async function chargeStoredToken(
     // outcome, the purchases stay pending) and the error is recorded for staff.
     await recordProviderCallError({
       gymId, paymentRequestId, billingEventId, orderId, err,
-      secrets: [token.payment_token, token.sequence_id], actor, context: 'cart checkout',
+      secrets: [token.paymentToken, token.sequenceId], actor, context: 'cart checkout',
     });
     return 'unknown';
   }
@@ -516,7 +512,7 @@ async function chargeStoredToken(
     return internal === 'completed' ? 'paid' : internal === 'pending' ? 'pending' : 'failed';
   } catch (err) {
     // The provider answered but recording its answer failed: the attempt stays pending.
-    logger.error({ gymId, ...failureFields(err, [token.payment_token, token.sequence_id]), paymentRequestId, billingEventId },
+    logger.error({ gymId, ...failureFields(err, [token.paymentToken, token.sequenceId]), paymentRequestId, billingEventId },
       'cart checkout: recording the provider answer failed');
     return 'unknown';
   }

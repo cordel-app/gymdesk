@@ -1,33 +1,46 @@
-// #4688 — an encrypted stored card for the tests of each flow that charges one.
+// #4688, #4860 — encrypted stored cards for the tests of each flow that charges one.
 import { randomBytes } from 'node:crypto';
 import { afterAll, beforeAll } from 'vitest';
 import { db } from '../infra/db';
-import { PAYMENT_TOKENS_KEY_ENV, encryptPaymentToken } from '../domain/paymentTokenEncryption';
+import { PAYMENT_TOKENS_KEY_ENV } from '../domain/paymentTokenEncryption';
+import { moveCardsToGymKey, openCard } from '../infra/gym-payment-token-keys';
 
-export const TEST_TOKENS_KEY = randomBytes(32);
-
-/** Configures the key for the surrounding `describe`, and removes it after. */
-export function withPaymentTokensKey(): void {
-  let saved: string | undefined;
-  beforeAll(() => { saved = process.env[PAYMENT_TOKENS_KEY_ENV]; process.env[PAYMENT_TOKENS_KEY_ENV] = TEST_TOKENS_KEY.toString('base64'); });
-  afterAll(() => {
-    if (saved === undefined) delete process.env[PAYMENT_TOKENS_KEY_ENV]; else process.env[PAYMENT_TOKENS_KEY_ENV] = saved;
-  });
+/** Sets the master key (`undefined`: none) and returns what puts the previous one back. */
+export function setPaymentTokensKey(value: string | undefined): () => void {
+  const saved = process.env[PAYMENT_TOKENS_KEY_ENV];
+  const set = (v: string | undefined) => { if (v === undefined) delete process.env[PAYMENT_TOKENS_KEY_ENV]; else process.env[PAYMENT_TOKENS_KEY_ENV] = v; };
+  set(value);
+  return () => set(saved);
 }
 
-export async function storedTokenOf(memberId: number): Promise<string | null> {
-  const { rows } = await db.query<{ payment_token: string | null }>(
-    'SELECT payment_token FROM payment_methods WHERE member_id = ?', [memberId]);
-  return rows[0]?.payment_token ?? null;
+/** Runs the surrounding `describe` with no usable master key. */
+export function withoutPaymentTokensKey(): void {
+  let restore: () => void;
+  beforeAll(() => { restore = setPaymentTokensKey(undefined); });
+  afterAll(() => restore());
 }
 
-/** Encrypts the member's plain stored token in place; with another key, it can no longer be read. */
-export async function encryptStoredCardOf(memberId: number, key: Buffer = TEST_TOKENS_KEY): Promise<string> {
-  const { rows } = await db.query<{ gym_id: string; payment_token: string }>(
-    'SELECT gym_id, payment_token FROM payment_methods WHERE member_id = ?', [memberId]);
-  const value = encryptPaymentToken(key, { gymId: rows[0].gym_id, memberId }, rows[0].payment_token);
-  await db.query('UPDATE payment_methods SET payment_token = ? WHERE member_id = ?', [value, memberId]);
-  return value;
+export async function storedCardOf(memberId: number): Promise<any> {
+  return (await db.query<any>('SELECT * FROM payment_methods WHERE member_id = ?', [memberId])).rows[0] ?? null;
 }
 
-export const makeStoredCardUnreadable = (memberId: number) => encryptStoredCardOf(memberId, randomBytes(32));
+/** What the member's stored card holds, decrypted; null with no card. */
+export async function openedCardOf(memberId: number): Promise<{ payment_token: string; sequence_id: string } | null> {
+  const card = await storedCardOf(memberId);
+  if (!card) return null;
+  const opened = await openCard(db, { gymId: card.gym_id, memberId });
+  if (!opened?.reading.ok) throw new Error(`The card of member ${memberId} cannot be read`);
+  return { payment_token: opened.reading.paymentToken, sequence_id: opened.reading.sequenceId };
+}
+
+/** Encrypts the plain cards of the member's gym with the gym's key, this member's among them. */
+export async function encryptStoredCardOf(memberId: number): Promise<void> {
+  const { gym_id } = await storedCardOf(memberId);
+  await db.transaction((tx) => moveCardsToGymKey(tx, gym_id, 'Test', true));
+}
+
+/** The member's token is encrypted with a key nobody has. */
+export async function makeStoredCardUnreadable(memberId: number): Promise<void> {
+  await encryptStoredCardOf(memberId);
+  await db.query('UPDATE payment_methods SET payment_token = ? WHERE member_id = ?', [`v2:${randomBytes(60).toString('base64')}`, memberId]);
+}
