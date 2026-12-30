@@ -1,6 +1,7 @@
 import { normalizePaymentStatus } from '../domain/providerPaymentStatus';
 import { recordedPayerSql } from './payer-resolution';
 import { lineReasonsView } from '../domain/checkoutSummary';
+import { storedLineNotes } from '../domain/lineNotes';
 import { assignmentOfLegacyIdSql } from '../domain/planAssignments';
 import { eventAssignmentSql, eventsOfAssignmentParams, eventsOfAssignmentSql } from '../domain/billingEventOwnership';
 import { Router } from 'express';
@@ -961,7 +962,7 @@ paymentsRouter.get('/billing-events/:id', async (req, res, next) => {
     // #1474: the event's priced components, read-only and tenant-scoped.
     const { rows: lineRows } = await db.query<any>(
       `SELECT id, kind, source, item_name, quantity, regular_unit_price, promotion_name, amount,
-              covers_as, DATE_FORMAT(covers_date, '%Y-%m-%d') AS covers_date, prepaid_at, prepaid_amount,
+              covers_as, DATE_FORMAT(covers_date, '%Y-%m-%d') AS covers_date, prepaid_at, prepaid_amount, notes,
               (SELECT p.billing_event_id FROM billing_event_lines p WHERE p.id = billing_event_lines.prepaid_by_line_id) AS prepaid_by_event_id
          FROM billing_event_lines
         WHERE billing_event_id = ? AND gym_id = ?
@@ -1047,6 +1048,8 @@ paymentsRouter.get('/billing-events/:id', async (req, res, next) => {
         prepaid_by_event_id: l.prepaid_by_event_id != null ? Number(l.prepaid_by_event_id) : null,
         covers_as: l.covers_as ?? null,
         covers_date: l.covers_date ?? null,
+        // #4853: the notes the Initial Payment Summary showed beneath the item.
+        notes: storedLineNotes(l.notes),
       })),
       can_retry: actions.retry,
       can_record_manual_payment: actions.payCash,

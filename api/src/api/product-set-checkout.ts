@@ -21,6 +21,7 @@ import { PLAN_SCHEDULE_KEY } from '../domain/scheduleAllocation';
 import type { SimulationLine } from '../domain/billingSimulation';
 import { advanceBillingDate } from '../domain/billingDate';
 import { scheduleOwnerOfSetSql } from '../domain/scheduleOwner';
+import { initialPaymentLineNotes } from '../domain/lineNotes';
 import { chargeableSetPurchases, linkSetPurchasesToEvent, purchaseChargeLine } from './set-purchases';
 import { cartChargeLine, cartPurchasesForCharge, joinCartPurchasesToEvent } from './cart-checkout';
 import { nameSetCheckoutFromContents, paymentDescriptionForEvent, purchaseName, purchaseOfSet, stampEventPurchase } from './purchases';
@@ -455,8 +456,9 @@ async function withLinePeriods(tx: Tx, productSetId: number, charge: InitialChar
   return lines;
 }
 
+/** The one way an Initial Payment's (or a cart checkout's) lines are written: with the notes the Summary showed (#4853). */
 export async function writeLines(tx: Tx, gymId: string, eventId: number, lines: BillingEventLineRow[]) {
-  await writeEventLines(tx, gymId, eventId, lines);
+  await writeEventLines(tx, gymId, eventId, lines.map((l) => ({ ...l, notes: initialPaymentLineNotes(l) })));
 }
 
 /**

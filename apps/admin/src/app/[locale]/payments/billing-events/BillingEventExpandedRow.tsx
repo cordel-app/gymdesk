@@ -9,6 +9,7 @@ import { useTranslations } from 'next-intl';
 import { lineSourceLabelKey } from '@/lib/billingEventLineSource';
 import { discountEntries, type LineReasonLike } from '../../members/productsWorkflowView';
 import { LineReasonText } from '../../members/LineReasonText';
+import { LineItemNotes, LineProrationNote, type LineNotesLike } from '../../members/LineNotes';
 import { useApiClient } from '@/lib/apiClient';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymAmount, formatGymDate, formatGymDateTime, formatGymDateOnly, type GymFormatSettings } from '@/lib/gymFormat';
@@ -97,7 +98,9 @@ interface BillingEventDetails {
     /** #4696 — collected early by an initial payment: when, how much and on which Billing Event. */
     prepaid_at?: string | null; prepaid_amount?: string | null; prepaid_by_event_id?: number | null;
     /** #4696 — on that initial payment's line: the future charge it settles. */
-    covers_as?: 'prepaid' | 'waived' | null; covers_date?: string | null }[];
+    covers_as?: 'prepaid' | 'waived' | null; covers_date?: string | null;
+    /** #4853 — the notes the Initial Payment Summary showed beneath the item; null where it showed none. */
+    notes?: LineNotesLike | null }[];
   can_retry: boolean;
   can_record_manual_payment: boolean;
   /** #787: the event represents money received, so a receipt may be issued for it. */
@@ -173,6 +176,8 @@ const detailLabelStyle = billingEventsDetailLabelStyle;
 const detailValueStyle = billingEventsDetailValueStyle;
 /** A value cell of the expanded content's own tables (#4359). */
 const cell = billingEventsInnerCellStyle;
+/** #4853: a note beneath a Billing Event Line, as its treatments are drawn. */
+const lineNoteStyle: React.CSSProperties = { color: BILLING_EVENTS_MUTED_TEXT, display: 'block', fontSize: 12 };
 
 export function CollapsibleSection({ title, defaultOpen, actions, open: controlledOpen, onOpenChange, children }: {
   title: string;
@@ -393,6 +398,7 @@ export function ExpandedRow({
                   <tr key={l.id} style={{ borderBottom: billingEventsInnerDivider }}>
                     <td style={cell}>
                       {l.item_name}
+                      {l.notes && <LineItemNotes line={{ ...l.notes, quantity: l.quantity }} style={lineNoteStyle} />}
                       {(l.reasons ?? []).length === 0
                         ? l.promotion_name && <span style={{ color: BILLING_EVENTS_MUTED_TEXT }}> ({l.promotion_name})</span>
                         : discountEntries({ discount: 0, promotion_name: null, treatment_action: null, treatment_value: null, reasons: l.reasons } as any)
@@ -402,6 +408,7 @@ export function ExpandedRow({
                               <LineReasonText entry={e} translate={(k, v) => t(`members.${k}`, v as any)} formatAmount={(n) => formatGymAmount(n, gymFmt)} />
                             </span>
                           ))}
+                      {l.notes && <LineProrationNote proration={l.notes.proration} style={lineNoteStyle} />}
                       {l.prepaid_at && (
                         <span data-line-prepaid style={{ color: BILLING_EVENTS_MUTED_TEXT, display: 'block', fontSize: 12 }}>
                           {t('billing_events_page.line_prepaid', {

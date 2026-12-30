@@ -12,6 +12,7 @@
  */
 
 import { type BenefitDuration, type FeeChargeSplit, type PrepaidBreakdownGroup, type LineSource, type SessionAllowanceBreakdown, type SimulationBenefit, type SimulationLine } from './billingSimulation';
+import type { LineNotes } from './lineNotes';
 
 export interface BillingEventLineRow {
   kind: 'membership_fee' | 'product' | 'service' | 'adjustment';
@@ -96,6 +97,8 @@ export interface BillingEventLineRow {
   prepaid_by_line_id?: number | null;
   prepaid_at?: Date | string | null;
   prepaid_amount?: number | null;
+  /** #4853 — the notes the Initial Payment Summary showed beneath the item (persisted, `notes`). */
+  notes?: LineNotes | null;
 }
 
 /**

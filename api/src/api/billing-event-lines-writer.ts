@@ -3,7 +3,7 @@
  * nothing else. #3122 stage 1's snapshot attribution was reverted (migration 463), so a line carries
  * no reference to the contractual snapshot behind it. #3254: it does carry its `source` (`plan` | `product`),
  * the classification the engine's builder gave it. #3284: and every treatment that explains its amount,
- * one `billing_event_line_reasons` row each, in the order the engine applied them (`lineReasons()`).
+ * one `billing_event_line_reasons` row each, in the order the engine applied them (`lineReasons()`). #4853: and the notes an Initial Payment line showed (`notes`, `domain/lineNotes.ts`).
  */
 import type { Tx } from '../infra/db';
 import type { BillingEventLineRow } from '../domain/billingEventLines';
@@ -18,14 +18,15 @@ export async function writeEventLines(
           treatment_action, treatment_value, promotion_name, prorated_days, period_days,
           tax_rate_percent, tax_behavior, amount_excl_tax, amount, line_key,
           schedule_id, period_start, period_end,
-          covers_as, covers_date, covers_key, prepaid_by_line_id, prepaid_at, prepaid_amount)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          covers_as, covers_date, covers_key, prepaid_by_line_id, prepaid_at, prepaid_amount, notes)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [gymId, eventId, l.kind, l.source, l.product_id, l.item_name, l.item_type, l.quantity, l.regular_unit_price,
         l.treatment_action, l.treatment_value, l.promotion_name, l.prorated_days, l.period_days,
         l.tax_rate_percent, l.tax_behavior, l.amount_excl_tax, l.amount, l.line_key ?? null,
         l.schedule_id ?? null, l.period_start ?? null, l.period_end ?? null,
         l.covers_as ?? null, l.covers_date ?? null, l.covers_key ?? null,
-        l.prepaid_by_line_id ?? null, l.prepaid_at ?? null, l.prepaid_amount ?? null],
+        l.prepaid_by_line_id ?? null, l.prepaid_at ?? null, l.prepaid_amount ?? null,
+        l.notes ? JSON.stringify(l.notes) : null],
     );
     const reasons = l.reasons ?? [];
     for (let i = 0; i < reasons.length; i++) {

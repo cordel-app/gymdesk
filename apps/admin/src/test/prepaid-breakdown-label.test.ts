@@ -59,7 +59,8 @@ describe('prepaidBreakdownLabel() (#3960 stage 2)', () => {
     const src = (...p: string[]) => readFileSync(join(__dirname, '..', ...p), 'utf-8');
     for (const file of [
       src('components', 'BillingEventSimulation.tsx'),
-      src('app', '[locale]', 'members', 'CheckoutSummarySections.tsx'),
+      // #4853: the Summary's notes, drawn once for it and for the Billing Event Lines.
+      src('app', '[locale]', 'members', 'LineNotes.tsx'),
     ]) {
       expect(file).toContain("from '@/lib/prepaidBreakdown'");
       expect(file).toContain('prepaidBreakdownLabel(');

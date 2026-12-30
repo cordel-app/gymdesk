@@ -2,6 +2,7 @@ import { PDFDocument, rgb, StandardFonts, degrees, type PDFPage } from 'pdf-lib'
 import QRCode from 'qrcode';
 import { stampText, type InvoiceLanguage, type InvoiceLine, type TaxBreakdown } from '../domain/billingInvoice';
 import type { InvoiceType, InvoicePaymentState } from '../domain/billingDocumentKeys';
+import { LINE_NOTE_HEIGHT, LINE_NOTE_SIZE, PAGE_FLOOR, lineNoteRows } from './pdf-line-notes';
 
 export interface InvoicePdfData {
   type: InvoiceType;
@@ -70,7 +71,7 @@ const safe = (s: string) => s.replace(/[^\x20-\x7E -ÿ]/g, '?');
 export async function generateInvoicePdf(d: InvoicePdfData): Promise<Buffer> {
   const t = T[d.lang];
   const doc = await PDFDocument.create();
-  const page = doc.addPage([595, 842]);
+  let page = doc.addPage([595, 842]);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const { width, height } = page.getSize();
@@ -136,6 +137,9 @@ export async function generateInvoicePdf(d: InvoicePdfData): Promise<Buffer> {
   if (d.customer.address) { text(d.customer.address.replace(/\s+/g, ' ').slice(0, 90), margin, y, 10); y -= 14; }
   y -= 10; line(y); y -= 20;
 
+  // #4853: notes make the table taller, so what no longer fits goes on a new page.
+  const room = (h: number) => { if (y - h < PAGE_FLOOR) { page = doc.addPage([595, 842]); y = height - margin; } };
+
   // #2884: each line states its own rate and the tax it contributes.
   text(t.concept, margin, y, 10, true);
   text(t.qty, margin + COL.qty, y, 10, true);
@@ -144,13 +148,26 @@ export async function generateInvoicePdf(d: InvoicePdfData): Promise<Buffer> {
   text(t.amount, margin + COL.amount, y, 10, true);
   y -= 14; line(y, 1); y -= 16;
   for (const l of d.lines) {
+    const notes = lineNoteRows(l.notes, font, width - 2 * margin);
+    room(notes.length > 0 ? LINE_NOTE_HEIGHT : 0);
     text(l.name.slice(0, 40), margin, y, 10);
     text(String(l.quantity), margin + COL.qty, y, 10);
     text(formatTaxRate(l.rate), margin + COL.rate, y, 10);
     text(money(l.tax), margin + COL.tax, y, 10);
     text(money(l.amount), margin + COL.amount, y, 10);
-    y -= 16;
+    if (notes.length > 0) {
+      y -= 11;
+      for (const n of notes) {
+        room(0);
+        page.drawText(n, { x: margin, y, size: LINE_NOTE_SIZE, font, color: grey });
+        y -= LINE_NOTE_HEIGHT;
+      }
+      y -= 6;
+    } else {
+      y -= 16;
+    }
   }
+  room(56);
   y -= 4; line(y, 1); y -= 18;
   text(t.net, margin + 300, y, 10); text(money(d.totals.net), margin + 420, y, 10); y -= 16;
   text(t.tax, margin + 300, y, 10); text(money(d.totals.tax), margin + 420, y, 10); y -= 18;

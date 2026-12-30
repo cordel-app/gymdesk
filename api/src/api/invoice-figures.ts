@@ -4,6 +4,7 @@
 // CuotaTotal must be the figures the invoice prints.
 import type { Tx } from '../infra/db';
 import { localizeDocumentLineNames } from './document-line-names';
+import { loadDocumentLineNotes } from './document-line-notes';
 import {
   invoiceLineTaxes, negateLines, negateTotals, refundRectificationLines,
   type InvoiceLine, type LineInput, type TaxBreakdown,
@@ -41,9 +42,12 @@ export async function loadInvoiceFigures(
   exec: Tx, gymId: string, eventId: number, eventAmount: number, fallbackName = 'Membership',
   nameLocale?: string | null,
 ): Promise<{ lines: InvoiceLine[]; totals: TaxBreakdown; fallbackRate: number }> {
-  const { lines, fallbackRate } = await loadEventLines(exec, gymId, eventId, eventAmount, fallbackName, nameLocale);
+  const { ids, lines, fallbackRate } = await loadEventLines(exec, gymId, eventId, eventAmount, fallbackName, nameLocale);
   // #2884: each line carries its own rate, net and tax; the totals are their sums.
-  return { ...invoiceLineTaxes(lines, eventAmount, fallbackRate), fallbackRate };
+  // #4853: only a document (a PDF, which has a language) prints notes; the VERI*FACTU figures carry none.
+  const notes = nameLocale ? await loadDocumentLineNotes(exec, gymId, eventId, nameLocale) : new Map<number, string[]>();
+  const noted = lines.map((l, i) => (notes.has(ids[i]) ? { ...l, notes: notes.get(ids[i]) } : l));
+  return { ...invoiceLineTaxes(noted, eventAmount, fallbackRate), fallbackRate };
 }
 
 /** The columns of an `invoices` row the figures depend on. */
@@ -68,7 +72,8 @@ export async function loadDocumentFigures(
   if (inv.related_invoice_id == null || inv.refund_payment_request_id == null) {
     const figures = await loadInvoiceFigures(exec, gymId, inv.billing_event_id, eventAmount, 'Membership', nameLocale);
     if (inv.related_invoice_id == null) return figures;
-    return { ...figures, lines: negateLines(figures.lines), totals: negateTotals(figures.totals) };
+    // #4853: a rectifying invoice states negated figures, which the original's notes do not explain.
+    return { ...figures, lines: negateLines(figures.lines).map(({ notes: _notes, ...l }) => l), totals: negateTotals(figures.totals) };
   }
   const event = await loadEventLines(exec, gymId, inv.billing_event_id, eventAmount, 'Membership', nameLocale);
   const { rows: refRows } = await exec.query<any>(

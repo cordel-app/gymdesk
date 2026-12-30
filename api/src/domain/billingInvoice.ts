@@ -93,7 +93,11 @@ export function representationToCreate(paid: boolean): InvoicePaymentState {
   return paid ? 'paid' : 'not-paid';
 }
 
-export interface LineInput { name: string; quantity: number; amount: number; amountExclTax: number | null; taxRate: number | null }
+export interface LineInput {
+  name: string; quantity: number; amount: number; amountExclTax: number | null; taxRate: number | null;
+  /** #4853: the line's notes, already worded in the document's language; printed beneath it. */
+  notes?: string[];
+}
 export interface TaxBreakdown { net: number; tax: number; total: number }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;

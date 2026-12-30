@@ -136,3 +136,22 @@ export function formatGymDateTime(value: Date, s: FormatSettings = DEFAULT_GYM_L
     : `${p.hour}:${p.minute}`;
   return `${date} ${time}`;
 }
+
+/** #4853: a calendar day (`YYYY-MM-DD…`) in the gym's date format, never moved across a time zone. */
+export function formatGymDateOnly(value: string, s: Pick<GymLocalization, 'date_format'> = DEFAULT_GYM_LOCALIZATION): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  if (!m) return '—';
+  const [, year, month, day] = m;
+  if (s.date_format === 'MM/DD/YYYY') return `${month}/${day}/${year}`;
+  return s.date_format === 'YYYY-MM-DD' ? `${year}-${month}-${day}` : `${day}/${month}/${year}`;
+}
+
+/** #4853: an amount as both apps' `formatGymAmount()` spell it (`1.234,50 €`). */
+export function formatGymAmount(
+  amount: number, s: Pick<GymLocalization, 'number_format' | 'currency'> = DEFAULT_GYM_LOCALIZATION,
+): string {
+  const [int, dec] = Math.abs(amount).toFixed(2).split('.');
+  const [group, decimal] = s.number_format === 'dot_decimal' ? [',', '.'] : ['.', ','];
+  const grouped = int.replace(/\B(?=(\d{3})+(?!\d))/g, group);
+  return `${amount < 0 ? '-' : ''}${grouped}${decimal}${dec} ${s.currency === 'EUR' ? '€' : s.currency}`;
+}
