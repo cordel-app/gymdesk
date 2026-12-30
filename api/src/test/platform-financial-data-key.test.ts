@@ -1,13 +1,14 @@
 // Tests for the platform-financial-data-key.ts router
 //
-// #4828 stage 5 — a superadmin rotates the key that encrypts a gym's supplier IBANs: every account
+// #4828 stage 5, #4858 — a gym is created with a key, a superadmin generates the missing one and rotates the key that encrypts a gym's supplier IBANs: every account
 // is re-encrypted or nothing changes, and neither a key nor an IBAN leaves through it.
 import { randomBytes } from 'node:crypto';
 import mysql from 'mysql2/promise';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { unwrapGymKey } from '../domain/financialDataEncryption';
 import { db } from '../infra/db';
 import { invalidateFeatureFlagsCache } from '../infra/featureFlags';
-import { TEST_AUTH_HEADER, TEST_USER_ID, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
+import { GYM_REGISTRATION_FIELDS, TEST_AUTH_HEADER, TEST_USER_ID, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
 
 // The token says who calls, not shared state: here both users send requests at the same time.
 const SUPERADMIN = vi.hoisted(() => 'key-superadmin');
@@ -34,7 +35,8 @@ vi.mock('@clerk/backend', async (importOriginal) => {
 });
 
 const FLAGS = ['finance.expenses', 'finance.expenses.suppliers'];
-const KEY_ENV = 'FINANCIAL_DATA_ENCRYPTION_KEY';
+const KEY_ENV = 'SUPPLIER_IBAN_ENCRYPTION_KEY';
+const FORMER_KEY_ENV = 'FINANCIAL_DATA_ENCRYPTION_KEY';
 
 const originalKey = process.env[KEY_ENV];
 let originalFlags: { feature_key: string; enabled: number }[] = [];
@@ -94,6 +96,7 @@ function call(method: 'get' | 'post' | 'put' | 'delete', path: string, gym: stri
 const keyPath = (gym: string) => `/platform/gyms/${gym}/financial-data-key`;
 const asOperator = { Authorization: `Bearer ${SUPERADMIN}` };
 const getKey = (gym: string) => request.get(keyPath(gym)).set(asOperator);
+const generate = (gym: string) => request.post(`${keyPath(gym)}/generate`).set(asOperator);
 const rotate = (gym: string, version: unknown) => request.post(`${keyPath(gym)}/rotate`).set(asOperator).send({ version });
 
 /** The path of a new supplier's bank accounts. */
@@ -121,8 +124,11 @@ async function expectReadable(accounts: Account[]) {
 
 const rowsOf = async (table: string, gym: string) => (await db.query<any>(`SELECT * FROM ${table} WHERE gym_id = ? ORDER BY id`, [gym])).rows;
 const stored = async (gym: string) => ({ keys: await rowsOf('gym_encryption_keys', gym), accounts: await rowsOf('supplier_bank_accounts', gym) });
-const auditRows = async (gym: string) => (await db.query<any>(
+const keyAudit = async (gym: string) => (await db.query<any>(
   "SELECT * FROM audit_logs WHERE entity_type = 'gym_encryption_key' AND entity_id = ? ORDER BY id", [gym])).rows;
+/** The rotations; how a key was generated has its own tests. */
+const auditRows = async (gym: string) => (await keyAudit(gym)).filter((r) => r.action !== 'key_generated');
+const generations = async (gym: string) => (await keyAudit(gym)).filter((r) => r.action === 'key_generated');
 const auditActions = async (gym: string) => (await auditRows(gym)).map((r) => r.action);
 
 /** Every account and the one key left are on `version`. */
@@ -186,6 +192,144 @@ describe('reading the key', () => {
       expect((await getKey(gym)).body).toMatchObject({ configured: false, key: { version: 1 }, accounts: 1 });
     } finally {
       setKey(key);
+    }
+  });
+});
+
+describe('a new gym', () => {
+  const GYM = { ...GYM_REGISTRATION_FIELDS, name: 'Born With A Key' };
+  const create = () => request.post('/platform/gyms').set(asOperator).send(GYM);
+  const countGyms = async () => Number((await db.query<any>('SELECT COUNT(*) AS n FROM gyms')).rows[0].n);
+  const made: string[] = [];
+  const track = (res: any) => { expect(res.status, res.text).toBe(201); made.push(res.body.id); return res.body.id as string; };
+  afterAll(async () => {
+    for (const id of made) {
+      for (const table of ['supplier_bank_accounts', 'suppliers', 'gym_memberships']) await db.query(`DELETE FROM ${table} WHERE gym_id = ?`, [id]);
+      await db.query('DELETE FROM gyms WHERE id = ?', [id]);
+    }
+  });
+
+  it('has a key of its own at once, stored only wrapped and audited, and a copy gets another', async () => {
+    const res = await create();
+    const gym = track(res);
+    const copyRes = await request.post(`/platform/gyms/${gym}/duplicate`).set(asOperator);
+    const copy = track(copyRes);
+    const keys = [];
+    for (const id of [gym, copy]) {
+      expect((await getKey(id)).body).toMatchObject({ configured: true, key: { version: 1, created_by: 'Key Operator' }, accounts: 0 });
+      const { keys: [key] } = await stored(id);
+      expect(key.wrapped_key).toMatch(/^v1:/);
+      keys.push(unwrapGymKey(Buffer.from(process.env[KEY_ENV]!, 'base64'), id, 1, key.wrapped_key).toString('hex'));
+      const audited = await generations(id);
+      expect(audited).toHaveLength(1);
+      expect(audited[0]).toMatchObject({ gym_id: id, actor_name: 'Key Operator', new_values: { version: 1 } });
+      expect(JSON.stringify(audited)).not.toContain(key.wrapped_key);
+    }
+    expect(new Set(keys).size).toBe(2);
+    for (const answer of [res.text, copyRes.text]) expect(answer).not.toMatch(/wrapped|v1:/);
+    // The first bank account uses that key instead of creating one.
+    await createTestMembership(gym, 'admin');
+    await expectReadable([await add(gym, await supplierPath(gym))]);
+    await expectVersion(gym, 1);
+    expect(await generations(gym)).toHaveLength(1);
+  });
+
+  it.each([['missing', undefined], ['not valid', 'short']])('is not created while the master key is %s', async (_what, value) => {
+    const source = await newGym();
+    const before = await countGyms();
+    const key = process.env[KEY_ENV];
+    try {
+      setKey(value);
+      for (const res of [await create(), await request.post(`/platform/gyms/${source}/duplicate`).set(asOperator)]) {
+        expect(res.status).toBe(503);
+        expect(res.body.code).toBe('encryption_key_not_configured');
+      }
+    } finally {
+      setKey(key);
+    }
+    expect(await countGyms()).toBe(before);
+  });
+
+  it('is not created when its key cannot be stored', async () => {
+    const before = await countGyms();
+    await ddl.query(`CREATE TRIGGER test_key_creation BEFORE INSERT ON gym_encryption_keys FOR EACH ROW
+      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'interrupted'`);
+    try {
+      expect((await create()).status).toBe(500);
+    } finally {
+      await ddl.query('DROP TRIGGER IF EXISTS test_key_creation');
+    }
+    expect(await countGyms()).toBe(before);
+  });
+});
+
+describe('generating the first key of an older gym', () => {
+  it('is for a superadmin, and for a gym that exists', async () => {
+    const gym = await newGym();
+    expect((await request.post(`${keyPath(gym)}/generate`)).status).toBe(401);
+    expect((await call('post', `${keyPath(gym)}/generate`, gym)).status).toBe(403);
+    expect((await stored(gym)).keys).toEqual([]);
+    expect((await generate('00000000-0000-0000-0000-000000000000')).status).toBe(404);
+  });
+
+  it('creates it once, also for two requests at the same time, and it can then be rotated', async () => {
+    const gym = await newGym();
+    const both = await Promise.all([generate(gym), generate(gym)]);
+    expect(both.map((r) => r.status).sort()).toEqual([201, 409]);
+    const made = both.find((r) => r.status === 201)!;
+    expect(made.body).toEqual({ configured: true, key: { version: 1, created_at: expect.any(String), created_by: 'Key Operator' }, accounts: 0 });
+    expect(made.text).not.toMatch(/wrapped|v1:/);
+    expect(await generations(gym)).toHaveLength(1);
+    const accounts = await addThree(gym);
+    expect((await rotate(gym, 1)).status).toBe(200);
+    // A gym whose version 1 is gone still has a key.
+    expect((await generate(gym)).status).toBe(409);
+    await expectVersion(gym, 2);
+    await expectReadable(accounts);
+  });
+
+  it('stores nothing without a master key, and works once there is one', async () => {
+    const gym = await newGym();
+    const key = process.env[KEY_ENV];
+    try {
+      setKey(undefined);
+      expect((await generate(gym)).status).toBe(503);
+    } finally {
+      setKey(key);
+    }
+    expect((await stored(gym)).keys).toEqual([]);
+    expect(await keyAudit(gym)).toEqual([]);
+    expect((await generate(gym)).status).toBe(201);
+  });
+
+  it('is audited too when the first bank account creates the key', async () => {
+    const gym = await newGym();
+    await addThree(gym);
+    const rows = await generations(gym);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ gym_id: gym, actor_user_id: TEST_USER_ID, new_values: { version: 1 } });
+  });
+});
+
+describe('a key stored under the former name of the master key', () => {
+  it('stays readable next to a different new one, and a rotation moves it', async () => {
+    const gym = await newGym();
+    const accounts = await addThree(gym);
+    const [key, former] = [process.env[KEY_ENV]!, process.env[FORMER_KEY_ENV]];
+    try {
+      process.env[FORMER_KEY_ENV] = key;
+      setKey(undefined);
+      // The former name alone does not replace the master key.
+      expect((await getKey(gym)).body.configured).toBe(false);
+      expect((await reveal(accounts[0])).status).toBe(503);
+      setKey(randomBytes(32).toString('base64'));
+      await expectReadable(accounts);
+      expect((await rotate(gym, 1)).status).toBe(200);
+      delete process.env[FORMER_KEY_ENV];
+      await expectReadable(accounts);
+    } finally {
+      setKey(key);
+      if (former === undefined) delete process.env[FORMER_KEY_ENV]; else process.env[FORMER_KEY_ENV] = former;
     }
   });
 });

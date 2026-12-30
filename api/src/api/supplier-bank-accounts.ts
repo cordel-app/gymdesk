@@ -129,6 +129,9 @@ supplierBankAccountsRouter.post('/', canWrite, async (req, res, next) => {
       const actor = resolveRequestActor(ctx);
       const last4 = body.iban.slice(-4);
       const iban = await sealIban(tx, { gymId: ctx.gymId, supplierId, last4 }, body.iban, actor);
+      if (iban.keyCreated) {
+        await recordAuditIn(tx, req, { action: 'key_generated', entityType: 'gym_encryption_key', entityId: ctx.gymId, next: { version: iban.version } });
+      }
       if (body.is_primary) await clearPrimary(tx, req, supplierId);
       const values = { account_holder: body.account_holder, bic: body.bic ?? null, is_primary: !!body.is_primary };
       const { insertId } = await tx.query(

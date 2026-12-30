@@ -1,8 +1,8 @@
-// #4828 stage 4 — the stored forms of a gym's financial data key and of a supplier's IBAN.
+// #4828 stage 4, #4858 — the stored forms of a gym's financial data key and of a supplier's IBAN.
 //
 // Two levels, both AES-256-GCM through `sealBytes()`: each gym has a random key of its own, which
 // encrypts its IBANs, and that key is stored encrypted ("wrapped") under
-// `FINANCIAL_DATA_ENCRYPTION_KEY`. The additional authenticated data ties a wrapped key to its gym
+// `SUPPLIER_IBAN_ENCRYPTION_KEY`. The additional authenticated data ties a wrapped key to its gym
 // and version, and an IBAN to its gym, supplier and last four digits, so a value copied onto
 // another row does not decrypt.
 //
@@ -11,11 +11,17 @@
 import { randomBytes } from 'node:crypto';
 import { openBytes, parseEncryptionKey, sealBytes } from './credentialEncryption';
 
-export const FINANCIAL_DATA_KEY_ENV = 'FINANCIAL_DATA_ENCRYPTION_KEY';
+export const FINANCIAL_DATA_KEY_ENV = 'SUPPLIER_IBAN_ENCRYPTION_KEY';
+/** #4858: the name the master key had before. It only opens gym keys wrapped under it; nothing is wrapped with it. */
+export const FORMER_FINANCIAL_DATA_KEY_ENV = 'FINANCIAL_DATA_ENCRYPTION_KEY';
 const V1 = 'v1:';
 
 export function financialDataMasterKey(env: NodeJS.ProcessEnv = process.env): Buffer | null {
   return parseEncryptionKey(env[FINANCIAL_DATA_KEY_ENV]);
+}
+
+export function formerFinancialDataMasterKey(env: NodeJS.ProcessEnv = process.env): Buffer | null {
+  return parseEncryptionKey(env[FORMER_FINANCIAL_DATA_KEY_ENV]);
 }
 
 // A gym id is compared without case by MySQL, so a header in another case is the same gym.

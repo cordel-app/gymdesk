@@ -40,7 +40,7 @@ vi.mock('@clerk/backend', async (importOriginal) => {
 });
 
 const FLAGS = ['finance.expenses', 'finance.expenses.suppliers'];
-const KEY_ENV = 'FINANCIAL_DATA_ENCRYPTION_KEY';
+const KEY_ENV = 'SUPPLIER_IBAN_ENCRYPTION_KEY';
 const IBAN = 'ES9121000418450200051332';
 const OTHER_IBAN = 'DE89370400440532013000';
 

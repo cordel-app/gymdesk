@@ -1,5 +1,5 @@
 /**
- * #4828 stage 5 — Cordel → Gyms → [Gym] → Financial Data Security, under
+ * #4828 stage 5, #4858 — Cordel → Gyms → [Gym] → Financial Data Security, under
  * `/platform/gyms/:gymId/financial-data-key`: the key that encrypts a gym's supplier IBANs.
  *
  * Superadmin only. No answer, log line or audit row holds a key or an IBAN: the operator sees
@@ -9,7 +9,7 @@ import { Router, type Request } from 'express';
 import { resolvePlatformActor } from '../domain/auditActor';
 import { recordGymPlatformAuditIn } from '../infra/audit';
 import { db, type Tx } from '../infra/db';
-import { canEncryptFinancialData, readGymKeyInfo, rotateGymKey } from '../infra/gym-encryption-keys';
+import { canEncryptFinancialData, createGymKey, readGymKeyInfo, rotateGymKey } from '../infra/gym-encryption-keys';
 import { requireSuperadmin } from '../infra/tenantContext';
 import { parseBody, z } from '../infra/validate';
 import { logger } from '../lib/logger';
@@ -34,6 +34,21 @@ platformFinancialDataKeyRouter.get('/', requireSuperadmin, async (req, res, next
     const gym = await findGym(req);
     if (!gym) return res.status(404).json({ error: 'Gym not found' });
     res.json(await present(gym.id));
+  } catch (err) { next(err); }
+});
+
+/** #4858: the first key of a gym that has none. A gym that has one keeps it (409). */
+platformFinancialDataKeyRouter.post('/generate', requireSuperadmin, async (req, res, next) => {
+  try {
+    const gym = await findGym(req);
+    if (!gym) return res.status(404).json({ error: 'Gym not found' });
+    await db.transaction(async (tx) => {
+      const next = await createGymKey(tx, gym.id, resolvePlatformActor(req.superadminName));
+      await recordGymPlatformAuditIn(tx, req, gym.id, {
+        action: 'key_generated', entityType: 'gym_encryption_key', entityId: gym.id, entityName: gym.name, next,
+      });
+    });
+    res.status(201).json(await present(gym.id));
   } catch (err) { next(err); }
 });
 

@@ -12,8 +12,9 @@ import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDateTime } from '@/lib/gymFormat';
 
 /**
- * #4828 stage 5: Cordel → Gyms → [Gym] → Financial Data Security, the key that encrypts the IBANs
- * of the gym's suppliers. The API never sends a key: this shows its version and rotates it.
+ * #4828 stage 5, #4858: Cordel → Gyms → [Gym] → Financial Data Security, the key that encrypts the IBANs
+ * of the gym's suppliers. The API never sends a key: this shows its version, generates
+ * the first one of a gym that has none, and rotates it.
  */
 interface KeyStatus {
   /** Whether the deployment has the secret every gym's key depends on. */
@@ -48,6 +49,24 @@ export function GymFinancialDataSecuritySection({ gymId }: { gymId: string }) {
   }, [apiFetch, root]);
 
   useEffect(() => { void load(); }, [load]);
+
+  async function generate() {
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await apiFetch<KeyStatus>(`${root}/generate`, { method: 'POST' });
+      setStatus(next);
+      toast(t('generated', { version: next.key?.version ?? 1 }), 'success');
+    } catch {
+      // As with a rotation: say what the server has now.
+      const now = await load();
+      if (!now) setError(t('error_unknown'));
+      else if (now.key) setError(t('error_already_generated', { version: now.key.version }));
+      else setError(t('error_not_generated'));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function rotate() {
     if (!status?.key) return;
@@ -104,6 +123,11 @@ export function GymFinancialDataSecuritySection({ gymId }: { gymId: string }) {
         {status?.key && (
           <button onClick={() => { setError(null); setConfirming(true); }} disabled={busy || loadFailed || !status.configured} style={primaryBtnSmall()}>
             {busy ? t('rotating') : t('rotate')}
+          </button>
+        )}
+        {status && !status.key && (
+          <button onClick={() => { void generate(); }} disabled={busy || loadFailed || !status.configured} style={primaryBtnSmall()}>
+            {busy ? t('generating') : t('generate')}
           </button>
         )}
         <ViewAuditLogButton entityType="gym_encryption_key" entityId={gymId} scope="platform" size="small" />

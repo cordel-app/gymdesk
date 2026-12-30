@@ -57,8 +57,10 @@ describe('financial data encryption', () => {
   });
 
   it('takes only 32 bytes of base64 as the master key', () => {
-    expect(financialDataMasterKey({ FINANCIAL_DATA_ENCRYPTION_KEY: master.toString('base64') })?.equals(master)).toBe(true);
-    expect(financialDataMasterKey({ FINANCIAL_DATA_ENCRYPTION_KEY: 'short' })).toBeNull();
+    expect(financialDataMasterKey({ SUPPLIER_IBAN_ENCRYPTION_KEY: master.toString('base64') })?.equals(master)).toBe(true);
+    expect(financialDataMasterKey({ SUPPLIER_IBAN_ENCRYPTION_KEY: 'short' })).toBeNull();
     expect(financialDataMasterKey({})).toBeNull();
+    // The former name is never the master key.
+    expect(financialDataMasterKey({ FINANCIAL_DATA_ENCRYPTION_KEY: master.toString('base64') })).toBeNull();
   });
 });
