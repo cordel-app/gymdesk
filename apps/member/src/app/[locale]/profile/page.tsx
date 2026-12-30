@@ -14,6 +14,7 @@ import { MEMBER_LOCALES, isMemberLocale, memberLocaleLabel } from '@/lib/memberL
 import { MemberPhotoField } from '@/components/MemberPhotoField';
 import { ImagePreviewButton } from '@/components/ImagePreview';
 import { DeleteAccountSection } from '@/components/DeleteAccountSection';
+import { PaymentGatewayRegisterAction } from '@/components/PaymentGatewayRegisterAction';
 import { offersAccountDeletion } from '@/lib/accountDeletion';
 import {
   DEFAULT_PAYMENT_METHOD_PATH,
@@ -236,7 +237,7 @@ export default function ProfilePage() {
         </div>
 
         {/* #3503: the Default Payment Method staff saved, read-only — no control
-            here can change it. The thumbnail opens the app's one image preview. */}
+            here can change the method. The thumbnail opens the app's one image preview. */}
         {defaultMethod && (() => {
           const shown = defaultPaymentMethodDisplay(defaultMethod, t('profile.default_payment_method_automated'));
           return (
@@ -255,6 +256,8 @@ export default function ProfilePage() {
                 </div>
               )}
               <p style={styles.note}>{t('profile.default_payment_method_readonly')}</p>
+              {/* #4870: Register now, while an Automated member has no card registered. */}
+              <PaymentGatewayRegisterAction />
             </div>
           );
         })()}
