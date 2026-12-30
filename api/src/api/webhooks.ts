@@ -1,4 +1,5 @@
 import { Router, type Request, type Response } from 'express';
+import { failureFields } from '../infra/cartConfirmation';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { verifyWebhook } from '@clerk/backend/webhooks';
 import { linkGymInvite } from '../infra/staff-access';
@@ -160,7 +161,7 @@ paymentWebhookRouter.post(
       await settlePaymentRequest(payload, { via: 'webhook', log: req.log });
       return res.status(200).json({ received: true });
     } catch (err) {
-      req.log.error({ orderId: payload.orderId, err: (err as Error).message }, 'Payment webhook processing error');
+      req.log.error({ requestId: req.id, ...failureFields(err), orderId: payload.orderId }, 'Payment webhook processing error');
       return res.status(500).json({ error: 'Processing failed' });
     }
   },

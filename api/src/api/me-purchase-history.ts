@@ -13,6 +13,7 @@
  * (`purchaseReadSql()`), exactly as Payments reads Billing Events.
  */
 import { Router, type Request, type Response, type NextFunction } from 'express';
+import { confirmationRoute } from '../infra/cartConfirmation';
 import { getTenantContext, requireRole } from '../infra/tenantContext';
 import { requireFeatureEnabled } from '../infra/featureFlags';
 import { resolveMemberId } from './me';
@@ -247,7 +248,7 @@ function parseId(raw: unknown): number | null {
  */
 mePurchaseHistoryRouter.post('/:id/pay', requireRole('member'), requireFeatureEnabled(MY_PRODUCTS_PURCHASES_FLAG),
   savedMethodChoiceOfCaller,
-  async (req: Request, res: Response, next: NextFunction) => {
+  confirmationRoute('member_purchase_pay', async (req: Request, res: Response, next: NextFunction) => {
     const ctx = getTenantContext(req);
     const { gymId } = ctx;
     const purchaseId = parseId(req.params.id);
@@ -292,7 +293,7 @@ mePurchaseHistoryRouter.post('/:id/pay', requireRole('member'), requireFeatureEn
       if (err instanceof CartCheckoutRefused) return res.status(err.status).json({ error: err.code, message: err.message });
       next(err);
     }
-  });
+  }, 'purchaseId'));
 
 /**
  * POST /me/purchase-history/:id/cancel — #3537. The member cancels their own purchase awaiting

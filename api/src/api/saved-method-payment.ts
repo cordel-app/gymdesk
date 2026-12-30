@@ -17,6 +17,7 @@
  * The token and sequence id never leave this module: they are not returned, logged or audited.
  */
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
+import { failureFields } from '../infra/cartConfirmation';
 import { db } from '../infra/db';
 import { getTenantContext } from '../infra/tenantContext';
 import { logger } from '../lib/logger';
@@ -148,7 +149,7 @@ export async function payWithSavedMethod(input: {
     return { outcome: 'pending' };
   } catch (err) {
     // Confirmed, but the read-back failed: the webhook (or the cleanup) settles it.
-    log.warn({ paymentRequestId: attempt.id, err: (err as Error).message }, 'saved method payment: provider read-back failed');
+    log.warn({ gymId, ...failureFields(err, [paymentToken, method.sequence_id]), paymentRequestId: attempt.id }, 'saved method payment: provider read-back failed');
     return { outcome: 'pending' };
   }
 }

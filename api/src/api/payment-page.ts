@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import { failureFields } from '../infra/cartConfirmation';
 import rateLimit from 'express-rate-limit';
 import { db } from '../infra/db';
 import { assignmentOfLegacyIdSql } from '../domain/planAssignments';
@@ -245,7 +246,7 @@ paymentPageRouter.post('/payments/:paymentId/confirm', confirmRateLimit as any, 
       default: return res.status(404).json({ error: 'Not found' });
     }
   } catch (err) {
-    req.log.error({ paymentId, err: (err as Error).message }, 'Payment confirm processing error');
+    req.log.error({ requestId: req.id, ...failureFields(err), paymentId }, 'Payment confirm processing error');
     return res.status(500).json({ error: 'Internal server error' });
   }
 });

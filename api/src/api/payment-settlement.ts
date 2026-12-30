@@ -1,4 +1,5 @@
 import { providerResponseOf } from '../domain/providerResponse';
+import { confirmationStage } from '../infra/cartConfirmation';
 import { touchProcessedProviderResponse } from './payment-transaction-updated-at';
 import { ensurePaidEventDocuments } from './paid-event-documents';
 import type { logger } from '../lib/logger';
@@ -193,7 +194,7 @@ async function settleInTransaction(
   const { via, log } = opts;
   const ctx = { via, orderId: payload.orderId };
 
-  return db.transaction(async (tx): Promise<SettleOutcome> => {
+  return confirmationStage('settle_payment', () => db.transaction(async (tx): Promise<SettleOutcome> => {
     const { rows } = await tx.query<RequestRow>(
       `SELECT id, gym_id, anchor_plan_snapshot_id AS user_membership_id, member_id, payer_member_id, charge_type_id, amount, status, source, billing_event_id
          FROM payment_requests WHERE provider_order = ? FOR UPDATE`,
@@ -471,7 +472,7 @@ async function settleInTransaction(
     // row stays eligible for the real outcome; flipping it now would strand it.
     log.info({ ...ctx, status: payload.status }, 'Payment settlement: intermediate status, no update');
     return { kind: 'intermediate' };
-  });
+  }), { orderId: payload.orderId });
 }
 
 /**

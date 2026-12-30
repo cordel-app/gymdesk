@@ -1,4 +1,5 @@
 import { lineReasonsView } from '../domain/checkoutSummary';
+import { confirmationRoute, noteConfirmation } from '../infra/cartConfirmation';
 import type { LineReason } from '../domain/billingEventLines';
 import { MEMBER_NAME_MAX_LENGTH, memberNameColumns, splitMemberName, type MemberName } from '../domain/memberName';
 import { resolvedMembersAppFeatures } from '../domain/membersAppFeatures';
@@ -3186,7 +3187,7 @@ meRouter.get('/payment-requests', requireRole('member'), async (req: Request, re
 });
 
 /** Member self-initiates a payment for their active membership. Stamps consent_given_at. */
-meRouter.post('/payment-requests', requireRole('member'), memberPaymentRateLimit as any, savedMethodChoiceOfCaller, async (req: Request, res: Response, next: NextFunction) => {
+meRouter.post('/payment-requests', requireRole('member'), memberPaymentRateLimit as any, savedMethodChoiceOfCaller, confirmationRoute('member_pay', async (req: Request, res: Response, next: NextFunction) => {
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
   try {
@@ -3231,6 +3232,7 @@ meRouter.post('/payment-requests', requireRole('member'), memberPaymentRateLimit
         // #4121: an Admin hand-off to the Members App wrote no initial event, so this Pay prices the
         // version as its commit does (`commitCharge()`: a replacement owes only what is new) and
         // `createProductSetCheckout()` writes the event; an event already written keeps its amount.
+        noteConfirmation({ productSetId: Number(pendingSets[0].id) });
         const { startsAt, charge } = await commitCharge(gymId, pendingSets[0]);
         if (!charge || !(charge.amount > 0)) {
           return res.status(400).json({ error: 'This membership owes nothing for its current billing cycle' });
@@ -3317,7 +3319,7 @@ meRouter.post('/payment-requests', requireRole('member'), memberPaymentRateLimit
     if (err.status) return res.status(err.status).json({ error: err.message });
     next(err);
   }
-});
+}));
 
 // ── Member stored card (#788) ───────────────────────────────────────────────
 
@@ -4016,7 +4018,7 @@ meRouter.post(
   requireFeatureEnabled('member_web.my_membership'),
   memberPurchaseRateLimit as any,
   savedMethodChoiceOfCaller,
-  async (req: Request, res: Response, next: NextFunction) => {
+  confirmationRoute('member_purchase_pay', async (req: Request, res: Response, next: NextFunction) => {
     const ctx = getTenantContext(req);
     const { gymId } = ctx;
     const purchaseId = Number(req.params.id);
@@ -4058,7 +4060,7 @@ meRouter.post(
       if (err instanceof HandOffRefused) return res.status(err.status).json({ error: err.code, message: err.message });
       next(err);
     }
-  },
+  }, 'purchaseId'),
 );
 
 meRouter.get('/receipts/:billingEventId', requireRole('member'), requireFeatureEnabled('member_web.my_membership'), async (req: Request, res: Response, next: NextFunction) => {

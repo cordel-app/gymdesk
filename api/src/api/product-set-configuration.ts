@@ -1,4 +1,5 @@
 import { recordPaymentAttempt } from './payment-attempt';
+import { confirmationStage, logStageRefusal } from '../infra/cartConfirmation';
 import { obligationKey } from '../domain/initialPaymentWaiver';
 import { settleObligations, type SettledObligation } from '../domain/futureStart';
 import { freezePlanSnapshotNames } from './plan-snapshot-names';
@@ -1286,7 +1287,16 @@ export async function cancelAttemptedObsoleteEvents(tx: Tx, input: {
  * no moment with the old events gone and the new ones missing, nor two sets of
  * future events at once. Idempotent: an already-active set only tops up.
  */
-export async function activateWithEvents(tx: Tx, input: {
+export async function activateWithEvents(tx: Tx, input: ActivationInput): Promise<ActivationOutcome> {
+  const ids = { gymId: input.gymId, productSetId: input.productSetId };
+  const out = await confirmationStage('activate_product_set', () => runActivation(tx, input), ids);
+  if (out.kind !== 'ok') logStageRefusal('activate_product_set', out.kind, ids);
+  return out;
+}
+
+type ActivationOutcome = MoveOutcome & { eventsCreated?: number; eventsReplaced?: number };
+
+interface ActivationInput {
   gymId: string; productSetId: number; today: string; cycles?: number;
   /**
    * #1182: who activated it, as the plain-text snapshot (`resolveRequestActor()`),
@@ -1303,54 +1313,59 @@ export async function activateWithEvents(tx: Tx, input: {
    * runs on in the departing member's set. Default true.
    */
   project?: boolean;
-}): Promise<MoveOutcome & { eventsCreated?: number; eventsReplaced?: number }> {
+}
+
+/** The steps of `activateWithEvents()`, each a named stage (#4865). */
+async function runActivation(tx: Tx, input: ActivationInput): Promise<ActivationOutcome> {
   const { rows } = await tx.query<{ previous_product_set_id: number | null }>(
     'SELECT previous_product_set_id FROM product_sets WHERE id = ? AND gym_id = ?',
     [input.productSetId, input.gymId]);
   const previousId = rows[0]?.previous_product_set_id != null ? Number(rows[0].previous_product_set_id) : null;
 
-  const moved = await activate(tx, input.gymId, input.productSetId);
+  const moved = await confirmationStage('move_to_active', () => activate(tx, input.gymId, input.productSetId));
   if (moved.kind !== 'ok') return moved;
 
   // #3007 stage 2(b): the plans the owner marked as pending cancellation are cancelled by this commit,
   // before any obligation is generated for them.
-  await commitPendingCancellations(tx, { gymId: input.gymId, productSetId: input.productSetId, today: input.today, actor: input.actor ?? null });
+  await confirmationStage('commit_pending_cancellations', () => commitPendingCancellations(tx, { gymId: input.gymId, productSetId: input.productSetId, today: input.today, actor: input.actor ?? null }));
   // #3114: and the plans it marked for reactivation are reactivated by it (audited here, once the
   // payment is confirmed), becoming billable in this set before its obligations are generated.
-  await commitPendingReactivations(tx, { gymId: input.gymId, productSetId: input.productSetId, actor: input.actor ?? null });
+  await confirmationStage('commit_pending_reactivations', () => commitPendingReactivations(tx, { gymId: input.gymId, productSetId: input.productSetId, actor: input.actor ?? null }));
   // #3358: and the plans it marked to be cancelled immediately are cancelled by it (End Date today).
-  await commitPendingImmediateCancellations(tx, { gymId: input.gymId, productSetId: input.productSetId, today: input.today, actor: input.actor ?? null });
+  await confirmationStage('commit_pending_immediate_cancellations', () => commitPendingImmediateCancellations(tx, { gymId: input.gymId, productSetId: input.productSetId, today: input.today, actor: input.actor ?? null }));
 
   let replaced = 0;
   if (previousId != null) {
-    replaced = await replaceFutureScheduledEvents(tx, { gymId: input.gymId, previousProductSetId: previousId, today: input.today });
+    replaced = await confirmationStage('replace_future_billing_events', () => replaceFutureScheduledEvents(tx, { gymId: input.gymId, previousProductSetId: previousId, today: input.today }));
   }
-  const { created } = await materialiseScheduledEvents(tx, {
+  const { created } = await confirmationStage('generate_billing_events', () => materialiseScheduledEvents(tx, {
     gymId: input.gymId, productSetId: input.productSetId, today: input.today, cycles: input.cycles,
     actor: input.actor, afterPayment: true,
-  });
+  }));
   // #4570: an attempted future obligation of what this version cancelled is cancelled, not left to collect.
   if (previousId != null) {
-    await cancelAttemptedObsoleteEvents(tx, { gymId: input.gymId, productSetId: input.productSetId, today: input.today, actor: input.actor });
+    await confirmationStage('cancel_obsolete_billing_events', () => cancelAttemptedObsoleteEvents(tx, { gymId: input.gymId, productSetId: input.productSetId, today: input.today, actor: input.actor }));
   }
   // #1325 PR 3a: the operational assignment that access, eligibility and the
   // screens still read is a projection of this version, written here and only
   // here, in the same transaction as the activation.
   if (input.project !== false) {
-    await projectActiveProductSet(tx, input.gymId, input.productSetId, input.actor, input.continuesAssignmentId);
+    await confirmationStage('project_plan_assignments', () => projectActiveProductSet(tx, input.gymId, input.productSetId, input.actor, input.continuesAssignmentId));
   }
   // #2659 stage 3 / #2777: the Active set carries every plan the owner is cancelling at its period
   // end, for entitlement only — whatever path activated it (a cancellation closes the plan in the
   // projection just above, as `active_cancel_at_period_end`). Idempotent; nothing is billed from it.
-  await linkCancellingPlans(tx, input.gymId, input.productSetId);
+  await confirmationStage('link_cancelling_plans', () => linkCancellingPlans(tx, input.gymId, input.productSetId));
   // #2125 stage 2: the plan snapshots follow — this version is active, its predecessor history.
   // M6b-6: the predecessor first, for the reason `activate()` gives.
-  if (previousId != null) await syncPlanSnapshot(tx, input.gymId, previousId);
-  await syncPlanSnapshot(tx, input.gymId, input.productSetId);
+  await confirmationStage('sync_plan_snapshots', async () => {
+    if (previousId != null) await syncPlanSnapshot(tx, input.gymId, previousId);
+    await syncPlanSnapshot(tx, input.gymId, input.productSetId);
+  });
   // #4206 stage 3: the Merchandise the set's running plans include is granted now (idempotent),
   // one delivery instance per member a line names.
   const { grantPlanMerchandise } = await import('./plan-merchandise-grants');
-  await grantPlanMerchandise(tx, input.gymId, input.productSetId, input.actor ?? SYSTEM_ACTOR);
+  await confirmationStage('grant_plan_merchandise', () => grantPlanMerchandise(tx, input.gymId, input.productSetId, input.actor ?? SYSTEM_ACTOR));
   return { ...moved, eventsCreated: created, eventsReplaced: replaced };
 }
 

@@ -75,13 +75,18 @@ const REDACTED = '[redacted]';
 /** A run of 12–19 digits, optionally grouped by spaces or dashes: what a card number looks like. */
 const PAN_LIKE = /\b(?:\d[ -]?){11,18}\d\b/g;
 
-/** Replaces every occurrence of each secret, the card-number-like runs, then trims to the column. */
-export function sanitizeProviderMessage(text: string, secrets: ReadonlyArray<string | null | undefined> = []): string {
+/** Replaces every occurrence of each secret and the card-number-like runs. */
+export function redactSecrets(text: string, secrets: ReadonlyArray<string | null | undefined> = []): string {
   let out = text;
   for (const s of secrets) {
     if (typeof s === 'string' && s.length >= 4) out = out.split(s).join(REDACTED);
   }
-  out = out.replace(PAN_LIKE, REDACTED).replace(/\s+/g, ' ').trim();
+  return out.replace(PAN_LIKE, REDACTED);
+}
+
+/** `redactSecrets()`, then whitespace collapsed and the result trimmed to the column. */
+export function sanitizeProviderMessage(text: string, secrets: ReadonlyArray<string | null | undefined> = []): string {
+  const out = redactSecrets(text, secrets).replace(/\s+/g, ' ').trim();
   return out.length > PROVIDER_CALL_FAILURE_MESSAGE_MAX ? out.slice(0, PROVIDER_CALL_FAILURE_MESSAGE_MAX) : out;
 }
 

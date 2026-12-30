@@ -17,6 +17,7 @@
  * The body names a Product, its Promotions and who it is for — never a price or a discount.
  */
 import { localizeCatalogueNames } from './catalogue-names';
+import { confirmationRoute } from '../infra/cartConfirmation';
 import { namesDirectAdjustment } from '../domain/lineDirectAdjustment';
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { expireCarts } from './cart-expiry';
@@ -265,7 +266,7 @@ meCartRouter.delete('/purchases/:id', async (req: Request, res: Response, next: 
   } catch (err) { next(err); }
 });
 
-meCartRouter.post('/checkout', cartCheckoutRateLimit as any, savedMethodChoiceOfCaller, async (req: Request, res: Response, next: NextFunction) => {
+meCartRouter.post('/checkout', cartCheckoutRateLimit as any, savedMethodChoiceOfCaller, confirmationRoute('member_cart_checkout', async (req: Request, res: Response, next: NextFunction) => {
   const raw = (req.body ?? {}).purchase_ids;
   const purchaseIds = raw == null ? null : parseIds(raw);
   if (raw != null && purchaseIds === null) return res.status(400).json({ error: 'purchase_ids must be an array of positive integers' });
@@ -294,4 +295,4 @@ meCartRouter.post('/checkout', cartCheckoutRateLimit as any, savedMethodChoiceOf
     }
     next(err);
   }
-});
+}));

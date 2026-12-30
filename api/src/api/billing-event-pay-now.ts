@@ -25,6 +25,7 @@
  * submissions settle once. No Billing Event is ever created here.
  */
 import { providerResponseOf } from '../domain/providerResponse';
+import { failureFields } from '../infra/cartConfirmation';
 import crypto from 'crypto';
 import { Tx, db } from '../infra/db';
 import { getPaymentProvider } from '../payments';
@@ -366,7 +367,7 @@ export async function payNowAutomated(
   } catch (err) {
     // The provider answered but recording the answer failed: the attempt stays
     // pending — an unknown outcome the charge guard keeps unresolved. Never paid.
-    log?.error({ paymentRequestId: attemptId, billingEventId: event.id, err: (err as Error).message },
+    log?.error({ gymId, ...failureFields(err, [paymentToken, sequenceId]), paymentRequestId: attemptId, billingEventId: event.id },
       'pay now (automated): recording the provider answer failed');
     return { result: { ...base, outcome: 'pending' } };
   }
