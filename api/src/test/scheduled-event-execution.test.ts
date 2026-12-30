@@ -21,7 +21,7 @@ vi.mock('../payments', async (importOriginal) => ({
 
 import { executeDueScheduledEvents } from '../api/scheduled-event-execution';
 import { onScheduleSql } from '../domain/billingEventPersistedStatus';
-import { encryptStoredCardOf, makeStoredCardUnreadable, withPaymentTokensKey } from './paymentTokenFixture';
+import { encryptStoredCardOf, makeStoredCardUnreadable } from './paymentTokenFixture';
 
 let gymId: string;
 const TODAY = new Date().toISOString().slice(0, 10);
@@ -461,8 +461,6 @@ describe('#3816 stage 2: the run selects by persisted Billing Event status', () 
 });
 
 describe('an encrypted stored token (#4688)', () => {
-  withPaymentTokensKey();
-
   it('sends MONEI the original token, from an encrypted row and from one that is still plain', async () => {
     const encrypted = await setup({ amount: 61 });
     await encryptStoredCardOf(encrypted.memberId);

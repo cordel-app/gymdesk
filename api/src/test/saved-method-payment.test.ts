@@ -49,7 +49,7 @@ import {
   ensureTestProductSet, legacyAssignmentQuery, legacyChildQuery,
 } from './helpers';
 import { TEST_PURCHASES } from './productSnapshotReads';
-import { encryptStoredCardOf, makeStoredCardUnreadable, withPaymentTokensKey } from './paymentTokenFixture';
+import { encryptStoredCardOf, makeStoredCardUnreadable } from './paymentTokenFixture';
 
 const TOKEN = 'tok_secret_4124';
 const SEQUENCE = 'seq_secret_4124';
@@ -353,8 +353,6 @@ describe('Pay with the saved method on a Billing Event staff sent to the Members
 });
 
 describe('an encrypted saved method (#4688)', () => {
-  withPaymentTokensKey();
-
   it('is offered and confirms the payment with the original token', async () => {
     const m = await member();
     await encryptStoredCardOf(m.id);

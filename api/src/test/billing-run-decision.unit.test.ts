@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { decideDueEvent, skipMessage, type DecisionAttempt } from '../domain/billingRunDecision';
 
 const due = { status: 'scheduled', event_type: 'charge_created', amount: 25, overdue_at: null };
-const card = { payment_token: 'tok', sequence_id: 'seq', token_readable: true, default_payment_method: null };
+const card = { has_card: true, card_readable: true, default_payment_method: null };
 
 function attempt(over: Partial<DecisionAttempt> = {}): DecisionAttempt {
   return {
@@ -42,18 +42,18 @@ describe('decideDueEvent (#3808 stage 9)', () => {
   });
 
   it('waives a zero amount, even for a payer with no card', () => {
-    expect(decideDueEvent({ ...due, amount: 0 }, [], { ...card, payment_token: null }, 2)).toEqual({ kind: 'waive' });
+    expect(decideDueEvent({ ...due, amount: 0 }, [], { ...card, has_card: false }, 2)).toEqual({ kind: 'waive' });
   });
 
   it('marks an Automated payer with no stored card Failed once, then skips', () => {
-    const none = { ...card, payment_token: null };
+    const none = { ...card, has_card: false };
     expect(decideDueEvent(due, [], none, 2)).toEqual({ kind: 'no_token' });
     expect(decideDueEvent({ ...due, status: 'failed', event_type: 'failed_billing' }, [], none, 2))
       .toMatchObject({ kind: 'skip', reason: 'already_failed_no_card' });
   });
 
   it('a stored card that cannot be decrypted is its own error, asked only when it would be charged (#4688)', () => {
-    const unreadable = { ...card, token_readable: false };
+    const unreadable = { ...card, card_readable: false };
     expect(decideDueEvent(due, [], unreadable, 2)).toEqual({ kind: 'token_unreadable' });
     expect(decideDueEvent({ ...due, amount: 0 }, [], unreadable, 2)).toEqual({ kind: 'waive' });
     expect(decideDueEvent(due, [], { ...unreadable, default_payment_method: 'cash' }, 2)).toEqual({ kind: 'overdue' });

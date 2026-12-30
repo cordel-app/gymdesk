@@ -136,15 +136,17 @@ names for TLS, the four quadlet units on the `:pro` tag, the runner smoke test, 
       answer 503. Keep a copy in the owner's password manager: losing or changing it makes every
       stored certificate unreadable (the gyms must upload them again). The private bucket
       (`CLOUDFLARE_R2_PRIVATE_*`, #2567) must be configured too.
-- [ ] **Create `PAYMENT_TOKENS_ENCRYPTION_KEY` per environment, then encrypt the stored tokens** (#4688).
-      In `dev` first, then in `pro` with an explicit go: (1) deploy the code and migration 588;
-      (2) create the GitHub **secret** (`openssl rand -base64 32`, a different one per environment),
-      keep a copy in the owner's password manager, and deploy again so the API receives it;
-      (3) from the VPS run `node dist/scripts/encrypt-payment-tokens.js` (a dry run that prints
-      counts), then with `--execute`; (4) check a recurring charge. Until the key exists tokens are
-      stored in plain text and everything works as before. **Losing or changing the key means every
-      member has to enter their card again.** After the key is in use, never deploy an API image from
-      before #4688: it would send the encrypted value to MONEI.
+- [ ] **Create `PAYMENT_TOKENS_ENCRYPTION_KEY` per environment, before deploying #4860, then encrypt the
+      stored cards** (#4688, #4860). In `dev` first, then in `pro` with an explicit go: (1) create the
+      GitHub **secret** if the environment has none (`openssl rand -base64 32`, a different one per
+      environment and different from the other keys) and keep a copy in the owner's password manager;
+      never replace one already in use; (2) deploy the code and migration 610, outside the nightly
+      billing run; (3) from the VPS run `node dist/scripts/encrypt-payment-tokens.js` (a dry run that
+      prints counts), then with `--execute`: it gives each gym with saved cards its own key; (4) check
+      a recurring charge. **Without the secret, payments are recorded but new cards are not saved**,
+      so automated payments cannot be set up. **Losing or changing it means every member has to enter
+      their card again**; *Rotate key* in Cordel → Gyms → [Gym] replaces a gym's own key, not this
+      secret. Never deploy an API image from before #4688: it would send the encrypted value to MONEI.
 - [ ] **Create `FINANCIAL_DATA_ENCRYPTION_KEY` per environment** (#4828 stage 4). A GitHub **secret**
       (forwarded by `deploy.yml`): `openssl rand -base64 32`, a different one per environment and
       different from the other keys. **Before deploying, save a copy** in the owner's password manager:

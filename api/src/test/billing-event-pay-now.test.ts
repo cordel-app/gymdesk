@@ -8,7 +8,7 @@ import {
   TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request,
   ensureTestProductSet, legacyAssignmentQuery, legacyChildQuery, createTestFamily,
 } from './helpers';
-import { encryptStoredCardOf, makeStoredCardUnreadable, withPaymentTokensKey } from './paymentTokenFixture';
+import { encryptStoredCardOf, makeStoredCardUnreadable } from './paymentTokenFixture';
 
 const executeRecurring = vi.fn();
 const createPaymentRequest = vi.fn();
@@ -442,7 +442,6 @@ describe('Automated (stored MONEI credentials)', () => {
 });
 
 describe('Automated with an encrypted stored token (#4688)', () => {
-  withPaymentTokensKey();
   async function failedEventWithCard(token: string) {
     const f = await createEvent('failed');
     await db.query(

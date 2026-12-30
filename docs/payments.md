@@ -2125,29 +2125,40 @@ provider)`. `payment_token` + `sequence_id` are the credentials that charge the 
 default was normalised to `UTC_TIMESTAMP()` in the same migration so the pair share one
 clock.
 
-**`payment_token` is stored encrypted** (#4688, migration 588 widens it to `VARCHAR(512)`), so a
-copy of the database alone gives no usable token. The value is `v1:` + base64 of IV, tag and
-ciphertext (AES-256-GCM, `domain/paymentTokenEncryption.ts` over the cipher in
-`domain/credentialEncryption.ts`), under `PAYMENT_TOKENS_ENCRYPTION_KEY` and bound to the row's gym
-and member. `api/src/api/payment-token.ts` is the one place the API encrypts it
-(`storedPaymentToken()`, at settlement) and decrypts it (`readPaymentToken()`, just before a charge).
+**`payment_token` and `sequence_id` are stored encrypted with a key of the gym's own** (#4688, #4860;
+migrations 588 and 610 widen them to `VARCHAR(512)`), so a copy of the database alone gives no usable
+credential. Two levels of AES-256-GCM (`domain/paymentTokenEncryption.ts` over the cipher in
+`domain/credentialEncryption.ts`): each gym has a random key, stored in `gym_payment_token_keys`
+encrypted under the master key `PAYMENT_TOKENS_ENCRYPTION_KEY`, and that key encrypts its cards. A
+credential is `v2:` + base64 of IV, tag and ciphertext, bound to its column, gym and member;
+`token_key_version` says which of the gym's keys it uses. `infra/gym-payment-token-keys.ts` is the one
+place that reads and writes the keys; `api/src/api/payment-token.ts` is what a settlement
+(`storeCardCredentials()`) and a charge (`readCardCredentials()`) call. The supplier IBANs have keys
+and a master key of their own.
 
-- *Plain rows keep working.* A value with no `v<n>:` prefix is the token itself. With no key (or
-  one that is not 32 bytes of base64) new tokens are stored plain and the API logs one warning at
-  startup.
+- *A gym gets its key* with its first saved card, or from Cordel → Gyms → [Gym] → Financial Data
+  Security → MONEI tokens. Generating it there also encrypts the cards the gym already has.
+- *Rotating it* (same screen) encrypts every card again with a new key, reads each one back and
+  compares it, and only then deletes the old key, in one transaction: if anything fails, a crash
+  included, nothing changes. One card that cannot be read stops it.
+- *Older cards keep working.* A value with no `v<n>:` prefix is plain, and a `v1:` token is encrypted
+  directly under the master key (#4688). `npm run payment-tokens:encrypt` moves them to their gym's
+  key (dry run by default, `-- --execute` to write; `node dist/scripts/encrypt-payment-tokens.js` on a
+  VPS). Repeatable; it prints counts only and leaves a card it cannot read as it is.
+- *With no usable master key* a card is **not saved**, never in plain text: the payment that brought it
+  is settled as always and an error is logged, and the member has to register the card again.
 - *Has a saved card* is still `payment_token IS NOT NULL AND payment_token <> ''` in SQL.
-- *A value that cannot be decrypted* (wrong or missing key, altered, unknown version) is an error
+- *Credentials that cannot be decrypted* (wrong or missing key, altered, unknown version) are an error
   of that charge: MONEI is not called and no attempt is written. Pay now, the staff cart, Save & Pay
   and the member's saved card answer `503 payment_token_unreadable`; Retry answers 503. The
   nightly run counts the event in `failed` (and `tokenUnreadable`) and leaves it as it was, so it
   never counts as a failed day, pauses nothing and is charged on the next run that can read the card.
-- *Rows stored before the key* are encrypted by `npm run payment-tokens:encrypt` (dry run by
-  default, `-- --execute` to write; `node dist/scripts/encrypt-payment-tokens.js` on a VPS).
-  Repeatable; it prints counts only.
-- *Rolling back:* once one token is encrypted, an API image from before #4688 would send the
-  encrypted value to MONEI. Do not deploy one; migration 588's `down` refuses for the same reason.
-- *Losing the key* means every member enters their card again. There is no rotation yet: the
-  prefix is what will let a later version tell the two keys apart.
+- *Rolling back:* an API image from before #4860 cannot read a `v2:` card and charges nothing with it;
+  one from before #4688 would send the encrypted value to MONEI, so never deploy one. Migration 610's
+  `down` refuses while a card uses its gym's key.
+- *Losing or changing the master key* makes every gym's key unreadable, so every member enters their
+  card again. The rotation replaces a gym's key, not the master key, which has no rotation. A database
+  backup from before a rotation still holds the old key, encrypted.
 
 **`billing_events`** (migration 008) — the append-only ledger **of the past only**. It has
 no status column: an event's status is its latest linked transaction's, falling back to the

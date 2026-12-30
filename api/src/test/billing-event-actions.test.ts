@@ -13,7 +13,7 @@ import {
   createTestGym,
   createTestMembership,
   request, ensureTestProductSet, legacyAssignmentQuery, legacyChildQuery } from './helpers';
-import { encryptStoredCardOf, makeStoredCardUnreadable, withPaymentTokensKey } from './paymentTokenFixture';
+import { encryptStoredCardOf, makeStoredCardUnreadable } from './paymentTokenFixture';
 
 // Mutable so each test picks the provider outcome it needs.
 let executeRecurring = vi.fn();
@@ -558,7 +558,6 @@ describe('payment actions and the derived statuses', () => {
 });
 
 describe('retry with an encrypted stored token (#4688)', () => {
-  withPaymentTokensKey();
   const retry = (id: number) => request.post(`/payments/billing-events/${id}/retry`)
     .set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
 
