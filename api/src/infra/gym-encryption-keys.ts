@@ -2,8 +2,8 @@
  * #4828 stages 4 and 5, #4858 — the one place that reads or writes `gym_encryption_keys`.
  *
  * A gym's key is created with the gym. One from before that gets its key from Cordel, or with its
- * first supplier bank account. The current key is the highest version. The raw key exists only in memory, for the call that uses it: it is never returned by a route,
- * logged or audited.
+ * first supplier bank account. The current key is the highest version. The raw key exists only in
+ * memory, for the call that uses it: it is never returned by a route, logged or audited.
  *
  * Lock order, for a transaction that encrypts or locks more than one account: the supplier, then the key, then its accounts.
  * `rotateGymKey()` takes the key and then every account, so a writer that held an account while it
