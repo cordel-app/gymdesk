@@ -1,4 +1,5 @@
 import { planSnapshotInheritedSql, promotionHolderSql } from './plan-snapshot-lines';
+import { confirmationStage } from '../infra/cartConfirmation';
 import { assertPlanOnePerMember } from './one-per-member';
 import { Tx } from '../infra/db';
 import { recordStatusChange } from './billing-events';
@@ -197,6 +198,11 @@ function survivingOwnPlans(found: LiveAssignment[], targets: LiveAssignment[], o
 
 /** `draft → active` or `pending_payment → active`, superseding on `confirm`. */
 export async function commitAssignment(tx: Tx, input: CommitInput): Promise<CommitOutcome> {
+  return confirmationStage('commit_assignment', () => runCommitAssignment(tx, input),
+    { gymId: input.gymId, userMembershipId: Number(input.userMembershipId) });
+}
+
+async function runCommitAssignment(tx: Tx, input: CommitInput): Promise<CommitOutcome> {
   const row = await lockAssignment(tx, input.gymId, input.userMembershipId);
   if (!row) return { kind: 'not_found' };
   if (!input.fromStatuses.includes(row.status)) return { kind: 'not_committable', status: row.status };
@@ -279,6 +285,11 @@ export type SubmitOutcome =
  * superseded yet: that is the activation's, once the money has arrived.
  */
 export async function submitForPayment(tx: Tx, input: Omit<CommitInput, 'fromStatuses'>): Promise<SubmitOutcome> {
+  return confirmationStage('submit_assignment_for_payment', () => runSubmitForPayment(tx, input),
+    { gymId: input.gymId, userMembershipId: Number(input.userMembershipId) });
+}
+
+async function runSubmitForPayment(tx: Tx, input: Omit<CommitInput, 'fromStatuses'>): Promise<SubmitOutcome> {
   const row = await lockAssignment(tx, input.gymId, input.userMembershipId);
   if (!row) return { kind: 'not_found' };
   if (row.status !== DRAFT_STATUS) return { kind: 'not_committable', status: row.status };

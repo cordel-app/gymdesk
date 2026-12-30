@@ -1,4 +1,5 @@
 import { planNameSql } from '../domain/planDisplayName';
+import { confirmationRoute, logConvertedError } from '../infra/cartConfirmation';
 import { localizeCatalogueNames } from './catalogue-names';
 import { localizeSnapshotPlanNames } from './plan-snapshot-names';
 import { loadAssignmentPlanHistory } from './assignment-plan-history';
@@ -1282,7 +1283,7 @@ userMembershipsRouter.delete('/:id', requireRole('admin'), async (req, res) => {
  * The supersede date is the Draft's own `starts_at`, not today: #956 Q3 has the
  * two plans meet at one date, and that date is when the new one begins.
  */
-userMembershipsRouter.post('/:id/activate', requireModuleWrite('PAYMENTS'), async (req, res, next) => {
+userMembershipsRouter.post('/:id/activate', requireModuleWrite('PAYMENTS'), confirmationRoute('activate_assignment', async (req, res, next) => {
   const { gymId, userId, role } = getTenantContext(req);
   const resolution = parseConflictResolution(req.body);
   try {
@@ -1327,9 +1328,10 @@ userMembershipsRouter.post('/:id/activate', requireModuleWrite('PAYMENTS'), asyn
     });
     res.json(activated);
   } catch (err: any) {
+    if (err?.code === 'ER_DUP_ENTRY') logConvertedError(err, '409 duplicate assignment');
     handleDupEntry(err, res, next, DUPLICATE_ASSIGNMENT_ERROR);
   }
-});
+}, 'userMembershipId'));
 
 /**
  * #1108 stage 2 — **Save & Pay**: the point of no return for a Draft.
@@ -1349,7 +1351,7 @@ userMembershipsRouter.post('/:id/activate', requireModuleWrite('PAYMENTS'), asyn
  * `active` here: a pending state nothing can ever confirm would strand it. So is one whose
  * every charge starts later (#4696).
  */
-userMembershipsRouter.post('/:id/save-and-pay', requireModuleWrite('PAYMENTS'), async (req, res, next) => {
+userMembershipsRouter.post('/:id/save-and-pay', requireModuleWrite('PAYMENTS'), confirmationRoute('save_and_pay_assignment', async (req, res, next) => {
   const { gymId, userId, role } = getTenantContext(req);
   const resolution = parseConflictResolution(req.body);
   try {
@@ -1396,7 +1398,7 @@ userMembershipsRouter.post('/:id/save-and-pay', requireModuleWrite('PAYMENTS'), 
   } catch (err: any) {
     next(err);
   }
-});
+}, 'userMembershipId'));
 
 /**
  * #1108 stage 2 — a **cash / manual** first payment confirms a Pending
@@ -1406,7 +1408,7 @@ userMembershipsRouter.post('/:id/save-and-pay', requireModuleWrite('PAYMENTS'), 
  * transaction. No card is stored and no `next_billing_date` is stamped — a cash
  * member has no card for the nightly run to charge, exactly as before.
  */
-userMembershipsRouter.post('/:id/record-payment', requireModuleWrite('PAYMENTS'), async (req, res, next) => {
+userMembershipsRouter.post('/:id/record-payment', requireModuleWrite('PAYMENTS'), confirmationRoute('record_assignment_payment', async (req, res, next) => {
   const { gymId, userId, role } = getTenantContext(req);
   const { amount, notes } = req.body ?? {};
   // #1459: `cash` (default) or `card_terminal` — an external physical terminal
@@ -1518,7 +1520,7 @@ userMembershipsRouter.post('/:id/record-payment', requireModuleWrite('PAYMENTS')
   } catch (err: any) {
     next(err);
   }
-});
+}, 'userMembershipId'));
 
 
 // #628: `promotion_ids` is optional — omitted or empty means "assign the plan

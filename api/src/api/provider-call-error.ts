@@ -1,5 +1,6 @@
 import { db } from '../infra/db';
 import { logger } from '../lib/logger';
+import { describeError } from '../domain/errorDetails';
 import { describeProviderCallError, type ProviderCallFailure } from '../domain/providerCallError';
 
 /**
@@ -30,6 +31,8 @@ export async function recordProviderCallError(input: {
     gymId: input.gymId, paymentRequestId: input.paymentRequestId, billingEventId: input.billingEventId,
     orderId: input.orderId, failureCode: failure.code, failureMessage: failure.message,
     providerStatus: failure.providerStatus,
+    // #4865: the error the call threw, with its stack; the values sent to the provider are redacted.
+    error: describeError(input.err, input.secrets),
   }, `${input.context}: payment provider call failed (outcome unknown)`);
   try {
     await db.query(
@@ -39,7 +42,7 @@ export async function recordProviderCallError(input: {
         WHERE id = ? AND gym_id = ? AND status = 'pending' AND provider_status IS NULL`,
       [failure.code, failure.message, failure.providerStatus, input.actor ?? 'System', input.paymentRequestId, input.gymId]);
   } catch (writeErr) {
-    log.error({ paymentRequestId: input.paymentRequestId, err: (writeErr as Error).message },
+    log.error({ paymentRequestId: input.paymentRequestId, error: describeError(writeErr) },
       `${input.context}: could not record the provider call failure`);
   }
   return failure;
