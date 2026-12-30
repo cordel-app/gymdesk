@@ -345,6 +345,13 @@ prorated line also reports `charged_unit_breakdown` (`quantity × unit_price × 
 and the engine's proration, never re-priced. `unit_price` (the list price) stays on the shape for
 the other readers. Example: one €15 locker at 50%, 7 of 30 days: 1.75 € (1 × 7.50 € × 7/30).
 
+**The notes of an Initial Payment line (#4853, migration 609).** `writeLines()` stores with each line
+the facts its Summary notes are worded from (`billing_event_lines.notes`, JSON,
+`initialPaymentLineNotes()` in `domain/lineNotes.ts`), read back by the Billing Event detail (`notes`).
+A receipt, simplified or full invoice prints them beneath the line with its treatments and proration
+(`documentLineNotes()`), and continues on a new page when they do not fit. They explain a figure and
+never change one: no amount, total or VERI*FACTU record reads them.
+
 **Waiving one Initial Payment line (#3284 stage 2, migration 474).** While the cart is In Cart,
 staff may waive one line of its Initial Payment (`POST /product-sets/:id/initial-payment/waive`,
 PAYMENTS write, body `{ line_key }`) and revert it (`…/revert-waive`). Each line carries a stable
