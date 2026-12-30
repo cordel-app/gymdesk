@@ -1276,6 +1276,7 @@
     "mandatory_source_plan_line": "Plan de membresía",
     "mandatory_open_ended": "Sin fecha de fin",
     "mandatory_empty": "El gimnasio no tiene productos obligatorios.",
+    "profile_open": "Abrir el perfil de {name}",
     "image_open": "Abrir la foto a tamaño completo",
     "payment_method_image_open": "Abrir la imagen del método de pago",
     "payment_method_no_description": "Sin descripción",

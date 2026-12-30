@@ -32,6 +32,7 @@ const SWEPT_MODALS = [
   'components/personalGoals/AssignedPersonalGoalDetailsModal.tsx',
   'components/personalGoals/ImportSystemPersonalGoalsModal.tsx',
   'components/professionalServices/ProfessionalServiceImageModal.tsx',
+  'app/[locale]/members/MemberProfileModal.tsx',
 ];
 
 describe('admin modals follow Global Style', () => {
