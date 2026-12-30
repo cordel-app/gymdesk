@@ -227,8 +227,8 @@ stage 1 deliberately left it out because nothing wrote a Personal Goal image, an
 arrived with its writer.
 
 **`members/` holds a Member's profile image** (#1374, reshaped by #1449):
-`{gym prefix}/members/{member_id}-{random_token}.webp` (1080 × 1080) and
-`…-thumbnail.webp` (256 × 256), written by `POST /members/:id/image` (staff,
+`{gym prefix}/members/{member_id}-{initials}-{uuid}.webp` (1080 × 1080) and
+`{member_id}-{initials}-thumbnail-{uuid}.webp` (256 × 256), written by `POST /members/:id/image` (staff,
 MEMBERS write) and by the member's own `POST /me/profile/image`, cleared by their
 `DELETE` counterparts — all four through one module,
 `api/src/api/member-image-storage.ts`. The client sends **one** picture as it is
@@ -238,11 +238,12 @@ orientation, centre-crops to a square and encodes both WebP files in memory
 browser-side processing exists. Both objects are uploaded before the row moves and
 two columns hold them — `members.image_url` and `members.image_thumbnail_url` — set
 in one `UPDATE`. `api/src/domain/memberImages.ts` is the one place the keys are
-built. The token is 32 random hexadecimal characters, new for every upload and shared
-by the pair (#4782): the address says nothing about the person. A replacement or a
+built. The UUID is new for every upload and shared by the pair, and the initials are at
+most two letters of the First Name and two of the Last Name, `18-OsSe-{uuid}.webp`
+(#4782): the address never carries the full name. A replacement or a
 removal deletes the previous objects, after the row has moved, and a **rename** moves
-nothing. `staff/` follows the same rule (`api/src/domain/staffImages.ts`). Photos stored
-earlier under the person's name are moved by `npm run photos:migrate-keys`. Gym root only: there is no
+nothing. `staff/` uses `{staff_id}-{token}`, 32 random hexadecimal characters and no
+initials (`api/src/domain/staffImages.ts`). Photos stored under an earlier format are moved by `npm run photos:migrate-keys`. Gym root only: there is no
 `cordel/members/`. A soft-deleted Member keeps the objects (Members have a Recycle
 Bin restore).
 `members/` is appended last to the gym's

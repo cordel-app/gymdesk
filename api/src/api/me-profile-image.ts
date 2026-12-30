@@ -58,7 +58,7 @@ async function loadOwnMember(req: any, res: any): Promise<{ gymId: string; membe
     res.status(404).json({ error: 'Member not found' });
     return null;
   }
-  return { gymId: ctx.gymId, member: { id: rows[0].id, image_url: rows[0].image_url, image_thumbnail_url: rows[0].image_thumbnail_url } };
+  return { gymId: ctx.gymId, member: rows[0] };
 }
 
 meProfileImageRouter.post('/', ...guard, memberImageUploadRateLimit, memberImageBodyParser, async (req, res, next) => {

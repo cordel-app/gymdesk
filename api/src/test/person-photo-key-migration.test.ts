@@ -1,5 +1,5 @@
-// #4782 — the script that moves stored Member and Staff photos to addresses without the
-// person's name: copy, re-point the row, then delete; safe to run again; dry run; orphans.
+// #4782 — the script that moves stored Member and Staff photos to addresses of the current
+// format: copy, compare, re-point the row, then delete; safe to run again; dry run; orphans.
 //
 // The bucket is a Map behind the mocked S3 client, so each case asserts on what is left in it.
 
@@ -25,6 +25,10 @@ vi.mock('@aws-sdk/client-s3', () => {
             bucket.set(input.Key, { body: source.body, modified: new Date() });
           } else if (type === 'delete') {
             bucket.delete(input.Key);
+          } else if (type === 'get') {
+            const object = bucket.get(input.Key);
+            if (!object) throw new Error('NoSuchKey');
+            return { Body: { transformToByteArray: async () => Buffer.from(object.body) } };
           } else if (type === 'list') {
             return {
               Contents: [...bucket].filter(([key]) => key.startsWith(input.Prefix))
@@ -74,6 +78,8 @@ const run = (options: { execute: boolean; deleteOrphans?: boolean; log?: (line: 
 
 const memberKey = () => `${prefix}/members/${memberId}-Maria-Perez.webp`;
 const memberThumb = () => `${prefix}/members/${memberId}-Maria-Perez-thumbnail.webp`;
+const UUID = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
+const memberObjects = () => [...bucket.keys()].filter((key) => key.includes('/members/')).sort();
 const staffKey = () => `${prefix}/staff/${staffId}-Ana-Lopez.webp`;
 const staffThumb = () => `${prefix}/staff/${staffId}-Ana-Lopez-thumbnail.webp`;
 
@@ -82,7 +88,7 @@ beforeAll(async () => {
   gymId = await createTestGym('PhotoKeysGym');
   prefix = `gyms/${gymId}-PhotoKeysGym`;
   await db.query('UPDATE gyms SET storage_folder_prefix = ? WHERE id = ?', [prefix, gymId]);
-  memberId = (await db.query('INSERT INTO members (gym_id, name, email) VALUES (?, ?, ?)',
+  memberId = (await db.query("INSERT INTO members (gym_id, name, first_name, last_name, email) VALUES (?, ?, 'María', 'Pérez', ?)",
     [gymId, 'María Pérez', `photo-keys-${gymId}@test.local`])).insertId;
   staffId = (await db.query(
     `INSERT INTO staff (gym_id, first_name, last_name, email, profile, hire_date, created_by)
@@ -128,8 +134,8 @@ describe('migratePersonPhotoKeys', () => {
     expect(report).toMatchObject({ photos: 2, planned: 2, moved: 2, failed: [], leftover: [] });
     const member = await keysOf('members', memberId);
     const staff = await keysOf('staff', staffId);
-    expect(member.image).toMatch(new RegExp(`^${prefix}/members/${memberId}-[0-9a-f]{32}\\.webp$`));
-    expect(member.thumb).toBe(member.image!.replace('.webp', '-thumbnail.webp'));
+    expect(member.image).toMatch(new RegExp(`^${prefix}/members/${memberId}-MaPe-${UUID}\\.webp$`));
+    expect(member.thumb).toBe(member.image!.replace('-MaPe-', '-MaPe-thumbnail-'));
     expect(staff.image).toMatch(new RegExp(`^${prefix}/staff/${staffId}-[0-9a-f]{32}\\.webp$`));
     expect(bucket.get(member.image!)?.body).toBe('member master');
     expect(bucket.get(member.thumb!)?.body).toBe('member thumb');
@@ -150,7 +156,7 @@ describe('migratePersonPhotoKeys', () => {
     await db.query('UPDATE members SET deleted_at = UTC_TIMESTAMP() WHERE id = ?', [memberId]);
     expect((await run({ execute: true })).moved).toBe(2);
     const { image, thumb } = await keysOf('members', memberId);
-    expect(image).toMatch(/-[0-9a-f]{32}\.png$/);
+    expect(image).toMatch(new RegExp(`-MaPe-${UUID}\\.png$`));
     expect(thumb).toBeNull();
     expect(bucket.has(png)).toBe(false);
   });
@@ -164,8 +170,63 @@ describe('migratePersonPhotoKeys', () => {
     expect(report.moved).toBe(1);
   });
 
+  it('moves a Member photo stored under the previous random address, and leaves Staff alone there', async () => {
+    const token = 'c'.repeat(32);
+    const oldPair = [`${prefix}/members/${memberId}-${token}.webp`, `${prefix}/members/${memberId}-${token}-thumbnail.webp`];
+    const staffPair = [`${prefix}/staff/${staffId}-${token}.webp`, `${prefix}/staff/${staffId}-${token}-thumbnail.webp`];
+    bucket.clear();
+    for (const key of [...oldPair, ...staffPair]) store(key, key);
+    await point('members', memberId, url(oldPair[0]), url(oldPair[1]));
+    await point('staff', staffId, url(staffPair[0]), url(staffPair[1]));
+    expect(await run({ execute: true })).toMatchObject({ moved: 1, unchanged: 1 });
+    const { image, thumb } = await keysOf('members', memberId);
+    expect(image).toMatch(new RegExp(`-MaPe-${UUID}\\.webp$`));
+    expect(memberObjects()).toEqual([image, thumb].sort());
+    expect(await keysOf('staff', staffId)).toEqual({ image: staffPair[0], thumb: staffPair[1] });
+  });
+
+  it('changes no row and deletes no original when a copy differs from its source', async () => {
+    hooks.before = async (type, key) => {
+      const copy = key.includes('-MaPe-thumbnail-') && bucket.get(key);
+      if (type === 'get' && copy) copy.body = 'truncated';
+    };
+    const report = await run({ execute: true });
+    expect(report.failed).toEqual([expect.objectContaining({ entity: 'member', id: memberId, step: 'verify' })]);
+    expect(await keysOf('members', memberId)).toEqual({ image: memberKey(), thumb: memberThumb() });
+    expect(memberObjects()).toEqual([memberKey(), memberThumb()].sort());
+  });
+
+  it('finishes with the copies an interrupted run left, making no second pair', async () => {
+    const uuid = '550e8400-e29b-41d4-a716-446655440000';
+    const left = `${prefix}/members/${memberId}-MaPe-${uuid}.webp`;
+    // Another photo's leftover, first in the listing: its content rules it out.
+    const other = `${prefix}/members/${memberId}-MaPe-11111111-1111-4111-8111-111111111111.webp`;
+    store(other, 'an older photo');
+    store(left, 'member master', new Date());
+    expect((await run({ execute: true })).moved).toBe(2);
+    const { image, thumb } = await keysOf('members', memberId);
+    expect(image).toBe(left);
+    expect(thumb).toBe(`${prefix}/members/${memberId}-MaPe-thumbnail-${uuid}.webp`);
+    expect(bucket.get(thumb!)?.body).toBe('member thumb');
+    expect(memberObjects()).toEqual([left, other, thumb].sort());
+  });
+
+  it('reports a photo two Members point at, and moves neither', async () => {
+    const twin = (await db.query('INSERT INTO members (gym_id, name, email, image_url) VALUES (?, ?, ?, ?)',
+      [gymId, 'Twin', `photo-keys-twin-${gymId}@test.local`, url(memberKey())])).insertId;
+    try {
+      const report = await run({ execute: true });
+      expect(report.ambiguous.map((a) => a.id).sort()).toEqual([memberId, twin].sort());
+      expect(report.moved).toBe(1);
+      expect(memberObjects()).toEqual([memberKey(), memberThumb()].sort());
+      expect((await keysOf('members', twin)).image).toBe(memberKey());
+    } finally {
+      await db.query('DELETE FROM members WHERE id = ?', [twin]);
+    }
+  });
+
   it('leaves alone a photo replaced while it was being copied', async () => {
-    const replacement = `${prefix}/members/${memberId}-${'a'.repeat(32)}.webp`;
+    const replacement = `${prefix}/members/${memberId}-MaPe-550e8400-e29b-41d4-a716-446655440000.webp`;
     hooks.before = async (type, key) => {
       if (type === 'copy' && key.includes('/members/')) await point('members', memberId, url(replacement), null);
     };
