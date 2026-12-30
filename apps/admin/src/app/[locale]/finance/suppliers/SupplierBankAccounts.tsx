@@ -1,8 +1,8 @@
 'use client';
 
 /**
- * #4828 stage 4 — the bank accounts of an expanded Supplier. `⋮ → Add bank account` on the supplier
- * opens a new one; each account's own ⋮ verifies, reveals, edits and deletes it. A revealed IBAN
+ * #4828 stage 4 — the bank accounts of an expanded Supplier. *Add bank account*, beside the section's
+ * title, opens a new one (#4857); each account's own ⋮ verifies, reveals, edits and deletes it. A revealed IBAN
  * lives only in the open dialog's state, which is emptied after a minute.
  */
 import React, { useCallback, useEffect, useState } from 'react';
@@ -21,7 +21,7 @@ import {
   inlineEditorStyle, inlineEditorTitleStyle, secondaryBtnSmall, themedCheckboxStyle,
 } from '@/components/formChrome';
 import { listNameBadgeStyle } from '@/components/listChrome';
-import { primaryBtnSmall } from '@/components/ui';
+import { primaryBtnSmall, readOnlyStyle } from '@/components/ui';
 import { useGym } from '@/context/GymContext';
 import { useApiClient } from '@/lib/apiClient';
 import { formatGymDateTime, type GymFormatSettings } from '@/lib/gymFormat';
@@ -32,12 +32,10 @@ import {
 
 const REVEAL_MS = 60_000;
 
-export function SupplierBankAccounts({ supplierId, gymFmt, canWrite, adding, onAddingDone }: {
+export function SupplierBankAccounts({ supplierId, gymFmt, canWrite }: {
   supplierId: number;
   gymFmt: GymFormatSettings;
   canWrite: boolean;
-  adding: boolean;
-  onAddingDone: () => void;
 }) {
   const t = useTranslations('suppliers_page');
   const { apiFetch } = useApiClient();
@@ -48,6 +46,7 @@ export function SupplierBankAccounts({ supplierId, gymFmt, canWrite, adding, onA
 
   const [accounts, setAccounts] = useState<SupplierBankAccount[] | null>(null);
   const [loadError, setLoadError] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<SupplierBankAccount | null>(null);
   const [verifying, setVerifying] = useState<SupplierBankAccount | null>(null);
   const [details, setDetails] = useState<SupplierBankAccount | null>(null);
@@ -78,7 +77,7 @@ export function SupplierBankAccounts({ supplierId, gymFmt, canWrite, adding, onA
       method: account ? 'PUT' : 'POST', body: JSON.stringify(bankAccountPayload(values)),
     });
     if (account) setEditing(null);
-    else onAddingDone();
+    else setAdding(false);
     await load();
   }
 
@@ -117,7 +116,7 @@ export function SupplierBankAccounts({ supplierId, gymFmt, canWrite, adding, onA
   function menuItems(account: SupplierBankAccount): ContextMenuItem[] {
     const write = { disabled: !canWrite, title: readOnlyTitle };
     return [
-      { kind: 'edit' as const, label: t('edit'), onClick: () => { onAddingDone(); setEditing(account); }, ...write },
+      { kind: 'edit' as const, label: t('edit'), onClick: () => { setAdding(false); setEditing(account); }, ...write },
       { label: t('bank_verify'), onClick: () => setVerifying(account), ...write },
       { label: t('bank_view'), onClick: () => reveal(account), disabled: !canReveal, title: canReveal ? undefined : t('bank_view_denied') },
       { kind: 'delete' as const, label: t('delete'), onClick: () => setDeleting(account), danger: true, ...write },
@@ -147,7 +146,18 @@ export function SupplierBankAccounts({ supplierId, gymFmt, canWrite, adding, onA
   ];
 
   return (
-    <CardSection label={t('bank_accounts')}>
+    <CardSection
+      label={t('bank_accounts')}
+      action={(
+        <button
+          type="button" onClick={() => { setEditing(null); setAdding(true); }}
+          disabled={!canWrite || !accounts || adding} title={readOnlyTitle}
+          style={readOnlyStyle(primaryBtnSmall(), !canWrite)}
+        >
+          {t('add_bank_account')}
+        </button>
+      )}
+    >
       {loadError ? (
         <div>
           <div role="alert" style={formErrorStyle}>{t('bank_load_error')}</div>
@@ -162,7 +172,7 @@ export function SupplierBankAccounts({ supplierId, gymFmt, canWrite, adding, onA
 
       {adding && accounts ? (
         <BankAccountForm
-          key="new" account={null} first={accounts.length === 0} onSave={(v) => save(v, null)} onCancel={onAddingDone}
+          key="new" account={null} first={accounts.length === 0} onSave={(v) => save(v, null)} onCancel={() => setAdding(false)}
           idPrefix={`supplier-${supplierId}-account-new`}
         />
       ) : editing && (
