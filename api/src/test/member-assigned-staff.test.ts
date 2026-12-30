@@ -231,6 +231,12 @@ describe('the two views', () => {
     for (const staff_member_access of ['all', 'assigned']) {
       expect((await call('put', w, '/system/gym-settings/staff-member-access').send({ staff_member_access })).status).toBe(200);
       expect(await members()).toEqual(before);
+      // What the Admin shows the two tabs from: the gym it holds, and their flags.
+      const gyms = (await request.get('/gyms').set('Authorization', TEST_AUTH_HEADER)).body;
+      expect(gyms.find((g: any) => g.id === w.gymId).staff_member_access).toBe(staff_member_access);
+      expect((await call('get', w, '/feature-flags')).body).toMatchObject({
+        'membership.members.assigned_staff': true, 'organization.staff.assigned_members': true,
+      });
     }
     await call('delete', w, `/members/${a}/assigned-staff/${w.ana}`);
     expect((await members())[0].staff).toEqual([]);

@@ -24,7 +24,7 @@ export function StaffMemberAccessSection({ saved, canWrite, onSaved }: {
 }) {
   const t = useTranslations('gym_settings');
   const { apiFetch } = useApiClient();
-  const { refreshGyms } = useGym();
+  const { activeGym, patchGym } = useGym();
   const id = useId();
   const [form, setForm] = useState<StaffMemberAccess | null>(null);
   const [saving, setSaving] = useState(false);
@@ -32,6 +32,8 @@ export function StaffMemberAccessSection({ saved, canWrite, onSaved }: {
   const editing = form !== null;
 
   async function save() {
+    // The gym the request names, kept in case another one is selected before it answers.
+    const gymId = activeGym?.id;
     setSaving(true);
     setError(null);
     try {
@@ -40,7 +42,7 @@ export function StaffMemberAccessSection({ saved, canWrite, onSaved }: {
       })) as { staff_member_access: StaffMemberAccess };
       onSaved(res.staff_member_access);
       // #4840: the Assigned Staff and Assigned Members tabs follow the gym the app holds.
-      void refreshGyms();
+      if (gymId) patchGym(gymId, { staff_member_access: res.staff_member_access });
       setForm(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
