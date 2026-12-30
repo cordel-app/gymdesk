@@ -1276,6 +1276,7 @@
     "mandatory_source_plan_line": "Membership Plan",
     "mandatory_open_ended": "Open-ended",
     "mandatory_empty": "The gym has no Mandatory Products.",
+    "profile_open": "Open {name}’s profile",
     "image_open": "Open photo at full size",
     "payment_method_image_open": "Open payment method image",
     "payment_method_no_description": "No description",

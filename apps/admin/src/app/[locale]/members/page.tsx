@@ -25,6 +25,7 @@ import { ContextMenu, ContextMenuItem } from '@/components/ContextMenu';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { MemberExpandedRow } from './MemberExpandedRow';
 import { MemberDetailModal } from './MemberDetailModal';
+import { MemberProfileModal } from './MemberProfileModal';
 import { MemberCommunicationModal } from './MemberCommunicationModal';
 import { useFeatureFlags } from '@/context/FeatureFlagsContext';
 import { StaffMultiSelect } from '@/components/StaffMultiSelect';
@@ -220,6 +221,8 @@ export default function MembersPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [detailFor, setDetailFor] = useState<Member | null>(null);
+  // #4856: the Member whose thumbnail was clicked.
+  const [profileFor, setProfileFor] = useState<Member | null>(null);
   const [communicationFor, setCommunicationFor] = useState<Member | null>(null);
   // #961 — the Member card is five parallel tabs. The selected one is the
   // page's state rather than the row's, so it survives a save, an edit and a
@@ -893,7 +896,19 @@ export default function MembersPage() {
           }}
         >
           <div className={CELL_CLASS.avatar} style={badgeCellStyle}>
-            <MemberAvatar name={m.name} imageUrl={m.image_thumbnail_url ?? m.image_url} stamp={m.modified_at} />
+            {/* #4856: the thumbnail opens the Member's profile modal. Its click and its
+                keys stay its own, so it never also expands the row; the modal is
+                read-only, so an unsaved edit is left as it is. */}
+            <button
+              type="button"
+              style={avatarButtonStyle}
+              aria-haspopup="dialog"
+              aria-label={t('members.profile_open', { name: m.name })}
+              onClick={(e) => { e.stopPropagation(); setProfileFor(m); }}
+              onKeyDown={(e) => e.stopPropagation()}
+            >
+              <MemberAvatar name={m.name} imageUrl={m.image_thumbnail_url ?? m.image_url} stamp={m.modified_at} />
+            </button>
           </div>
           <div className={CELL_CLASS.name} style={nameCellStyle} title={m.name}>
             {m.name}
@@ -1268,6 +1283,7 @@ export default function MembersPage() {
       {communicationFor && (
         <MemberCommunicationModal memberId={communicationFor.id} memberName={communicationFor.name} onClose={() => setCommunicationFor(null)} />
       )}
+      {profileFor && <MemberProfileModal member={profileFor} onClose={() => setProfileFor(null)} />}
       {detailFor && (
         <MemberDetailModal memberId={detailFor.id} memberName={detailFor.name} onClose={() => setDetailFor(null)} />
       )}
@@ -1370,6 +1386,10 @@ const headerRowStyle: React.CSSProperties = {
 const cellStyle: React.CSSProperties = listTruncatedCellStyle;
 const nameCellStyle: React.CSSProperties = { ...cellStyle, fontWeight: 600, fontSize: 15 };
 const mutedCellStyle: React.CSSProperties = { ...cellStyle, ...listMutedCellTextStyle };
+/** #4856: the thumbnail's button adds nothing to how the thumbnail looks. */
+const avatarButtonStyle: React.CSSProperties = {
+  display: 'block', padding: 0, border: 'none', borderRadius: '50%', background: 'none', color: 'inherit', font: 'inherit', cursor: 'pointer',
+};
 /** Badges size themselves, so this cell only needs to not stretch them. */
 const badgeCellStyle: React.CSSProperties = { minWidth: 0, display: 'flex', alignItems: 'center' };
 /** #2803: the plan status badge never spills into the column beside it. */
