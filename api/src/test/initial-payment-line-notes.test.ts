@@ -132,7 +132,9 @@ beforeAll(async () => {
 afterAll(async () => {
   delete process.env.MONEI_API_KEY;
   delete process.env.MONEI_WEBHOOK_SECRET;
-  await db.query('DELETE FROM invoices WHERE gym_id = ? AND (related_invoice_id IS NOT NULL OR replaces_invoice_id IS NOT NULL)', [gymId]);
+  // A rectifying invoice refers to the full one, which refers to the simplified one it replaced.
+  await db.query('DELETE FROM invoices WHERE gym_id = ? AND related_invoice_id IS NOT NULL', [gymId]);
+  await db.query('DELETE FROM invoices WHERE gym_id = ? AND replaces_invoice_id IS NOT NULL', [gymId]);
   await db.query('DELETE FROM invoices WHERE gym_id = ?', [gymId]);
   await db.query('DELETE FROM payment_requests WHERE gym_id = ?', [gymId]);
   await db.query('DELETE FROM billing_events WHERE gym_id = ?', [gymId]);
