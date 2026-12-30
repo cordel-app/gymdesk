@@ -10,7 +10,7 @@ import { documentLineNotes, LINE_NOTE_TEXT, type LineNotes } from '../domain/lin
 import { generateInvoicePdf } from '../lib/invoice-pdf';
 import { generateReceiptPdf } from '../lib/receipt-pdf';
 
-const settings = { date_format: 'DD/MM/YYYY', number_format: 'comma_decimal', currency: 'EUR' };
+const settings = { time_zone: 'Europe/Madrid', date_format: 'DD/MM/YYYY', number_format: 'comma_decimal', currency: 'EUR' };
 const none: LineNotes = {
   fee_split: null, effective_date: null, scheduled_amount: null, prepaid: false, waived: false,
   prepaid_periods: null, prepaid_cadence: null, prepaid_breakdown: null, session_allowance: null, proration: null,
@@ -24,7 +24,7 @@ describe('the documents word a note as the Admin does', () => {
   it.each(['en', 'es', 'ca'] as const)('every %s message is the Admin locale file\'s', (lang) => {
     const admin = JSON.parse(readFileSync(join(__dirname, `../../../apps/admin/locales/base/${lang}.json`), 'utf8'));
     for (const [key, text] of Object.entries(LINE_NOTE_TEXT[lang])) {
-      expect([key, text]).toEqual([key, admin.members[key] ?? admin.billing_frequency[key]]);
+      expect([key, text]).toEqual([key, admin.members[key] ?? admin.billing_frequency[key] ?? admin.billing_events_page[key]]);
     }
     expect(Object.keys(LINE_NOTE_TEXT[lang])).toEqual(Object.keys(LINE_NOTE_TEXT.en));
   });
@@ -58,6 +58,15 @@ describe('the documents word a note as the Admin does', () => {
       .toEqual(['5 sessions = 1 per week across this monthly billing period']);
     expect(words({ prepaid_periods: 1, prepaid_cadence: { interval: 2, unit: 'month' } }, { lang: 'es' })).toEqual(['Prepago de 1 periodo']);
     expect(words({ prepaid_periods: 3, prepaid_cadence: { interval: 4, unit: 'week' } }, { lang: 'es' })).toEqual(['Prepago de 3 × 4 semanas']);
+  });
+
+  it('states what an initial payment already collected of a future one, on the gym\'s day', () => {
+    const prepayment = { at: new Date('2026-06-30T22:30:00Z'), amount: 40, eventId: 7 };
+    const of = (timeZone: string, eventId: number | null = 7) => documentLineNotes({
+      notes: null, reasons: [], prepayment: { ...prepayment, eventId }, quantity: 1, lang: 'en', settings: { ...settings, time_zone: timeZone },
+    });
+    expect(of('Europe/Madrid')).toEqual(['Pre-paid on 01/07/2026: 40.00 EUR (Billing Event #7)']);
+    expect(of('UTC', null)).toEqual(['Pre-paid on 30/06/2026: 40.00 EUR (Billing Event #—)']);
   });
 
   it('states every kind of treatment, in the order applied, in the gym\'s format', () => {
