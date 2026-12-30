@@ -1159,7 +1159,10 @@ activeGymId: string | null
 activeGym: { id, name, slug, role, theme_key? } | null
 isSuperadmin: boolean
 loading: boolean
+refreshGyms(): Promise<void>            // reads the list again
+patchGym(id, patch): void               // puts what a save answered on the gym already held
 ```
+A save of a field the app draws from (`staff_member_access`, #4840) goes through `patchGym()`, never through a second read that can fail. The list is also read again when the person comes back to the window, silently, so a setting changed elsewhere arrives without a reload.
 
 ### Backoffice: CenterContext (#930 — its one control is the Calendar's)
 Available via `useCenter()` (`context/CenterContext.tsx`): the gym's active centers, the selected `activeCenterId` (`null` = all centers, persisted per gym in `localStorage`), and `refreshCenters()`. `apiClient` sends the selection as `x-center-id` on every call, where it does exactly one thing: `resolveCenterId()` defaults the center of a **write** that names none (class sessions, spaces, rooms, trainer availability). It has never filtered a read on the admin side — `getCenterContext()` is read only by `centers.ts` (a member's `allowedCenterIds`) and `me.ts` — so a read that wants one center passes `center_id` as a query param.

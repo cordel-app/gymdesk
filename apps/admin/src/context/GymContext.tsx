@@ -62,6 +62,11 @@ interface GymContextValue {
    */
   isSuperadmin: boolean;
   refreshGyms: () => Promise<void>;
+  /**
+   * #4840: puts what a save answered on the gym the app holds, so what follows
+   * from it does not wait for a second read, which can fail.
+   */
+  patchGym: (id: string, patch: Partial<GymOption>) => void;
 }
 
 const GymContext = createContext<GymContextValue>({
@@ -73,6 +78,7 @@ const GymContext = createContext<GymContextValue>({
   loaded: false,
   isSuperadmin: false,
   refreshGyms: async () => {},
+  patchGym: () => {},
 });
 
 export function GymProvider({ children }: { children: ReactNode }) {
@@ -99,9 +105,12 @@ export function GymProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
   const linkAttempted = useRef(false);
+  // Counts `patchGym` calls: a read that started before one answers older values.
+  const patches = useRef(0);
 
-  const loadGyms = useCallback(async () => {
+  const loadGyms = useCallback(async ({ background = false }: { background?: boolean } = {}) => {
     if (!isSignedIn || !user) return;
+    const patchesAtStart = patches.current;
     try {
       const token = await getTokenRef.current();
       const endpoint = isSuperadminAccount ? '/api/proxy/platform/gyms' : '/api/proxy/gyms';
@@ -136,7 +145,9 @@ export function GymProvider({ children }: { children: ReactNode }) {
         ? data.map((g: Omit<GymOption, 'role'>) => ({ ...g, role: 'admin' as const, roles: ['admin' as const] }))
         : data;
 
-      setGyms(gymsWithRole);
+      if (patches.current !== patchesAtStart) return;
+      // Same content keeps the same objects, so a re-read makes no page load again.
+      setGyms((prev) => (JSON.stringify(prev) === JSON.stringify(gymsWithRole) ? prev : gymsWithRole));
       setLoaded(true);
 
       // Only pick an initial selection on the FIRST load; refreshGyms after an
@@ -147,6 +158,7 @@ export function GymProvider({ children }: { children: ReactNode }) {
         return (stored && gymsWithRole.find((g) => g.id === stored) ? stored : gymsWithRole[0]?.id) ?? null;
       });
     } catch (err: any) {
+      if (background) return;
       const { toast: report, t: translate } = reportRef.current;
       report(err.message ?? translate('error_load_gyms'));
     } finally {
@@ -163,6 +175,21 @@ export function GymProvider({ children }: { children: ReactNode }) {
     window.addEventListener(GYM_MAINTENANCE_EVENT, onMaintenance);
     return () => window.removeEventListener(GYM_MAINTENANCE_EVENT, onMaintenance);
   }, [loadGyms]);
+
+  // #4840: a gym setting changed by someone else, or in another window, reaches this
+  // one when the person comes back to it, as the feature flags do.
+  useEffect(() => {
+    const onVisible = () => { if (!document.hidden) loadGyms({ background: true }); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [loadGyms]);
+
+  const refreshGyms = useCallback(() => loadGyms(), [loadGyms]);
+
+  const patchGym = useCallback((id: string, patch: Partial<GymOption>) => {
+    patches.current += 1;
+    setGyms((prev) => prev.map((g) => (g.id === id ? { ...g, ...patch } : g)));
+  }, []);
 
   function setActiveGymId(id: string) {
     setActiveGymIdState(id);
@@ -197,7 +224,7 @@ export function GymProvider({ children }: { children: ReactNode }) {
   }, [gyms, activeGymId, impersonationSession, impersonationReady]);
 
   return (
-    <GymContext.Provider value={{ gyms: visibleGyms, activeGymId: rawActiveGym?.id ?? activeGymId, activeGym, setActiveGymId, loading, loaded, isSuperadmin, refreshGyms: loadGyms }}>
+    <GymContext.Provider value={{ gyms: visibleGyms, activeGymId: rawActiveGym?.id ?? activeGymId, activeGym, setActiveGymId, loading, loaded, isSuperadmin, refreshGyms, patchGym }}>
       {children}
     </GymContext.Provider>
   );
