@@ -3,13 +3,16 @@
  * `api/billing-event-payment-method.ts`.
  *
  * `billing_events.payment_method` (migration 617) is the method staff chose for that event, in the
- * vocabulary of the Member's Default Payment Method (#3497). NULL means nobody chose one and the
- * event follows its payer's default, read when the attempt is decided.
+ * vocabulary of the Member's Default Payment Method (#3497), or the default its payer was changed
+ * to while the event was unresolved (#4897). NULL means neither happened and the event follows its
+ * payer's default, read when the attempt is decided.
  */
 import {
   DEFAULT_PAYMENT_METHOD_OPTIONS, catalogueCodeForOption, isDefaultPaymentMethodOption, resolveDefaultPaymentMethod,
   type DefaultPaymentMethod,
 } from './memberDefaultPaymentMethod';
+import type { PersistedBillingEventStatus } from './billingEventPersistedStatus';
+import { isNonObligationEvent } from './billingEventStatus';
 import { methodAvailability, type UnavailableReason } from './productSetPayment';
 
 /** The stored preference an attempt on the event is decided with: its own choice, else the payer's default. */
@@ -20,6 +23,29 @@ export function eventPaymentMethodPreference(chosen: string | null | undefined, 
 /** Only an event still scheduled may change its method: nothing has been attempted or marked on it. */
 export function canChangeEventPaymentMethod(status: string | null | undefined): boolean {
   return status === 'scheduled';
+}
+
+/**
+ * #4897: the statuses of an event that is not resolved yet, which a change of its payer's Default
+ * Payment Method moves to the new method. `pending` is one: the attempt in progress is left as it
+ * is, and the method decides the next one if it fails.
+ */
+export const UNRESOLVED_EVENT_STATUSES: readonly PersistedBillingEventStatus[] = ['scheduled', 'failed', 'overdue', 'pending'];
+
+/**
+ * The method a changed default gives an event, or null when the event is left alone: it is
+ * resolved, it is no obligation (a purchase, a card verification) or it already has that method.
+ * The date limit (today or later) is the caller's query.
+ */
+export function propagatedMethodChange(
+  event: { status: string | null; event_type: string; payment_method: string | null },
+  previousDefault: string | null, nextDefault: string | null,
+): { previous: DefaultPaymentMethod; next: DefaultPaymentMethod } | null {
+  if (!(UNRESOLVED_EVENT_STATUSES as readonly (string | null)[]).includes(event.status)) return null;
+  if (isNonObligationEvent(event.event_type)) return null;
+  const previous = resolveDefaultPaymentMethod(eventPaymentMethodPreference(event.payment_method, previousDefault)) as DefaultPaymentMethod;
+  const next = resolveDefaultPaymentMethod(nextDefault) as DefaultPaymentMethod;
+  return previous === next ? null : { previous, next };
 }
 
 export interface EventPaymentMethodOption {

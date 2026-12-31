@@ -5,9 +5,10 @@
  * `members.default_payment_method` (migration 497) holds the preference and
  * nothing else: NULL means no explicit preference, which reads as **Automated**
  * through `resolveDefaultPaymentMethod()` (#3512's resolver, unchanged). It is a
- * member setting: it is never copied onto a Billing Event, and an attempt
- * resolves it when the attempt is created. An event staff moved to a method of
- * its own (`domain/billingEventPaymentMethod.ts`, #4896) uses that one instead.
+ * member setting, and an attempt resolves it when the attempt is created. An event
+ * with a method of its own (`domain/billingEventPaymentMethod.ts`) uses that one
+ * instead: the one staff chose for it (#4896), or the new default when the
+ * member's was changed while the event was unresolved (#4897).
  *
  * The options are the ways a later charge can be taken:
  *   - `automated`    the nightly run charges the payer's stored MONEI token

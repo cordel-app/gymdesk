@@ -33,9 +33,9 @@ export function PaymentMethodValue({ option, label, onOpenImage, openImageLabel 
   );
 }
 
-/** The confirmation's body: the persisted method, then the newly selected one, each with its thumbnail. */
+/** The confirmation's body: the persisted method, then the newly selected one, each with its thumbnail, and what else to know (#4897). */
 export function DefaultPaymentMethodChange({
-  previous, next, previousLabel, nextLabel, previousCaption, nextCaption,
+  previous, next, previousLabel, nextLabel, previousCaption, nextCaption, notes = [],
 }: {
   previous: DefaultPaymentMethodOption | null;
   next: DefaultPaymentMethodOption | null;
@@ -43,13 +43,17 @@ export function DefaultPaymentMethodChange({
   nextLabel: string;
   previousCaption: string;
   nextCaption: string;
+  notes?: readonly string[];
 }) {
   return (
+    <>
     <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', columnGap: 12, rowGap: 6, alignItems: 'center' }}>
       <span style={{ fontSize: 13, fontWeight: 600 }}>{previousCaption}</span>
       <PaymentMethodValue option={previous} label={previousLabel} />
       <span style={{ fontSize: 13, fontWeight: 600 }}>{nextCaption}</span>
       <PaymentMethodValue option={next} label={nextLabel} />
     </div>
+    {notes.map((note) => <p key={note} style={{ margin: '14px 0 0', fontSize: 13, lineHeight: 1.5 }}>{note}</p>)}
+    </>
   );
 }
