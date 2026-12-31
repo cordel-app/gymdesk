@@ -13,6 +13,9 @@
  */
 import { recordedPayerSql } from './payer-resolution';
 import { loadHomeReminders } from './staff-reminders';
+import { countActiveUsers } from './platform-presence';
+import { readPlatformAvailability } from '../infra/platformAvailability';
+import { PRESENCE_PLATFORMS, type PlatformStatus, type PresencePlatform } from '../domain/platformPresence';
 import { isFeatureEnabled } from '../infra/featureFlags';
 import { loadMerchandiseAwaitingDelivery } from './merchandise-deliveries';
 import { loadPlanMerchandiseAwaitingDelivery } from './plan-merchandise-grants';
@@ -368,15 +371,15 @@ async function loadIncompleteClasses(gymId: string, now: string, onRoster: Retur
 }
 
 /**
- * Top Trainers and the weekly average (#1754): actual attendance only
+ * The weekly average of attended classes (#1754): actual attendance only
  * (`attendance_status = 'present'` on a still-booked row of a live session),
- * over the last four complete gym-local weeks. Both are over the same set of
- * members — the active ones — so the numerator and denominator agree.
+ * over the last four complete gym-local weeks. Numerator and
+ * denominator are over the same members, the active ones.
  */
 async function loadAttendanceKpis(gymId: string, today: string, zone: string, activeMembers: number, inScope: MemberScope) {
   const weeks = completedWeekWindows(today, zone, FOUR_WEEKS);
-  const { rows } = await db.query<{ member_id: number; starts_at: Date | string }>(
-    `SELECT ceb.member_id, ce.starts_at
+  const { rows } = await db.query<{ starts_at: Date | string }>(
+    `SELECT ce.starts_at
        FROM calendar_event_bookings ceb
        JOIN calendar_events ce ON ce.id = ceb.calendar_event_id AND ce.gym_id = ceb.gym_id
        JOIN members m ON m.id = ceb.member_id AND m.gym_id = ceb.gym_id
@@ -387,7 +390,7 @@ async function loadAttendanceKpis(gymId: string, today: string, zone: string, ac
     [gymId, weeks[0].from, weeks[weeks.length - 1].to],
   );
   return attendanceKpis(
-    rows.map((r) => ({ member_id: Number(r.member_id), at: new Date(r.starts_at).toISOString().replace('T', ' ').slice(0, 19) })),
+    rows.map((r) => ({ at: new Date(r.starts_at).toISOString().replace('T', ' ').slice(0, 19) })),
     weeks,
     activeMembers,
   );
@@ -433,6 +436,33 @@ homeDashboardRouter.get('/home/membership-trends', async (req, res, next) => {
     res.json({ today, time_zone: zone, months: membershipTrendMonths(spans, today) });
   } catch (err) {
     next(err);
+  }
+});
+
+/**
+ * GET /dashboard/platform-status — #4874: whether each app answers, and how many users are
+ * connected to this gym on it now. Home polls it, so it is its own small read rather than a
+ * part of `/home`. Counts only: no id or name of a connected user leaves the API. It takes the
+ * Members section's access, as the Top Trainers card it replaced did.
+ */
+homeDashboardRouter.get('/platform-status', async (req, res, next) => {
+  const ctx = getTenantContext(req);
+  try {
+    if (!homeAccess(ctx.roles, actsAsSuperadmin(ctx)).members) return res.status(403).json({ error: 'Forbidden' });
+    const entries = await Promise.all(PRESENCE_PLATFORMS.map(async (platform): Promise<[PresencePlatform, PlatformStatus]> => {
+      const [status, activeUsers] = await Promise.all([
+        readPlatformAvailability(platform),
+        // A count that cannot be read is unknown, never zero.
+        countActiveUsers(ctx.gymId, platform).catch((err) => {
+          req.log.error({ err: (err as Error).message, platform }, 'platform status: active users not read');
+          return null;
+        }),
+      ]);
+      return [platform, { status, active_users: activeUsers }];
+    }));
+    return res.json({ platforms: Object.fromEntries(entries) });
+  } catch (err) {
+    return next(err);
   }
 });
 

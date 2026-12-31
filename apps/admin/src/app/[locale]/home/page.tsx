@@ -23,6 +23,7 @@ import { primaryBtnSmall } from '@/components/ui';
 import {
   Avatar, CountBadge, HomeHeader, HomeTone, METRIC_ICONS, Panel, SummaryCard, ToneIcon, cardsGrid, homeCardsGrid, homeFocusCss, linkStyle, rowStyle as row,
 } from '@/components/home/HomeParts';
+import { PlatformStatusCard } from '@/components/home/PlatformStatusCard';
 import { StatusBadge } from '@/components/StatusBadge';
 import { mandatoryStatusKey, mandatoryStatusTone } from '../members/mandatoryProductsView';
 import { billingEventStatusLabelKey } from '../payments/billing-events/billingEventStatusLabel';
@@ -549,14 +550,12 @@ export default function HomePage() {
                 sub={t('card_payments_sub', { count: c.outstanding_payments.count, paid: c.outstanding_payments.paid_count })}
                 href={taskHref('payments_with_issues', locale)} />
             )}
+            {/* #4874: where Top Trainers was, under the same access. */}
+            {data.access.members && <PlatformStatusCard />}
             {c?.attendance && (
-              <>
-                <SummaryCard {...METRIC_ICONS.trainers} label={t('card_top_trainers')} value={String(c.attendance.top_trainers)}
-                  sub={t('card_top_trainers_sub', { weeks: c.attendance.weeks })} hint={t('card_top_trainers_hint', { weeks: c.attendance.weeks })} />
-                <SummaryCard {...METRIC_ICONS.average} label={t('card_avg_classes')}
-                  value={formatGymNumber(c.attendance.average_classes_per_member_per_week, fmt)}
-                  sub={t('card_avg_classes_sub', { weeks: c.attendance.weeks })} hint={t('card_avg_classes_hint', { weeks: c.attendance.weeks })} />
-              </>
+              <SummaryCard {...METRIC_ICONS.average} label={t('card_avg_classes')}
+                value={formatGymNumber(c.attendance.average_classes_per_member_per_week, fmt)}
+                sub={t('card_avg_classes_sub', { weeks: c.attendance.weeks })} hint={t('card_avg_classes_hint', { weeks: c.attendance.weeks })} />
             )}
           </div>
 

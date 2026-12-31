@@ -191,7 +191,7 @@ export interface HomeData {
     /** #4281: registered in the latest `days` gym-local days. */
     new_members?: { count: number; days: number };
     classes_today?: { count: number; total: number; waitlist_total: number };
-    attendance?: { top_trainers: number; average_classes_per_member_per_week: number; weeks: number };
+    attendance?: { average_classes_per_member_per_week: number; weeks: number };
     outstanding_payments?: { count: number; amount: number; paid_count: number; currency: string };
   };
   /**

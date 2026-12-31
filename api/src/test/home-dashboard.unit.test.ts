@@ -136,19 +136,18 @@ describe('completedWeekWindows (#1754)', () => {
 describe('attendanceKpis (#1754)', () => {
   const weeks = completedWeekWindows('2026-10-14', 'UTC', 4);
   const inWeek = (i: number) => weeks[i].from;
-  it('needs an attendance in every week and averages over active members', () => {
+  it('averages the attendances inside the weeks over active members', () => {
     const att = [
-      ...[0, 1, 2, 3].map((i) => ({ member_id: 1, at: inWeek(i) })),
-      ...[0, 1, 2].map((i) => ({ member_id: 2, at: inWeek(i) })),
-      { member_id: 2, at: inWeek(0) },
-      { member_id: 3, at: '2000-01-01 00:00:00' },
+      ...[0, 1, 2, 3].map((i) => ({ at: inWeek(i) })),
+      ...[0, 1, 2].map((i) => ({ at: inWeek(i) })),
+      { at: inWeek(0) },
+      { at: '2000-01-01 00:00:00' },
     ];
     const k = attendanceKpis(att, weeks, 10);
-    expect(k.top_trainers).toBe(1);
     expect(k.average_classes_per_member_per_week).toBe(0.20); // 8 / 10 / 4
   });
   it('handles no data and no members without dividing by zero', () => {
-    expect(attendanceKpis([], weeks, 0)).toEqual({ top_trainers: 0, average_classes_per_member_per_week: 0, weeks: 4 });
+    expect(attendanceKpis([], weeks, 0)).toEqual({ average_classes_per_member_per_week: 0, weeks: 4 });
   });
 });
 
