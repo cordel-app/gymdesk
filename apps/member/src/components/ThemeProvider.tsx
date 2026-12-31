@@ -8,6 +8,7 @@ import { applyFavicon, faviconHref } from '@/lib/favicon';
 import { CARD_TOUCH_CSS } from '@/lib/cardTouch';
 import { BUTTON_STATES_CSS } from '@/lib/buttonStates';
 import { DATE_INPUT_ICON_CSS } from '@/lib/dateInputIcons';
+import { NUMBER_INPUT_SPINNER_CSS } from '@/lib/numberInputSpinner';
 import { InlineStyle } from './InlineStyle';
 
 /**
@@ -41,6 +42,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       <InlineStyle css={CARD_TOUCH_CSS} />
       <InlineStyle css={BUTTON_STATES_CSS} />
       <InlineStyle css={DATE_INPUT_ICON_CSS} />
+      <InlineStyle css={NUMBER_INPUT_SPINNER_CSS} />
       {children}
     </>
   );

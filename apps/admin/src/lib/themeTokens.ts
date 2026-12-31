@@ -1,3 +1,5 @@
+import { inputColorScheme } from './numberInputSpinner';
+
 export interface ThemeTokenTypography {
   fontFamily: string;
   color: string;
@@ -689,6 +691,7 @@ export function applyTokens(tokens: ThemeTokens) {
   el.style.setProperty('--gd-border',               c.separatorColor ?? DEFAULT_TOKENS.colors.separatorColor);
   el.style.setProperty('--gd-input-border',         c.inputBorderColor ?? DEFAULT_TOKENS.colors.inputBorderColor);
   el.style.setProperty('--gd-input-bg',             c.inputBackgroundColor ?? DEFAULT_TOKENS.colors.inputBackgroundColor);
+  el.style.setProperty('--gd-input-color-scheme',   inputColorScheme(c.inputBackgroundColor ?? DEFAULT_TOKENS.colors.inputBackgroundColor));
   // Header
   el.style.setProperty('--gd-header-bg',            c.headerBackground);
   el.style.setProperty('--gd-header-text',          c.headerText);
