@@ -373,15 +373,46 @@ describe('status', () => {
   });
 });
 
+// ─── Payment terms ───────────────────────────────────────────────────────────
+
+describe('payment method and terms', () => {
+  it('works the due date out from the terms unless one is sent', async () => {
+    const computed = await createExpense({ issue_date: '2026-01-31', payment_method: 'direct_debit', payment_terms_days: 30 });
+    expect(computed).toMatchObject({ payment_method: 'direct_debit', payment_terms_days: 30, due_date: '2026-03-02', payment_date: null, occurrence_date: null });
+    expect(await createExpense({ payment_terms_days: 30, due_date: '2026-03-20' })).toMatchObject({ due_date: '2026-03-20' });
+    expect(await createExpense()).toMatchObject({ payment_method: null, payment_terms_days: null, due_date: null });
+
+    const put = async (body: object) => (await call('put', `/expenses/${computed.id}`, body)).body;
+    expect(await put({ payment_terms_days: 0 })).toMatchObject({ due_date: '2026-01-31' });
+    expect(await put({ name: 'Renamed' })).toMatchObject({ due_date: '2026-01-31', payment_terms_days: 0, payment_method: 'direct_debit' });
+    expect(await put({ payment_terms_days: null, due_date: null })).toMatchObject({ due_date: null, payment_terms_days: null });
+  });
+
+  it.each([['payment_method', 'cheque'], ['payment_terms_days', -1], ['payment_terms_days', 1.5], ['payment_terms_days', 366]])(
+    'refuses %s = %s', async (field, value) => {
+      expect((await call('post', '/expenses', draft({ [field]: value }))).status).toBe(400);
+    });
+
+  it('offers each supplier with its defaults, and a later change of them leaves the expense alone', async () => {
+    const { insertId } = await db.query(
+      "INSERT INTO suppliers (gym_id, supplier_type, name, default_payment_method, payment_terms_days) VALUES (?, 'company', 'Terms', 'card', 15)", [gymId]);
+    const offered = (await call('get', '/expenses/options')).body.suppliers.find((s: any) => s.id === insertId);
+    expect(offered).toMatchObject({ default_payment_method: 'card', payment_terms_days: 15 });
+    const { id } = await createExpense({ supplier_id: insertId, payment_method: 'card', payment_terms_days: 15 });
+    await db.query("UPDATE suppliers SET default_payment_method = 'cash', payment_terms_days = 60 WHERE id = ?", [insertId]);
+    expect((await call('get', `/expenses/${id}`)).body).toMatchObject({ payment_method: 'card', payment_terms_days: 15, due_date: '2026-03-25' });
+  });
+});
+
 // ─── Payments ────────────────────────────────────────────────────────────────
 
 describe('payments', () => {
   it('several payments, each with its own data, take the expense from unpaid to paid and back', async () => {
     const { id } = await createConfirmed({ lines: [line()] }); // 121.00
     const first = await pay(id, '21.50', { payment_method: 'cash', reference: 'R-1' });
-    expect(first).toMatchObject({ status: 'confirmed', payment_status: 'partially_paid', total_paid: '21.50' });
+    expect(first).toMatchObject({ status: 'confirmed', payment_status: 'partially_paid', total_paid: '21.50', payment_date: null });
     const second = await pay(id, '99.50', { payment_date: '2026-04-01', payment_method: 'direct_debit' });
-    expect(second).toMatchObject({ payment_status: 'paid', total_paid: '121.00' });
+    expect(second).toMatchObject({ payment_status: 'paid', total_paid: '121.00', payment_date: '2026-04-01' });
     expect(second.payments).toMatchObject([
       { payment_date: '2026-03-15', amount: '21.50', payment_method: 'cash', reference: 'R-1', created_by: 'Test User' },
       { payment_date: '2026-04-01', amount: '99.50', payment_method: 'direct_debit', reference: null },
@@ -390,7 +421,7 @@ describe('payments', () => {
     const [cash, debit] = second.payments;
     const lowered = await call('put', `/expenses/${id}/payments/${cash.id}`, { amount: '20', payment_method: 'card' });
     expect(lowered.status).toBe(200);
-    expect(lowered.body).toMatchObject({ payment_status: 'partially_paid', total_paid: '119.50' });
+    expect(lowered.body).toMatchObject({ payment_status: 'partially_paid', total_paid: '119.50', payment_date: null });
     expect(lowered.body.payments[0]).toMatchObject({ amount: '20.00', payment_method: 'card', reference: 'R-1', modified_by: 'Test User' });
 
     await call('delete', `/expenses/${id}/payments/${debit.id}`);

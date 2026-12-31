@@ -163,7 +163,11 @@ function ExpandedExpense({ detail, gymFmt, payments, documents, openSections, on
       <div style={cardSectionDividedStyle}>
         <div style={cardSectionLabelStyle}>{t('section_other')}</div>
         {detail.recurring_expense_name !== null && <CardDetailRow label={t('generated_from')} value={detail.recurring_expense_name} />}
+        {detail.occurrence_date !== null && <CardDetailRow label={t('occurrence_date')} value={formatGymDateOnly(detail.occurrence_date, gymFmt)} />}
         <CardDetailRow label={t('issue_date')} value={formatGymDateOnly(detail.issue_date, gymFmt)} />
+        <CardDetailRow label={t('payment_method')} value={detail.payment_method ? t(`method_${detail.payment_method}` as any) : '—'} />
+        <CardDetailRow label={t('payment_terms')} value={detail.payment_terms_days ?? '—'} />
+        <CardDetailRow label={t('payment_date')} value={detail.payment_date ? formatGymDateOnly(detail.payment_date, gymFmt) : '—'} />
         <CardDetailRow label={t('col_total')} value={formatGymAmount(Number(detail.total_amount), gymFmt)} />
         <CardDetailRow label={t('notes')} value={<span style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{detail.notes ?? '—'}</span>} />
       </div>

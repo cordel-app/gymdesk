@@ -52,7 +52,9 @@ const VERIFACTU_WORKFLOW = readFileSync(join(WORKFLOWS, 'verifactu-submission.ym
 const CONVERSION_WORKFLOW = readFileSync(join(WORKFLOWS, 'service-reservation-conversion.yml'), 'utf8');
 // #4783: the nightly personal data retention has a workflow of its own.
 const PERSONAL_DATA_WORKFLOW = readFileSync(join(WORKFLOWS, 'personal-data-retention.yml'), 'utf8');
-const ALL_WORKFLOWS = `${BILLING_WORKFLOW}${BOOKING_WORKFLOW}${REMINDER_WORKFLOW}${WINDOW_WORKFLOW}${SESSION_BALANCE_WORKFLOW}${ALERTS_RETENTION_WORKFLOW}${RECONCILE_WORKFLOW}${EVENT_CLEANUP_WORKFLOW}${VERIFACTU_WORKFLOW}${CONVERSION_WORKFLOW}${PERSONAL_DATA_WORKFLOW}`;
+// #4886: the daily generation of the recurring expenses has a workflow of its own.
+const RECURRING_EXPENSE_WORKFLOW = readFileSync(join(WORKFLOWS, 'recurring-expense-generation.yml'), 'utf8');
+const ALL_WORKFLOWS = `${BILLING_WORKFLOW}${BOOKING_WORKFLOW}${REMINDER_WORKFLOW}${WINDOW_WORKFLOW}${SESSION_BALANCE_WORKFLOW}${ALERTS_RETENTION_WORKFLOW}${RECONCILE_WORKFLOW}${EVENT_CLEANUP_WORKFLOW}${VERIFACTU_WORKFLOW}${CONVERSION_WORKFLOW}${PERSONAL_DATA_WORKFLOW}${RECURRING_EXPENSE_WORKFLOW}`;
 
 /** A source file's lines with its (long) comments dropped: a rule about what
  *  the code does must not be satisfied or broken by prose about it. */
@@ -131,6 +133,7 @@ describe('only the declared internal runs may be relayed', () => {
       '/verifactu-submission/run',
       '/service-reservation-conversion/run',
       '/personal-data-retention/run',
+      '/recurring-expense-generation/run',
     ]);
   });
 

@@ -85,7 +85,7 @@ export function ExpensePayments({ expense, gymFmt, canWrite, adding, onAddingDon
       {adding ? (
         <PaymentForm
           key="new" idPrefix={`expense-${expense.id}-payment-new`} title={t('new_payment')}
-          initial={emptyPaymentForm(gymWallIso(new Date(), gymFmt.time_zone).slice(0, 10))}
+          initial={emptyPaymentForm(gymWallIso(new Date(), gymFmt.time_zone).slice(0, 10), expense.payment_method)}
           onCancel={onAddingDone}
           onSave={async (values) => {
             const refused = await write(`/${expense.id}/payments`, 'POST', paymentPayload(values));

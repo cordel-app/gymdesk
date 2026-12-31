@@ -8,9 +8,10 @@
 import { Router } from 'express';
 import type { Request, Response } from 'express';
 import { resolveRequestActor } from '../domain/auditActor';
+import { addDays } from '../domain/recurringExpenses';
 import { amountToCents, centsToAmount, expenseTotalCents } from '../domain/expenseAmounts';
 import {
-  EXPENSE_COLUMNS_SQL, EXPENSE_FROM_SQL, EXPENSE_PAYMENT_METHODS, EXPENSE_PAYMENT_STATUSES,
+  EXPENSE_COLUMNS_SQL, EXPENSE_FROM_SQL, EXPENSE_PAYMENT_STATUSES,
   EXPENSE_SORT, EXPENSE_STATUSES, expenseListFilterSql,
 } from '../domain/expenseList';
 import {
@@ -25,7 +26,7 @@ import { parseBody, parseQuery, z } from '../infra/validate';
 import { dropUnrecordedExpenseFile, expenseDocumentBodyParser, storeExpenseFile } from './expense-document-storage';
 import {
   EXPENSE_LINES, Refusal, checkCategories, checkSupplier, conflict, day, decimal, insertLine, lineFacts, linesField, loadCategoryNames,
-  loadLines, notFound, optionalText, refuseOrNext, replaceLines, requiredText, supplierField,
+  loadLines, notFound, optionalText, paymentMethodField, paymentTermsField, refuseOrNext, replaceLines, requiredText, supplierField,
 } from './expense-lines';
 
 export const expensesRouter = Router();
@@ -42,7 +43,10 @@ const createBody = z.object({
   name: requiredText('name', 255),
   supplier_id: supplierField,
   issue_date: day('issue_date'),
+  // Left out, it is worked out from the payment terms.
   due_date: day('due_date').nullish(),
+  payment_method: paymentMethodField.nullish(),
+  payment_terms_days: paymentTermsField.nullish(),
   notes: optionalText('notes', 5000),
   lines: linesField,
 });
@@ -51,7 +55,7 @@ const updateBody = createBody.partial();
 const paymentBody = z.object({
   payment_date: day('payment_date'),
   amount: decimal('amount', 2).refine((v) => Number(v) > 0, 'amount must be greater than 0'),
-  payment_method: z.enum(EXPENSE_PAYMENT_METHODS, { message: `payment_method must be one of: ${EXPENSE_PAYMENT_METHODS.join(', ')}` }),
+  payment_method: paymentMethodField,
   reference: optionalText('reference', 255),
 });
 
@@ -132,7 +136,7 @@ expensesRouter.get('/', async (req, res, next) => {
 expensesRouter.get('/options', async (req, res, next) => {
   try {
     const { rows } = await db.query(
-      'SELECT id, name, status FROM suppliers WHERE gym_id = ? AND deleted_at IS NULL ORDER BY name, id', [getTenantContext(req).gymId]);
+      'SELECT id, name, status, default_payment_method, payment_terms_days FROM suppliers WHERE gym_id = ? AND deleted_at IS NULL ORDER BY name, id', [getTenantContext(req).gymId]);
     res.json({ suppliers: rows });
   } catch (err) { next(err); }
 });
@@ -147,12 +151,14 @@ expensesRouter.get('/:id', async (req, res, next) => {
 
 // ─── Writes ──────────────────────────────────────────────────────────────────
 
-interface LockedExpense { id: number; name: string; status: string; supplier_id: number | null; totalCents: bigint; paidCents: bigint }
+interface LockedExpense { id: number; name: string; status: string; supplier_id: number | null; issue_date: string; occurrence_date: string | null; totalCents: bigint; paidCents: bigint }
 
 /** Locks the expense for the rest of the transaction, then reads what it totals and what is paid. */
 async function lockExpense(tx: Tx, gymId: string, id: unknown): Promise<LockedExpense> {
-  const { rows } = await tx.query<Pick<LockedExpense, 'id' | 'name' | 'status' | 'supplier_id'>>(
-    'SELECT id, name, status, supplier_id FROM expenses WHERE id = ? AND gym_id = ? AND deleted_at IS NULL FOR UPDATE', [id, gymId]);
+  const { rows } = await tx.query<Omit<LockedExpense, 'totalCents' | 'paidCents'>>(
+    `SELECT id, name, status, supplier_id, DATE_FORMAT(issue_date, '%Y-%m-%d') AS issue_date,
+            DATE_FORMAT(occurrence_date, '%Y-%m-%d') AS occurrence_date
+       FROM expenses WHERE id = ? AND gym_id = ? AND deleted_at IS NULL FOR UPDATE`, [id, gymId]);
   if (!rows[0]) throw notFound();
   const { rows: sums } = await tx.query<{ total: string; paid: string }>(
     `SELECT (SELECT COALESCE(SUM(base_amount + tax_amount), 0) FROM expense_lines
@@ -187,26 +193,35 @@ async function writeExpense(
   return saved;
 }
 
+/** The due date to save: the one sent or, when it is left out, `from` plus the payment terms sent. */
+function dueDateOf(body: { due_date?: string | null; payment_terms_days?: number | null }, from: string): string | null | undefined {
+  if (body.due_date !== undefined || typeof body.payment_terms_days !== 'number') return body.due_date;
+  return addDays(from, body.payment_terms_days);
+}
+
 expensesRouter.post('/', canWrite, async (req, res, next) => {
   const ctx = getTenantContext(req);
   const actor = resolveRequestActor(ctx);
   const body = parseBody(req, res, createBody);
   if (!body) return;
   if (body.lines.some((l) => l.id !== undefined)) return res.status(400).json({ error: 'A new expense has no line ids' });
+  const dueDate = dueDateOf(body, body.issue_date) ?? null;
   try {
     const id = await db.transaction(async (tx) => {
       await checkSupplier(tx, ctx.gymId, body.supplier_id, null);
       await checkCategories(tx, ctx.gymId, body.lines, new Map());
       const { insertId } = await tx.query(
-        `INSERT INTO expenses (gym_id, number, name, supplier_id, issue_date, due_date, status, notes, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, ?)`,
-        [ctx.gymId, body.number ?? null, body.name, body.supplier_id ?? null, body.issue_date, body.due_date ?? null, body.notes ?? null, actor]);
+        `INSERT INTO expenses (gym_id, number, name, supplier_id, issue_date, due_date, payment_method, payment_terms_days,
+                               status, notes, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)`,
+        [ctx.gymId, body.number ?? null, body.name, body.supplier_id ?? null, body.issue_date, dueDate,
+          body.payment_method ?? null, body.payment_terms_days ?? null, body.notes ?? null, actor]);
       for (const [position, line] of body.lines.entries()) await insertLine(tx, EXPENSE_LINES, ctx.gymId, insertId, line, position, actor);
       return insertId;
     });
     recordAudit(req, {
       action: 'create', entityType: 'expense', entityId: id, entityName: body.name,
-      next: { ...body, lines: body.lines.map(lineFacts) },
+      next: { ...body, due_date: dueDate, lines: body.lines.map(lineFacts) },
     });
     res.status(201).json(await loadExpense(ctx.gymId, id));
   } catch (err) { refuseOrNext(err, res, next); }
@@ -226,7 +241,9 @@ expensesRouter.put('/:id', canWrite, async (req, res, next) => {
       throw conflict('expense_total_below_paid', `The total cannot be less than what is already paid (${centsToAmount(expense.paidCents)}).`);
     }
     await checkSupplier(tx, gymId, body.supplier_id, expense.supplier_id);
-    const { lines, ...header } = body;
+    const { lines, ...sent } = body;
+    // The day the expense stands for is its occurrence, or its issue date when it repeats nothing.
+    const header = { ...sent, due_date: dueDateOf(body, expense.occurrence_date ?? body.issue_date ?? expense.issue_date) };
     const fields = Object.entries(header).filter(([, v]) => v !== undefined);
     await tx.query(
       `UPDATE expenses SET ${fields.map(([k]) => `${k} = ?, `).join('')}modified_at = UTC_TIMESTAMP(), modified_by = ?

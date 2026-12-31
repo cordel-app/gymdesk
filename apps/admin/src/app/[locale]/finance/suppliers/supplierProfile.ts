@@ -3,6 +3,8 @@
  * labels, and the mapping from the row to the form and from the form to the request. The
  * read-only card and the form both render it, through `SupplierLayout`.
  */
+import type { ExpensePaymentMethod } from '../expenses/expenseModel';
+
 export const SUPPLIER_TYPES = ['company', 'individual'] as const;
 export type SupplierType = (typeof SUPPLIER_TYPES)[number];
 export const SUPPLIER_STATUSES = ['active', 'inactive'] as const;
@@ -26,6 +28,7 @@ export interface Supplier {
   country_code: string | null;
   category_id: number | null;
   category_name: string | null;
+  default_payment_method: ExpensePaymentMethod | null;
   payment_terms_days: number | null;
   currency_code: string | null;
   notes: string | null;
@@ -46,10 +49,10 @@ export interface SupplierOptions {
 export type SupplierFieldKey =
   | 'supplier_type' | 'name' | 'legal_name' | 'tax_id' | 'tax_country_code' | 'email' | 'phone' | 'website'
   | 'address_line_1' | 'address_line_2' | 'postal_code' | 'city' | 'region' | 'country_code'
-  | 'category_id' | 'payment_terms_days' | 'currency_code' | 'notes';
+  | 'category_id' | 'default_payment_method' | 'payment_terms_days' | 'currency_code' | 'notes';
 
 export type SupplierFieldKind =
-  | 'text' | 'email' | 'tel' | 'website' | 'multiline' | 'days' | 'type' | 'country' | 'category' | 'currency';
+  | 'text' | 'email' | 'tel' | 'website' | 'multiline' | 'days' | 'type' | 'country' | 'category' | 'currency' | 'payment_method';
 
 export interface SupplierField {
   key: SupplierFieldKey;
@@ -97,6 +100,7 @@ export const SUPPLIER_SECTIONS: SupplierSection[] = [
     titleKey: 'section_purchasing',
     fields: [
       { key: 'category_id', labelKey: 'label_category', kind: 'category' },
+      { key: 'default_payment_method', labelKey: 'label_payment_method', kind: 'payment_method' },
       { key: 'payment_terms_days', labelKey: 'label_payment_terms', kind: 'days' },
       { key: 'currency_code', labelKey: 'label_currency', kind: 'currency' },
       { key: 'notes', labelKey: 'label_notes', kind: 'multiline', maxLength: 5000, fullWidth: true },

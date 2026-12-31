@@ -6,11 +6,16 @@
  */
 import React, { useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { formActionsRowStyle, formControlStyle, formErrorStyle, formFieldLabelStyle, secondaryBtnSmall } from '@/components/formChrome';
+import {
+  formActionsRowStyle, formControlStyle, formErrorStyle, formFieldLabelStyle, formHelpTextStyle, secondaryBtnSmall,
+} from '@/components/formChrome';
 import { primaryBtnSmall } from '@/components/ui';
 import { ExpenseLinesEditor, expenseGridStyle, expenseWideStyle } from './ExpenseLinesEditor';
+import { PaymentTermsFields } from './PaymentTermsFields';
 import { SupplierSelect } from './SupplierSelect';
-import { expenseFormProblem, type ExpenseCategory, type ExpenseFormValues, type ExpenseSupplier } from './expenseModel';
+import {
+  EXPENSE_MAX_TERMS, expenseFormProblem, patchExpense, supplierDefaults, type ExpenseCategory, type ExpenseFormValues, type ExpenseSupplier,
+} from './expenseModel';
 
 export function ExpenseForm({ idPrefix, initial, categories, suppliers, supplier = null, saving, error, onSave, onCancel }: {
   idPrefix: string;
@@ -31,7 +36,7 @@ export function ExpenseForm({ idPrefix, initial, categories, suppliers, supplier
 
   const set = (patch: Partial<ExpenseFormValues>) => {
     setProblem(null);
-    setForm((f) => ({ ...f, ...patch }));
+    setForm((f) => patchExpense(f, patch));
   };
 
   function submit(e: React.FormEvent) {
@@ -58,13 +63,20 @@ export function ExpenseForm({ idPrefix, initial, categories, suppliers, supplier
           <input id={id} value={form.number} maxLength={100} onChange={(e) => set({ number: e.target.value })} style={formControlStyle} />
         ))}
         {field('supplier', t('col_supplier'), (id) => (
-          <SupplierSelect id={id} value={form.supplier_id} suppliers={suppliers} held={supplier} onChange={(supplier_id) => set({ supplier_id })} />
+          <SupplierSelect
+            id={id} value={form.supplier_id} suppliers={suppliers} held={supplier}
+            onChange={(supplier_id) => set({ supplier_id, ...supplierDefaults(suppliers, supplier_id) })}
+          />
         ))}
         {field('issue-date', t('label_issue_date'), (id) => (
           <input id={id} type="date" value={form.issue_date} onChange={(e) => set({ issue_date: e.target.value })} style={formControlStyle} />
         ))}
+        <PaymentTermsFields idPrefix={idPrefix} value={form} onChange={set} />
         {field('due-date', t('col_due_date'), (id) => (
-          <input id={id} type="date" value={form.due_date} onChange={(e) => set({ due_date: e.target.value })} style={formControlStyle} />
+          <>
+            <input id={id} type="date" value={form.due_date} onChange={(e) => set({ due_date: e.target.value })} style={formControlStyle} />
+            {!form.due_date && form.payment_terms_days && <p style={{ ...formHelpTextStyle, margin: '4px 0 0' }}>{t('help_due_date')}</p>}
+          </>
         ))}
         {field('notes', t('notes'), (id) => (
           <textarea
@@ -76,7 +88,7 @@ export function ExpenseForm({ idPrefix, initial, categories, suppliers, supplier
 
       <ExpenseLinesEditor idPrefix={idPrefix} lines={form.lines} initial={initial.lines} categories={categories} onChange={(lines) => set({ lines })} />
 
-      {(problem || error) && <p role="alert" style={formErrorStyle}>{problem ? t(problem as any) : error}</p>}
+      {(problem || error) && <p role="alert" style={formErrorStyle}>{problem ? t(problem as any, { max_terms: EXPENSE_MAX_TERMS }) : error}</p>}
       <div style={formActionsRowStyle}>
         <button type="button" onClick={onCancel} disabled={saving} style={secondaryBtnSmall}>{t('cancel')}</button>
         <button type="submit" disabled={saving} style={primaryBtnSmall()}>{saving ? t('saving') : t('save')}</button>

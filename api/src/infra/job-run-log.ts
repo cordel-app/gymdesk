@@ -33,6 +33,7 @@ export const JOB_NAMES = [
   'verifactu_submission',
   'service_reservation_conversion',
   'personal_data_retention',
+  'recurring_expense_generation',
 ] as const;
 export type JobName = (typeof JOB_NAMES)[number];
 

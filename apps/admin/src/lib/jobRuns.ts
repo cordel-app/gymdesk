@@ -23,6 +23,7 @@ export const JOB_RUN_JOBS = [
   'verifactu_submission',
   'service_reservation_conversion',
   'personal_data_retention',
+  'recurring_expense_generation',
 ] as const;
 export type JobRunJob = (typeof JOB_RUN_JOBS)[number];
 

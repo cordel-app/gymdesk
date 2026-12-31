@@ -40,6 +40,7 @@ const PAGE_SIZE = 50;
 
 export default function SuppliersPage() {
   const t = useTranslations('suppliers_page');
+  const tExpenses = useTranslations('expenses_page');
   const tStatus = useTranslations('status');
   const locale = useLocale();
   const { apiFetch } = useApiClient();
@@ -192,6 +193,7 @@ export default function SuppliersPage() {
       case 'country': return codeName(locale, 'region', String(raw));
       case 'currency': return `${raw} · ${codeName(locale, 'currency', String(raw))}`;
       case 'category': return row.category_name ?? '—';
+      case 'payment_method': return tExpenses(`method_${raw}` as any);
       case 'days': return t('days', { count: Number(raw) });
       // The API only stores http(s) addresses.
       case 'website': return <a href={String(raw)} target="_blank" rel="noopener noreferrer" style={cardTextLinkStyle}>{raw}</a>;

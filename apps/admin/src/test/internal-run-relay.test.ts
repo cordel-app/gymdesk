@@ -41,6 +41,7 @@ describe('the allowlist', () => {
       // #4529: the Professional Service reservation conversion.
       '/service-reservation-conversion/run',
       '/personal-data-retention/run',
+      '/recurring-expense-generation/run',
     ]);
   });
 
