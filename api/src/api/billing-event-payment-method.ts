@@ -7,7 +7,7 @@
  * The change is decided under the event's row lock (status and availability are checked again
  * there) and commits with its audit entry. It writes nothing else: no amount, date or status, no
  * payment request, no provider call. The nightly run (`executeDueScheduledEvents()`) and Pay now
- * read the choice before the payer's Default Payment Method.
+ * read the event's method; it is written with the event by `billing-event-method-default.ts` (#4904).
  */
 import type { Request } from 'express';
 import { db, type Tx } from '../infra/db';

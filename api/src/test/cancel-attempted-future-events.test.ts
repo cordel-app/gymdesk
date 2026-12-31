@@ -195,7 +195,7 @@ describe('#4896 a payment method chosen for a future event', () => {
     const after = await scheduled();
     expect(after.some((e: any) => e.id === before[0].id)).toBe(false);
     expect(after.filter((e: any) => e.date === before[0].date).map((e: any) => e.payment_method)).toEqual(['cash']);
-    expect(after.filter((e: any) => e.date !== before[0].date).every((e: any) => e.payment_method === null)).toBe(true);
+    expect(after.filter((e: any) => e.date !== before[0].date).every((e: any) => e.payment_method === 'automated')).toBe(true);
   });
 });
 

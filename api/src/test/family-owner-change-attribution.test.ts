@@ -54,8 +54,8 @@ async function family(tag: string, opts: { kidCard?: boolean } = {}) {
 /** A charge of `setId` on `billingDate`, as the materialiser writes it, with no recorded payer (a legacy row). */
 async function legacyCharge(memberId: number, setId: number, billingDate: string, status: string | null = 'scheduled') {
   const { insertId } = await db.query(
-    `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date, status)
-     VALUES (?, ?, 'charge_created', 'system', 30, ?, ?, ?)`, [gymId, memberId, setId, billingDate, status]);
+    `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date, status, payment_method)
+     VALUES (?, ?, 'charge_created', 'system', 30, ?, ?, ?, 'automated')`, [gymId, memberId, setId, billingDate, status]);
   return Number(insertId);
 }
 

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { syncPlanSnapshotsForAssignment } from './plan-snapshot-sync';
+import { methodForNewEvent } from './billing-event-method-default';
 import { assignmentOfLegacyIdSql } from '../domain/planAssignments';
 import { eventAssignmentSql, eventsOfAssignmentParams, eventsOfAssignmentSql } from '../domain/billingEventOwnership';
 import { db, Tx } from '../infra/db';
@@ -174,12 +175,13 @@ billingEventsRouter.post('/', requireModuleWrite('PAYMENTS'), async (req, res, n
     }
     // #3571: the creation entry commits with the row.
     const row = await db.transaction(async (tx) => {
+      const payerId = await payerForNewEvent(tx, gymId, Number(memberId));
       const { insertId } = await tx.query(
         `INSERT INTO billing_events
-         (gym_id, product_set_id, member_id, payer_member_id, event_type, charge_type_id, source, created_by, amount, notes)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (gym_id, product_set_id, member_id, payer_member_id, payment_method, event_type, charge_type_id, source, created_by, amount, notes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
-          gymId, setId, memberId, await payerForNewEvent(tx, gymId, Number(memberId)), event_type, charge_type_id ?? null,
+          gymId, setId, memberId, payerId, await methodForNewEvent(tx, gymId, payerId), event_type, charge_type_id ?? null,
           source ?? sourceForRole(role), resolveRequestActor(ctx), parsedAmount,
           notes && String(notes).trim() ? String(notes).trim() : null,
         ],

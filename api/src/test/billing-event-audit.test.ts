@@ -33,8 +33,8 @@ async function scheduledEvent(amount = 25) {
     `INSERT INTO payment_methods (gym_id, member_id, provider, payment_token, sequence_id) VALUES (?, ?, 'monei', 'tok-secret', 'seq-secret')`,
     [gymId, m.insertId]);
   const e = await db.query(
-    `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date)
-     VALUES (?, ?, 'charge_created', 'system', ?, ?, ?)`,
+    `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date, payment_method)
+     VALUES (?, ?, 'charge_created', 'system', ?, ?, ?, 'automated')`,
     [gymId, m.insertId, amount, s.insertId, TODAY]);
   return { memberId: Number(m.insertId), eventId: Number(e.insertId), setId: Number(s.insertId) };
 }
@@ -215,8 +215,8 @@ describe('Billing Event lifecycle (#3571 stage 2)', () => {
   });
 
   it('an Overdue mark is audited once; the next run marks nothing new and writes nothing', async () => {
-    const { eventId, memberId } = await scheduledEvent(18);
-    await db.query("UPDATE members SET default_payment_method = 'cash' WHERE id = ?", [memberId]);
+    const { eventId } = await scheduledEvent(18);
+    await db.query("UPDATE billing_events SET payment_method = 'cash' WHERE id = ?", [eventId]);
     await executeDueScheduledEvents({ today: TODAY });
     await executeDueScheduledEvents({ today: TODAY });
     const changes = await eventRows(eventId);

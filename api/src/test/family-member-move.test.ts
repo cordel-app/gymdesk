@@ -322,15 +322,18 @@ describe('Remove member — who pays the moved items (#4645 stage 4)', () => {
   it('records the leaver, not the family they left, as the payer of the charges regenerated for them', async () => {
     await onDate(MID_MONTH, async () => {
       const f = await family(MID_MONTH);
+      // #4904: how they are collected is the leaver's Default Payment Method, not the owner's.
+      await db.query("UPDATE members SET default_payment_method = 'cash' WHERE id = ?", [f.leaver]);
       const res = await del(`/members/${f.owner}/family/members/${f.leaver}`);
       expect(res.status, JSON.stringify(res.body)).toBe(200);
       const mySet = (await activeSetOf(f.leaver))!;
-      const { rows } = await db.query<{ payer_member_id: number | null }>(
-        `SELECT payer_member_id FROM billing_events
+      const { rows } = await db.query<{ payer_member_id: number | null; payment_method: string | null }>(
+        `SELECT payer_member_id, payment_method FROM billing_events
           WHERE gym_id = ? AND product_set_id = ? AND event_type = 'charge_created' AND billing_date > ?`,
         [gymId, mySet, MID_MONTH]);
       expect(rows.length).toBeGreaterThan(0);
       expect(rows.map((r) => Number(r.payer_member_id))).toEqual(rows.map(() => f.leaver));
+      expect(rows.map((r) => r.payment_method)).toEqual(rows.map(() => 'cash'));
     });
   });
 });

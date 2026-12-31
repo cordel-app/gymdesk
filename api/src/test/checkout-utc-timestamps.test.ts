@@ -179,8 +179,8 @@ describe('checkout creation paths store UTC instants (#3952)', () => {
       [gymId, m.id]);
     const before = Date.now();
     const { insertId: eventId } = await db.query(
-      `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date)
-       VALUES (?, ?, 'charge_created', 'system', 25, ?, ?)`, [gymId, m.id, setId, TODAY]);
+      `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date, payment_method)
+       VALUES (?, ?, 'charge_created', 'system', 25, ?, ?, 'automated')`, [gymId, m.id, setId, TODAY]);
     await syncBillingEventStatuses(db, [eventId]);
     await executeDueScheduledEvents({ today: TODAY, gymId });
     const ev = await one('SELECT created_at FROM billing_events WHERE id = ?', [eventId]);

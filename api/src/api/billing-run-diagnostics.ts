@@ -63,12 +63,15 @@ export function debugReportRow(event: DueEvent, amount: number, outcome: Execute
       return { ...base, process_status: 'skipped', internal_message: skipMessage(outcome.decision) };
     case 'overdue':
       return { ...base, process_status: 'processed',
-        internal_message: 'Marked Overdue: the payer is not on Automated payment, nothing attempted' };
+        internal_message: 'Marked Overdue: the Billing Event is not on Automated payment, nothing attempted' };
     case 'waived':
       return { ...base, process_status: 'processed', internal_message: 'Waived: zero amount, no provider call' };
     case 'no_token':
       return { ...base, process_status: 'failed',
         internal_message: 'Marked Failed: the payer has no stored card, nothing attempted' };
+    case 'no_method':
+      return { ...base, process_status: 'failed',
+        internal_message: 'Marked Failed: the Billing Event has no payment method, nothing attempted' };
     case 'token_unreadable':
       return { ...base, process_status: 'failed',
         internal_message: 'Not charged: the stored card cannot be decrypted; the Billing Event is unchanged' };
@@ -108,7 +111,7 @@ export async function diagnoseBillingRun(
         case 'overdue':
           result.overdue += 1;
           await report.add({ ...base, process_status: 'processed',
-            internal_message: 'Would mark Overdue: the payer is not on Automated payment' });
+            internal_message: 'Would mark Overdue: the Billing Event is not on Automated payment' });
           break;
         case 'waive':
           result.waived += 1;
@@ -118,6 +121,11 @@ export async function diagnoseBillingRun(
           result.failed += 1;
           await report.add({ ...base, process_status: 'failed',
             internal_message: 'Would mark Failed: the payer has no stored card' });
+          break;
+        case 'no_method':
+          result.failed += 1;
+          await report.add({ ...base, process_status: 'failed',
+            internal_message: 'Would mark Failed: the Billing Event has no payment method' });
           break;
         case 'token_unreadable':
           result.failed += 1;

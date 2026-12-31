@@ -49,8 +49,8 @@ async function dueEvent(beneficiary: number, billingDate = TODAY) {
     setId = s.insertId as number;
   }
   const e = await db.query(
-    `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date)
-     VALUES (?, ?, 'charge_created', 'system', 25, ?, ?)`,
+    `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date, payment_method)
+     VALUES (?, ?, 'charge_created', 'system', 25, ?, ?, 'automated')`,
     [gymId, beneficiary, setId, billingDate]);
   return e.insertId as number;
 }

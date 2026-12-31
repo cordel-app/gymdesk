@@ -1,6 +1,7 @@
 import { RUNNING_ASSIGNMENT_STATUSES_SQL } from '../domain/assignmentStatus';
 import crypto from 'crypto';
 import { recordPaymentAttempt } from './payment-attempt';
+import { methodForNewEvent } from './billing-event-method-default';
 import { payerCheckoutUrl } from './checkout-url';
 import { db, type Tx } from '../infra/db';
 import { getPaymentProvider } from '../payments';
@@ -123,15 +124,16 @@ export async function createCardUpdateRequest(
         LIMIT 1`,
       [input.gymId, input.memberId],
     );
+    const payerId = await payerForNewEvent(tx, input.gymId, input.memberId);
     const { insertId: billingEventId } = await tx.query(
       // #4669: the payer is recorded at creation, like every other writer (`payerForNewEvent()`).
       `INSERT INTO billing_events
-         (gym_id, product_set_id, member_id, payer_member_id, event_type, amount,
+         (gym_id, product_set_id, member_id, payer_member_id, payment_method, event_type, amount,
           charge_type_id, source, created_by)
-       VALUES (?, ?, ?, ?, 'card_verification', 0, NULL, 'provider', ?)`,
+       VALUES (?, ?, ?, ?, ?, 'card_verification', 0, NULL, 'provider', ?)`,
       [
         input.gymId, setRows[0]?.id ?? null, input.memberId,
-        await payerForNewEvent(tx, input.gymId, input.memberId),
+        payerId, await methodForNewEvent(tx, input.gymId, payerId),
         input.actor,
       ],
     );

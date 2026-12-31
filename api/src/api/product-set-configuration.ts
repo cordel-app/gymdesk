@@ -1,4 +1,5 @@
 import { carryChosenMethods, chosenMethodsOfFutureEvents, type ChosenMethod } from './billing-event-method-carry';
+import { methodForNewEvent } from './billing-event-method-default';
 import { recordPaymentAttempt } from './payment-attempt';
 import { confirmationStage, logStageRefusal } from '../infra/cartConfirmation';
 import { obligationKey } from '../domain/initialPaymentWaiver';
@@ -1072,6 +1073,8 @@ export async function materialiseScheduledEvents(tx: Tx, input: {
   // #4645 stage 2: the payer in force when the obligation is written is recorded on it, so a
   // later owner change never moves it (resolved once, on the first insert).
   let payerMemberId: number | null | undefined;
+  // #4904: and so is the payment method, that payer's Default Payment Method.
+  let paymentMethod: string | null = null;
   const insertEvent = async (
     scheduleId: number | null, date: string, periodEnd: string | null, lines: BillingEventLineRow[],
   ) => {
@@ -1081,13 +1084,16 @@ export async function materialiseScheduledEvents(tx: Tx, input: {
       if (!simulate) {
         // #3727: a scheduled obligation is named for its month and what it bills.
         const name = await scheduledEventNameFor(tx, gymId, date, lines);
-        if (payerMemberId === undefined) payerMemberId = await payerForNewEvent(tx, gymId, setRows[0].owner_member_id);
+        if (payerMemberId === undefined) {
+          payerMemberId = await payerForNewEvent(tx, gymId, setRows[0].owner_member_id);
+          paymentMethod = await methodForNewEvent(tx, gymId, payerMemberId);
+        }
         const { insertId } = await tx.query(
           `INSERT INTO billing_events
-             (gym_id, member_id, payer_member_id, event_type, name, source, amount, product_set_id, schedule_id,
+             (gym_id, member_id, payer_member_id, payment_method, event_type, name, source, amount, product_set_id, schedule_id,
               period_start, period_end, billing_date, status, created_by)
-           VALUES (?, ?, ?, 'charge_created', ?, 'system', ?, ?, ?, ?, ?, ?, 'scheduled', ?)`,
-          [gymId, setRows[0].owner_member_id, payerMemberId, name, amount, productSetId, scheduleId,
+           VALUES (?, ?, ?, ?, 'charge_created', ?, 'system', ?, ?, ?, ?, ?, ?, 'scheduled', ?)`,
+          [gymId, setRows[0].owner_member_id, payerMemberId, paymentMethod, name, amount, productSetId, scheduleId,
             date, periodEnd, date, actor],
         );
         await writeEventLines(tx, gymId, Number(insertId), lines);

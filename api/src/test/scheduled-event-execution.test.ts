@@ -19,7 +19,7 @@ vi.mock('../payments', async (importOriginal) => ({
   }),
 }));
 
-import { executeDueScheduledEvents } from '../api/scheduled-event-execution';
+import { executeDueScheduledEvents, simulateDueScheduledEvents } from '../api/scheduled-event-execution';
 import { onScheduleSql } from '../domain/billingEventPersistedStatus';
 import { encryptStoredCardOf, makeStoredCardUnreadable } from './paymentTokenFixture';
 
@@ -27,7 +27,7 @@ let gymId: string;
 const TODAY = new Date().toISOString().slice(0, 10);
 const YESTERDAY = (() => { const d = new Date(); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); })();
 
-async function setup(opts: { card?: boolean; amount?: number; setStatus?: string; date?: string } = {}) {
+async function setup(opts: { card?: boolean; amount?: number; setStatus?: string; date?: string; method?: string | null } = {}) {
   const m = await db.query('INSERT INTO members (gym_id, name, email) VALUES (?, ?, ?)',
     [gymId, 'M', `see-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.com`]);
   const s = await db.query(
@@ -39,9 +39,9 @@ async function setup(opts: { card?: boolean; amount?: number; setStatus?: string
       [gymId, m.insertId]);
   }
   const e = await db.query(
-    `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date)
-     VALUES (?, ?, 'charge_created', 'system', ?, ?, ?)`,
-    [gymId, m.insertId, opts.amount ?? 25, s.insertId, opts.date ?? TODAY]);
+    `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date, payment_method)
+     VALUES (?, ?, 'charge_created', 'system', ?, ?, ?, ?)`,
+    [gymId, m.insertId, opts.amount ?? 25, s.insertId, opts.date ?? TODAY, opts.method === undefined ? 'automated' : opts.method]);
   return { memberId: m.insertId, eventId: e.insertId };
 }
 async function event(id: number) {
@@ -141,10 +141,9 @@ describe('executing persisted Billing Events (#1325 PR 2c)', () => {
       return s;
     }
 
-    it('a non-Automated payer: Overdue counts once, then skipped', async () => {
+    it('a non-Automated event: Overdue counts once, then skipped', async () => {
       await run();
-      const { memberId } = await setup({ date: YESTERDAY });
-      await db.query("UPDATE members SET default_payment_method = 'cash' WHERE id = ?", [memberId]);
+      await setup({ date: YESTERDAY, method: 'cash' });
       const first = await run();
       expect(first.overdue).toBe(1);
       expect(first.skipped).toBe(first.processed - 1);
@@ -176,20 +175,9 @@ describe('executing persisted Billing Events (#1325 PR 2c)', () => {
     });
   });
 
-  it('#3497: a payer whose Default Payment Method is not Automated is not charged; Automated is', async () => {
-    const { eventId, memberId } = await setup({ date: YESTERDAY });
-    await db.query("UPDATE members SET default_payment_method = 'cash' WHERE id = ?", [memberId]);
-    await executeDueScheduledEvents({ today: TODAY });
-    expect(provider.calls.length).toBe(0);
-    expect(Number((await event(eventId)).on_schedule)).toBe(1);
-    expect((await attempts(eventId)).length).toBe(0);
-
-    await db.query("UPDATE members SET default_payment_method = 'automated' WHERE id = ?", [memberId]);
-    await executeDueScheduledEvents({ today: TODAY });
-    expect(await attempts(eventId)).toEqual([expect.objectContaining({ method: 'provider', status: 'completed' })]);
-  });
-
-  describe('#3566: a due event whose payer is not on Automated is marked Overdue', () => {
+  describe('#3566: a due event that is not on Automated is marked Overdue', () => {
+    const setMethod = (eventId: number, method: string | null) =>
+      db.query('UPDATE billing_events SET payment_method = ? WHERE id = ?', [method, eventId]);
     async function overdueRow(id: number) {
       const { rows } = await db.query<any>(
         `SELECT be.overdue_at, ${onScheduleSql('be')} AS on_schedule, be.event_type,
@@ -199,9 +187,8 @@ describe('executing persisted Billing Events (#1325 PR 2c)', () => {
       return rows[0];
     }
 
-    it.each(['cash', 'card', 'members_app'])('a scheduled event of a %s payer: Overdue, no transaction, payment status null', async (method) => {
-      const { eventId, memberId } = await setup({ date: YESTERDAY });
-      await db.query('UPDATE members SET default_payment_method = ? WHERE id = ?', [method, memberId]);
+    it.each(['cash', 'card', 'members_app'])('a scheduled %s event: Overdue, no transaction, payment status null', async (method) => {
+      const { eventId } = await setup({ date: YESTERDAY, method });
       const s = await executeDueScheduledEvents({ today: TODAY });
       expect(s.overdue).toBeGreaterThanOrEqual(1);
       expect(provider.calls.length).toBe(0);
@@ -216,13 +203,13 @@ describe('executing persisted Billing Events (#1325 PR 2c)', () => {
       expect(await attempts(eventId)).toEqual([]);
     });
 
-    it('a failed event of a non-Automated payer becomes Overdue with no new attempt', async () => {
+    it('a failed event moved off Automated becomes Overdue with no new attempt', async () => {
       provider.next = { success: false, providerRef: 'ref', providerStatus: 'FAILED', errorCode: 'E' };
-      const { eventId, memberId } = await setup({ date: YESTERDAY });
+      const { eventId } = await setup({ date: YESTERDAY });
       await executeDueScheduledEvents({ today: TODAY });
       await db.query("UPDATE payment_requests SET created_at = DATE_SUB(created_at, INTERVAL 1 DAY) WHERE billing_event_id = ?", [eventId]);
       expect((await event(eventId)).event_type).toBe('failed_billing');
-      await db.query("UPDATE members SET default_payment_method = 'cash' WHERE id = ?", [memberId]);
+      await setMethod(eventId, 'cash');
       provider.calls = [];
       await executeDueScheduledEvents({ today: TODAY });
       expect(provider.calls.length).toBe(0);
@@ -230,12 +217,12 @@ describe('executing persisted Billing Events (#1325 PR 2c)', () => {
       expect((await overdueRow(eventId)).overdue_at).not.toBeNull();
     });
 
-    it('an Overdue event whose payer moves back to Automated is charged and leaves Overdue', async () => {
-      const { eventId, memberId } = await setup({ date: YESTERDAY });
-      await db.query("UPDATE members SET default_payment_method = 'cash' WHERE id = ?", [memberId]);
+    it('an Overdue event moved back to Automated is charged and leaves Overdue', async () => {
+      const { eventId } = await setup({ date: YESTERDAY });
+      await setMethod(eventId, 'cash');
       await executeDueScheduledEvents({ today: TODAY });
       expect((await overdueRow(eventId)).overdue_at).not.toBeNull();
-      await db.query('UPDATE members SET default_payment_method = NULL WHERE id = ?', [memberId]);
+      await setMethod(eventId, 'automated');
       await executeDueScheduledEvents({ today: TODAY });
       expect(await attempts(eventId)).toEqual([expect.objectContaining({ method: 'provider', status: 'completed' })]);
       expect((await overdueRow(eventId)).overdue_at).toBeNull();
@@ -243,8 +230,8 @@ describe('executing persisted Billing Events (#1325 PR 2c)', () => {
 
     it('leaves a future event alone', async () => {
       const tomorrow = (() => { const d = new Date(); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); })();
-      const { eventId, memberId } = await setup({ date: tomorrow });
-      await db.query("UPDATE members SET default_payment_method = 'cash' WHERE id = ?", [memberId]);
+      const { eventId } = await setup({ date: tomorrow });
+      await setMethod(eventId, 'cash');
       await executeDueScheduledEvents({ today: TODAY });
       expect((await overdueRow(eventId)).overdue_at).toBeNull();
     });
@@ -256,8 +243,8 @@ describe('executing persisted Billing Events (#1325 PR 2c)', () => {
          VALUES (?, ?, 25, 'EUR', ?, 'pending', 'monei', UUID(), 'admin', 1, 'provider', DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 DAY))`,
         [gymId, memberId, eventId]);
       await db.query("UPDATE billing_events SET event_type = 'failed_billing' WHERE id = ?", [eventId]);
-      for (const method of ['cash', null]) {
-        await db.query('UPDATE members SET default_payment_method = ? WHERE id = ?', [method, memberId]);
+      for (const method of ['cash', 'automated']) {
+        await setMethod(eventId, method);
         await executeDueScheduledEvents({ today: TODAY });
         expect(provider.calls.length).toBe(0);
         expect((await attempts(eventId)).length).toBe(1);
@@ -266,8 +253,8 @@ describe('executing persisted Billing Events (#1325 PR 2c)', () => {
     });
 
     it('leaves a cancelled event alone', async () => {
-      const { eventId, memberId } = await setup({ date: YESTERDAY });
-      await db.query("UPDATE members SET default_payment_method = 'cash' WHERE id = ?", [memberId]);
+      const { eventId } = await setup({ date: YESTERDAY });
+      await setMethod(eventId, 'cash');
       await db.query('UPDATE billing_events SET cancelled_at = UTC_TIMESTAMP() WHERE id = ?', [eventId]);
       await executeDueScheduledEvents({ today: TODAY });
       expect((await overdueRow(eventId)).overdue_at).toBeNull();
@@ -275,25 +262,36 @@ describe('executing persisted Billing Events (#1325 PR 2c)', () => {
     });
   });
 
-  describe('#4896: the method chosen for the event comes before the payer default', () => {
-    const choose = (eventId: number, method: string) =>
-      db.query('UPDATE billing_events SET payment_method = ? WHERE id = ?', [method, eventId]);
-
-    it('an event moved to cash is never charged to an Automated payer card: it becomes Overdue', async () => {
-      const { eventId } = await setup({ date: YESTERDAY });
-      await choose(eventId, 'cash');
+  describe('#4904: the event is collected with its own method and never with its payer default', () => {
+    it('a cash event of an Automated payer with a card is never charged: it becomes Overdue', async () => {
+      const { eventId } = await setup({ date: YESTERDAY, method: 'cash' });
       await executeDueScheduledEvents({ today: TODAY });
       expect(provider.calls).toEqual([]);
       expect(await attempts(eventId)).toEqual([]);
       expect((await event(eventId)).status).toBe('overdue');
     });
 
-    it('an event moved to Automated is charged although the payer default is cash', async () => {
+    it('an Automated event is charged although the payer default is cash', async () => {
       const { eventId, memberId } = await setup({ date: YESTERDAY });
       await db.query("UPDATE members SET default_payment_method = 'cash' WHERE id = ?", [memberId]);
-      await choose(eventId, 'automated');
       await executeDueScheduledEvents({ today: TODAY });
       expect(await attempts(eventId)).toEqual([expect.objectContaining({ method: 'provider', status: 'completed' })]);
+    });
+
+    it('an event with no method is Failed, not charged to the card of its Automated payer, and says why', async () => {
+      const { eventId, memberId } = await setup({ date: YESTERDAY, method: null });
+      await db.query("UPDATE members SET default_payment_method = 'automated' WHERE id = ?", [memberId]);
+      const [simulated] = (await simulateDueScheduledEvents({ today: TODAY })).filter((d) => d.event.id === eventId);
+      expect(simulated.decision).toEqual({ kind: 'no_method' });
+      expect((await executeDueScheduledEvents({ today: TODAY })).noMethod).toBe(1);
+      expect(provider.calls).toEqual([]);
+      expect(await attempts(eventId)).toEqual([]);
+      expect(await event(eventId)).toMatchObject({ status: 'failed', event_type: 'failed_billing' });
+      const { rows } = await db.query<any>(
+        "SELECT new_values FROM audit_logs WHERE gym_id = ? AND entity_type = 'billing_event' AND entity_id = ?", [gymId, String(eventId)]);
+      const next = rows.map((r: any) => (typeof r.new_values === 'string' ? JSON.parse(r.new_values) : r.new_values));
+      expect(next).toContainEqual(expect.objectContaining({ reason: 'no_payment_method' }));
+      expect((await executeDueScheduledEvents({ today: TODAY })).noMethod).toBe(0);
     });
   });
 

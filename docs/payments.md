@@ -1248,7 +1248,8 @@ Per due event, under the event's row lock, exactly one of these:
 | **Already attempted today**, or `MAX_FAILED_DAYS` (2) failed days reached | no | untouched | untouched |
 | **Waived** (`amount = 0`) | no | `status = 'waived'`, `event_type = 'waived_billing'` | one `completed` row, `method 'waive'` |
 | **No stored card** (payer on Automated) | no | **Failed** (#3597): `status = 'failed'`, `event_type = 'failed_billing'`; one already Failed is left untouched (skipped). It never counts towards a pause (#785) and is charged by a later run once a card is stored | nothing written — both payment status fields stay NULL |
-| **The event's payment method is not Automated** (its own `billing_events.payment_method`, #4896, else its payer's `members.default_payment_method`, #3497, is `members_app`, `cash` or `card`; a non-zero amount) | no | **Overdue** (#3566): `overdue_at` set once (the event keeps its type, `charge_created` or `failed_billing`, and its persisted status reads `overdue`), for staff or a payment link to collect. Decided after the charge guard, so an event with a pending or unknown attempt is left alone, and before the per-day cadence, since marking is not an attempt | nothing written — both payment status fields stay NULL |
+| **The event has no payment method** (`billing_events.payment_method` is NULL, #4904; a non-zero amount) | no | **Failed**, exactly as with no stored card; one already Failed or Overdue is left untouched (skipped). The payer's default is never used in its place | nothing written — both payment status fields stay NULL |
+| **The event's payment method is not Automated** (`billing_events.payment_method`, #4904, is `members_app`, `cash` or `card`; a non-zero amount) | no | **Overdue** (#3566): `overdue_at` set once (the event keeps its type, `charge_created` or `failed_billing`, and its persisted status reads `overdue`), for staff or a payment link to collect. Decided after the charge guard, so an event with a pending or unknown attempt is left alone, and before the per-day cadence, since marking is not an attempt | nothing written — both payment status fields stay NULL |
 | **Success** | yes | `status = 'paid'`, `event_type = 'recurring_payment'` | the attempt row, written **before** the call, closed `completed` with the raw `provider_status` (NULL when the answer named none, #3289) |
 | **Rejected** | yes, declined | `event_type = 'failed_billing'` | the attempt closed `failed`, with `failure_code`/`failure_message` and the raw status |
 | **In flight** (`PENDING_PROCESSING`, …) | yes | unchanged | the attempt stays `pending` with the raw status — the webhook settles it |
@@ -2772,7 +2773,7 @@ Submitting a settlement twice (or concurrently) leaves exactly one completed att
 method** (`can_change_payment_method`). Its modal reads `GET /payments/billing-events/:id/payment-method`
 (the event, its current method, the methods it may be moved to) and **Accept** sends `PUT` with
 `{ payment_method }`: `automated`, `members_app`, `cash` or `card`. Only `billing_events.payment_method`
-changes; the billing run and Pay now read it before the payer's default. `409 billing_event_not_scheduled`
+changes; the billing run and Pay now read it. `409 billing_event_not_scheduled`
 once the event left `scheduled`, `409 payment_method_unavailable` for an inactive method or Automated with
 no stored card. Decisions taken: Automated needs the payer's stored card, as in Pay now; an edit of
 the plan carries the choice to the new event of the same date.
@@ -2785,8 +2786,16 @@ charged and no payment request changes. Decisions taken: the **payer's** default
 so a Family Owner's change reaches the events they pay and a child's reaches none of them; a `pending`
 event's attempt goes on as it is, and the method decides the next one if it fails; the change overrides a
 method chosen for one event (#4896); Automated stays saveable with no stored card (#3497), and the
-confirmation warns about it; an earlier unpaid event is not written, so it follows the new default only
-when it has no method of its own.
+confirmation warns about it; an earlier unpaid event is not written, so it keeps the method it has.
+
+**12a-quater. The method of a new event (#4904).** Every Billing Event is written with
+`payment_method` = its payer's Default Payment Method at that moment (`methodForNewEvent()`), and the
+billing run collects it with that value only. Decisions taken: the **payer's** default counts, as in
+#4897; no stored preference is written as `automated`; an unknown stored value is written as NULL. A due
+event with no method is marked **Failed** with nothing attempted, as one with no stored card is (#3597),
+and is skipped afterwards; an Overdue one stays Overdue. Migration 619 fills the events that were
+`scheduled` (past-due ones included) and only those: an event that was already failed, overdue or
+pending keeps NULL, so the run does not retry it and staff collect it (Retry Payment, Pay now).
 
 **12b. Pay now (#3442).** The `⋮` of a **Failed**, **Pending payment** or **Scheduled** event that
 nothing has paid offers **Pay now** (`can_pay_now`). Its modal reads `GET

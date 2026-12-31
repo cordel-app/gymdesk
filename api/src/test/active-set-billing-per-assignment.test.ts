@@ -117,8 +117,8 @@ describe('each plan of an Active set reads the set\'s billing (#4471 stage 4)', 
       `INSERT INTO payment_methods (gym_id, member_id, provider, payment_token, sequence_id) VALUES (?, ?, 'monei', 'tok', 'seq')`,
       [gymId, owner]);
     await db.query(
-      `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date)
-       VALUES (?, ?, 'charge_created', 'system', 50, ?, ?)`, [gymId, owner, setId, TODAY]);
+      `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date, payment_method)
+       VALUES (?, ?, 'charge_created', 'system', 50, ?, ?, 'automated')`, [gymId, owner, setId, TODAY]);
     provider.next = { success: false, providerRef: 'r1', providerStatus: 'FAILED', errorCode: 'E', errorMessage: 'declined' };
     await executeDueScheduledEvents({ today: TODAY, gymId });
     const ownerRes = await staff('get', `/members/${owner}`);
@@ -146,8 +146,8 @@ describe('the pause after failed days (#4471 stage 4)', () => {
       `INSERT INTO payment_methods (gym_id, member_id, provider, payment_token, sequence_id) VALUES (?, ?, 'monei', 'tok', 'seq')`,
       [gymId, owner]);
     const { insertId: eventId } = await db.query(
-      `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date)
-       VALUES (?, ?, 'charge_created', 'system', 80, ?, ?)`, [gymId, owner, setId, TODAY]);
+      `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date, payment_method)
+       VALUES (?, ?, 'charge_created', 'system', 80, ?, ?, 'automated')`, [gymId, owner, setId, TODAY]);
     provider.next = { success: false, providerRef: 'r1', providerStatus: 'FAILED', errorCode: 'E', errorMessage: 'declined' };
 
     await executeDueScheduledEvents({ today: TODAY, gymId });

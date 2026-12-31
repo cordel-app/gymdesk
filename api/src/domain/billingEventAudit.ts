@@ -121,7 +121,9 @@ export type BillingEventAuditAction = 'billing_event_created' | 'billing_event_s
 export type BillingEventChangeReason =
   | 'cancelled' | 'expired' | 'checkout_cancelled' | 'overdue_marked' | 'attempt_started' | 'waived'
   /** #3597: an Automated payer holding no stored card; the due event is marked Failed. */
-  | 'no_payment_token';
+  | 'no_payment_token'
+  /** #4904: the due event holds no payment method, so nothing can be attempted; it is marked Failed. */
+  | 'no_payment_method';
 
 /**
  * A Billing Event's own state: its persisted status (`billing_events.status`,

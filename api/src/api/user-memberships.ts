@@ -1,6 +1,7 @@
 import { planNameSql } from '../domain/planDisplayName';
 import { confirmationRoute, logConvertedError } from '../infra/cartConfirmation';
 import { localizeCatalogueNames } from './catalogue-names';
+import { methodForNewEvent } from './billing-event-method-default';
 import { localizeSnapshotPlanNames } from './plan-snapshot-names';
 import { loadAssignmentPlanHistory } from './assignment-plan-history';
 import { promotionHolderSql, setOwnerIsBeneficiary } from './plan-snapshot-lines';
@@ -1467,11 +1468,12 @@ userMembershipsRouter.post('/:id/record-payment', requireModuleWrite('PAYMENTS')
         if (setId == null) {
           throw Object.assign(new Error('This membership has no ProductSet to record the payment against'), { status: 400 });
         }
+        const payerId = await payerForNewEvent(tx, gymId, committed.memberId);
         const { insertId: cashEventId } = await tx.query(
           `INSERT INTO billing_events
-             (gym_id, product_set_id, member_id, payer_member_id, event_type, amount, charge_type_id, source, created_by, notes)
-           VALUES (?, ?, ?, ?, 'payment_recorded', ?, ?, ?, ?, ?)`,
-          [gymId, setId, committed.memberId, await payerForNewEvent(tx, gymId, committed.memberId), paid.toFixed(2), ctRows[0].id, sourceForRole(role), resolveRequestActor(getTenantContext(req)),
+             (gym_id, product_set_id, member_id, payer_member_id, payment_method, event_type, amount, charge_type_id, source, created_by, notes)
+           VALUES (?, ?, ?, ?, ?, 'payment_recorded', ?, ?, ?, ?, ?)`,
+          [gymId, setId, committed.memberId, payerId, await methodForNewEvent(tx, gymId, payerId), paid.toFixed(2), ctRows[0].id, sourceForRole(role), resolveRequestActor(getTenantContext(req)),
            typeof notes === 'string' && notes.trim() ? notes.trim().slice(0, 500) : null],
         );
         paidEventId = Number(cashEventId);

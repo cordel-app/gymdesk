@@ -5,6 +5,7 @@ import { recordAudit } from '../infra/audit';
 import { resolveRequestActor } from '../domain/auditActor';
 import { JOIN_PAYMENT_MESSAGES, PAYER_CHANGE_MESSAGES, REMOVAL_PAYER_WITHOUT_CARD_MESSAGE } from '../domain/familyPayerChange';
 import { checkFamilyPayerChange, checkJoiningMemberPayments } from './family-payer-change';
+import { methodForNewEvent } from './billing-event-method-default';
 import { createSoloFamily } from './family-membership';
 import { repointFamilyLedger } from './family-wallet';
 import { isFamilyViewer, parseViewerInput } from '../domain/familyViewer';
@@ -449,12 +450,13 @@ familiesRouter.delete('/members/:otherId', requireModuleWrite('MEMBERS'), handle
     // #4645 stage 4: the charges regenerated for what they took with them were written while they still
     // belonged to the family, so they resolved its owner as payer; they are the member's own from now on.
     if (moved.departingProductSetId != null) {
+      // #4904: and so is how they are collected: with this member's Default Payment Method, not the owner's.
       await tx.query(
-        `UPDATE billing_events be SET be.payer_member_id = ?, be.modified_at = UTC_TIMESTAMP(), be.modified_by = ?
+        `UPDATE billing_events be SET be.payer_member_id = ?, be.payment_method = ?, be.modified_at = UTC_TIMESTAMP(), be.modified_by = ?
           WHERE be.gym_id = ? AND be.product_set_id = ? AND be.event_type = 'charge_created' AND be.billing_date > ?
             AND be.cancelled_at IS NULL AND (be.payer_member_id IS NULL OR be.payer_member_id <> ?)
             AND NOT EXISTS (SELECT 1 FROM payment_requests pr WHERE pr.billing_event_id = be.id)`,
-        [otherId, actor, gymId, moved.departingProductSetId, today, otherId]);
+        [otherId, await methodForNewEvent(tx, gymId, otherId), actor, gymId, moved.departingProductSetId, today, otherId]);
     }
     await tx.query('UPDATE families SET modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ? AND gym_id = ?',
       [actor, family.id, gymId]);

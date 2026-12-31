@@ -47,9 +47,9 @@ async function scheduledEvent(opts: { card?: boolean; amount?: number; setStatus
       [gymId, memberId]);
   }
   const e = await db.query(
-    `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date)
-     VALUES (?, ?, 'charge_created', 'system', ?, ?, ?)`,
-    [gymId, memberId, opts.amount ?? 25, s.insertId, TODAY]);
+    `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date, payment_method)
+     VALUES (?, ?, 'charge_created', 'system', ?, ?, ?, ?)`,
+    [gymId, memberId, opts.amount ?? 25, s.insertId, TODAY, opts.defaultMethod ?? 'automated']);
   const eventId = Number(e.insertId);
   await syncBillingEventStatuses(db, [eventId]);
   return { memberId, eventId, setId: Number(s.insertId) };
