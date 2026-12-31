@@ -1,5 +1,5 @@
 import type { Tx } from '../infra/db';
-import { isPlanSnapshotShared, primaryPlanSnapshotId } from './plan-snapshot-lines';
+import { isPlanSnapshotShared, solePlanSnapshotId } from './plan-snapshot-lines';
 import { draftReferencePlanPromotionSql } from '../domain/draftPromotionApplication';
 import { productItemNameSql } from '../domain/productDisplayName';
 
@@ -60,17 +60,17 @@ export async function supersedePlanPromotionsOfAssignment(
 /* ── #3026 stage 3d-1: the plan snapshot row is the application ─────────────────────────────── */
 
 /**
- * Applies a Membership Plan Promotion to the version's primary plan snapshot as a **reference**
+ * Applies a Membership Plan Promotion to one plan snapshot of the version as a **reference**
  * (no snapshot, not confirmed, #2833) and answers the row's id, which is the application's. No
  * `user_membership_promotions` row is written for a Plan application any more. The caller owns
- * the snapshot first (`ownPrimaryPlanSnapshot()`).
+ * the snapshot first (`ownPlanSnapshot()`).
  */
 export async function insertPlanPromotionReference(
   tx: Tx, gymId: string, productSetId: number, promotionId: number, actor: string | null,
-  /** #2966 stage 7: a further plan of the set, by its snapshot id; absent = the primary plan. */
+  /** #2966 stage 7: a further plan of the set, by its snapshot id; absent = the set's only plan. */
   planSnapshotId?: number,
 ): Promise<number | null> {
-  const snapshotId = planSnapshotId ?? await primaryPlanSnapshotId(tx, gymId, productSetId);
+  const snapshotId = planSnapshotId ?? await solePlanSnapshotId(tx, gymId, productSetId);
   if (snapshotId == null) return null;
   const { insertId } = await tx.query(
     `INSERT INTO plan_promotion_snapshots
@@ -82,16 +82,16 @@ export async function insertPlanPromotionReference(
 }
 
 /**
- * Removes a Promotion from the version's own primary plan snapshot: a Draft's reference is deleted
+ * Removes a Promotion from one of the version's own plan snapshots: a Draft's reference is deleted
  * (with any earlier removed reference of it, #2880), a confirmed application is revoked and kept.
  * Answers what it did, `none` when the snapshot holds no standing application of that Promotion.
  */
 export async function removePlanPromotion(
   tx: Tx, gymId: string, productSetId: number, promotionId: number, actor: string | null,
-  /** #4471 stage 2: the plan of the set the removal is addressed to; absent = the set's first plan. */
+  /** #4471 stage 2: the plan of the set the removal is addressed to; absent = the set's only plan. */
   planSnapshotId?: number,
 ): Promise<'deleted' | 'revoked' | 'none'> {
-  const snapshotId = planSnapshotId ?? await primaryPlanSnapshotId(tx, gymId, productSetId);
+  const snapshotId = planSnapshotId ?? await solePlanSnapshotId(tx, gymId, productSetId);
   if (snapshotId == null) return 'none';
   const { rows: refs } = await tx.query<{ id: number }>(
     `SELECT pps.id FROM plan_promotion_snapshots pps
@@ -122,7 +122,7 @@ const LIVE_GRANTS: Array<{ source: string; target: string }> = [
 
 /**
  * Confirms the references each of the version's own plan snapshots holds (rows with no legacy twin;
- * the primary plan and, since #2966 stage 7, every further plan added to the cart):
+ * every plan of the cart, #2966 stage 7):
  * each standing one takes the snapshot the caller builds from the Promotion as it stands and its
  * grant rows, frozen from the live benefit tables, and is stamped confirmed; a removed reference is
  * deleted. A snapshot another Product Set links is that set's contract and is left alone. Answers
@@ -132,8 +132,8 @@ export async function confirmPlanPromotionReferences(
   tx: Tx, gymId: string, productSetId: number,
   buildSnapshot: (promotionId: number) => Promise<unknown | null>,
 ): Promise<number> {
-  // #2966 stage 7: every billable plan snapshot of the version, not only the primary one — a further
-  // plan staff added to the cart carries its own references, confirmed in the same transaction.
+  // #2966 stage 7: every billable plan snapshot of the version carries its own references, all confirmed
+  // in the same transaction.
   const { rows: links } = await tx.query<{ plan_snapshot_id: number }>(
     `SELECT j.plan_snapshot_id FROM product_set_plan_snapshots j
        JOIN plan_snapshots s ON s.id = j.plan_snapshot_id

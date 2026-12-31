@@ -8,8 +8,7 @@
  * Since M4b-3 `cloneConfiguration()` links instead of copying, so every plan a Draft reuses unchanged is
  * shared with the previous Product Set and every plan-snapshot writer comes through here. The copy
  * **takes the link's place**: the set's existing junction row is re-pointed at the copy rather than
- * replaced, because a link's id is a plan's place in the set (`primaryPlanSnapshotId()` is the first
- * link) and a new row would move an edited primary plan to the end. `planSnapshotSharedSql()` in
+ * replaced, so an edited plan keeps its place in the set's list. `planSnapshotSharedSql()` in
  * `plan-snapshot-lines.ts` is the one spelling of "another Product Set links this snapshot" (M4b-1): the
  * sync and the owner both ask it, so a shared snapshot is never written by anything.
  */
@@ -17,7 +16,7 @@ import type { Tx } from '../infra/db';
 import { assignmentPlanSnapshotId } from './assignment-config';
 import { deleteUnlinkedPlanSnapshots } from './plan-assignment-sync';
 import { editPlanSnapshotToProductSet } from './plan-snapshot-add';
-import { isPlanSnapshotShared, planSnapshotOfAssignment, primaryPlanSnapshotId } from './plan-snapshot-lines';
+import { isPlanSnapshotShared, planSnapshotOfAssignment } from './plan-snapshot-lines';
 import { productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
 
 export async function ownPlanSnapshot(
@@ -44,17 +43,12 @@ export async function ownPlanSnapshot(
  * M4b-2 — a writer owns exactly the plan snapshot it is about to write, and only when it writes. Until
  * M4b-2 `lockDraft()` owned every snapshot the Draft linked (`ownPlanSnapshotsOfSet()`), which copied the
  * plans nobody was editing and made Oscar's "an unmodified plan is reused, not copied" impossible. The
- * three resolvers below answer the snapshot a writer addresses — the version's primary one, the one that
- * is a named assignment's contract, or the one an assignment's configuration is read from — own it, and
+ * two resolvers below answer the snapshot a writer addresses — the one that is a named assignment's
+ * contract, or the one an assignment's configuration is read from — own it, and
  * return the id to write: the copy's when the snapshot was shared, the snapshot's own otherwise. A writer
  * writes **by that id**, never through a `MIN(plan_snapshot_id)` subselect, because the copy carries a
  * higher id than the snapshot it replaces.
  */
-export async function ownPrimaryPlanSnapshot(tx: Tx, gymId: string, productSetId: number): Promise<number | null> {
-  const id = await primaryPlanSnapshotId(tx, gymId, productSetId);
-  return id == null ? null : ownPlanSnapshot(tx, gymId, productSetId, id);
-}
-
 export async function ownAssignmentPlanSnapshot(
   tx: Tx, gymId: string, productSetId: number, userMembershipId: number | null,
 ): Promise<number | null> {

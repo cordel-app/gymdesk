@@ -17,7 +17,7 @@ import {
 import { parseCenterAccessInput, isPlanCenterAccessMode } from '../domain/planCenterAccess';
 import { ASSIGNMENT_CONFIG_JOIN, assignmentConfig } from './assignment-config';
 import { addCoverage } from './product-sets';
-import { primaryPlanSnapshotId, setOwnerIsBeneficiary } from './plan-snapshot-lines';
+import { setOwnerIsBeneficiary } from './plan-snapshot-lines';
 import { beneficiarySelectionError, parseBeneficiaryIds, requiredBeneficiaryCount } from '../domain/planBeneficiaries';
 import { refreshPlanPriceReference, repriceOnVersion } from './assignment-reprice';
 import type { PlanRepriceBlocker } from '../domain/planRepriceBlocker';
@@ -1257,22 +1257,19 @@ membershipPlansRouter.post('/:id/assign', requireRole('admin'), async (req, res,
         source: sourceForRole(role), actorUserId: userId,
       });
       if (!ownerIsBeneficiary) {
-        const planSnapshotId = await primaryPlanSnapshotId(tx, gymId, setId);
-        if (planSnapshotId != null) await setOwnerIsBeneficiary(tx, gymId, planSnapshotId, false);
+        // The assignment's id is its plan snapshot's own (#2125 N1).
+        await setOwnerIsBeneficiary(tx, gymId, insertId, false);
       }
       for (const memberId of beneficiaryIds) {
         if (memberId === ownerId) continue;
-        await addCoverage(tx, { gymId, productSetId: setId, memberId, isOwner: false });
+        await addCoverage(tx, { gymId, productSetId: setId, memberId, isOwner: false, planSnapshotId: insertId });
       }
       // #3651: a chosen Plan Promotion's mandatory Products the plan does not include are added to
       // the snapshot once staff confirmed them; unconfirmed, the 409 rolls this whole Draft back.
-      const requiredSnapshotId = await primaryPlanSnapshotId(tx, gymId, setId);
-      if (requiredSnapshotId != null) {
-        await ensurePlanPromotionRequiredLines(tx, {
-          gymId, planSnapshotId: requiredSnapshotId, promotionIds: [...new Set(promotionIds)],
-          confirmed: req.body?.confirm_required_products === true,
-        });
-      }
+      await ensurePlanPromotionRequiredLines(tx, {
+        gymId, planSnapshotId: insertId, promotionIds: [...new Set(promotionIds)],
+        confirmed: req.body?.confirm_required_products === true,
+      });
       // #3682: the Draft's lines were allocated when it was created, while its only beneficiary was
       // the owner; re-allocate them now the plan's members are the selected ones, so an Individual
       // Product the plan includes is never left on the owner merely for paying.

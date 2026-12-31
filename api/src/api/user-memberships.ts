@@ -3,7 +3,7 @@ import { confirmationRoute, logConvertedError } from '../infra/cartConfirmation'
 import { localizeCatalogueNames } from './catalogue-names';
 import { localizeSnapshotPlanNames } from './plan-snapshot-names';
 import { loadAssignmentPlanHistory } from './assignment-plan-history';
-import { primaryPlanSnapshotId, promotionHolderSql, setOwnerIsBeneficiary } from './plan-snapshot-lines';
+import { promotionHolderSql, setOwnerIsBeneficiary } from './plan-snapshot-lines';
 import { planAssignabilityRefusal, type PlanAssignmentChannel } from '../domain/planAssignability';
 import { purchaseOfSet, stampEventPurchase } from './purchases';
 import { ensurePaidEventDocumentsLater } from './paid-event-documents';
@@ -1041,8 +1041,8 @@ userMembershipsRouter.post('/', requireModuleWrite('PAYMENTS'), async (req, res,
         source: sourceForRole(role), actorUserId: userId,
       });
       if (!ownerIsBeneficiary) {
-        const planSnapshotId = await primaryPlanSnapshotId(tx, gymId, createdSetId);
-        if (planSnapshotId != null) await setOwnerIsBeneficiary(tx, gymId, planSnapshotId, false);
+        // The assignment's id is its plan snapshot's own (#2125 N1).
+        await setOwnerIsBeneficiary(tx, gymId, insertId, false);
         // #3682: the lines were allocated while the owner was the plan's beneficiary.
         await syncMandatoryQuantities(tx, gymId, createdSetId);
       }

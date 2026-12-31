@@ -31,7 +31,7 @@ Every open issue, with what is left. An issue appears once.
 - [#3902](https://github.com/cordel-app/gymdesk/issues/3902) A real payment end to end on the live Monei account. A card registration and its webhook worked on 2026-12-24; no charge, receipt or refund has been verified.
 
 **Product**
-- [#4881](https://github.com/cordel-app/gymdesk/issues/4881) No main plan in a Product Set. Stage 1 done: activation resolves every plan on its own. Left: the snapshot sync and Draft writers (stage 2), the readers (stage 3), `product_sets.membership_plan_id` and the set-level dates (stage 4).
+- [#4881](https://github.com/cordel-app/gymdesk/issues/4881) No main plan in a Product Set. Stages 1 and 2 done: activation resolves every plan on its own, and every write of a plan names its plan (snapshot sync, Draft writers, Promotions, reprice). Left: the readers (stage 3), `product_sets.membership_plan_id` and the set-level dates (stage 4).
 - [#4628](https://github.com/cordel-app/gymdesk/issues/4628) EFORGE's own mobile app, the epic of the two below. What is left is under *Mobile app* further down.
 - [#4631](https://github.com/cordel-app/gymdesk/issues/4631) App profile, Google and Firebase clients, CI environment.
 - [#4630](https://github.com/cordel-app/gymdesk/issues/4630) Store accounts, brand material and publication.

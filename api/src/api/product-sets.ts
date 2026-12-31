@@ -6,7 +6,7 @@ import { restorePendingReactivations } from './plan-pending-reactivation';
 import { restorePendingImmediateCancellations } from './plan-pending-immediate-cancellation';
 import { SYSTEM_ACTOR } from '../domain/auditActor';
 import { syncPlanSnapshot } from './plan-snapshot-sync';
-import { primaryPlanSnapshotId } from './plan-snapshot-lines';
+import { solePlanSnapshotId } from './plan-snapshot-lines';
 import { deleteProductSetAndOwnPlanSnapshots, discardDraftSet } from './plan-snapshot-ownership';
 import { activateSetPurchases, moveSetPurchases } from './set-purchases';
 import { deleteStandaloneCartPurchases } from './cart-checkout';
@@ -343,11 +343,11 @@ export async function returnPendingToDraft(tx: Tx, gymId: string, id: number, ac
   return { kind: 'cancelled' };
 }
 
-/** Covers a member on one plan snapshot of a version (#2125 stage 21): the version's primary one by default. */
+/** Covers a member on one plan snapshot of a version (#2125 stage 21): the version's only plan by default (`solePlanSnapshotId()`). */
 export async function addCoverage(tx: Tx, input: {
   gymId: string; productSetId: number; memberId: number; isOwner: boolean; planSnapshotId?: number;
 }): Promise<void> {
-  const snapshotId = input.planSnapshotId ?? await primaryPlanSnapshotId(tx, input.gymId, input.productSetId);
+  const snapshotId = input.planSnapshotId ?? await solePlanSnapshotId(tx, input.gymId, input.productSetId);
   if (snapshotId == null) return;
   await tx.query(
     `INSERT INTO plan_snapshot_beneficiaries (gym_id, plan_snapshot_id, member_id, is_owner)

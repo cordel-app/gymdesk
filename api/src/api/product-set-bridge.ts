@@ -19,7 +19,7 @@ import type { BlockingEvent } from '../domain/billingEventEditLock';
 import { scheduleOwnerOfSetSql } from '../domain/scheduleOwner';
 import { linkCancellingPlan, linkCancellingPlans } from './entitlement-plan-links';
 import { assignmentOfAnchorSql, assignmentOfLegacyIdSql, productSetCarryingAssignmentSql, productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
-import { primaryPlanSnapshotSql } from './plan-snapshot-lines';
+import { primaryPlanSnapshotSql, solePlanSnapshotId } from './plan-snapshot-lines';
 import { removePlanPromotion } from './plan-promotion-writer';
 import { copyProductApplications, removeProductPromotion } from './product-promotion-writer';
 import { syncBillingEventStatuses } from './billing-event-persisted-status';
@@ -394,9 +394,9 @@ export async function reconfigureProjected(
   input: { gymId: string; userMembershipId: number; actor: { name: string | null; type?: string | null };
     mutate: (tx: Tx, draft: LockedDraft) => Promise<{ ok: true } | DraftRefusal>;
     /**
-     * #4471 stage 3 — how an Active set's further plan is copied for the new version before `mutate`
-     * edits it (`ownPlanSnapshot()`'s options), and what follows the copy (a reprice moves the plan's
-     * Session Benefit ledger onto it). The first plan is copied by its writers, as before.
+     * #4471 stage 3 — how the edited plan is copied for the new version before `mutate` edits it
+     * (`ownPlanSnapshot()`'s options), and what follows the copy (a reprice moves the plan's Session
+     * Benefit ledger onto it). #4881 stage 2: the same for every plan of the set.
      */
     ownCopy?: { reusePromotions?: boolean };
     afterCopy?: (tx: Tx, from: number, to: number) => Promise<void>;
@@ -440,6 +440,9 @@ export async function reconfigureProjected(
   const blocking = await loadEditLock(input.gymId, set.owner_member_id, todayUtc());
   if (blocking.length > 0) return { kind: 'edit_locked', blocking };
 
+  // Asked before the new version is written: a refusal here must leave no Draft behind.
+  if (!await setLinksAssignment(tx, input.gymId, set.id, Number(input.userMembershipId))) return { kind: 'not_projected' };
+
   const { rows: setRows } = await tx.query<any>('SELECT starts_at, ends_at FROM product_sets WHERE id = ?', [set.id]);
   const created = await createDraft(tx, {
     gymId: input.gymId, ownerMemberId: set.owner_member_id, membershipPlanId: set.membership_plan_id,
@@ -454,21 +457,19 @@ export async function reconfigureProjected(
 
   const locked = await lockDraft(tx, input.gymId, draftId);
   if (isRefusal(locked)) return locked;
-  if (!set.primary) {
-    // #4471 stage 3: a further plan of the set is edited on its own snapshot, copied for the new version
-    // now (the writers' default is the version's first plan, which this edit must leave as it is).
-    const { rows: own } = await tx.query<{ id: number; membership_plan_id: number | null }>(
-      `SELECT s.id, s.membership_plan_id FROM product_set_plan_snapshots j JOIN plan_snapshots s ON s.id = j.plan_snapshot_id
-        WHERE j.product_set_id = ? AND s.gym_id = ? AND s.anchor_plan_snapshot_id = ? AND j.entitlement_only = 0
-        ORDER BY j.id LIMIT 1`, [draftId, input.gymId, input.userMembershipId]);
-    if (!own[0]) return { kind: 'not_projected' };
-    const { ownPlanSnapshot } = await import('./plan-snapshot-ownership');
-    const copy = await ownPlanSnapshot(tx, input.gymId, draftId, Number(own[0].id), input.ownCopy ?? {});
-    if (input.afterCopy && copy !== Number(own[0].id)) await input.afterCopy(tx, Number(own[0].id), copy);
-    locked.plan_snapshot_id = copy;
-    locked.plan_snapshot_is_edit_copy = true;
-    if (own[0].membership_plan_id != null) locked.membership_plan_id = Number(own[0].membership_plan_id);
-  }
+  // #4471 stage 3, #4881 stage 2: the edit is addressed to one plan of the set, whichever it is, so that
+  // plan's snapshot is copied for the new version now and the writers are handed the copy.
+  const { rows: own } = await tx.query<{ id: number; membership_plan_id: number | null }>(
+    `SELECT s.id, s.membership_plan_id FROM product_set_plan_snapshots j JOIN plan_snapshots s ON s.id = j.plan_snapshot_id
+      WHERE j.product_set_id = ? AND s.gym_id = ? AND s.anchor_plan_snapshot_id = ? AND j.entitlement_only = 0
+      ORDER BY j.id LIMIT 1`, [draftId, input.gymId, input.userMembershipId]);
+  if (!own[0]) throw new Error(`Product Set ${draftId} does not link assignment ${input.userMembershipId}`);
+  const { ownPlanSnapshot } = await import('./plan-snapshot-ownership');
+  const copy = await ownPlanSnapshot(tx, input.gymId, draftId, Number(own[0].id), input.ownCopy ?? {});
+  if (input.afterCopy && copy !== Number(own[0].id)) await input.afterCopy(tx, Number(own[0].id), copy);
+  locked.plan_snapshot_id = copy;
+  locked.plan_snapshot_is_edit_copy = true;
+  if (own[0].membership_plan_id != null) locked.membership_plan_id = Number(own[0].membership_plan_id);
   const edited = await input.mutate(tx, locked);
   if ('kind' in edited) return edited;
 
@@ -630,15 +631,17 @@ export function applyPromotionMutator(gymId: string, actor: string | null, promo
  */
 export function revokePromotionMutator(promotionId: number, actor: string | null) {
   return async (tx: Tx, draft: LockedDraft): Promise<{ ok: true } | DraftRefusal> => {
-    // M4b-2: revoking changes the plan's applied Promotions, so the version takes its own copy of the plan.
-    // #4471 stage 2: an edit addressed to one plan of a cart revokes on that plan's own snapshot.
-    if (draft.plan_snapshot_id === undefined) {
-      const { ownPrimaryPlanSnapshot } = await import('./plan-snapshot-ownership');
-      await ownPrimaryPlanSnapshot(tx, draft.gym_id, draft.id);
+    // M4b-2: revoking changes the plan's applied Promotions, so it is done on the version's own copy of the
+    // plan. #4881 stage 2: the plan the edit names (`reconfigureProjected()`), else the version's only one.
+    let planSnapshotId = draft.plan_snapshot_id;
+    if (planSnapshotId === undefined) {
+      const sole = await solePlanSnapshotId(tx, draft.gym_id, draft.id);
+      const { ownPlanSnapshot } = await import('./plan-snapshot-ownership');
+      if (sole != null) planSnapshotId = await ownPlanSnapshot(tx, draft.gym_id, draft.id, sole);
     }
     // #3026 stage 3d-1: a Plan application is the plan snapshot's own row, removed there first
     // (a Draft's reference deleted, a confirmed application revoked and kept).
-    const onSnapshot = await removePlanPromotion(tx, draft.gym_id, draft.id, promotionId, actor, draft.plan_snapshot_id);
+    const onSnapshot = await removePlanPromotion(tx, draft.gym_id, draft.id, promotionId, actor, planSnapshotId);
     // #3026 stage 3d-3c: a Product-target application is its line's Product snapshot row, removed there
     // by the same rule.
     const onLines = await removeProductPromotion(tx, draft.gym_id, draft.id, promotionId, actor);
