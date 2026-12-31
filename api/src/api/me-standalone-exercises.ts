@@ -9,6 +9,7 @@ import { localizedDescriptionExpr, localizedShortDescriptionExpr } from '../doma
 import { exerciseFactSql } from '../domain/exerciseFactSql';
 import { MUSCLE_SLUG_SQL } from './exercise-muscles';
 import { resolveMemberId } from './me';
+import { setMetricPairsSql } from './exercise-log-entry';
 
 /**
  * #1916 — standalone exercises: an exercise a member adds to one day of My
@@ -97,8 +98,8 @@ meStandaloneExercisesRouter.get('/', async (req: Request, res: Response, next: N
               (SELECT JSON_ARRAYAGG(mm.slug) FROM (SELECT DISTINCT em.exercise_id, m.slug FROM exercise_muscles em JOIN muscles m ON m.id = em.muscle_id WHERE em.role = 'principal') mm WHERE mm.exercise_id = e.id) AS exercise_primary_muscles,
               (SELECT ${MUSCLE_SLUG_SQL} FROM exercise_muscles em WHERE em.exercise_id = e.id AND em.role = 'principal' ORDER BY em.id LIMIT 1) AS primary_muscle,
               (SELECT JSON_ARRAYAGG(item) FROM (
-                 SELECT JSON_OBJECT('id', l.id, 'sets', (
-                          SELECT JSON_ARRAYAGG(JSON_OBJECT('id', ls.id, 'set_number', ls.set_number, 'set_count', ls.set_count, 'weight', ls.weight, 'reps', ls.reps))
+                 SELECT JSON_OBJECT('id', l.id, 'duration_seconds', l.duration_seconds, 'sets', (
+                          SELECT JSON_ARRAYAGG(JSON_OBJECT('id', ls.id, 'set_number', ls.set_number, 'set_count', ls.set_count, ${setMetricPairsSql('ls')}))
                           FROM exercise_log_sets ls WHERE ls.exercise_log_id = l.id)) AS item
                  FROM exercise_logs l WHERE l.standalone_exercise_id = s.id ORDER BY l.id
                ) t) AS logs

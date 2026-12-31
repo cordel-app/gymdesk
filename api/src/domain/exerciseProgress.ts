@@ -127,6 +127,29 @@ export function progressDays(logs: ProgressLog[], resultType: AllowedResultType 
   });
 }
 
+/**
+ * #4898 — one entry per record of a day, with every metric it holds. The log's duration belongs
+ * to its first set row, so a duration is never repeated; a log with a duration and no set row is
+ * one entry of its own.
+ */
+export type SessionEntry = ProgressSet & { duration_seconds?: number } & Record<string, number | null | undefined>;
+
+export function sessionEntries(dayLogs: ProgressLog[]): SessionEntry[] {
+  let next = 1;
+  return dayLogs.flatMap((l) => {
+    const duration = num(l.duration_seconds);
+    const rows: ProgressSet[] = l.sets.length > 0 || duration === null
+      ? [...l.sets].sort((a, b) => a.set_number - b.set_number)
+      : [{ set_number: 1, set_count: 1, weight: null, reps: null }];
+    return rows.map((s, i) => {
+      const set_count = s.set_count ?? 1;
+      const set_number = next;
+      next += set_count;
+      return { ...s, set_number, set_count, ...(i === 0 && duration !== null ? { duration_seconds: duration } : {}) };
+    });
+  });
+}
+
 export interface ExerciseProgressSummary {
   days_exercised: number;
   max_weight: number | null;

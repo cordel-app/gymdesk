@@ -5,6 +5,7 @@
 // API's (`domain/exerciseProgress.ts`) — nothing here computes a best result,
 // a day count or a maximum.
 import type { ChartPoint } from '@gymdesk/charts';
+import type { LoggedEntry } from './exerciseLogEntry';
 import { DEFAULT_GYM_FORMAT, formatGymDayMonth, formatGymNumber, type GymFormatSettings } from './gymFormat';
 
 /** `set_count`: how many identical sets the entry stands for (#4720). */
@@ -38,6 +39,8 @@ export interface ProgressDay {
   value: number | null;
   duration_seconds: number | null;
   sets: ProgressSet[];
+  /** #4898 — the day's records with every metric each one holds. */
+  entries?: LoggedEntry[];
 }
 
 export interface ProgressDetail extends Omit<ProgressSummary, 'image_url' | 'image_thumbnail_url' | 'video_url' | 'video_thumbnail_url' | 'last_logged_date' | 'muscles' | 'primary_muscles'> {
@@ -81,11 +84,6 @@ export function progressChartPoints(days: ProgressDay[], unit: string | null, gy
 /** Newest first, for the table under the chart. */
 export function daysNewestFirst(days: ProgressDay[]): ProgressDay[] {
   return [...days].sort((a, b) => b.logged_date.localeCompare(a.logged_date));
-}
-
-/** Cell value, `—` when the set recorded none. */
-export function formatSetValue(value: number | null, gym: GymFormatSettings = DEFAULT_GYM_FORMAT): string {
-  return value === null ? '—' : formatGymNumber(value, gym);
 }
 
 // #2284 — the My Progress filters. Pure: the list is the API's, this only narrows it.

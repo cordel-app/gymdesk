@@ -9,10 +9,8 @@ import { ExerciseCardSummary } from '@/components/ExerciseCardSummary';
 import { ExerciseDetailsDialog } from '@/components/ExerciseDetailsDialog';
 import { ExerciseVideoViewer } from '@/components/ExerciseMediaViewer';
 import { exerciseVideoPosterUrl } from '@/lib/exerciseMedia';
-import { ExerciseEntryInput } from '@/components/ExerciseEntryInput';
-import {
-  ENTRY_FIELDS, SERIES_MAX, emptyEntry, entrySet, entryValues, seriesValid, setsIn, type EntryDraft, type LoggedEntry,
-} from '@/lib/exerciseLogEntry';
+import { ExerciseRegister } from '@/components/ExerciseRegister';
+import { entryText, logEntries, type LoggedEntry } from '@/lib/exerciseLogEntry';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { BlockExerciseCarousel } from '@/components/BlockExerciseCarousel';
 import {
@@ -29,13 +27,13 @@ interface StandaloneExercise {
   exercise_description?: string | null; exercise_short_description?: string | null;
   exercise_category?: string | null; exercise_equipment?: string | null;
   exercise_muscles?: string[] | null; exercise_primary_muscles?: string[] | null;
-  logs: { id: number; sets: LoggedSet[] | null }[];
+  logs: { id: number; duration_seconds?: number | null; sets: LoggedSet[] | null }[];
 }
 
 /**
  * #1916 — the **Add Exercise** section at the bottom of My Training: extra
  * exercises a member adds to the selected day without touching their plan, and
- * Register (one record of weight × reps × series, #4720) through the ordinary exercise-log model.
+ * Register (`ExerciseRegister`, shared with the plan's cards) through the ordinary exercise-log model.
  * It decides nothing about eligibility: the API validates the exercise and the
  * day, and a duplicate answers 409.
  */
@@ -52,8 +50,6 @@ export function StandaloneExercises({ date }: { date: string }) {
   const [catalogue, setCatalogue] = useState<CatalogueExercise[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [open, setOpen] = useState<number | null>(null);
-  const [draft, setDraft] = useState<EntryDraft>(emptyEntry);
-  const [saving, setSaving] = useState(false);
   const [detailsItem, setDetailsItem] = useState<StandaloneExercise | null>(null);
   const [videoItem, setVideoItem] = useState<StandaloneExercise | null>(null);
 
@@ -86,25 +82,6 @@ export function StandaloneExercises({ date }: { date: string }) {
     catch (err: any) { setMessage(err.message ?? null); }
   }
 
-  async function register(item: StandaloneExercise) {
-    const set = entrySet(draft);
-    if (saving || !set) return;
-    setSaving(true);
-    try {
-      await apiFetch('/me/exercise-logs', {
-        method: 'POST',
-        body: JSON.stringify({
-          standalone_exercise_id: item.id,
-          logged_date: date,
-          sets: [set],
-        }),
-      });
-      setDraft(emptyEntry());
-      await load();
-    } catch (err: any) { setMessage(err.message ?? null); }
-    finally { setSaving(false); }
-  }
-
   // #3998: the card's media fields, named as a Training Plan exercise names
   // them, so the shared card, details modal and video viewer read them as is.
   const asExercise = (item: StandaloneExercise) => ({
@@ -135,33 +112,15 @@ export function StandaloneExercises({ date }: { date: string }) {
           <ExerciseCardSummary exercise={asExercise(item)} onOpen={() => setDetailsItem(item)} onPlay={() => setVideoItem(item)}
                                badge={<span style={styles.chip}>{t('standalone_chip')}</span>}>
             {muscleLabel(item.primary_muscle) && <div style={styles.meta}>{muscleLabel(item.primary_muscle)}</div>}
-            {item.logs.flatMap((l) => l.sets ?? []).length > 0 && (
-              <div style={styles.meta}>
-                {item.logs.flatMap((l) => l.sets ?? []).map((s) => t('sets_entry', { count: setsIn(s), values: entryValues(s, { kg: tAll('progress.unit_kg'), reps: tAll('progress.unit_reps') }, gym) })).join(' · ')}
-              </div>
+            {item.logs.flatMap(logEntries).length > 0 && (
+              <div style={styles.meta}>{item.logs.flatMap(logEntries).map((entry) => entryText(entry, tAll, gym)).join(' · ')}</div>
             )}
             {item.logs.length === 0 && (
               <button type="button" onClick={(e) => { e.stopPropagation(); remove(item); }} style={styles.linkBtn}>{t('standalone_remove')}</button>
             )}
           </ExerciseCardSummary>
-          <button type="button" aria-expanded={open === item.id}
-                  onClick={(e) => { e.stopPropagation(); setOpen(open === item.id ? null : item.id); setDraft(emptyEntry()); }}
-                  style={styles.registerBtn}>
-            {t('register')}
-          </button>
-          {open === item.id && (
-            <div style={styles.entry} onClick={(e) => e.stopPropagation()}>
-              {ENTRY_FIELDS.map(([field, key]) => (
-                <label key={field} style={styles.entryField}>
-                  {t(key)}
-                  <ExerciseEntryInput field={field} label={t(key)} draft={draft} onChange={setDraft} onEnter={() => register(item)} />
-                </label>
-              ))}
-              <button type="button" aria-label={t('add_log')} onClick={() => register(item)}
-                      disabled={saving || !entrySet(draft)} style={styles.addBtn}>+</button>
-              {!seriesValid(draft.series) && <span role="alert" style={styles.entryError}>{t('series_invalid', { max: SERIES_MAX })}</span>}
-            </div>
-          )}
+          <ExerciseRegister key={date} exerciseId={item.exercise_id} target={{ standalone_exercise_id: item.id }} date={date}
+                            open={open === item.id} onOpenChange={(next) => setOpen(next ? item.id : null)} onSaved={load} />
         </div>
         ))}
       />
@@ -212,11 +171,6 @@ const styles: Record<string, React.CSSProperties> = {
   meta: { fontSize: 12, color: memberTheme.textMuted, marginTop: 2 },
   chip: { marginLeft: 6, fontSize: 10, fontWeight: 600, borderRadius: 999, padding: '1px 6px', color: memberTheme.title2, background: `color-mix(in srgb, ${memberTheme.title2} 12%, ${memberTheme.surface})` },
   linkBtn: { ...secondaryButtonStyle, alignSelf: 'flex-start', marginTop: 6, padding: '6px 10px', borderRadius: 6, fontSize: 12 },
-  registerBtn: { ...primaryButtonStyle, display: 'block', boxSizing: 'border-box', margin: '8px 12px 12px', width: 'calc(100% - 24px)', padding: '10px 14px', borderRadius: 8, fontSize: 14, fontWeight: 600 },
-  entry: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'flex-end', margin: '0 12px 12px' },
-  entryField: { display: 'flex', flexDirection: 'column', gap: 2, fontSize: 11, fontWeight: 600, color: memberTheme.textMuted },
-  entryError: { flexBasis: '100%', fontSize: 12, color: memberTheme.statusError },
-  addBtn: { ...secondaryButtonStyle, padding: '8px 14px', borderRadius: 6, fontSize: 13, fontWeight: 600 },
   addExerciseBtn: { ...primaryButtonStyle, display: 'inline-block', width: 'auto', marginTop: 16, boxSizing: 'border-box', padding: '10px 18px', borderRadius: 8, fontSize: 14, fontWeight: 600 },
   closeBtn: { ...secondaryButtonStyle, padding: '8px 14px', borderRadius: 6, fontSize: 13, fontWeight: 600 },
   pickRow: { display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '8px 0', background: 'none', border: 'none', borderTop: `1px solid ${memberTheme.separator}`, cursor: 'pointer', color: memberTheme.text },

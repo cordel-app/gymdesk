@@ -3,6 +3,7 @@ import { db } from '../infra/db';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { localizedExerciseNameExpr } from '../domain/exerciseTranslations';
 import { getRequestLocale } from '../infra/locale';
+import { logSetsSql } from './exercise-log-entry';
 
 /**
  * #55: staff-side read visibility into a member's ExerciseLog/WorkoutBlockLog
@@ -27,10 +28,7 @@ exerciseLogsRouter.get('/', requireModuleWrite('TRAINING'), async (req, res, nex
     // their rows back an edit form.
     let sql = `
       SELECT el.*, COALESCE(el.base_exercise_id, el.exercise_id) AS exercise_id, ${localizedExerciseNameExpr('e', getRequestLocale(req))},
-        (SELECT JSON_ARRAYAGG(item) FROM (
-          SELECT JSON_OBJECT('id', s.id, 'set_number', s.set_number, 'set_count', s.set_count, 'weight', s.weight, 'reps', s.reps, 'rpe', s.rpe) AS item
-          FROM exercise_log_sets s WHERE s.exercise_log_id = el.id ORDER BY s.set_number
-        ) t) AS sets
+        ${logSetsSql('el')}
       FROM exercise_logs el JOIN exercise_catalogue e ON e.id = COALESCE(el.base_exercise_id, el.exercise_id)
       WHERE el.member_id = ? AND el.gym_id = ?`;
     if (exercise) { sql += ' AND COALESCE(el.base_exercise_id, el.exercise_id) = ?'; params.push(exercise); }

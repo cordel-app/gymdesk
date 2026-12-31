@@ -1,5 +1,6 @@
 import { Tx } from '../infra/db';
 import { BASE_EXERCISE_TABLES, ExerciseTables, LEGACY_EXERCISE_TABLES } from '../domain/exerciseTables';
+import { EXERCISE_METRICS } from '../domain/exerciseMetrics';
 import { resultTypeSlugsForCategory, normalizeExerciseCategory } from '../domain/exerciseCategories';
 
 /**
@@ -64,8 +65,8 @@ export function parseRecordedMetricsRequest(body: Record<string, any> | undefine
   return { ids: ids.sort((a, b) => a - b), confirm };
 }
 
-/** Slugs whose member recordings are stored: weight/reps on sets, duration on the log. */
-const RECORDED_SLUGS = ['weight', 'repetitions', 'duration'] as const;
+/** Where a metric's member recordings are stored (#4898: every metric has a column). */
+const metricOf = (slug: string) => EXERCISE_METRICS.find((m) => m.slug === slug);
 
 export interface MetricRecordings { id: number; slug: string; count: number }
 
@@ -75,33 +76,32 @@ function logScope(tables: ExerciseTables, exerciseId: number | string, gymId: st
 }
 
 async function countRecordings(tx: Tx, slug: string, scope: { where: string; params: any[] }): Promise<number> {
-  let sql: string;
-  if (slug === 'weight' || slug === 'repetitions') {
-    const col = slug === 'weight' ? 's.weight' : 's.reps';
-    sql = `SELECT COUNT(*) AS n FROM exercise_log_sets s JOIN exercise_logs l ON l.id = s.exercise_log_id WHERE ${scope.where} AND ${col} IS NOT NULL`;
-  } else {
-    sql = `SELECT COUNT(*) AS n FROM exercise_logs l WHERE ${scope.where} AND l.duration_seconds IS NOT NULL`;
-  }
+  const metric = metricOf(slug);
+  if (!metric) return 0;
+  const sql = metric.on === 'set'
+    ? `SELECT COUNT(*) AS n FROM exercise_log_sets s JOIN exercise_logs l ON l.id = s.exercise_log_id WHERE ${scope.where} AND s.${metric.field} IS NOT NULL`
+    : `SELECT COUNT(*) AS n FROM exercise_logs l WHERE ${scope.where} AND l.${metric.field} IS NOT NULL`;
   const { rows } = await tx.query(sql, scope.params);
   return Number(rows[0]?.n ?? 0);
 }
 
 async function deleteRecordings(tx: Tx, slug: string, scope: { where: string; params: any[] }): Promise<void> {
-  if (slug === 'weight' || slug === 'repetitions') {
-    const col = slug === 'weight' ? 's.weight' : 's.reps';
+  const metric = metricOf(slug);
+  if (!metric) return;
+  if (metric.on === 'set') {
     await tx.query(
-      `UPDATE exercise_log_sets s JOIN exercise_logs l ON l.id = s.exercise_log_id SET ${col} = NULL WHERE ${scope.where}`,
-      scope.params,
-    );
-    // A set left with nothing recorded is not a reading any more.
-    await tx.query(
-      `DELETE s FROM exercise_log_sets s JOIN exercise_logs l ON l.id = s.exercise_log_id
-        WHERE ${scope.where} AND s.weight IS NULL AND s.reps IS NULL AND s.rpe IS NULL`,
+      `UPDATE exercise_log_sets s JOIN exercise_logs l ON l.id = s.exercise_log_id SET s.${metric.field} = NULL WHERE ${scope.where}`,
       scope.params,
     );
   } else {
-    await tx.query(`UPDATE exercise_logs l SET l.duration_seconds = NULL WHERE ${scope.where}`, scope.params);
+    await tx.query(`UPDATE exercise_logs l SET l.${metric.field} = NULL WHERE ${scope.where}`, scope.params);
   }
+  // A set left with nothing recorded, on it or on its log, is not a reading any more.
+  const empty = EXERCISE_METRICS.map((m) => `${m.on === 'set' ? 's' : 'l'}.${m.field} IS NULL`).join(' AND ');
+  await tx.query(
+    `DELETE s FROM exercise_log_sets s JOIN exercise_logs l ON l.id = s.exercise_log_id WHERE ${scope.where} AND ${empty}`,
+    scope.params,
+  );
 }
 
 /**
@@ -133,7 +133,7 @@ export async function applyRecordedMetrics(
   const scope = logScope(tables, exerciseId, gymId);
   const withData: MetricRecordings[] = [];
   for (const r of current) {
-    if (wanted.has(Number(r.id)) || !(RECORDED_SLUGS as readonly string[]).includes(r.slug)) continue;
+    if (wanted.has(Number(r.id))) continue;
     const count = await countRecordings(tx, r.slug, scope);
     if (count > 0) withData.push({ id: Number(r.id), slug: r.slug, count });
   }

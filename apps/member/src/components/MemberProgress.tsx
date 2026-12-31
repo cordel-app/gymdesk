@@ -5,7 +5,7 @@ import { type CSSProperties, useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { LineChart } from '@gymdesk/charts';
 import { useApiClient } from '@/lib/apiClient';
-import { setRange, setsIn } from '@/lib/exerciseLogEntry';
+import { entryLabel, formatMetric, metricsIn, setRange, setsIn, type LoggedEntry } from '@/lib/exerciseLogEntry';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { useMuscleName } from '@/lib/useMuscleNames';
 import { formatGymDayMonth } from '@/lib/gymFormat';
@@ -15,7 +15,7 @@ import { exerciseVideoKind, exerciseVideoPosterUrl } from '@/lib/exerciseMedia';
 import { inputStyle, memberTheme, noticeStyle } from '@/lib/memberChrome';
 import {
   type ProgressDetail, type ProgressSummary,
-  NO_PROGRESS_FILTERS, daysNewestFirst, filterProgress, formatBestResult, formatMaxWeight, formatSetValue,
+  NO_PROGRESS_FILTERS, daysNewestFirst, filterProgress, formatBestResult, formatMaxWeight,
   gymToday, progressChartPoints, progressMuscles, resultUnitKey,
   type ProgressDateRange, type ProgressFilters,
 } from '@/lib/memberProgress';
@@ -178,6 +178,8 @@ function ExerciseDetail({ item }: { item: ProgressSummary }) {
   const unit = unitKey ? t(unitKey) : null;
   const points = useMemo(() => (detail ? progressChartPoints(detail.days, unit, gym) : []), [detail, unit, gym]);
   if (!detail) return null;
+  // #4898 — one column per metric the readings hold.
+  const columns = metricsIn(detail.days.flatMap((day): LoggedEntry[] => day.entries ?? day.sets));
 
   return (
     <div style={styles.detail}>
@@ -194,31 +196,35 @@ function ExerciseDetail({ item }: { item: ProgressSummary }) {
         <span aria-hidden="true" style={styles.caret}>{readingsOpen ? '▾' : '▸'}</span>
       </button>
       {readingsOpen && (detail.days.length === 0 ? <span style={styles.hintInline}>{t('progress.history_empty')}</span> : (
+      <div style={styles.tableScroll}>
       <table style={styles.table}>
         <thead>
           <tr>
             <th style={styles.th} />
             <th style={styles.th}>{t('progress.set')}</th>
-            <th style={styles.th}>{t('progress.reps')}</th>
-            <th style={styles.th}>{t('progress.weight')}</th>
+            {columns.map((m) => {
+              const { labelKey, unitKey } = entryLabel(m.slug);
+              return <th key={m.slug} style={styles.th}>{t(labelKey)}{unitKey ? ` (${t(unitKey)})` : ''}</th>;
+            })}
           </tr>
         </thead>
         <tbody>
-          {daysNewestFirst(detail.days).flatMap((day) =>
-            (day.sets.length ? day.sets : [null]).map((s, i) => (
+          {daysNewestFirst(detail.days).flatMap((day) => {
+            const entries: LoggedEntry[] = day.entries ?? day.sets;
+            return (entries.length ? entries : [null]).map((s, i) => (
               <tr key={`${day.logged_date}-${i}`}>
                 <td style={styles.td}>{i === 0 ? formatGymDayMonth(day.logged_date, gym) : ''}</td>
                 <td style={styles.td}>
                   {s ? setRange(s) : '—'}
                   {s && setsIn(s) > 1 && <span style={{ color: memberTheme.textMuted }}> ({t('progress.sets_count', { count: setsIn(s) })})</span>}
                 </td>
-                <td style={styles.td}>{s ? formatSetValue(s.reps, gym) : '—'}</td>
-                <td style={styles.td}>{s ? formatSetValue(s.weight, gym) : '—'}</td>
+                {columns.map((m) => <td key={m.slug} style={styles.td}>{formatMetric(m.slug, s?.[m.field], gym)}</td>)}
               </tr>
-            )),
-          )}
+            ));
+          })}
         </tbody>
       </table>
+      </div>
       ))}
     </div>
   );
@@ -244,6 +250,7 @@ const styles: Record<string, CSSProperties> = {
   },
   statValue: { fontSize: 15, fontWeight: 700, color: memberTheme.text },
   detail: { padding: '0 16px 16px', display: 'flex', flexDirection: 'column', gap: 8 },
+  tableScroll: { overflowX: 'auto' },
   table: { width: '100%', borderCollapse: 'collapse', fontSize: 13, color: memberTheme.text },
   th: { textAlign: 'left', fontSize: 11, fontWeight: 600, color: memberTheme.textMuted, padding: '2px 4px' },
   td: { padding: '4px', borderTop: `1px solid ${memberTheme.separator}` },

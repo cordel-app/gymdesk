@@ -14,8 +14,8 @@ describe('My Training inline logs (#1297)', () => {
     expect(page).toContain("disabled={pending || level === 'done'}");
     expect(page).toContain("t('training.done')");
   });
-  it('has no Save button and reads the latest 5 logs of the exercise', () => {
-    expect(page).not.toContain('training.save_log');
+  it('saves only through the form (#4898), never on blur, and lists the latest 5 logs of the exercise', () => {
+    expect(page).not.toContain('onBlur');
     expect(page).toContain('limit=${INLINE_LOG_LIMIT}');
   });
 });

@@ -7,6 +7,7 @@ const SRC = join(__dirname, '..');
 const page = readFileSync(join(SRC, 'app', '[locale]', 'training', 'page.tsx'), 'utf8');
 const media = readFileSync(join(SRC, 'components', 'ExerciseMedia.tsx'), 'utf8');
 const card = readFileSync(join(SRC, 'components', 'ExerciseCardSummary.tsx'), 'utf8');
+const register = readFileSync(join(SRC, 'components', 'ExerciseRegister.tsx'), 'utf8');
 
 describe('My Training exercise card details and video (#1527)', () => {
   it('the card opens the details modal', () => {
@@ -16,7 +17,8 @@ describe('My Training exercise card details and video (#1527)', () => {
   it('play and Register do not bubble to the card', () => {
     expect(card).toMatch(/e\.stopPropagation\(\); onPlay\(\)/);
     expect(page).toMatch(/onPlay=\{\(\) => setVideoExercise\(we\)\}/);
-    expect(page).toMatch(/e\.stopPropagation\(\); openExercise\(we\)/);
+    expect(register).toContain('e.stopPropagation(); onOpenChange(true);');
+    expect(register).toContain('<div style={styles.body} onClick={(e) => e.stopPropagation()}>');
   });
   it('the play button is rendered only when a video exists', () => {
     expect(card).toMatch(/videoUrl && videoKind === 'external'/);
