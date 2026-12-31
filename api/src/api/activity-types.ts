@@ -13,6 +13,7 @@ import {
 } from './activity-discontinuation';
 import { parseProfessionalServiceId, validateProfessionalServiceId } from '../domain/professionalServices';
 import { releaseEventReservations } from './service-reservation';
+import { deleteTrialGuests } from './trial-guests';
 // #986: the Default Trainer is an active Staff record, and which ones those
 // are is decided in one place — the same module `GET /trainers` projects the
 // picker from, so a value the dropdown offers is a value this route accepts.
@@ -629,6 +630,7 @@ activityTypesRouter.put('/:id', requireRole('admin'), async (req, res, next) => 
 
       if (applyAll && cancelEventIds.length > 0) {
         const inList = cancelEventIds.map(() => '?').join(',');
+        await deleteTrialGuests(tx, gymId, cancelEventIds);
         await tx.query(
           `UPDATE calendar_event_bookings
            SET status = 'cancelled', cancelled_at = UTC_TIMESTAMP(), modified_at = UTC_TIMESTAMP(), modified_by = ?

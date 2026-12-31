@@ -224,7 +224,10 @@ export interface BookedOccurrence {
   id: number;
   starts_at: Date;
   ends_at: Date;
+  /** The Members booked on it. */
   member_ids: number[];
+  /** #4877: everyone who holds a place, Trial Guests included; 0 means the occurrence is empty. */
+  booked_count: number;
 }
 
 /** #482: every future, non-cancelled occurrence of this rule that has at least one
@@ -241,10 +244,11 @@ export async function findBookedFutureOccurrences(ruleId: number): Promise<Booke
   for (const r of rows) {
     let occ = byEvent.get(r.id);
     if (!occ) {
-      occ = { id: r.id, starts_at: r.starts_at, ends_at: r.ends_at, member_ids: [] };
+      occ = { id: r.id, starts_at: r.starts_at, ends_at: r.ends_at, member_ids: [], booked_count: 0 };
       byEvent.set(r.id, occ);
     }
-    occ.member_ids.push(r.member_id);
+    occ.booked_count += 1;
+    if (r.member_id != null) occ.member_ids.push(r.member_id);
   }
   return [...byEvent.values()];
 }
@@ -280,7 +284,7 @@ export async function partitionBookedFutureOccurrences(
  * so they can be removed without a confirmation prompt. */
 export async function findFutureOccurrences(ruleId: number): Promise<BookedOccurrence[]> {
   const { rows } = await db.query(
-    `SELECT ce.id, ce.starts_at, ce.ends_at, ceb.member_id
+    `SELECT ce.id, ce.starts_at, ce.ends_at, ceb.id AS booking_id, ceb.member_id
      FROM calendar_events ce
      LEFT JOIN calendar_event_bookings ceb ON ceb.calendar_event_id = ce.id AND ceb.status IN ('booked','pre_booked')
      WHERE ce.schedule_rule_id = ? AND ce.starts_at > UTC_TIMESTAMP() AND ce.deleted_at IS NULL`,
@@ -290,9 +294,10 @@ export async function findFutureOccurrences(ruleId: number): Promise<BookedOccur
   for (const r of rows) {
     let occ = byEvent.get(r.id);
     if (!occ) {
-      occ = { id: r.id, starts_at: r.starts_at, ends_at: r.ends_at, member_ids: [] };
+      occ = { id: r.id, starts_at: r.starts_at, ends_at: r.ends_at, member_ids: [], booked_count: 0 };
       byEvent.set(r.id, occ);
     }
+    if (r.booking_id != null) occ.booked_count += 1;
     if (r.member_id != null) occ.member_ids.push(r.member_id);
   }
   return [...byEvent.values()];
@@ -336,7 +341,13 @@ export async function cancelOccurrencesByIds(ids: number[], actor: string | null
             modified_at = UTC_TIMESTAMP(), modified_by = ?
      WHERE id IN (${ids.map(() => '?').join(',')})`,
     [actor, actor, ...ids],
-  );  // #2851: a cancelled occurrence holds no Professional Service unit (#2605).
+  );
+  // #4877: nor a Trial Guest's place, contact details or remarks.
+  await db.query(
+    `DELETE FROM calendar_event_bookings WHERE member_id IS NULL AND calendar_event_id IN (${ids.map(() => '?').join(',')})`,
+    ids,
+  );
+  // #2851: a cancelled occurrence holds no Professional Service unit (#2605).
   await db.query(
     `UPDATE professional_service_reservations SET status = 'released', released_at = UTC_TIMESTAMP()
      WHERE status = 'reserved' AND calendar_event_id IN (${ids.map(() => '?').join(',')})`,
@@ -665,7 +676,14 @@ export async function cancelFutureOccurrences(
          modified_at = UTC_TIMESTAMP(), modified_by = ?
      WHERE schedule_rule_id = ? AND starts_at > UTC_TIMESTAMP() AND deleted_at IS NULL${preserveClause}`,
     [actor, actor, ruleId, ...preserveIds],
-  );  // #2851: a cancelled occurrence holds no Professional Service unit (#2605).
+  );
+  // #4877: nor a Trial Guest's place, contact details or remarks.
+  await db.query(
+    `DELETE ceb FROM calendar_event_bookings ceb JOIN calendar_events ce ON ce.id = ceb.calendar_event_id
+      WHERE ceb.member_id IS NULL AND ce.schedule_rule_id = ? AND ce.status = 'cancelled' AND ce.deleted_at IS NOT NULL`,
+    [ruleId],
+  );
+  // #2851: a cancelled occurrence holds no Professional Service unit (#2605).
   await db.query(
     `UPDATE professional_service_reservations r
        JOIN calendar_events ce ON ce.id = r.calendar_event_id
@@ -686,7 +704,15 @@ export async function cancelFutureOccurrencesByActivityType(
          ce.modified_at = UTC_TIMESTAMP(), ce.modified_by = ?
      WHERE r.activity_type_id = ? AND ce.starts_at > UTC_TIMESTAMP() AND ce.deleted_at IS NULL`,
     [actor, actor, activityTypeId],
-  );  // #2851: a cancelled occurrence holds no Professional Service unit (#2605).
+  );
+  // #4877: nor a Trial Guest's place, contact details or remarks.
+  await db.query(
+    `DELETE ceb FROM calendar_event_bookings ceb JOIN calendar_events ce ON ce.id = ceb.calendar_event_id
+       JOIN activity_type_schedule_rules r ON r.id = ce.schedule_rule_id
+      WHERE ceb.member_id IS NULL AND r.activity_type_id = ? AND ce.status = 'cancelled' AND ce.deleted_at IS NOT NULL`,
+    [activityTypeId],
+  );
+  // #2851: a cancelled occurrence holds no Professional Service unit (#2605).
   await db.query(
     `UPDATE professional_service_reservations psr
        JOIN calendar_events ce ON ce.id = psr.calendar_event_id

@@ -389,7 +389,7 @@ export async function backfillReservations(opts: { execute: boolean; before?: st
             ce.id AS event_id, ce.activity_type_id
        FROM calendar_event_bookings ceb
        JOIN calendar_events ce ON ce.id = ceb.calendar_event_id
-      WHERE ceb.status = 'booked'
+      WHERE ceb.status = 'booked' AND ceb.member_id IS NOT NULL
         AND ce.status = 'scheduled' AND ce.deleted_at IS NULL
         AND ce.starts_at > UTC_TIMESTAMP()
         AND (ceb.booked_by_member_id IS NULL OR ceb.booked_by_member_id = ceb.member_id)

@@ -6132,7 +6132,20 @@
     "ps_continue_editing": "Continuar editant",
     "ps_kind_service": "Servei Professional",
     "ps_kind_space": "Espai",
-    "ps_kind_event": "Esdeveniment"
+    "ps_kind_event": "Esdeveniment",
+    "guest_add": "+ Afegir convidat de prova",
+    "guest_chip": "Convidat de prova",
+    "guest_event_chip": "Convidat",
+    "guest_name": "Nom del convidat",
+    "guest_phone": "Telèfon",
+    "guest_email": "Correu electrònic",
+    "guest_remarks": "Observacions",
+    "guest_saved": "Convidat de prova afegit",
+    "guest_save_error": "No s'ha pogut afegir el convidat de prova.",
+    "guest_no_places": "No queden places d'aquest Servei Professional en aquest esdeveniment.",
+    "guest_remove_title": "Treure el convidat de prova?",
+    "guest_remove_hint": "S'esborraran les seves dades de contacte i les observacions.",
+    "guest_keep": "Mantenir el convidat"
   },
   "gym_charges": {
     "title": "Càrrecs del Gimnàs",

@@ -34,4 +34,10 @@ describe('splitPastBookingAttendees', () => {
     expect(out.get(10)?.other_attendees_count).toBe(1);
     expect(out.has(99)).toBe(false);
   });
+
+  it('counts every Trial Guest and never names one (#4877)', () => {
+    const guest = { calendar_event_id: 10, member_id: null, name: null };
+    const out = splitPastBookingAttendees([10], [guest, guest, row(10, 2, 'Kid')], 1, [1, 2]);
+    expect(out.get(10)).toEqual({ family_attendees: [{ member_id: 2, name: 'Kid' }], other_attendees_count: 2 });
+  });
 });
