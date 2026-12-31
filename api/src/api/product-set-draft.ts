@@ -21,7 +21,7 @@ import { touchDraft } from './product-sets';
 import { ownPlanSnapshot } from './plan-snapshot-ownership';
 import { deleteUnlinkedPlanSnapshots } from './plan-assignment-sync';
 import { ensurePlanPromotionRequiredLines } from './plan-promotion-required-lines';
-import { PLAN_LINE_TABLE, planSnapshotInheritedSql, planSnapshotOfAssignment, planSnapshotSharedSql, planSnapshotIdsOfSet, primaryPlanSnapshotId, setOwnerIsBeneficiary, solePlanSnapshotId } from './plan-snapshot-lines';
+import { PLAN_LINE_TABLE, planSnapshotInheritedSql, planSnapshotOfAssignment, planSnapshotSharedSql, setOwnerIsBeneficiary, setPlansEndAtSql, solePlanSnapshotId } from './plan-snapshot-lines';
 import { allocateItemSchedules } from './product-set-configuration';
 import { recurringLineCancellationEnd } from './cancellation-entitlement';
 import { violatesOnePerMember, ONE_PER_MEMBER_MESSAGE } from './one-per-member';
@@ -57,7 +57,8 @@ export interface LockedDraft {
   id: number;
   gym_id: string;
   owner_member_id: number;
-  membership_plan_id: number | null;
+  /** Whether the Draft bills any Membership Plan. */
+  has_plan: boolean;
   previous_product_set_id: number | null;
   starts_at: string;
   /**
@@ -81,7 +82,9 @@ const dateOnly = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v
 /** Locks the Draft; the caller's edit then cannot race a commit or a cancel. */
 export async function lockDraft(tx: Tx, gymId: string, id: number): Promise<LockedDraft | DraftRefusal> {
   const { rows } = await tx.query<any>(
-    `SELECT id, gym_id, owner_member_id, previous_product_set_id, membership_plan_id, starts_at, status,
+    `SELECT id, gym_id, owner_member_id, previous_product_set_id, starts_at, status,
+            EXISTS (SELECT 1 FROM product_set_plan_snapshots hpj
+                     WHERE hpj.product_set_id = product_sets.id AND hpj.entitlement_only = 0) AS has_plan,
             ${setCartExpiredSql('product_sets')} AS expired
        FROM product_sets WHERE id = ? AND gym_id = ? FOR UPDATE`,
     [id, gymId],
@@ -95,7 +98,7 @@ export async function lockDraft(tx: Tx, gymId: string, id: number): Promise<Lock
   // an unmodified plan keeps linking the active set's snapshot, and only the plan being edited is copied.
   return {
     id: Number(r.id), gym_id: String(r.gym_id), owner_member_id: Number(r.owner_member_id),
-    membership_plan_id: r.membership_plan_id != null ? Number(r.membership_plan_id) : null,
+    has_plan: Number(r.has_plan) === 1,
     previous_product_set_id: r.previous_product_set_id != null ? Number(r.previous_product_set_id) : null, starts_at: dateOnly(r.starts_at),
   };
 }
@@ -515,7 +518,7 @@ const nonNegInt = (v: unknown): number | null | false => {
 };
 
 export async function setBillingDuration(tx: Tx, draft: LockedDraft, body: any, opts?: PlanTargetOpts): Promise<{ ok: true } | DraftRefusal> {
-  if (draft.membership_plan_id == null) return { kind: 'invalid', message: 'A ProductSet without a Membership Plan has no Billing & Duration' };
+  if (!draft.has_plan) return { kind: 'invalid', message: 'A ProductSet without a Membership Plan has no Billing & Duration' };
   const patch: Record<string, number | null> = {};
   for (const field of ['free_periods', 'paid_periods', 'bonus_periods', 'pay_beforehand_periods'] as const) {
     if (!(field in (body ?? {}))) continue;
@@ -557,7 +560,7 @@ export async function setBillingDuration(tx: Tx, draft: LockedDraft, body: any, 
  * cart bills on too keeps its cadence, since moving it would move the other plan's.
  */
 export async function setBillingCadence(tx: Tx, draft: LockedDraft, body: any): Promise<{ ok: true } | DraftRefusal> {
-  if (draft.membership_plan_id == null) return { kind: 'invalid', message: 'A ProductSet without a Membership Plan has no Billing & Duration' };
+  if (!draft.has_plan) return { kind: 'invalid', message: 'A ProductSet without a Membership Plan has no Billing & Duration' };
   const requested = await requestedPlan(tx, draft);
   if (isDraftRefusal(requested)) return requested;
   if (requested == null) return { kind: 'invalid', message: 'This ProductSet has no plan snapshot' };
@@ -606,7 +609,7 @@ export async function setBillingCadence(tx: Tx, draft: LockedDraft, body: any): 
  * left as it is — a negotiated fee with its reason is `setNegotiatedFee()`.
  */
 export async function setMembershipFeePrice(tx: Tx, draft: LockedDraft, raw: unknown): Promise<{ ok: true } | DraftRefusal> {
-  if (draft.membership_plan_id == null) return { kind: 'invalid', message: 'A ProductSet without a Membership Plan has no Membership Fee' };
+  if (!draft.has_plan) return { kind: 'invalid', message: 'A ProductSet without a Membership Plan has no Membership Fee' };
   const price = raw === null || raw === '' ? null : Number(raw);
   if (price != null && (!Number.isFinite(price) || price < 0)) {
     return { kind: 'invalid', message: 'membership_fee_price must be a non-negative number' };
@@ -622,7 +625,7 @@ export async function setMembershipFeePrice(tx: Tx, draft: LockedDraft, raw: unk
 
 /** A negotiated fee: the regular fee is replaced and the reason is mandatory. */
 export async function setNegotiatedFee(tx: Tx, draft: LockedDraft, body: any, opts?: PlanTargetOpts): Promise<{ ok: true } | DraftRefusal> {
-  if (draft.membership_plan_id == null) return { kind: 'invalid', message: 'A ProductSet without a Membership Plan has no Membership Fee' };
+  if (!draft.has_plan) return { kind: 'invalid', message: 'A ProductSet without a Membership Plan has no Membership Fee' };
   const price = Number(body?.membership_fee_price);
   if (!Number.isFinite(price) || price < 0) return { kind: 'invalid', message: 'membership_fee_price must be a non-negative number' };
   const reason = typeof body?.discount_reason === 'string' ? body.discount_reason.trim() : '';
@@ -644,7 +647,7 @@ export async function setNegotiatedFee(tx: Tx, draft: LockedDraft, body: any, op
 }
 
 export async function setFeeBenefit(tx: Tx, draft: LockedDraft, body: any, opts?: PlanTargetOpts): Promise<{ ok: true } | DraftRefusal> {
-  if (draft.membership_plan_id == null) return { kind: 'invalid', message: 'A ProductSet without a Membership Plan has no Membership Fee' };
+  if (!draft.has_plan) return { kind: 'invalid', message: 'A ProductSet without a Membership Plan has no Membership Fee' };
   // #2945 — each beneficiary's own fee discount; absent keeps every stored one. A request that
   // names only `member_adjustments` leaves the shared benefit (#772) as it is.
   const memberDiscounts = parseFeeMemberDiscountsInput(body);
@@ -751,7 +754,9 @@ export async function addService(
   if (!opts.allowPastStart && startsAt < draft.starts_at && startsAt < today) {
     return { kind: 'invalid', message: 'starts_at cannot be earlier than the Assigned Plan start date' };
   }
-  const { rows: window } = await tx.query<any>('SELECT ends_at FROM product_sets WHERE id = ? AND gym_id = ?', [draft.id, draft.gym_id]);
+  // #4881 stage 4: a recurring line belongs to the version, which runs until its last plan ends.
+  const { rows: window } = await tx.query<any>(
+    `SELECT ${setPlansEndAtSql('ps')} AS ends_at FROM product_sets ps WHERE ps.id = ? AND ps.gym_id = ?`, [draft.id, draft.gym_id]);
   const endsAt = window[0]?.ends_at != null ? dateOnly(window[0].ends_at) : null;
   if (endsAt != null && startsAt > endsAt) {
     return { kind: 'invalid', message: 'starts_at cannot be later than the Assigned Plan end date' };
@@ -978,7 +983,7 @@ async function coverageTarget(tx: Tx, draft: LockedDraft, opts: CoverageTarget):
 export async function addCoveredMember(
   tx: Tx, draft: LockedDraft, memberId: number, opts: CoverageTarget = {},
 ): Promise<{ ok: true } | DraftRefusal> {
-  if (draft.membership_plan_id == null) return { kind: 'invalid', message: 'A ProductSet without a Membership Plan covers no one' };
+  if (!draft.has_plan) return { kind: 'invalid', message: 'A ProductSet without a Membership Plan covers no one' };
   if (!Number.isInteger(memberId) || memberId <= 0) return { kind: 'invalid', message: 'member_id must be a positive integer' };
   const { rows: m } = await tx.query('SELECT id FROM members WHERE id = ? AND gym_id = ? AND deleted_at IS NULL', [memberId, draft.gym_id]);
   if (m.length === 0) return { kind: 'not_found' };
@@ -1118,8 +1123,7 @@ export async function addMemberPlanToDraft(tx: Tx, draft: LockedDraft, input: {
     gymId: draft.gym_id, planSnapshotId, promotionIds: [...new Set(input.promotionIds.map(Number))],
     confirmed: input.confirmRequiredProducts === true,
   });
-  const held = await planSnapshotIdsOfSet(tx, draft.gym_id, draft.id);
-  if (draft.membership_plan_id != null || held.length > 0) {
+  if (draft.has_plan) {
     const added = await addStaffPlanToDraft(tx, draft, {
       membershipPlanId: input.membershipPlanId, membershipFeePrice: input.membershipFeePrice,
       startsAt: input.startsAt ?? draft.starts_at, ownerIsBeneficiary: true,
@@ -1135,8 +1139,6 @@ export async function addMemberPlanToDraft(tx: Tx, draft: LockedDraft, input: {
     }
     return added;
   }
-  await tx.query('UPDATE product_sets SET membership_plan_id = ? WHERE id = ? AND gym_id = ?',
-    [input.membershipPlanId, draft.id, draft.gym_id]);
   const { addPlanSnapshotToProductSet } = await import('./product-set-configuration');
   const snapshotId = await addPlanSnapshotToProductSet(tx, {
     gymId: draft.gym_id, productSetId: draft.id, membershipPlanId: input.membershipPlanId,
@@ -1152,7 +1154,7 @@ export async function addMemberPlanToDraft(tx: Tx, draft: LockedDraft, input: {
   for (const promotionId of input.promotionIds) {
     await applyPromotionToProductSet(tx, draft.gym_id, input.actor, draft.id, promotionId, { planSnapshotId: snapshotId });
   }
-  await touch(tx, { ...draft, membership_plan_id: input.membershipPlanId });
+  await touch(tx, draft);
   return { ok: true, plan_snapshot_id: snapshotId };
 }
 
@@ -1173,38 +1175,41 @@ export async function removeMemberPlanFromDraft(tx: Tx, draft: LockedDraft, plan
   if (Number(rows[0].shared) === 1) {
     return { kind: 'conflict', error: 'plan_not_removable', message: 'To change your plan, please contact your gym.' };
   }
-  const membershipPlanId = await unlinkPlanFromDraft(tx, draft, planSnapshotId);
-  await touch(tx, { ...draft, membership_plan_id: membershipPlanId });
+  await unlinkPlanFromDraft(tx, draft, planSnapshotId);
+  await touch(tx, draft);
   return { ok: true };
 }
 
 /**
- * Takes a plan the Draft added off it, deletes its snapshot, and keeps the set-level values that name a plan
- * the set still holds: `product_sets.membership_plan_id` and the set's dates mirror a plan of the set until
- * #4881 stage 4 drops them, so they move on only when the plan taken off is the one they mirror. No plan
- * snapshot is written. Answers the set's `membership_plan_id` afterwards.
+ * Takes a plan the Draft added off it and deletes its snapshot. The other plans are untouched; the version
+ * starts with the earliest of them (`startDraftWithItsPlans()`).
  */
-async function unlinkPlanFromDraft(tx: Tx, draft: LockedDraft, planSnapshotId: number): Promise<number | null> {
-  const mirrored = await primaryPlanSnapshotId(tx, draft.gym_id, draft.id);
+async function unlinkPlanFromDraft(tx: Tx, draft: LockedDraft, planSnapshotId: number): Promise<void> {
+  const { rows } = await tx.query<{ starts_at: unknown }>(
+    'SELECT starts_at FROM plan_snapshots WHERE id = ? AND gym_id = ?', [planSnapshotId, draft.gym_id]);
   await tx.query('DELETE FROM product_set_plan_snapshots WHERE product_set_id = ? AND plan_snapshot_id = ?',
     [draft.id, planSnapshotId]);
-  let membershipPlanId = draft.membership_plan_id;
-  if (mirrored === planSnapshotId) {
-    const next = await primaryPlanSnapshotId(tx, draft.gym_id, draft.id);
-    if (next == null) {
-      await tx.query('UPDATE product_sets SET membership_plan_id = NULL WHERE id = ? AND gym_id = ?', [draft.id, draft.gym_id]);
-    } else {
-      await tx.query(
-        `UPDATE product_sets ps JOIN plan_snapshots s ON s.id = ? AND s.gym_id = ps.gym_id
-            SET ps.membership_plan_id = s.membership_plan_id, ps.starts_at = s.starts_at, ps.ends_at = s.ends_at
-          WHERE ps.id = ? AND ps.gym_id = ?`, [next, draft.id, draft.gym_id]);
-    }
-    const { rows } = await tx.query<{ membership_plan_id: number | null }>(
-      'SELECT membership_plan_id FROM product_sets WHERE id = ? AND gym_id = ?', [draft.id, draft.gym_id]);
-    membershipPlanId = rows[0]?.membership_plan_id != null ? Number(rows[0].membership_plan_id) : null;
-  }
+  if (rows[0]) await startDraftWithItsPlans(tx, draft.gym_id, draft.id, dateOnly(rows[0].starts_at));
   await deleteUnlinkedPlanSnapshots(tx, draft.gym_id, [planSnapshotId]);
-  return membershipPlanId;
+}
+
+/**
+ * #4881 stage 4 — a Draft that bills Membership Plans starts on the earliest start date among them, so the
+ * date does not depend on which plan was added first. Called after a plan that started on `movedFrom` changed
+ * its start date or left. A Draft that started on another date (one cloned from a running version older than
+ * its plans) keeps it unless a plan now starts earlier, and so does a Draft with no plan left.
+ */
+export async function startDraftWithItsPlans(tx: Tx, gymId: string, productSetId: number, movedFrom: string): Promise<void> {
+  const { rows } = await tx.query<{ set_start: unknown; plans_start: unknown }>(
+    `SELECT ps.starts_at AS set_start,
+            (SELECT MIN(s.starts_at) FROM product_set_plan_snapshots j JOIN plan_snapshots s ON s.id = j.plan_snapshot_id
+              WHERE j.product_set_id = ps.id AND j.entitlement_only = 0) AS plans_start
+       FROM product_sets ps WHERE ps.id = ? AND ps.gym_id = ?`, [productSetId, gymId]);
+  if (rows[0]?.plans_start == null) return;
+  const setStart = dateOnly(rows[0].set_start);
+  const plansStart = dateOnly(rows[0].plans_start);
+  if (setStart !== movedFrom && setStart <= plansStart) return;
+  await tx.query('UPDATE product_sets SET starts_at = ? WHERE id = ? AND gym_id = ?', [plansStart, productSetId, gymId]);
 }
 
 /* ── #2966 stage 2 — staff adds a further plan to an in-cart set ─────────── */
@@ -1225,18 +1230,15 @@ export async function addStaffPlanToDraft(tx: Tx, draft: LockedDraft, input: {
   origin?: 'admin' | null;
 }): Promise<{ ok: true; plan_snapshot_id: number } | DraftRefusal> {
   const { addPlanSnapshotToProductSet } = await import('./product-set-configuration');
-  const held = await planSnapshotIdsOfSet(tx, draft.gym_id, draft.id);
   const snapshotId = await addPlanSnapshotToProductSet(tx, {
     gymId: draft.gym_id, productSetId: draft.id,
     membershipPlanId: input.membershipPlanId, membershipFeePrice: input.membershipFeePrice,
     startsAt: input.startsAt, actor: input.actor, declinedBenefits: input.declinedBenefits,
     origin: input.origin ?? null,
   });
-  if (held.length === 0) {
-    // A cart with no plan yet: the set-level value names this one (until #4881 stage 4 drops it).
-    await tx.query('UPDATE product_sets SET membership_plan_id = ? WHERE id = ? AND gym_id = ?',
-      [input.membershipPlanId, draft.id, draft.gym_id]);
-  }
+  // #4881 stage 4: a cart starts no later than any plan it holds, whichever was added first.
+  await tx.query('UPDATE product_sets SET starts_at = LEAST(starts_at, ?) WHERE id = ? AND gym_id = ?',
+    [input.startsAt, draft.id, draft.gym_id]);
   if (input.beneficiaryIds !== undefined) {
     const owner = draft.owner_member_id;
     if (!input.beneficiaryIds.includes(owner)) await setOwnerIsBeneficiary(tx, draft.gym_id, snapshotId, false);

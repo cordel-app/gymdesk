@@ -891,9 +891,9 @@ describe('GET /user-memberships/member/:memberId/configuration — pending payme
     const memberId = await createMember(gymId, 'Pending Member');
     const planId = await createPlan(gymId, `Gold ${uniq()}`);
     const { insertId: setId } = await db.query(
-      `INSERT INTO product_sets (gym_id, owner_member_id, membership_plan_id, status, starts_at, created_by)
-       VALUES (?, ?, ?, 'pending_payment', '2026-11-12', 'Pending Member')`,
-      [gymId, memberId, planId],
+      `INSERT INTO product_sets (gym_id, owner_member_id, status, starts_at, created_by)
+       VALUES (?, ?, 'pending_payment', '2026-11-12', 'Pending Member')`,
+      [gymId, memberId],
     );
     const { insertId: snapshotId } = await db.query(
       `INSERT INTO plan_snapshots (gym_id, member_id, membership_plan_id, status, starts_at)

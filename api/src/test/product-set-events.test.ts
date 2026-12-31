@@ -52,7 +52,7 @@ async function plan(opts: { price: number; free?: number | null; periodical?: Ar
 
 async function newVersion(owner: number, planId: number | null, startsAt = TODAY, fee: number | null = null) {
   return db.transaction(async (tx) => {
-    const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt, actor });
+    const d = await createDraft(tx, { gymId, ownerMemberId: owner, startsAt, actor });
     if (d.kind !== 'created') throw new Error(`expected created, got ${d.kind}`);
     if (planId != null) {
       await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: fee, startsAt });
@@ -141,7 +141,7 @@ describe('persisted Scheduled Billing Events (#1325 PR 2b)', () => {
     const owner = await member();
     const locker = await product('LockerOnly', 15, 'month');
     const set = await db.transaction(async (tx) => {
-      const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: null, startsAt: TODAY, actor });
+      const d = await createDraft(tx, { gymId, ownerMemberId: owner, startsAt: TODAY, actor });
       if (d.kind !== 'created') throw new Error('expected created');
       const allocation = allocateSchedule({ cadence: cadenceForFrequency('month')!, purchaseDate: TODAY, schedules: [] });
       expect(allocation.kind).toBe('new');

@@ -57,7 +57,7 @@ async function plan(opts: { price: number; free?: number | null; periodical?: Ar
 
 async function newVersion(owner: number, planId: number | null, startsAt = TODAY, fee: number | null = null) {
   return db.transaction(async (tx) => {
-    const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt, actor });
+    const d = await createDraft(tx, { gymId, ownerMemberId: owner, startsAt, actor });
     if (d.kind !== 'created') throw new Error(`expected created, got ${d.kind}`);
     if (planId != null) {
       await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: fee, startsAt });

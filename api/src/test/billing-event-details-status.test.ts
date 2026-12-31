@@ -19,7 +19,7 @@ beforeAll(async () => {
     'INSERT INTO members (gym_id, name, email) VALUES (?, ?, ?)', [gymId, 'Sched', `bds-${Date.now()}@example.com`]);
   const setId = await db.transaction(async (tx) => {
     const d = await createDraft(tx, {
-      gymId, ownerMemberId: memberId, membershipPlanId: null, startsAt: TOMORROW, actor: { name: 'Test', type: 'staff' },
+      gymId, ownerMemberId: memberId, startsAt: TOMORROW, actor: { name: 'Test', type: 'staff' },
     });
     if (d.kind !== 'created') throw new Error(`expected created, got ${d.kind}`);
     return d.productSet.id;

@@ -41,7 +41,7 @@ async function promotion(appliesTo: 'membership_plan' | 'product' = 'membership_
 /** Commits a Draft carrying `promotionIds` as a new version, returning its set id. */
 async function commit(owner: number, promotionIds: number[]): Promise<number> {
   return db.transaction(async (tx) => {
-    const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt: TODAY, actor });
+    const d = await createDraft(tx, { gymId, ownerMemberId: owner, startsAt: TODAY, actor });
     if (d.kind !== 'created') throw new Error(d.kind);
     await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: 30, startsAt: TODAY });
     for (const p of promotionIds) await applyPromotionToProductSet(tx, gymId, 'T', d.productSet.id, p);
@@ -133,7 +133,7 @@ describe('#2125 M6b-33: an application carries its anchor_plan_snapshot_id besid
        VALUES (?, ?, 'fee', 10, 'EUR', 'once', 'active', 'available', 0)`, [gymId, `P-${uniq()}`]);
     const productPromo = await promotion('product', Number(productId));
     await expect(db.transaction(async (tx) => {
-      const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt: TODAY, actor });
+      const d = await createDraft(tx, { gymId, ownerMemberId: owner, startsAt: TODAY, actor });
       if (d.kind !== 'created') throw new Error(d.kind);
       await applyPromotionToProductSet(tx, gymId, 'T', d.productSet.id, productPromo, { productTarget: true });
     })).rejects.toMatchObject({ status: 400 });

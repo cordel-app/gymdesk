@@ -53,7 +53,7 @@ async function activePlan(owner: number, lines: Array<[number, number, string | 
       [gymId, planId, productId, quantity, frequency]);
   }
   await db.transaction(async (tx) => {
-    const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: Number(planId), startsAt: TODAY, actor });
+    const d = await createDraft(tx, { gymId, ownerMemberId: owner, startsAt: TODAY, actor });
     if (d.kind !== 'created') throw new Error(d.kind);
     await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: Number(planId), membershipFeePrice: 50, startsAt: TODAY });
     await addCoverage(tx, { gymId, productSetId: d.productSet.id, memberId: owner, isOwner: true });

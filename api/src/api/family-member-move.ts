@@ -74,27 +74,23 @@ interface SourceSet {
   id: number;
   ownerMemberId: number;
   startsAt: string;
-  endsAt: string | null;
   /** The moving assignments (anchors) and line rows this set holds. */
   anchors: Set<number>;
   lineRows: Set<number>;
 }
 
-interface PlanLink { snapshotId: number; anchor: number | null; membershipPlanId: number | null; entitlementOnly: boolean;
-  startsAt: string | null; endsAt: string | null }
+interface PlanLink { snapshotId: number; anchor: number | null; entitlementOnly: boolean; startsAt: string | null }
 
 async function planLinks(tx: Tx, gymId: string, setId: number): Promise<PlanLink[]> {
   const { rows } = await tx.query<any>(
-    `SELECT s.id, s.anchor_plan_snapshot_id, s.membership_plan_id, j.entitlement_only, s.starts_at, s.ends_at
+    `SELECT s.id, s.anchor_plan_snapshot_id, j.entitlement_only, s.starts_at
        FROM product_set_plan_snapshots j JOIN plan_snapshots s ON s.id = j.plan_snapshot_id
       WHERE j.product_set_id = ? AND s.gym_id = ? ORDER BY j.id`, [setId, gymId]);
   return rows.map((r: any) => ({
     snapshotId: Number(r.id),
     anchor: r.anchor_plan_snapshot_id != null ? Number(r.anchor_plan_snapshot_id) : null,
-    membershipPlanId: r.membership_plan_id != null ? Number(r.membership_plan_id) : null,
     entitlementOnly: Number(r.entitlement_only) === 1,
     startsAt: dateOnly(r.starts_at),
-    endsAt: dateOnly(r.ends_at),
   }));
 }
 
@@ -221,12 +217,12 @@ async function moveFamilyItems(tx: Tx, input: {
     const known = sources.get(setId);
     if (known) return known;
     const { rows } = await tx.query<any>(
-      `SELECT id, owner_member_id, starts_at, ends_at FROM product_sets
+      `SELECT id, owner_member_id, starts_at FROM product_sets
         WHERE id = ? AND gym_id = ? AND status = 'active' FOR UPDATE`, [setId, gymId]);
     if (!rows[0]) throw new MoveRefusal(409, 'not_activated', 'A Product Set of the family changed; try again');
     const set: SourceSet = {
       id: Number(rows[0].id), ownerMemberId: Number(rows[0].owner_member_id),
-      startsAt: dateOnly(rows[0].starts_at) as string, endsAt: dateOnly(rows[0].ends_at),
+      startsAt: dateOnly(rows[0].starts_at) as string,
       anchors: new Set(), lineRows: new Set(),
     };
     sources.set(setId, set);
@@ -273,11 +269,8 @@ async function moveFamilyItems(tx: Tx, input: {
     const links = linksBySet.get(set.id) ?? [];
     const moves = (l: PlanLink) => l.anchor != null && set.anchors.has(l.anchor);
     const kept = links.filter((l) => !l.entitlementOnly && !moves(l));
-    const firstBillable = links.find((l) => !l.entitlementOnly);
-    const primaryMoved = firstBillable != null && moves(firstBillable);
-    const first = kept[0] ?? null;
     const draftId = refuseDraft(await createDraft(tx, {
-      gymId, ownerMemberId: set.ownerMemberId, membershipPlanId: first?.membershipPlanId ?? null,
+      gymId, ownerMemberId: set.ownerMemberId,
       startsAt: set.startsAt, actor: { name: input.actor }, purchase: false,
     }), purpose);
     await cloneConfiguration(tx, gymId, set.id, draftId);
@@ -295,31 +288,24 @@ async function moveFamilyItems(tx: Tx, input: {
           WHERE product_set_id = ? AND product_periodical_snapshot_id IN (${placeholders(rowsToDrop.length)})`,
         [draftId, ...rowsToDrop]);
     }
-    // The version's first plan dates it, as on every other version (`retireProjected()`).
-    await tx.query('UPDATE product_sets SET membership_plan_id = ?, ends_at = ? WHERE id = ?',
-      [first?.membershipPlanId ?? null, primaryMoved ? (first?.endsAt ?? null) : set.endsAt, draftId]);
     remaining.push({ draftId, keepsPlans: kept.length > 0 });
     result.remainingProductSetIds[set.id] = draftId;
   }
 
   // The departing member's new version: their own set (if any) plus what moves.
   const { rows: own } = await tx.query<any>(
-    `SELECT id, membership_plan_id, starts_at, ends_at FROM product_sets
+    `SELECT id, starts_at FROM product_sets
       WHERE gym_id = ? AND owner_member_id = ? AND status = 'active' FOR UPDATE`, [gymId, me]);
   const ownSet = own[0] ?? null;
-  const ownLinks = ownSet ? await planLinks(tx, gymId, Number(ownSet.id)) : [];
-  const ownFirst = ownLinks.find((l) => !l.entitlementOnly) ?? null;
+  // A member with no set of their own starts one with the earliest of the plans they receive.
   const movedBillable = [...movingLinks.values()].flat().filter((l) => !l.entitlementOnly);
-  const primary = ownFirst ?? movedBillable[0] ?? null;
-  const primaryIsMoved = ownFirst == null && primary != null;
+  const movedStarts = movedBillable.map((l) => l.startsAt).filter((d): d is string => d != null).sort();
   const myDraft = refuseDraft(await createDraft(tx, {
-    gymId, ownerMemberId: me, membershipPlanId: primary?.membershipPlanId ?? null,
-    startsAt: ownSet ? (dateOnly(ownSet.starts_at) as string) : (primary?.startsAt ?? today),
+    gymId, ownerMemberId: me,
+    startsAt: ownSet ? (dateOnly(ownSet.starts_at) as string) : (movedStarts[0] ?? today),
     actor: { name: input.actor }, purchase: false,
   }), purpose);
   if (ownSet) await cloneConfiguration(tx, gymId, Number(ownSet.id), myDraft);
-  await tx.query('UPDATE product_sets SET membership_plan_id = ?, ends_at = ? WHERE id = ?',
-    [primary?.membershipPlanId ?? null, primaryIsMoved ? primary!.endsAt : (ownSet ? dateOnly(ownSet.ends_at) : null), myDraft]);
   result.departingProductSetId = myDraft;
 
   // The moving rows change payer in place: the departing member, on schedules of their own that keep

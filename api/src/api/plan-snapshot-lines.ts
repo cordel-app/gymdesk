@@ -1,5 +1,6 @@
 import type { Tx } from '../infra/db';
 import type { ProductBenefitCategory } from '../domain/productClassification';
+import { planNameSql } from '../domain/planDisplayName';
 
 /**
  * #2125 stage 16 — the Products a Membership Plan includes are the **plan snapshot's own lines**
@@ -20,16 +21,21 @@ export const PLAN_LINE_CATEGORIES: ProductBenefitCategory[] = ['session', 'oneof
 type Exec = { query: Tx['query'] };
 
 /**
- * The version's first link, or `null` for a plan-less version. #4881: only the writers that keep
- * `product_sets.membership_plan_id` and the set's own dates in step with it are left (stage 4 retires
- * them with this function); no reader asks it.
+ * #4881 stage 4 — SQL: when the version `alias` ends, read over every plan it bills: NULL (open-ended)
+ * while it has none or any of them is open-ended, else the latest of their end dates (the rule of
+ * `versionLinesEndAt()`). No version stores an end date of its own.
  */
-export async function primaryPlanSnapshotId(exec: Exec, gymId: string, productSetId: number): Promise<number | null> {
-  const { rows } = await exec.query<{ id: number }>(
-    `SELECT s.id FROM product_set_plan_snapshots psj JOIN plan_snapshots s ON s.id = psj.plan_snapshot_id
-      WHERE s.gym_id = ? AND psj.product_set_id = ? AND psj.entitlement_only = 0 ORDER BY psj.id LIMIT 1`, [gymId, productSetId]);
-  return rows[0] ? Number(rows[0].id) : null;
-}
+export const setPlansEndAtSql = (alias = 'ps'): string =>
+  `(SELECT IF(SUM(pea.ends_at IS NULL) > 0, NULL, MAX(pea.ends_at))
+      FROM product_set_plan_snapshots pej JOIN plan_snapshots pea ON pea.id = pej.plan_snapshot_id
+     WHERE pej.product_set_id = ${alias}.id AND pej.entitlement_only = 0)`;
+
+/** #4881 stage 4 — SQL: the names of every plan the set `setIdExpr` bills, together; NULL when it has none. */
+export const planNamesOfSetSql = (setIdExpr: string): string =>
+  `(SELECT GROUP_CONCAT(${planNameSql('pnm')} ORDER BY pnj.id SEPARATOR ', ')
+      FROM product_set_plan_snapshots pnj JOIN plan_snapshots pns ON pns.id = pnj.plan_snapshot_id
+      JOIN membership_plans pnm ON pnm.id = pns.membership_plan_id AND pnm.gym_id = pns.gym_id
+     WHERE pnj.product_set_id = ${setIdExpr} AND pnj.entitlement_only = 0)`;
 
 /**
  * #4881 stage 2 — a write that names no plan of a Product Set holding several. No plan stands for the set,

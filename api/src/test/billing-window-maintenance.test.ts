@@ -45,7 +45,7 @@ async function plan(price: number, free: number | null): Promise<number> {
 }
 async function planVersion(planId: number, price: number) {
   return db.transaction(async (tx) => {
-    const d = await createDraft(tx, { gymId, ownerMemberId: await member(), membershipPlanId: planId, startsAt: TODAY, actor });
+    const d = await createDraft(tx, { gymId, ownerMemberId: await member(), startsAt: TODAY, actor });
     if (d.kind !== 'created') throw new Error(`expected created, got ${d.kind}`);
     await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: price, startsAt: TODAY });
     return d.productSet;
@@ -54,7 +54,7 @@ async function planVersion(planId: number, price: number) {
 /** A plan-less set holding one recurring line per given product, each on a schedule of its own cadence. */
 async function servicesVersion(lines: Array<{ productId: number; frequency: string }>) {
   return db.transaction(async (tx) => {
-    const d = await createDraft(tx, { gymId, ownerMemberId: await member(), membershipPlanId: null, startsAt: TODAY, actor });
+    const d = await createDraft(tx, { gymId, ownerMemberId: await member(), startsAt: TODAY, actor });
     if (d.kind !== 'created') throw new Error('expected created');
     const existing: Array<{ id: number | null; key: string; cadence: any; anchorDate: string }> = [];
     for (const l of lines) {
@@ -133,7 +133,7 @@ describe('the rolling window counts only positive cycles (#3445)', () => {
     const parking = await product('Parking', 15, 'month');
     // Two monthly lines on two schedules of their own: both bill on the 1st.
     const set = await db.transaction(async (tx) => {
-      const d = await createDraft(tx, { gymId, ownerMemberId: await member(), membershipPlanId: null, startsAt: TODAY, actor });
+      const d = await createDraft(tx, { gymId, ownerMemberId: await member(), startsAt: TODAY, actor });
       if (d.kind !== 'created') throw new Error('expected created');
       for (const [key, productId] of [['towel', towel], ['parking', parking]] as const) {
         const scheduleId = await ensureSchedule(tx, {

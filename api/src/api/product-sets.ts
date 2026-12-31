@@ -37,13 +37,12 @@ export interface ProductSetRow {
   owner_member_id: number;
   previous_product_set_id: number | null;
   status: string;
-  membership_plan_id: number | null;
   /** #3251: the cart (`purchases`) the version belongs to; NULL for one no checkout made. */
   purchase_id?: number | null;
 }
 
 const COLUMNS = `id, gym_id, owner_member_id, previous_product_set_id,
-                 status, membership_plan_id, purchase_id`;
+                 status, purchase_id`;
 
 
 /**
@@ -85,7 +84,7 @@ async function lockActive(tx: Tx, gymId: string, ownerMemberId: number) {
  * or a Pending Payment set answers `in_flight` instead of creating another.
  */
 export async function createDraft(tx: Tx, input: {
-  gymId: string; ownerMemberId: number; membershipPlanId: number | null;
+  gymId: string; ownerMemberId: number;
   startsAt: string; actor: Actor;
   /**
    * #3251: whether the Draft is a cart (the default). The bridge's versions, which edit or retire a
@@ -111,10 +110,10 @@ export async function createDraft(tx: Tx, input: {
   const { insertId } = await tx.query(
     `INSERT INTO product_sets
        (gym_id, owner_member_id, previous_product_set_id, status,
-        membership_plan_id, starts_at, created_by, purchase_id)
-     VALUES (?, ?, ?, 'in_cart', ?, ?, ?, ?)`,
+        starts_at, created_by, purchase_id)
+     VALUES (?, ?, ?, 'in_cart', ?, ?, ?)`,
     [input.gymId, input.ownerMemberId,
-      active ? active.id : null, input.membershipPlanId, input.startsAt,
+      active ? active.id : null, input.startsAt,
       input.actor.name, purchaseId],
   );
   await touchPurchases(tx, input.gymId, [purchaseId]);

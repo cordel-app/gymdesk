@@ -75,7 +75,7 @@ const linksOf = async (setId: number) => {
 
 async function draftWithPlan(owner: number, planId: number) {
   return db.transaction(async (tx) => {
-    const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt: TODAY, actor });
+    const d = await createDraft(tx, { gymId, ownerMemberId: owner, startsAt: TODAY, actor });
     if (d.kind !== 'created') throw new Error(d.kind);
     const snapshotId = await addPlanSnapshotToProductSet(tx, {
       gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: 40, startsAt: TODAY,
@@ -128,7 +128,7 @@ describe('Edit', () => {
     const owner = await member();
     const planId = await plan();
     const { setId: activeSet, snapshotId: source } = await db.transaction(async (tx) => {
-      const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt: TODAY, actor });
+      const d = await createDraft(tx, { gymId, ownerMemberId: owner, startsAt: TODAY, actor });
       if (d.kind !== 'created') throw new Error(d.kind);
       const id = await addPlanSnapshotToProductSet(tx, {
         gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: 40, startsAt: TODAY,
@@ -141,7 +141,7 @@ describe('Edit', () => {
     const before = await describeSnapshot(source);
 
     const { draftId, copy } = await db.transaction(async (tx) => {
-      const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt: TODAY, actor });
+      const d = await createDraft(tx, { gymId, ownerMemberId: owner, startsAt: TODAY, actor });
       if (d.kind !== 'created') throw new Error(d.kind);
       const id = await editPlanSnapshotToProductSet(tx, gymId, source, d.productSet.id);
       return { draftId: d.productSet.id, copy: id };
@@ -174,7 +174,7 @@ describe('Link', () => {
 
     const other = await member();
     const target = await db.transaction(async (tx) => {
-      const d = await createDraft(tx, { gymId, ownerMemberId: other, membershipPlanId: null, startsAt: TODAY, actor });
+      const d = await createDraft(tx, { gymId, ownerMemberId: other, startsAt: TODAY, actor });
       if (d.kind !== 'created') throw new Error(d.kind);
       await linkPlanSnapshotToProductSet(tx, gymId, snapshotId, d.productSet.id);
       await linkPlanSnapshotToProductSet(tx, gymId, snapshotId, d.productSet.id); // idempotent
@@ -201,7 +201,7 @@ describe('Link', () => {
       await addCoverage(tx, { gymId, productSetId: setId, memberId: owner, isOwner: true, planSnapshotId: snapshotId });
       const out = await activateWithEvents(tx, { gymId, productSetId: setId, today: TODAY });
       if (out.kind !== 'ok') throw new Error(out.kind);
-      const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt: TODAY, actor });
+      const d = await createDraft(tx, { gymId, ownerMemberId: owner, startsAt: TODAY, actor });
       if (d.kind !== 'created') throw new Error(d.kind);
       await cloneConfiguration(tx, gymId, setId, d.productSet.id);
       return d.productSet.id;

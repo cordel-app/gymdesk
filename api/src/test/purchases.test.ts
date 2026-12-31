@@ -252,7 +252,7 @@ describe('versions that are not checkouts (#3251)', () => {
   it('a Draft created with `purchase: false` (the bridge\'s edit or retire version) starts no cart', async () => {
     const m = await member();
     const out = await db.transaction((tx) => createDraft(tx, {
-      gymId, ownerMemberId: m.id, membershipPlanId: null, startsAt: '2026-01-01', actor: { name: 'Staff' }, purchase: false,
+      gymId, ownerMemberId: m.id, startsAt: '2026-01-01', actor: { name: 'Staff' }, purchase: false,
     }));
     expect(out.kind).toBe('created');
     expect(await cartOfSet((out as any).productSet.id)).toBeNull();

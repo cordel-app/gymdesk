@@ -168,15 +168,7 @@ export async function commitPendingReactivations(
     });
   }
 
-  // The set's Membership Plan is its first billable plan.
-  const { rows: first } = await tx.query<{ membership_plan_id: number | null; um_id: number | null }>(
-    `SELECT s.membership_plan_id, s.anchor_plan_snapshot_id AS um_id FROM product_set_plan_snapshots j
-       JOIN plan_snapshots s ON s.id = j.plan_snapshot_id
-      WHERE j.product_set_id = ? AND j.entitlement_only = 0 ORDER BY j.id LIMIT 1`, [input.productSetId]);
-  await tx.query('UPDATE product_sets SET membership_plan_id = ? WHERE id = ? AND gym_id = ?',
-    [first[0]?.membership_plan_id ?? null, input.productSetId, input.gymId]);
-  // #4471 stage 1: a reactivated plan that is now the set's primary plan is carried by the set
-  // through the snapshot it links (`setCarriesAssignmentRowSql()`), so the projection continues that
+  // #4471 stage 1: a reactivated plan is carried by the set through the snapshot it links (`setCarriesAssignmentRowSql()`), so the projection continues that
   // assignment in place (no new assignment, no superseded copy); there is no link to write.
   return marked.length;
 }

@@ -71,10 +71,10 @@ describe('POST /me/product-sets/:id/plans', () => {
     }
     expect((await as(m.clerk, 'delete', `/${draft.id}/plans/${added[0]}`)).status).toBe(200);
     const { rows } = await db.query<any>(
-      `SELECT s.id, s.membership_plan_id, ps.membership_plan_id AS set_plan FROM product_set_plan_snapshots j
-         JOIN plan_snapshots s ON s.id = j.plan_snapshot_id JOIN product_sets ps ON ps.id = j.product_set_id
+      `SELECT s.id, s.membership_plan_id FROM product_set_plan_snapshots j
+         JOIN plan_snapshots s ON s.id = j.plan_snapshot_id
         WHERE j.product_set_id = ?`, [draft.id]);
-    expect(rows.map((r: any) => [Number(r.id), Number(r.membership_plan_id), Number(r.set_plan)])).toEqual([[added[1], second, second]]);
+    expect(rows.map((r: any) => [Number(r.id), Number(r.membership_plan_id)])).toEqual([[added[1], second]]);
   });
 
   it('puts the plan on the same Draft as the Products, and commits as one version', async () => {
@@ -90,7 +90,6 @@ describe('POST /me/product-sets/:id/plans', () => {
 
     const view = await as(m.clerk, 'get', `/${draft.id}`);
     expect(view.status).toBe(200);
-    expect(view.body.membership_plan_id).toBe(planId);
     expect(view.body.plans).toHaveLength(1);
     expect(view.body.plans[0]).toMatchObject({ membership_plan_id: planId, change: 'added' });
     expect(view.body.lines.map((l: any) => l.product_id)).toEqual([locker]);
@@ -275,7 +274,7 @@ describe('POST /me/product-sets/:id/plans', () => {
     expect(removed.status).toBe(200);
     const view = (await as(m.clerk, 'get', `/${draft.id}`)).body;
     expect(view.plans).toEqual([]);
-    expect(view.membership_plan_id).toBeNull();
+    expect(view.plans).toEqual([]);
     expect(view.lines.map((l: any) => l.product_id)).toEqual([locker]);
     const { rows } = await db.query<any>('SELECT COUNT(*) AS n FROM plan_snapshots WHERE id = ?', [added.body.plan_snapshot_id]);
     expect(Number(rows[0].n)).toBe(0);

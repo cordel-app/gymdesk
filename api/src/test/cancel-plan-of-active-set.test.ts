@@ -68,21 +68,16 @@ async function statusOf(id: number): Promise<string> {
   return res.body.status;
 }
 
-/** The owner's Active Product Set: its id, its Membership Plan and the assignments it bills. */
+/** The owner's Active Product Set: its id and the assignments it bills. */
 async function activeSet(owner: number) {
   const { rows } = await db.query<any>(
-    `SELECT id, membership_plan_id FROM product_sets WHERE gym_id = ? AND owner_member_id = ? AND status = 'active'`, [gymId, owner]);
+    `SELECT id FROM product_sets WHERE gym_id = ? AND owner_member_id = ? AND status = 'active'`, [gymId, owner]);
   expect(rows).toHaveLength(1);
   const { rows: links } = await db.query<any>(
     `SELECT s.anchor_plan_snapshot_id AS anchor FROM product_set_plan_snapshots j JOIN plan_snapshots s ON s.id = j.plan_snapshot_id
       WHERE j.product_set_id = ? AND j.entitlement_only = 0 ORDER BY j.id`, [rows[0].id]);
-  return {
-    id: Number(rows[0].id), membershipPlanId: rows[0].membership_plan_id == null ? null : Number(rows[0].membership_plan_id),
-    billed: links.map((l: any) => Number(l.anchor)),
-  };
+  return { id: Number(rows[0].id), billed: links.map((l: any) => Number(l.anchor)) };
 }
-const planOf = async (assignment: number) => Number((await db.query<any>(
-  'SELECT membership_plan_id FROM plan_snapshots WHERE id = ?', [assignment])).rows[0].membership_plan_id);
 
 beforeAll(async () => {
   gymId = await createTestGym('Cancel plan of active set gym');
@@ -108,7 +103,6 @@ describe('cancelling one plan of an Active set (#4471 stage 5)', () => {
     const set = await activeSet(owner);
     expect(set.id).not.toBe(setId);
     expect(set.billed).toEqual([a]);
-    expect(set.membershipPlanId).toBe(await planOf(a));
   });
 
   it('cancelling the first plan leaves the further plan running and billed', async () => {
@@ -119,8 +113,6 @@ describe('cancelling one plan of an Active set (#4471 stage 5)', () => {
     expect(['cancelled', 'active_cancel_at_period_end']).toContain(await statusOf(a));
     const set = await activeSet(owner);
     expect(set.billed).toEqual([b]);
-    // The plan left is the version's first: the set names its Membership Plan.
-    expect(set.membershipPlanId).toBe(await planOf(b));
   });
 
   it('the cancellation preview answers for the further plan as for the first', async () => {
@@ -139,7 +131,6 @@ describe('cancelling one plan of an Active set (#4471 stage 5)', () => {
     expect((await staff('delete', `/user-memberships/${a}`)).status).toBe(204);
     const set = await activeSet(owner);
     expect(set.billed).toEqual([]);
-    expect(set.membershipPlanId).toBeNull();
   });
 
   it('is tenant-scoped: another gym cannot cancel the further plan', async () => {

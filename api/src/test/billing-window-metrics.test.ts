@@ -61,7 +61,7 @@ async function planSet(gymId: string, price: number): Promise<number> {
                   VALUES (?, ?, 1, 'month')`, [gymId, planId]);
   const ownerMemberId = await member(gymId);
   const setId = await db.transaction(async (tx) => {
-    const d = await createDraft(tx, { gymId, ownerMemberId, membershipPlanId: planId, startsAt: TODAY, actor });
+    const d = await createDraft(tx, { gymId, ownerMemberId, startsAt: TODAY, actor });
     if (d.kind !== 'created') throw new Error(`expected created, got ${d.kind}`);
     await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: price, startsAt: TODAY });
     return d.productSet.id;
@@ -82,7 +82,7 @@ async function consolidatedSet(gymId: string): Promise<number> {
   }
   const ownerMemberId = await member(gymId);
   const setId = await db.transaction(async (tx) => {
-    const d = await createDraft(tx, { gymId, ownerMemberId, membershipPlanId: null, startsAt: TODAY, actor });
+    const d = await createDraft(tx, { gymId, ownerMemberId, startsAt: TODAY, actor });
     if (d.kind !== 'created') throw new Error('expected created');
     for (const [i, productId] of productIds.entries()) {
       const scheduleId = await ensureSchedule(tx, {

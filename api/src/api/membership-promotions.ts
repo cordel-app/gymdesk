@@ -644,7 +644,7 @@ export async function applyPromotionToProductSet(
   } = {},
 ): Promise<{ application_id: number }> {
   const { rows: setRows } = await tx.query(
-    'SELECT id, owner_member_id, membership_plan_id, status FROM product_sets WHERE id = ? AND gym_id = ? FOR UPDATE',
+    'SELECT id, owner_member_id, status FROM product_sets WHERE id = ? AND gym_id = ? FOR UPDATE',
     [productSetId, gymId],
   );
   if (setRows.length === 0) throw Object.assign(new Error('ProductSet not found'), { status: 404 });

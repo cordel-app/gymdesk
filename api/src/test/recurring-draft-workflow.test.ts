@@ -125,7 +125,7 @@ describe('automatic Draft creation (#1537)', () => {
     const m = await member();
     const a = await auth(request.post('/product-sets/draft')).send({ member_id: m });
     expect(a.status).toBe(201);
-    expect(a.body).toMatchObject({ status: 'in_cart', created: true, membership_plan_id: null });
+    expect(a.body).toMatchObject({ status: 'in_cart', created: true });
     const b = await auth(request.post('/product-sets/draft')).send({ member_id: m });
     expect(b.status).toBe(200);
     expect(b.body.id).toBe(a.body.id);

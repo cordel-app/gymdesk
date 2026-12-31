@@ -1,4 +1,5 @@
 // #1325 PR 3e — the Admin's Draft assignment is a ProductSet Draft from birth.
+import { setPlansEndAtSql } from '../api/plan-snapshot-lines';
 import { TEST_ASSIGNMENTS } from './assignmentReads';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
@@ -142,7 +143,7 @@ describe('PUT /user-memberships/:id dates on a Draft (#2125 M6b-51b)', () => {
   const day = (v: unknown) => (v == null ? null : (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10));
   async function datesOf(umId: number) {
     const set = await draftSetOf(umId);
-    const { rows: ps } = await db.query<any>('SELECT starts_at, ends_at FROM product_sets WHERE id = ?', [set.id]);
+    const { rows: ps } = await db.query<any>(`SELECT starts_at, ${setPlansEndAtSql('ps')} AS ends_at FROM product_sets ps WHERE id = ?`, [set.id]);
     const { rows: snap } = await db.query<any>(
       `SELECT s.starts_at, s.ends_at FROM product_set_plan_snapshots j JOIN plan_snapshots s ON s.id = j.plan_snapshot_id
         WHERE j.product_set_id = ? AND s.anchor_plan_snapshot_id = ?`, [set.id, umId]);

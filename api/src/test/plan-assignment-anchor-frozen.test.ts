@@ -37,7 +37,7 @@ async function draftSet(): Promise<{ set: number; snapshot: number }> {
   const owner = await member();
   const planId = await plan();
   const set = await db.transaction(async (tx) => {
-    const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt: TODAY, actor: { name: 'T', type: 'staff' } });
+    const d = await createDraft(tx, { gymId, ownerMemberId: owner, startsAt: TODAY, actor: { name: 'T', type: 'staff' } });
     if (d.kind !== 'created') throw new Error(d.kind);
     await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: 10, startsAt: TODAY });
     return d.productSet.id;

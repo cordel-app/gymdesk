@@ -141,8 +141,10 @@ async function mergeOwnerVersionForAdd(
       ORDER BY id DESC LIMIT 1 FOR UPDATE`,
     [gymId, row.id]);
   const { rows: actives } = await tx.query<any>(
-    `SELECT id FROM product_sets
-      WHERE gym_id = ? AND owner_member_id = ? AND status = 'active' AND membership_plan_id IS NOT NULL FOR UPDATE`,
+    `SELECT ps.id FROM product_sets ps
+      WHERE ps.gym_id = ? AND ps.owner_member_id = ? AND ps.status = 'active'
+        AND EXISTS (SELECT 1 FROM product_set_plan_snapshots j WHERE j.product_set_id = ps.id AND j.entitlement_only = 0)
+      FOR UPDATE`,
     [gymId, row.member_id]);
   const draft = drafts[0]; const active = actives[0];
   // #2125 M5d-2: "in the owner's chain" is the Draft's own history — it was opened as the successor of

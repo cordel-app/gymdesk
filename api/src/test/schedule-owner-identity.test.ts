@@ -36,7 +36,7 @@ async function plan(interval: number, unit: string): Promise<number> {
 /** A chain whose only version is a Draft with the plan frozen on it. */
 async function chainWithPlan(memberId: number, planId: number): Promise<number> {
   return db.transaction(async (tx) => {
-    const d = await createDraft(tx, { gymId, ownerMemberId: memberId, membershipPlanId: planId, startsAt: TODAY, actor });
+    const d = await createDraft(tx, { gymId, ownerMemberId: memberId, startsAt: TODAY, actor });
     if (d.kind !== 'created') throw new Error(d.kind);
     await addPlanSnapshotToProductSet(tx, {
       gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: 20, startsAt: TODAY });

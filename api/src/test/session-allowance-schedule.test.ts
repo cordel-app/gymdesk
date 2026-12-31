@@ -46,7 +46,7 @@ async function planWithSession(productId: number, frequency: string, cadence: [n
 }
 async function activePlanSet(planId: number) {
   const set = await db.transaction(async (tx) => {
-    const d = await createDraft(tx, { gymId, ownerMemberId: await member(), membershipPlanId: planId, startsAt: TODAY, actor });
+    const d = await createDraft(tx, { gymId, ownerMemberId: await member(), startsAt: TODAY, actor });
     if (d.kind !== 'created') throw new Error(`expected created, got ${d.kind}`);
     await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: 50, startsAt: TODAY });
     return d.productSet;

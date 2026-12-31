@@ -44,7 +44,7 @@ async function plan(price: number, scope?: 'per_member' | 'per_family'): Promise
 /** A Draft version of `planId` for `owner`, with `extra` more beneficiaries on its plan snapshot. */
 async function version(owner: number, planId: number, fee: number, extra = 0) {
   const setId = await db.transaction(async (tx) => {
-    const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt: NEXT_FIRST, actor });
+    const d = await createDraft(tx, { gymId, ownerMemberId: owner, startsAt: NEXT_FIRST, actor });
     if (d.kind !== 'created') throw new Error(`expected created, got ${d.kind}`);
     await addPlanSnapshotToProductSet(tx, {
       gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: fee, startsAt: NEXT_FIRST,

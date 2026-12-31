@@ -39,20 +39,19 @@ afterAll(async () => {
 describe('ProductSet versioning (#1325)', () => {
   it('creates a plan-less first Product Set with no predecessor and no chain root (#2125 M5d-2)', async () => {
     const out = await db.transaction((tx) => createDraft(tx, {
-      gymId, ownerMemberId: memberId, membershipPlanId: null, startsAt: today(), actor }));
+      gymId, ownerMemberId: memberId, startsAt: today(), actor }));
     expect(out.kind).toBe('created');
     if (out.kind !== 'created') return;
     expect(out.productSet.previous_product_set_id).toBeNull();
     expect(out.productSet).not.toHaveProperty('root_product_set_id');
-    expect(out.productSet.membership_plan_id).toBeNull();
     await db.transaction((tx) => cancelInFlight(tx, gymId, out.productSet.id));
   });
 
   it('refuses a second in-flight version for the same owner', async () => {
     const first = await db.transaction((tx) => createDraft(tx, {
-      gymId, ownerMemberId: memberId, membershipPlanId: null, startsAt: today(), actor }));
+      gymId, ownerMemberId: memberId, startsAt: today(), actor }));
     const second = await db.transaction((tx) => createDraft(tx, {
-      gymId, ownerMemberId: memberId, membershipPlanId: null, startsAt: today(), actor }));
+      gymId, ownerMemberId: memberId, startsAt: today(), actor }));
     expect(second.kind).toBe('in_flight');
     if (first.kind === 'created') await db.transaction((tx) => cancelInFlight(tx, gymId, first.productSet.id));
   });
@@ -69,7 +68,7 @@ describe('ProductSet versioning (#1325)', () => {
 
   it('activation supersedes the previous Active version atomically; a Draft supersedes nothing', async () => {
     const v1 = await db.transaction(async (tx) => {
-      const d = await createDraft(tx, { gymId, ownerMemberId: otherMemberId, membershipPlanId: null, startsAt: today(), actor });
+      const d = await createDraft(tx, { gymId, ownerMemberId: otherMemberId, startsAt: today(), actor });
       if (d.kind !== 'created') throw new Error('expected created');
       await activate(tx, gymId, d.productSet.id);
       return d.productSet;
@@ -77,7 +76,7 @@ describe('ProductSet versioning (#1325)', () => {
     expect(await status(v1.id)).toBe('active');
 
     const draft = await db.transaction((tx) => createDraft(tx, {
-      gymId, ownerMemberId: otherMemberId, membershipPlanId: null, startsAt: today(), actor }));
+      gymId, ownerMemberId: otherMemberId, startsAt: today(), actor }));
     if (draft.kind !== 'created') throw new Error('expected created');
     expect(Number(draft.productSet.previous_product_set_id)).toBe(Number(v1.id));
     // §2: the existing version stays Active while the replacement is a Draft…
@@ -108,7 +107,7 @@ describe('ProductSet versioning (#1325)', () => {
 
   it('cancelling an in-flight set leaves the Active and Superseded versions alone', async () => {
     const draft = await db.transaction((tx) => createDraft(tx, {
-      gymId, ownerMemberId: otherMemberId, membershipPlanId: null, startsAt: today(), actor }));
+      gymId, ownerMemberId: otherMemberId, startsAt: today(), actor }));
     if (draft.kind !== 'created') throw new Error('expected created');
     const out = await db.transaction((tx) => cancelInFlight(tx, gymId, draft.productSet.id));
     expect(out.kind).toBe('cancelled');
@@ -120,7 +119,7 @@ describe('ProductSet versioning (#1325)', () => {
   it('cancelling a Draft also discards the Draft assignment linked to it (#1922)', async () => {
     const owner = await member(`ps-c-${Date.now()}@example.com`);
     const draft = await db.transaction((tx) => createDraft(tx, {
-      gymId, ownerMemberId: owner, membershipPlanId: null, startsAt: today(), actor }));
+      gymId, ownerMemberId: owner, startsAt: today(), actor }));
     if (draft.kind !== 'created') throw new Error('expected created');
     const { insertId: umId } = await testAssignmentWrite(
       `INSERT INTO user_memberships (gym_id, member_id, status, starts_at) VALUES (?, ?, 'in_cart', ?)`,
@@ -155,7 +154,7 @@ describe('Draft expiry (#1325)', () => {
   it('an expired Draft cannot be touched, is replaced by a new one and is swept', async () => {
     const owner = await member(`ps-c-${Date.now()}@example.com`);
     const d = await db.transaction((tx) => createDraft(tx, {
-      gymId, ownerMemberId: owner, membershipPlanId: null, startsAt: today(), actor }));
+      gymId, ownerMemberId: owner, startsAt: today(), actor }));
     if (d.kind !== 'created') throw new Error('expected created');
     expect(await db.transaction((tx) => touchDraft(tx, gymId, d.productSet.id))).toBe(true);
 
@@ -165,7 +164,7 @@ describe('Draft expiry (#1325)', () => {
 
     // A new Draft is allowed: the stale one is removed from the in-flight slot.
     const fresh = await db.transaction((tx) => createDraft(tx, {
-      gymId, ownerMemberId: owner, membershipPlanId: null, startsAt: today(), actor }));
+      gymId, ownerMemberId: owner, startsAt: today(), actor }));
     expect(fresh.kind).toBe('created');
     expect(await status(d.productSet.id)).toBeNull();
   });
@@ -174,9 +173,9 @@ describe('Draft expiry (#1325)', () => {
     const ownerA = await member(`ps-d-${Date.now()}@example.com`);
     const ownerB = await member(`ps-e-${Date.now()}@example.com`);
     const idle = await db.transaction((tx) => createDraft(tx, {
-      gymId, ownerMemberId: ownerA, membershipPlanId: null, startsAt: today(), actor }));
+      gymId, ownerMemberId: ownerA, startsAt: today(), actor }));
     const live = await db.transaction((tx) => createDraft(tx, {
-      gymId, ownerMemberId: ownerB, membershipPlanId: null, startsAt: today(), actor }));
+      gymId, ownerMemberId: ownerB, startsAt: today(), actor }));
     if (idle.kind !== 'created' || live.kind !== 'created') throw new Error('expected created');
     await ageTestCart({ productSetId: idle.productSet.id });
     const ownerC = await member(`ps-f-${Date.now()}@example.com`);

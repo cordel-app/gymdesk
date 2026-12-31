@@ -298,14 +298,20 @@ export async function linkInitialPaymentToSet(tx: Tx, gymId: string, userMembers
   }
   // #2488 — a Pre-paid Duration is paid as one lump on the first period: that event covers every prepaid
   // period, so its stored end is the last day of the last one (else paid-through stops after period one).
-  const { rows: snap } = await tx.query<any>(
+  // #4881 stage 4: read off the plans billed on the schedule the payment is linked to; with several, the
+  // one paid furthest ahead (a period is generated at most once per schedule).
+  const { rows: snaps } = await tx.query<any>(
     `SELECT s.free_periods, s.pay_beforehand_periods, s.recurring_billing_interval, s.recurring_billing_unit
        FROM product_set_plan_snapshots psj JOIN plan_snapshots s ON s.id = psj.plan_snapshot_id
-      WHERE psj.product_set_id = ? AND s.gym_id = ? AND psj.entitlement_only = 0 ORDER BY psj.id ASC LIMIT 1`, [set.id, gymId]);
-  const prepaidEnd = prepaidCoverageEnd(snap[0] ? {
-    freePeriods: Number(snap[0].free_periods ?? 0), prepaidPeriods: Number(snap[0].pay_beforehand_periods ?? 0),
-    interval: Number(snap[0].recurring_billing_interval ?? 0), unit: snap[0].recurring_billing_unit ?? null,
-  } : null, startsAt);
+      WHERE psj.product_set_id = ? AND s.gym_id = ? AND psj.entitlement_only = 0 AND s.schedule_id <=> ?`,
+    [set.id, gymId, scheduleId]);
+  const prepaidEnd = snaps
+    .map((s: any) => prepaidCoverageEnd({
+      freePeriods: Number(s.free_periods ?? 0), prepaidPeriods: Number(s.pay_beforehand_periods ?? 0),
+      interval: Number(s.recurring_billing_interval ?? 0), unit: s.recurring_billing_unit ?? null,
+    }, startsAt))
+    .filter((end: string | null): end is string => end != null)
+    .sort().pop() ?? null;
   await tx.query(
     `UPDATE billing_events SET product_set_id = ?, schedule_id = ?, period_start = ?, period_end = ?, billing_date = ?
       WHERE id = ?`, [set.id, scheduleId, startsAt, prepaidEnd, startsAt, ev[0].id]);
@@ -326,21 +332,19 @@ export type ReconfigureOutcome =
  * its plans (`productSetOfLegacyAssignmentSql()`), so a cancellation of a plan beside the set's first
  * finds the set that bills it. Locked.
  */
-export async function projectedSetFor(tx: Tx, gymId: string, userMembershipId: number): Promise<{ id: number; owner_member_id: number; membership_plan_id: number | null } | null> {
+export async function projectedSetFor(tx: Tx, gymId: string, userMembershipId: number): Promise<{ id: number; owner_member_id: number } | null> {
   const { rows } = await tx.query<any>(
-    `SELECT id, owner_member_id, membership_plan_id FROM product_sets ps
+    `SELECT id, owner_member_id FROM product_sets ps
       WHERE gym_id = ? AND ${productSetOfLegacyAssignmentSql('?')} AND status = 'active'
       ORDER BY id DESC LIMIT 1 FOR UPDATE`, [gymId, userMembershipId]);
-  return rows[0] ? { id: Number(rows[0].id), owner_member_id: Number(rows[0].owner_member_id), membership_plan_id: rows[0].membership_plan_id != null ? Number(rows[0].membership_plan_id) : null } : null;
+  return rows[0] ? { id: Number(rows[0].id), owner_member_id: Number(rows[0].owner_member_id) } : null;
 }
 
 /** An Active Product Set, as the per-assignment edit paths read it (#4471 stage 3). */
 export interface ActiveSetOfAssignment {
   id: number;
   owner_member_id: number;
-  membership_plan_id: number | null;
   starts_at: string;
-  ends_at: string | null;
 }
 
 /**
@@ -353,15 +357,14 @@ export async function activeSetCarryingAssignment(
   tx: Tx, gymId: string, userMembershipId: number,
 ): Promise<ActiveSetOfAssignment | null> {
   const { rows } = await tx.query<any>(
-    `SELECT ps.id, ps.owner_member_id, ps.membership_plan_id, ps.starts_at, ps.ends_at
+    `SELECT ps.id, ps.owner_member_id, ps.starts_at
        FROM product_sets ps
       WHERE ps.gym_id = ? AND ps.status = 'active' AND ${productSetCarryingAssignmentSql('?')}
       ORDER BY ps.id DESC LIMIT 1 FOR UPDATE`, [gymId, userMembershipId]);
   if (!rows[0]) return null;
   return {
     id: Number(rows[0].id), owner_member_id: Number(rows[0].owner_member_id),
-    membership_plan_id: rows[0].membership_plan_id != null ? Number(rows[0].membership_plan_id) : null,
-    starts_at: dateOnly(rows[0].starts_at) as string, ends_at: rows[0].ends_at == null ? null : dateOnly(rows[0].ends_at),
+    starts_at: dateOnly(rows[0].starts_at) as string,
   };
 }
 
@@ -406,12 +409,7 @@ export async function reconfigureProjected(
     if (isRefusal(locked)) return locked;
     // #4471 stage 2: the edit is addressed to one assignment of the cart, so the writers edit that
     // plan's own snapshot, judged against its own Membership Plan.
-    if (draft.plan_snapshot_id != null) {
-      locked.plan_snapshot_id = draft.plan_snapshot_id;
-      const { rows: plan } = await tx.query<{ membership_plan_id: number | null }>(
-        'SELECT membership_plan_id FROM plan_snapshots WHERE id = ? AND gym_id = ?', [draft.plan_snapshot_id, input.gymId]);
-      if (plan[0]?.membership_plan_id != null) locked.membership_plan_id = Number(plan[0].membership_plan_id);
-    }
+    if (draft.plan_snapshot_id != null) locked.plan_snapshot_id = draft.plan_snapshot_id;
     const edited = await input.mutate(tx, locked);
     if ('kind' in edited) return edited;
     await syncDraftAssignment(tx, input.gymId, locked.id, { assignmentId: Number(input.userMembershipId), actor: input.actor.name });
@@ -437,24 +435,21 @@ export async function reconfigureProjected(
   // Asked before the new version is written: a refusal here must leave no Draft behind.
   if (!await setLinksAssignment(tx, input.gymId, set.id, Number(input.userMembershipId))) return { kind: 'not_projected' };
 
-  const { rows: setRows } = await tx.query<any>('SELECT starts_at, ends_at FROM product_sets WHERE id = ?', [set.id]);
   const created = await createDraft(tx, {
-    gymId: input.gymId, ownerMemberId: set.owner_member_id, membershipPlanId: set.membership_plan_id,
-    startsAt: dateOnly(setRows[0].starts_at), actor: input.actor, purchase: false,
+    gymId: input.gymId, ownerMemberId: set.owner_member_id,
+    startsAt: set.starts_at, actor: input.actor, purchase: false,
   });
   if (created.kind === 'in_flight') return { kind: 'in_flight', productSetId: created.productSetId };
 
   const draftId = created.productSet.id;
-  await tx.query('UPDATE product_sets SET ends_at = ? WHERE id = ?',
-    [setRows[0].ends_at == null ? null : dateOnly(setRows[0].ends_at), draftId]);
   await cloneConfiguration(tx, input.gymId, set.id, draftId);
 
   const locked = await lockDraft(tx, input.gymId, draftId);
   if (isRefusal(locked)) return locked;
   // #4471 stage 3, #4881 stage 2: the edit is addressed to one plan of the set, whichever it is, so that
   // plan's snapshot is copied for the new version now and the writers are handed the copy.
-  const { rows: own } = await tx.query<{ id: number; membership_plan_id: number | null }>(
-    `SELECT s.id, s.membership_plan_id FROM product_set_plan_snapshots j JOIN plan_snapshots s ON s.id = j.plan_snapshot_id
+  const { rows: own } = await tx.query<{ id: number }>(
+    `SELECT s.id FROM product_set_plan_snapshots j JOIN plan_snapshots s ON s.id = j.plan_snapshot_id
       WHERE j.product_set_id = ? AND s.gym_id = ? AND s.anchor_plan_snapshot_id = ? AND j.entitlement_only = 0
       ORDER BY j.id LIMIT 1`, [draftId, input.gymId, input.userMembershipId]);
   if (!own[0]) throw new Error(`Product Set ${draftId} does not link assignment ${input.userMembershipId}`);
@@ -463,7 +458,6 @@ export async function reconfigureProjected(
   if (input.afterCopy && copy !== Number(own[0].id)) await input.afterCopy(tx, Number(own[0].id), copy);
   locked.plan_snapshot_id = copy;
   locked.plan_snapshot_is_edit_copy = true;
-  if (own[0].membership_plan_id != null) locked.membership_plan_id = Number(own[0].membership_plan_id);
   const edited = await input.mutate(tx, locked);
   if ('kind' in edited) return edited;
 
@@ -497,26 +491,20 @@ export async function cancellationEndFor(tx: Tx, gymId: string, set: { id: numbe
 }
 
 /**
- * #4471 stage 5 — the plans of the Active set `setId` other than the assignment being cancelled: the
- * set's own links (entitlement-only ones excepted, they are derived again for every version), in the
- * set's order, each with its assignment and the dates its current snapshot states.
+ * #4471 stage 5 — whether the Active set `setId` bills any assignment other than the one being cancelled
+ * (entitlement-only links excepted, they are derived again for every version).
  */
-async function otherPlansOfSet(
+async function setBillsOtherAssignments(
   tx: Tx, gymId: string, setId: number, userMembershipId: number,
-): Promise<{ anchor: number; membership_plan_id: number | null; ends_at: string | null }[]> {
-  const { rows } = await tx.query<any>(
-    `SELECT s.anchor_plan_snapshot_id AS anchor, s.membership_plan_id, cur.ends_at
+): Promise<boolean> {
+  const { rows } = await tx.query(
+    `SELECT 1
        FROM product_set_plan_snapshots j
        JOIN plan_snapshots s ON s.id = j.plan_snapshot_id
-       LEFT JOIN plan_snapshots cur ON cur.gym_id = s.gym_id AND ${assignmentOfAnchorSql('s.anchor_plan_snapshot_id', 'cur')}
       WHERE j.product_set_id = ? AND s.gym_id = ? AND j.entitlement_only = 0
-        AND s.anchor_plan_snapshot_id IS NOT NULL AND s.anchor_plan_snapshot_id <> ?
-      ORDER BY j.id`, [setId, gymId, userMembershipId]);
-  return rows.map((r: any) => ({
-    anchor: Number(r.anchor),
-    membership_plan_id: r.membership_plan_id != null ? Number(r.membership_plan_id) : null,
-    ends_at: r.ends_at == null ? null : dateOnly(r.ends_at),
-  }));
+        AND s.anchor_plan_snapshot_id IS NOT NULL AND s.anchor_plan_snapshot_id <> ? LIMIT 1`,
+    [setId, gymId, userMembershipId]);
+  return rows.length > 0;
 }
 
 /**
@@ -541,10 +529,9 @@ export async function retireProjected(
   const set = await projectedSetFor(tx, input.gymId, input.userMembershipId);
   if (!set) return { kind: 'not_projected' };
   const endsOn = await cancellationEndFor(tx, input.gymId, set, input.userMembershipId);
-  const others = await otherPlansOfSet(tx, input.gymId, set.id, input.userMembershipId);
-  if (others.length === 0) {
+  if (!await setBillsOtherAssignments(tx, input.gymId, set.id, input.userMembershipId)) {
     const created = await createDraft(tx, {
-      gymId: input.gymId, ownerMemberId: set.owner_member_id, membershipPlanId: null,
+      gymId: input.gymId, ownerMemberId: set.owner_member_id,
       startsAt: endsOn, actor: input.actor, purchase: false,
     });
     if (created.kind === 'in_flight') return { kind: 'in_flight', productSetId: created.productSetId };
@@ -556,12 +543,10 @@ export async function retireProjected(
     return { kind: 'ok', productSetId: created.productSet.id };
   }
 
-  // #4471 stage 5: the set keeps its other plans. The new version is the set without this one, and the
-  // first plan left is the version's first (its Membership Plan and end date are the version's own).
-  const first = others[0];
+  // #4471 stage 5: the set keeps its other plans. The new version is the set without this one.
   const { rows: setRows } = await tx.query<any>('SELECT starts_at FROM product_sets WHERE id = ?', [set.id]);
   const created = await createDraft(tx, {
-    gymId: input.gymId, ownerMemberId: set.owner_member_id, membershipPlanId: first.membership_plan_id,
+    gymId: input.gymId, ownerMemberId: set.owner_member_id,
     startsAt: dateOnly(setRows[0].starts_at), actor: input.actor, purchase: false,
   });
   if (created.kind === 'in_flight') return { kind: 'in_flight', productSetId: created.productSetId };
@@ -571,8 +556,6 @@ export async function retireProjected(
     `DELETE j FROM product_set_plan_snapshots j JOIN plan_snapshots s ON s.id = j.plan_snapshot_id
       WHERE j.product_set_id = ? AND s.gym_id = ? AND s.anchor_plan_snapshot_id = ?`,
     [draftId, input.gymId, input.userMembershipId]);
-  await tx.query('UPDATE product_sets SET membership_plan_id = ?, ends_at = ? WHERE id = ?',
-    [first.membership_plan_id, first.ends_at, draftId]);
   const out = await activateWithEvents(tx, {
     gymId: input.gymId, productSetId: draftId, today: todayUtc(), actor: input.actor.name,
   });
@@ -591,17 +574,20 @@ export async function retireProjected(
 /** Applies a Promotion to the version being edited (the Draft writer's own rules). */
 export function applyPromotionMutator(gymId: string, actor: string | null, promotionId: number) {
   return async (tx: Tx, draft: LockedDraft): Promise<{ ok: true } | DraftRefusal> => {
-    if (draft.membership_plan_id == null) {
+    // The plan the edit is addressed to (else the Draft's only one), and its own Membership Plan.
+    const planSnapshotId = draft.plan_snapshot_id ?? await solePlanSnapshotId(tx, gymId, draft.id);
+    const { rows: plan } = await tx.query<{ membership_plan_id: number | null }>(
+      'SELECT membership_plan_id FROM plan_snapshots WHERE id = ? AND gym_id = ?', [planSnapshotId, gymId]);
+    if (planSnapshotId == null || plan[0]?.membership_plan_id == null) {
       return { kind: 'invalid', message: 'A ProductSet without a Membership Plan takes no Promotion' };
     }
     const { applyPromotionToProductSet, validatePromotionSelection } = await import('./membership-promotions');
     const { assignmentBeingEdited } = await import('./membership-promotions');
-    const refusal = await validatePromotionSelection(gymId, draft.membership_plan_id, [promotionId], draft.owner_member_id,
-      await assignmentBeingEdited(tx, draft.id, draft.plan_snapshot_id));
+    const refusal = await validatePromotionSelection(gymId, Number(plan[0].membership_plan_id), [promotionId], draft.owner_member_id,
+      await assignmentBeingEdited(tx, draft.id, planSnapshotId));
     if (refusal) return { kind: 'invalid', message: refusal.error };
     try {
-      await applyPromotionToProductSet(tx, gymId, actor, draft.id, promotionId,
-        draft.plan_snapshot_id !== undefined ? { planSnapshotId: draft.plan_snapshot_id } : {});
+      await applyPromotionToProductSet(tx, gymId, actor, draft.id, promotionId, { planSnapshotId });
     } catch (err: any) {
       if (err?.status === 409) return { kind: 'conflict', error: err.message, message: err.message };
       if (err?.status) return { kind: 'invalid', message: err.message };

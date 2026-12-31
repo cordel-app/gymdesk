@@ -195,7 +195,11 @@ const PLAN_ROW_SELECT = `SELECT s.id, s.schedule_id, COALESCE(cf.anchor_plan_sna
        LEFT JOIN membership_plans mp ON mp.id = s.membership_plan_id
        LEFT JOIN product_set_schedules sch ON sch.id = s.schedule_id`;
 
-/** One plan snapshot row as the engine's assignment; the first carries the version's own parts. */
+/**
+ * One plan snapshot row as the engine's assignment. The version's own parts (recurring lines, Product
+ * Promotions) are listed once, on the row at `index` 0: they state their own dates, end with the version
+ * (`servicesEndAt`) and take nothing from the plan they are listed beside.
+ */
 async function planRowAssignment(
   exec: Exec, gymId: string, row: any, index: number,
   version: SimulationAssignment | null, productTarget: SimulationPromotion[],
@@ -203,9 +207,9 @@ async function planRowAssignment(
   const cadence = toPlanDurationCadence(row.cadence_interval, row.cadence_unit);
   const planPromotions = await loadPlanPromotions(exec, gymId, Number(row.id));
   return {
-    // The engine's label for the contract; a plan snapshot has no assignment, so the
-    // version's id stands in for the first plan and the snapshot's for any other.
-    userMembershipId: index === 0 ? version!.userMembershipId : Number(row.id),
+    // The engine's label for the contract: the plan snapshot's own id, for every plan of the version
+    // alike (#4881 stage 4). The Initial Payment's line keys and the fee's tax rate are keyed by it.
+    userMembershipId: Number(row.id),
     planName: row.plan_name ?? null,
     // #3303 — the instance's identity across versions, never its Membership Plan or its name: the
     // assignment it continues (a copy-on-write or an ⋮ → Edit Draft keeps its source's), else its own.
