@@ -14,6 +14,7 @@
 import {
   gymSpreadsheetDateOnly, gymSpreadsheetDateTime, type GymFormatSettings,
 } from '@/lib/gymFormat';
+import { retryProgressLabel } from '@/lib/retryProgress';
 import type { XlsxCell, XlsxColumnFormat, XlsxSheet } from '@/lib/xlsxWorkbook';
 import { appendApiFilters, billingEventIdFilter, type BillingEventFilters } from './billingEventFilters';
 import { appendSort, type BillingEventSort } from './billingEventSort';
@@ -27,7 +28,8 @@ export interface BillingEventExportRow {
   name?: string | null;
   plan_name?: string | null;
   payment_method_name?: string | null;
-  attempt_count?: number | null;
+  retry_count?: number | null;
+  max_retries?: number | null;
   billing_date: string;
   last_transaction_at?: string | null;
   created_at: string | null;
@@ -49,7 +51,7 @@ export const BILLING_EVENT_EXPORT_COLUMNS: ReadonlyArray<{ key: string; labelKey
   { key: 'member', labelKey: 'billing_events_page.col_member', format: null },
   { key: 'event_name', labelKey: 'billing_events_page.col_event_name', format: null },
   { key: 'payment_method', labelKey: 'billing_events_page.header_method', format: null },
-  { key: 'attempts', labelKey: 'billing_events_page.header_attempts', format: 'int' },
+  { key: 'attempts', labelKey: 'billing_events_page.header_attempts', format: null },
   { key: 'billing_date', labelKey: 'billing_events_page.col_date', format: 'date' },
   { key: 'last_transaction', labelKey: 'billing_events_page.col_last_transaction', format: 'datetime' },
   { key: 'created_at', labelKey: 'billing_events_page.col_created', format: 'datetime' },
@@ -106,7 +108,7 @@ export function billingEventExportCells(
     row.member_name ?? '',
     row.name ?? row.plan_name ?? '',
     row.payment_method_name ?? '',
-    row.attempt_count ?? 0,
+    retryProgressLabel(row),
     // billing_date is a calendar day (never zone-shifted); the two instants are read in the gym's zone.
     gymSpreadsheetDateOnly(row.billing_date),
     gymSpreadsheetDateTime(row.last_transaction_at, fmt),

@@ -20,6 +20,7 @@ import {
   BILLING_RUN_OBLIGATION_TYPES, BILLING_RUN_SELECTABLE_STATUSES, billingRunSelectionSql, persistedBillingEventStatusSql,
 } from '../domain/billingEventPersistedStatus';
 import { decideDueEvent, type BillingRunDecision, type DecisionAttempt, type DecisionPayer } from '../domain/billingRunDecision';
+import { MAX_AUTOMATIC_RETRIES } from '../domain/billingRetryPolicy';
 import { syncBillingEventStatuses, syncDueObligationStatuses } from './billing-event-persisted-status';
 
 /**
@@ -51,12 +52,13 @@ import { syncBillingEventStatuses, syncDueObligationStatuses } from './billing-e
  *   1. `chargeGuard()` over the raw status of *every* earlier attempt — a
  *      settled, in-flight, unknown or refunded one refuses the charge (logged
  *      for reconciliation, never retried);
- *   2. one attempt per UTC day, and at most `MAX_FAILED_DAYS` failed days
- *      (#785's cadence: the retry is the next run day, never the same loop) —
- *      reaching that count **pauses** the assignment the set projects
- *      (`recordStatusChange`, `active → paused`, `source = 'system'`), which is
- *      #785's escalation on the event's own attempts rather than on a stored
- *      counter; reactivating is explicit, as it always was;
+ *   2. the retry schedule (#4906, `domain/billingRetryPolicy.ts`): after the initial
+ *      attempt is rejected, up to six retries — the first at once, in this same run,
+ *      the others 1, 1, 1, 4 and 7 UTC days after the one before. Every retry is
+ *      decided again under the row lock, so an overlapping run cannot repeat it.
+ *      The last one failing **pauses** the assignments the set carries
+ *      (`recordStatusChange`, `active → paused`, `source = 'system'`), #785's
+ *      escalation; reactivating is explicit, as it always was;
  *   3. a zero amount is **waived**: a `payment_requests` row of method `waive`,
  *      no provider call;
  *   4. an event whose method (#4896: the one chosen for it, else its payer's
@@ -64,19 +66,18 @@ import { syncBillingEventStatuses, syncDueObligationStatuses } from './billing-e
  *      attempt, and the event is marked **Overdue** (`overdue_at`), with no
  *      payment row; an Automated payer with no stored card (#3597) gets no
  *      attempt either, and the event is marked **Failed** (`failed_billing`),
- *      with no payment row (it never counts towards a pause, #785);
+ *      with no payment row (it uses up no retry);
  *
  * #3597: every status transition counts as updated and only an event left as it
- * was (refused by the guard, already Overdue, already Failed with no card, already
- * attempted today, past its failed days) counts as `skipped`, so
- * `processed = skipped + overdue + waived + succeeded + failed` always holds.
+ * was (refused by the guard, already Overdue, already Failed with no card, its
+ * next retry not due, no retries left) counts as `skipped`, so
+ * `processed = skipped + overdue + waived + succeeded + failed` always holds. An event
+ * whose first retry runs in the same run counts once, by its last outcome.
  *   5. otherwise the attempt row is written **before** the provider is called,
  *      so a crash or timeout leaves an attempt with no provider status — an
  *      unknown outcome the guard and the editing lock both treat as unresolved —
  *      and is closed with the raw provider status afterwards.
  */
-
-export const MAX_FAILED_DAYS = 2;
 
 export interface ExecutionSummary {
   processed: number;
@@ -84,7 +85,7 @@ export interface ExecutionSummary {
   failed: number;
   waived: number;
   skipped: number;
-  /** Assignments paused after `MAX_FAILED_DAYS` failed days on one event (#785). */
+  /** Events whose last automatic retry failed and paused their assignments (#785, #4906). */
   paused: number;
   receiptsIssued: number;
   /**
@@ -138,6 +139,8 @@ export type ExecutedEventOutcome =
     providerStatus: string | null;
     providerMessage: string | null;
     paused: boolean;
+    /** #4906: 0 for the initial attempt, else the automatic retry this outcome is of. */
+    retry: number;
   };
 
 /**
@@ -177,19 +180,21 @@ function decisionPayer(reading: TokenReading | null): DecisionPayer {
   return { has_card: reading != null, card_readable: reading?.ok ?? false };
 }
 
-type Outcome = 'succeeded' | 'failed' | 'waived' | 'skipped' | 'unknown';
+type ExecutionLog = {
+  info: (o: object, m: string) => void; warn: (o: object, m: string) => void; error: (o: object, m: string) => void;
+};
 
 function toDecisionAttempt(a: any): DecisionAttempt {
   return {
     id: Number(a.id), method: a.method, providerStatus: a.provider_status, providerRef: a.provider_ref,
-    status: a.status, attempt_day: String(a.attempt_day), today: Number(a.today) === 1,
+    status: a.status, source: a.source, days_ago: Number(a.days_ago),
   };
 }
 
 async function loadAttempts(tx: Tx, eventId: number) {
   const { rows } = await tx.query<any>(
-    `SELECT id, method, provider_status, provider_ref, status, attempt,
-            DATE(created_at) AS attempt_day, (DATE(created_at) = UTC_DATE()) AS today
+    `SELECT id, method, provider_status, provider_ref, status, attempt, source,
+            DATEDIFF(UTC_DATE(), created_at) AS days_ago
        FROM payment_requests WHERE billing_event_id = ? ORDER BY attempt ASC, id ASC FOR UPDATE`,
     [eventId],
   );
@@ -197,24 +202,17 @@ async function loadAttempts(tx: Tx, eventId: number) {
 }
 
 /**
- * #785's escalation, on the event's own attempts: once this event has failed on
- * `MAX_FAILED_DAYS` distinct UTC days, the assignments the set carries are paused
- * — inside the transaction that closes the attempt, so the failure and the pause
- * land together. Decided from the rows under the lock, never from a stored
- * counter. Only an `active` assignment is ours to pause; the audit row is how
- * it is explicable afterwards, and reactivating stays explicit.
+ * #785's escalation, once the automatic retries are used up (#4906): the assignments
+ * the set carries are paused inside the transaction that closes the last retry, so the
+ * failure and the pause land together. Only an `active` assignment is ours to pause;
+ * the audit row is how it is explicable afterwards, and reactivating stays explicit.
  *
  * #4471 stage 4: the event is the set's money, so every plan the set carries is
  * paused, not only its first one (`productSetCarriedAssignmentsSql()`). `true`
  * when at least one assignment was paused.
  */
-async function pauseAfterFailedDays(tx: Tx, event: DueEvent): Promise<boolean> {
-  const { rows: days } = await tx.query<{ n: number | string }>(
-    `SELECT COUNT(DISTINCT DATE(created_at)) AS n FROM payment_requests
-      WHERE billing_event_id = ? AND method = 'provider' AND status = 'failed'`,
-    [event.id],
-  );
-  if (Number(days[0]?.n ?? 0) < MAX_FAILED_DAYS) return false;
+async function pauseAfterLastRetry(tx: Tx, event: DueEvent, retry: number): Promise<boolean> {
+  if (retry < MAX_AUTOMATIC_RETRIES) return false;
 
   // #2125 M6b-47: each assignment is read off its anchor (`assignmentOfAnchorSql()`), never from
   // `user_memberships`; the pause is written on the anchor (`writeAssignmentLifecycle()`), guarded on
@@ -251,13 +249,215 @@ async function chargeTypeId(): Promise<number | null> {
   return rows[0]?.id ?? null;
 }
 
+interface AttemptResult { amount: number; outcome: ExecutedEventOutcome; receiptIssued: boolean }
+
+/** Decides one due event under its row lock and, when it is to be charged, makes one attempt. */
+async function attemptDueEvent(event: DueEvent, feeTypeId: number | null, log: ExecutionLog | undefined): Promise<AttemptResult> {
+  let outcome: 'succeeded' | 'failed' | 'unknown';
+  let attemptId = 0;
+  let orderId = '';
+  let amount = Number(event.amount);
+  let retry = 0;
+  const reading = await readEventCard(event);
+
+  // Phase 1 — decide (`decideDueEvent()`, the one rule a Sandbox asks too), and
+  // write the attempt row before any provider call.
+  let skipDecision: Extract<BillingRunDecision, { kind: 'skip' }> | null = null;
+  const decided = await db.transaction(async (tx): Promise<'go' | 'waived' | 'skip' | 'overdue' | 'no_token' | 'no_method' | 'token_unreadable'> => {
+    await tx.query('SELECT id FROM billing_events WHERE id = ? FOR UPDATE', [event.id]);
+    // #3816 stage 2: decided on the status as it stands under the lock.
+    await syncBillingEventStatuses(tx, [event.id]);
+    const { rows: locked } = await tx.query<{ status: string | null; event_type: string; amount: string; overdue_at: Date | null; payment_method: string | null; auto_retry_stopped_at: Date | null }>(
+      'SELECT status, event_type, amount, overdue_at, payment_method, auto_retry_stopped_at FROM billing_events WHERE id = ?', [event.id]);
+    const ev = locked[0];
+    if (ev) amount = Number(ev.amount);
+    const attempts = ev ? await loadAttempts(tx, event.id) : [];
+    const decision = decideDueEvent(
+      ev ? { status: ev.status, event_type: ev.event_type, amount, overdue_at: ev.overdue_at, payment_method: ev.payment_method, auto_retry_stopped_at: ev.auto_retry_stopped_at } : null,
+      attempts.map(toDecisionAttempt),
+      decisionPayer(reading),
+    );
+    if (decision.kind === 'skip') {
+      skipDecision = decision;
+      if (decision.reason === 'charge_guard') {
+        log?.warn({ eventId: event.id, reason: decision.detail, attemptIds: decision.attemptIds },
+          'scheduled events: charge refused by the guard — needs reconciliation');
+      }
+      return 'skip';
+    }
+    // #4688: an error of this charge, not a decline and not a missing card: no attempt is
+    // written and the event keeps its status, so it is charged once the key is right again.
+    if (decision.kind === 'token_unreadable') return 'token_unreadable';
+    // #3566, #4904: an event whose payment method is not Automated is
+    // collected by staff or a payment link: the due event is marked Overdue and
+    // nothing is attempted — no payment row, so both payment status fields stay
+    // NULL. Decided after the guard, so an event with a pending or unknown attempt
+    // is left alone, and before the retry schedule, since marking is not an attempt.
+    if (decision.kind === 'overdue') {
+      await withBillingEventAudit(tx, event.gym_id, [event.id], 'overdue_marked', () => tx.query(
+        `UPDATE billing_events SET status = 'overdue', modified_at = UTC_TIMESTAMP(), modified_by = ?, overdue_at = UTC_TIMESTAMP()
+          WHERE id = ? AND overdue_at IS NULL`,
+        [SYSTEM_ACTOR, event.id]), 'billing_run');
+      return 'overdue';
+    }
+
+    if (decision.kind === 'charge') retry = decision.retry;
+    const nextAttempt = attempts.reduce((m: number, a: any) => Math.max(m, Number(a.attempt)), 0) + 1;
+    orderId = `EVT-${String(event.gym_id).slice(0, 8)}-${event.id}-${crypto.randomUUID().slice(0, 8)}`;
+
+    if (decision.kind === 'waive') {
+      // #3816 stage 5: the audit's previous state is read before the attempt,
+      // which moves the persisted status as soon as it exists.
+      await withBillingEventAudit(tx, event.gym_id, [event.id], 'waived', async () => {
+      const { insertId } = await tx.query(
+        `INSERT INTO payment_requests
+           (gym_id, member_id, payer_member_id, amount, currency, charge_type_id, billing_event_id, status, provider,
+            provider_order, source, attempt, method, created_by, created_at, completed_at)
+         VALUES (?, ?, ?, 0, 'EUR', ?, ?, 'completed', 'monei', ?, 'billing_run', ?, 'waive', ?,
+                 UTC_TIMESTAMP(), UTC_TIMESTAMP())`,
+        [event.gym_id, event.member_id, event.payer_member_id, feeTypeId, event.id, orderId, nextAttempt, SYSTEM_ACTOR],
+      );
+      attemptId = insertId;
+      await recordPaymentAttempt(tx, insertId, 'billing_run');
+      await tx.query(
+        `UPDATE billing_events SET status = 'waived', event_type = 'waived_billing', payer_member_id = ?, overdue_at = NULL,
+              modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?`, [event.payer_member_id, SYSTEM_ACTOR, event.id]);
+      }, 'billing_run');
+      return 'waived';
+    }
+
+    // Only an event whose payment method is Automated, or that has none, reaches here
+    // (#3566 marked any other one Overdue above).
+    if (decision.kind === 'no_token' || decision.kind === 'no_method') {
+      // #4904: an event with no payment method is Failed the same way; the member's
+      // default is not read in its place. #3597: an Automated payer with no stored card cannot be charged. The due
+      // event becomes Failed (`failed_billing`) with no payment row, so both payment
+      // status fields stay NULL and no retry is used up (only a charge the provider
+      // was asked for counts). One already Failed is unchanged — skipped.
+      await withBillingEventAudit(tx, event.gym_id, [event.id], decision.kind === 'no_method' ? 'no_payment_method' : 'no_payment_token', () => tx.query(
+        `UPDATE billing_events SET status = IF(overdue_at IS NULL, 'failed', 'overdue'),
+                event_type = 'failed_billing', payer_member_id = ?, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?`,
+        [event.payer_member_id, SYSTEM_ACTOR, event.id]), 'billing_run');
+      return decision.kind;
+    }
+
+    // #3816 stage 5: one audited change from the state before the attempt existed.
+    await withBillingEventAudit(tx, event.gym_id, [event.id], 'attempt_started', async () => {
+    const { insertId } = await tx.query(
+      `INSERT INTO payment_requests
+         (gym_id, member_id, payer_member_id, amount, currency, charge_type_id, billing_event_id, status, provider,
+          provider_order, source, attempt, method, created_by, created_at)
+       VALUES (?, ?, ?, ?, 'EUR', ?, ?, 'pending', ?, ?, 'billing_run', ?, 'provider', ?, UTC_TIMESTAMP())`,
+      [event.gym_id, event.member_id, event.payer_member_id, amount, feeTypeId, event.id, event.provider ?? 'monei', orderId, nextAttempt, SYSTEM_ACTOR],
+    );
+    attemptId = insertId;
+    await recordPaymentAttempt(tx, insertId, 'billing_run');
+    // The event leaves `scheduled` for `pending` the moment an attempt exists.
+    // The type and the final status are settled below.
+    await tx.query(
+      "UPDATE billing_events SET status = 'pending', payer_member_id = ?, overdue_at = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?",
+      [event.payer_member_id, SYSTEM_ACTOR, event.id]);
+    // Re-derived here as well as by the wrapper, so the persisted-status gate sees it.
+    await syncBillingEventStatuses(tx, [event.id]);
+    }, 'billing_run');
+    return 'go';
+  });
+
+  if (decided === 'skip') return { amount, outcome: { kind: 'skip', decision: skipDecision! }, receiptIssued: false };
+  if (decided === 'token_unreadable' || (decided === 'go' && !reading?.ok)) {
+    logUnreadablePaymentToken({ gymId: event.gym_id, memberId: Number(event.payer_member_id) },
+      reading && !reading.ok ? reading.reason : 'decrypt_failed', `scheduled events: event ${event.id}`, log);
+    return { amount, outcome: { kind: 'token_unreadable' }, receiptIssued: false };
+  }
+  if (decided !== 'go' || !reading?.ok) return { amount, outcome: { kind: decided as 'overdue' | 'waived' | 'no_token' | 'no_method' }, receiptIssued: false };
+  const { paymentToken, sequenceId } = reading;
+
+  let providerStatus: string | null = null;
+  let providerMessage: string | null = null;
+  let paused = false;
+
+  // Phase 2 — the provider, outside any transaction.
+  try {
+    const result = await getPaymentProvider().executeRecurring({
+      orderId,
+      amount: toMinorUnits(amount),
+      currency: 'EUR',
+      paymentToken,
+      sequenceId,
+      // #3727: the charge carries its Billing Event's name as MONEI's description.
+      ...(event.name ? { description: event.name } : {}),
+    });
+    // #3289: only the provider's own status is stored; the outcome of an answer
+    // that carries none is still decided by its success flag, as before.
+    const rawStatus = normaliseProviderStatus(result.providerStatus ?? null);
+    const cls = classifyProviderStatus(rawStatus ?? (result.success ? 'SUCCEEDED' : 'FAILED'));
+    const settled = result.success === true && cls === 'settled';
+    // An in-flight status is neither success nor failure: leave the attempt
+    // `pending` for the webhook to settle, and the event unresolved.
+    const internal = settled ? 'completed' : cls === 'in_flight' ? 'pending' : 'failed';
+    providerStatus = rawStatus;
+    providerMessage = [result.errorCode, result.errorMessage].filter(Boolean).join(': ') || null;
+
+    const response = providerResponseOf(result);
+    await db.transaction(async (tx) => {
+      // The event before its attempts, the order every decision locks them in: the other way
+      // round, an overlapping run deadlocks here and a known answer is recorded as unknown.
+      await tx.query('SELECT id FROM billing_events WHERE id = ? FOR UPDATE', [event.id]);
+      const before = await billingAuditState(tx, attemptId);
+      await tx.query(
+        `UPDATE payment_requests
+            SET status = ?, provider_ref = ?, provider_status = ?, failure_code = ?, failure_message = ?,
+                completed_at = ${internal === 'completed' ? 'UTC_TIMESTAMP()' : 'NULL'},
+                modified_at = UTC_TIMESTAMP(), modified_by = ?
+          WHERE id = ?`,
+        [internal, result.providerRef ?? null, rawStatus, response.code, response.message, SYSTEM_ACTOR, attemptId],
+      );
+      if (internal === 'completed') {
+        await tx.query(`UPDATE billing_events SET status = 'paid', event_type = 'recurring_payment',
+            modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?`, [SYSTEM_ACTOR, event.id]);
+      } else if (internal === 'failed') {
+        await tx.query(`UPDATE billing_events SET status = 'failed', event_type = 'failed_billing',
+            modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?`, [SYSTEM_ACTOR, event.id]);
+        if (await pauseAfterLastRetry(tx, event, retry)) paused = true;
+      }
+      // #3571: the provider's answer, audited with the write it caused.
+      await recordPaymentOutcomeAudit(tx, attemptId, before, 'billing_run');
+    });
+    outcome = internal === 'completed' ? 'succeeded' : internal === 'failed' ? 'failed' : 'unknown';
+  } catch (err) {
+    // The provider threw or never answered: the attempt stays `pending` with no
+    // provider status — an unknown outcome, never a definite failure.
+    // #4140: the diagnosis, and the provider's own error status when it answered with one, are
+    // recorded on the attempt as every other token charge does (#4126).
+    const failure = await recordProviderCallError({
+      gymId: event.gym_id, paymentRequestId: attemptId, billingEventId: event.id, orderId, err,
+      secrets: [paymentToken, sequenceId], actor: SYSTEM_ACTOR, context: 'scheduled events',
+      ...(log ? { log } : {}),
+    });
+    outcome = 'unknown';
+    providerStatus = failure.providerStatus;
+    providerMessage = failure.message;
+  }
+
+  let receiptIssued = false;
+  if (outcome === 'succeeded') {
+    try {
+      receiptIssued = (await db.transaction((tx) => issueReceiptNumber(tx, event.gym_id, event.id, SYSTEM_ACTOR))).allocated;
+    } catch (receiptErr) {
+      log?.error({ eventId: event.id, err: (receiptErr as Error).message },
+        'scheduled events: receipt number allocation failed (charge stands, issue on demand)');
+    }
+  }
+  return { amount, outcome: { kind: outcome, providerStatus, providerMessage, paused, retry }, receiptIssued };
+}
+
 export async function executeDueScheduledEvents(opts: {
   today: string;
   /** #3808 stage 9: a Debug run's gym scope, applied in the selection. */
   gymId?: string | null;
   /** #3808 stage 9: told what the run did with each due event (a Debug run's report). */
   onEvent?: (event: DueEvent, amount: number, outcome: ExecutedEventOutcome) => Promise<void>;
-  log?: { info: (o: object, m: string) => void; warn: (o: object, m: string) => void; error: (o: object, m: string) => void };
+  log?: ExecutionLog;
 }): Promise<ExecutionSummary> {
   const summary: ExecutionSummary = {
     processed: 0, succeeded: 0, failed: 0, waived: 0, skipped: 0, paused: 0, receiptsIssued: 0, overdue: 0, noToken: 0, noMethod: 0, tokenUnreadable: 0,
@@ -274,217 +474,28 @@ export async function executeDueScheduledEvents(opts: {
 
   for (const event of due) {
     summary.processed += 1;
-    let outcome: Outcome;
-    let attemptId = 0;
-    let orderId = '';
-    let amount = Number(event.amount);
-    const reading = await readEventCard(event);
-
-    // Phase 1 — decide (`decideDueEvent()`, the one rule a Sandbox asks too), and
-    // write the attempt row before any provider call.
-    let skipDecision: Extract<BillingRunDecision, { kind: 'skip' }> | null = null;
-    const decided = await db.transaction(async (tx): Promise<'go' | 'waived' | 'skip' | 'overdue' | 'no_token' | 'no_method' | 'token_unreadable'> => {
-      await tx.query('SELECT id FROM billing_events WHERE id = ? FOR UPDATE', [event.id]);
-      // #3816 stage 2: decided on the status as it stands under the lock.
-      await syncBillingEventStatuses(tx, [event.id]);
-      const { rows: locked } = await tx.query<{ status: string | null; event_type: string; amount: string; overdue_at: Date | null; payment_method: string | null }>(
-        'SELECT status, event_type, amount, overdue_at, payment_method FROM billing_events WHERE id = ?', [event.id]);
-      const ev = locked[0];
-      if (ev) amount = Number(ev.amount);
-      const attempts = ev ? await loadAttempts(tx, event.id) : [];
-      const decision = decideDueEvent(
-        ev ? { status: ev.status, event_type: ev.event_type, amount, overdue_at: ev.overdue_at, payment_method: ev.payment_method } : null,
-        attempts.map(toDecisionAttempt),
-        decisionPayer(reading),
-        MAX_FAILED_DAYS,
-      );
-      if (decision.kind === 'skip') {
-        skipDecision = decision;
-        if (decision.reason === 'charge_guard') {
-          log?.warn({ eventId: event.id, reason: decision.detail, attemptIds: decision.attemptIds },
-            'scheduled events: charge refused by the guard — needs reconciliation');
-        }
-        return 'skip';
-      }
-      // #4688: an error of this charge, not a decline and not a missing card: no attempt is
-      // written and the event keeps its status, so it is charged once the key is right again.
-      if (decision.kind === 'token_unreadable') return 'token_unreadable';
-      // #3566, #4904: an event whose payment method is not Automated is
-      // collected by staff or a payment link: the due event is marked Overdue and
-      // nothing is attempted — no payment row, so both payment status fields stay
-      // NULL. Decided after the guard, so an event with a pending or unknown attempt
-      // is left alone, and before the per-day cadence, since marking is not an attempt.
-      if (decision.kind === 'overdue') {
-        await withBillingEventAudit(tx, event.gym_id, [event.id], 'overdue_marked', () => tx.query(
-          `UPDATE billing_events SET status = 'overdue', modified_at = UTC_TIMESTAMP(), modified_by = ?, overdue_at = UTC_TIMESTAMP()
-            WHERE id = ? AND overdue_at IS NULL`,
-          [SYSTEM_ACTOR, event.id]), 'billing_run');
-        return 'overdue';
-      }
-
-      const nextAttempt = attempts.reduce((m: number, a: any) => Math.max(m, Number(a.attempt)), 0) + 1;
-      orderId = `EVT-${String(event.gym_id).slice(0, 8)}-${event.id}-${crypto.randomUUID().slice(0, 8)}`;
-
-      if (decision.kind === 'waive') {
-        // #3816 stage 5: the audit's previous state is read before the attempt,
-        // which moves the persisted status as soon as it exists.
-        await withBillingEventAudit(tx, event.gym_id, [event.id], 'waived', async () => {
-        const { insertId } = await tx.query(
-          `INSERT INTO payment_requests
-             (gym_id, member_id, payer_member_id, amount, currency, charge_type_id, billing_event_id, status, provider,
-              provider_order, source, attempt, method, created_by, created_at, completed_at)
-           VALUES (?, ?, ?, 0, 'EUR', ?, ?, 'completed', 'monei', ?, 'billing_run', ?, 'waive', ?,
-                   UTC_TIMESTAMP(), UTC_TIMESTAMP())`,
-          [event.gym_id, event.member_id, event.payer_member_id, feeTypeId, event.id, orderId, nextAttempt, SYSTEM_ACTOR],
-        );
-        attemptId = insertId;
-        await recordPaymentAttempt(tx, insertId, 'billing_run');
-        await tx.query(
-          `UPDATE billing_events SET status = 'waived', event_type = 'waived_billing', payer_member_id = ?, overdue_at = NULL,
-                modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?`, [event.payer_member_id, SYSTEM_ACTOR, event.id]);
-        }, 'billing_run');
-        return 'waived';
-      }
-
-      // Only an event whose payment method is Automated, or that has none, reaches here
-      // (#3566 marked any other one Overdue above).
-      if (decision.kind === 'no_token' || decision.kind === 'no_method') {
-        // #4904: an event with no payment method is Failed the same way; the member's
-        // default is not read in its place. #3597: an Automated payer with no stored card cannot be charged. The due
-        // event becomes Failed (`failed_billing`) with no payment row, so both payment
-        // status fields stay NULL and no pause is counted (#785: only a provider
-        // rejection counts). One already Failed is unchanged — skipped.
-        await withBillingEventAudit(tx, event.gym_id, [event.id], decision.kind === 'no_method' ? 'no_payment_method' : 'no_payment_token', () => tx.query(
-          `UPDATE billing_events SET status = IF(overdue_at IS NULL, 'failed', 'overdue'),
-                  event_type = 'failed_billing', payer_member_id = ?, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?`,
-          [event.payer_member_id, SYSTEM_ACTOR, event.id]), 'billing_run');
-        return decision.kind;
-      }
-
-      // #3816 stage 5: one audited change from the state before the attempt existed.
-      await withBillingEventAudit(tx, event.gym_id, [event.id], 'attempt_started', async () => {
-      const { insertId } = await tx.query(
-        `INSERT INTO payment_requests
-           (gym_id, member_id, payer_member_id, amount, currency, charge_type_id, billing_event_id, status, provider,
-            provider_order, source, attempt, method, created_by, created_at)
-         VALUES (?, ?, ?, ?, 'EUR', ?, ?, 'pending', ?, ?, 'billing_run', ?, 'provider', ?, UTC_TIMESTAMP())`,
-        [event.gym_id, event.member_id, event.payer_member_id, amount, feeTypeId, event.id, event.provider ?? 'monei', orderId, nextAttempt, SYSTEM_ACTOR],
-      );
-      attemptId = insertId;
-      await recordPaymentAttempt(tx, insertId, 'billing_run');
-      // The event leaves `scheduled` for `pending` the moment an attempt exists.
-      // The type and the final status are settled below.
-      await tx.query(
-        "UPDATE billing_events SET status = 'pending', payer_member_id = ?, overdue_at = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?",
-        [event.payer_member_id, SYSTEM_ACTOR, event.id]);
-      // Re-derived here as well as by the wrapper, so the persisted-status gate sees it.
-      await syncBillingEventStatuses(tx, [event.id]);
-      }, 'billing_run');
-      return 'go';
-    });
-
-    if (decided === 'skip') {
-      summary.skipped += 1;
-      if (skipDecision) await opts.onEvent?.(event, amount, { kind: 'skip', decision: skipDecision });
-      continue;
+    let result = await attemptDueEvent(event, feeTypeId, log);
+    // #4906: retry 1 is made at once when the initial attempt was definitely rejected. It is
+    // decided again from the rows under the lock, and an event it leaves alone keeps the
+    // outcome of the initial attempt. An in-flight or unknown outcome is never retried here.
+    if (result.outcome.kind === 'failed' && result.outcome.retry === 0) {
+      const retried = await attemptDueEvent(event, feeTypeId, log);
+      if (retried.outcome.kind !== 'skip') result = retried;
     }
-    if (decided === 'overdue') { summary.overdue += 1; await opts.onEvent?.(event, amount, { kind: 'overdue' }); continue; }
-    if (decided === 'waived') { summary.waived += 1; await opts.onEvent?.(event, amount, { kind: 'waived' }); continue; }
-    if (decided === 'no_token' || decided === 'no_method') {
-      summary.failed += 1;
-      if (decided === 'no_method') summary.noMethod += 1; else summary.noToken += 1;
-      await opts.onEvent?.(event, amount, { kind: decided });
-      continue;
+    const { outcome } = result;
+    switch (outcome.kind) {
+      case 'skip': summary.skipped += 1; break;
+      case 'overdue': summary.overdue += 1; break;
+      case 'waived': summary.waived += 1; break;
+      case 'succeeded': summary.succeeded += 1; break;
+      case 'no_token': summary.failed += 1; summary.noToken += 1; break;
+      case 'no_method': summary.failed += 1; summary.noMethod += 1; break;
+      case 'token_unreadable': summary.failed += 1; summary.tokenUnreadable += 1; break;
+      case 'failed': summary.failed += 1; summary.paused += outcome.paused ? 1 : 0; break;
+      case 'unknown': summary.failed += 1; break;
     }
-
-    if (decided === 'token_unreadable' || !reading?.ok) {
-      summary.failed += 1; summary.tokenUnreadable += 1;
-      logUnreadablePaymentToken({ gymId: event.gym_id, memberId: Number(event.payer_member_id) },
-        reading && !reading.ok ? reading.reason : 'decrypt_failed', `scheduled events: event ${event.id}`, log);
-      await opts.onEvent?.(event, amount, { kind: 'token_unreadable' });
-      continue;
-    }
-    const { paymentToken, sequenceId } = reading;
-
-    let providerStatus: string | null = null;
-    let providerMessage: string | null = null;
-    let paused = false;
-
-    // Phase 2 — the provider, outside any transaction.
-    try {
-      const result = await getPaymentProvider().executeRecurring({
-        orderId,
-        amount: toMinorUnits(amount),
-        currency: 'EUR',
-        paymentToken,
-        sequenceId,
-        // #3727: the charge carries its Billing Event's name as MONEI's description.
-        ...(event.name ? { description: event.name } : {}),
-      });
-      // #3289: only the provider's own status is stored; the outcome of an answer
-      // that carries none is still decided by its success flag, as before.
-      const rawStatus = normaliseProviderStatus(result.providerStatus ?? null);
-      const cls = classifyProviderStatus(rawStatus ?? (result.success ? 'SUCCEEDED' : 'FAILED'));
-      const settled = result.success === true && cls === 'settled';
-      // An in-flight status is neither success nor failure: leave the attempt
-      // `pending` for the webhook to settle, and the event unresolved.
-      const internal = settled ? 'completed' : cls === 'in_flight' ? 'pending' : 'failed';
-      providerStatus = rawStatus;
-      providerMessage = [result.errorCode, result.errorMessage].filter(Boolean).join(': ') || null;
-
-      const response = providerResponseOf(result);
-      await db.transaction(async (tx) => {
-        const before = await billingAuditState(tx, attemptId);
-        await tx.query(
-          `UPDATE payment_requests
-              SET status = ?, provider_ref = ?, provider_status = ?, failure_code = ?, failure_message = ?,
-                  completed_at = ${internal === 'completed' ? 'UTC_TIMESTAMP()' : 'NULL'},
-                  modified_at = UTC_TIMESTAMP(), modified_by = ?
-            WHERE id = ?`,
-          [internal, result.providerRef ?? null, rawStatus, response.code, response.message, SYSTEM_ACTOR, attemptId],
-        );
-        if (internal === 'completed') {
-          await tx.query(`UPDATE billing_events SET status = 'paid', event_type = 'recurring_payment',
-              modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?`, [SYSTEM_ACTOR, event.id]);
-        } else if (internal === 'failed') {
-          await tx.query(`UPDATE billing_events SET status = 'failed', event_type = 'failed_billing',
-              modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?`, [SYSTEM_ACTOR, event.id]);
-          if (await pauseAfterFailedDays(tx, event)) { summary.paused += 1; paused = true; }
-        }
-        // #3571: the provider's answer, audited with the write it caused.
-        await recordPaymentOutcomeAudit(tx, attemptId, before, 'billing_run');
-      });
-      outcome = internal === 'completed' ? 'succeeded' : internal === 'failed' ? 'failed' : 'unknown';
-    } catch (err) {
-      // The provider threw or never answered: the attempt stays `pending` with no
-      // provider status — an unknown outcome, never a definite failure.
-      // #4140: the diagnosis, and the provider's own error status when it answered with one, are
-      // recorded on the attempt as every other token charge does (#4126).
-      const failure = await recordProviderCallError({
-        gymId: event.gym_id, paymentRequestId: attemptId, billingEventId: event.id, orderId, err,
-        secrets: [paymentToken, sequenceId], actor: SYSTEM_ACTOR, context: 'scheduled events',
-        ...(log ? { log } : {}),
-      });
-      outcome = 'unknown';
-      providerStatus = failure.providerStatus;
-      providerMessage = failure.message;
-    }
-
-    if (outcome === 'succeeded') {
-      summary.succeeded += 1;
-      try {
-        const issued = await db.transaction((tx) => issueReceiptNumber(tx, event.gym_id, event.id, SYSTEM_ACTOR));
-        summary.receiptsIssued += issued.allocated ? 1 : 0;
-      } catch (receiptErr) {
-        log?.error({ eventId: event.id, err: (receiptErr as Error).message },
-          'scheduled events: receipt number allocation failed (charge stands, issue on demand)');
-      }
-    } else if (outcome === 'failed' || outcome === 'unknown') {
-      summary.failed += 1;
-    }
-    if (outcome === 'succeeded' || outcome === 'failed' || outcome === 'unknown') {
-      await opts.onEvent?.(event, amount, { kind: outcome, providerStatus, providerMessage, paused });
-    }
+    if (result.receiptIssued) summary.receiptsIssued += 1;
+    await opts.onEvent?.(event, result.amount, outcome);
   }
   return summary;
 }
@@ -514,21 +525,20 @@ export async function simulateDueScheduledEvents(opts: {
     [opts.today], opts.gymId ?? null);
   const out: SimulatedDueEvent[] = [];
   for (const event of due) {
-    const { rows: evRows } = await db.query<{ status: string | null; event_type: string; amount: string; overdue_at: Date | null; payment_method: string | null }>(
-      `SELECT ${derived} AS status, be.event_type, be.amount, be.overdue_at, be.payment_method FROM billing_events be WHERE be.id = ?`, [event.id]);
+    const { rows: evRows } = await db.query<{ status: string | null; event_type: string; amount: string; overdue_at: Date | null; payment_method: string | null; auto_retry_stopped_at: Date | null }>(
+      `SELECT ${derived} AS status, be.event_type, be.amount, be.overdue_at, be.payment_method, be.auto_retry_stopped_at FROM billing_events be WHERE be.id = ?`, [event.id]);
     const ev = evRows[0];
     const { rows: attempts } = await db.query<any>(
-      `SELECT id, method, provider_status, provider_ref, status, attempt,
-              DATE(created_at) AS attempt_day, (DATE(created_at) = UTC_DATE()) AS today
+      `SELECT id, method, provider_status, provider_ref, status, attempt, source,
+              DATEDIFF(UTC_DATE(), created_at) AS days_ago
          FROM payment_requests WHERE billing_event_id = ? ORDER BY attempt ASC, id ASC`,
       [event.id],
     );
     const amount = Number(ev?.amount ?? event.amount);
     const decision = decideDueEvent(
-      ev ? { status: ev.status, event_type: ev.event_type, amount, overdue_at: ev.overdue_at, payment_method: ev.payment_method } : null,
+      ev ? { status: ev.status, event_type: ev.event_type, amount, overdue_at: ev.overdue_at, payment_method: ev.payment_method, auto_retry_stopped_at: ev.auto_retry_stopped_at } : null,
       attempts.map(toDecisionAttempt),
       decisionPayer(await readEventCard(event)),
-      MAX_FAILED_DAYS,
     );
     out.push({ event, amount, decision });
   }

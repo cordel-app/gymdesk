@@ -1,4 +1,5 @@
 import type { JobReportRow, JobRunOptions } from '../domain/jobDiagnostics';
+import { MAX_AUTOMATIC_RETRIES } from '../domain/billingRetryPolicy';
 import { skipMessage } from '../domain/billingRunDecision';
 import type { JobReport } from '../infra/job-run-log';
 import {
@@ -16,7 +17,7 @@ import {
  *
  * - Debug is the real charging pass (`executeDueScheduledEvents()`), narrowed to the gym:
  *   locks, the charge guard, the attempt rows, the provider call, the pause after the last
- *   failed day and the receipt number, exactly as the scheduled run.
+ *   last automatic retry and the receipt number, exactly as the scheduled run.
  * - Sandbox (`simulateDueScheduledEvents()`) asks the same decision of the same rows and
  *   writes nothing and calls nothing: a charge is reported as *Would charge*.
  *
@@ -55,6 +56,11 @@ function baseRow(event: DueEvent): Omit<JobReportRow, 'process_status' | 'amount
   };
 }
 
+/** ` (retry 2/6)`; empty on the initial attempt (#4906). */
+function retryLabel(retry: number): string {
+  return retry > 0 ? ` (retry ${retry}/${MAX_AUTOMATIC_RETRIES})` : '';
+}
+
 /** The report row of one event the Debug run executed. */
 export function debugReportRow(event: DueEvent, amount: number, outcome: ExecutedEventOutcome): JobReportRow {
   const base = { ...baseRow(event), amount, provider_status: null, provider_message: null };
@@ -77,11 +83,11 @@ export function debugReportRow(event: DueEvent, amount: number, outcome: Execute
         internal_message: 'Not charged: the stored card cannot be decrypted; the Billing Event is unchanged' };
     case 'succeeded':
       return { ...base, process_status: 'processed', provider_status: outcome.providerStatus,
-        provider_message: outcome.providerMessage, internal_message: `Charged ${euros(amount)} to the stored card` };
+        provider_message: outcome.providerMessage, internal_message: `Charged ${euros(amount)} to the stored card${retryLabel(outcome.retry)}` };
     case 'failed':
       return { ...base, process_status: 'failed', provider_status: outcome.providerStatus,
         provider_message: outcome.providerMessage,
-        internal_message: `The provider rejected the charge of ${euros(amount)}${outcome.paused ? '; the plan was paused after the last failed day' : ''}` };
+        internal_message: `The provider rejected the charge of ${euros(amount)}${retryLabel(outcome.retry)}${outcome.paused ? '; no automatic retries are left and the plan was paused' : ''}` };
     case 'unknown':
     default:
       return { ...base, process_status: 'failed',
@@ -135,7 +141,7 @@ export async function diagnoseBillingRun(
         case 'charge':
           result.would_charge += 1;
           await report.add({ ...base, process_status: 'processed',
-            internal_message: `Would charge ${euros(amount)} to the stored card (the provider is not called)` });
+            internal_message: `Would charge ${euros(amount)} to the stored card${retryLabel(decision.retry)} (the provider is not called)` });
           break;
       }
     }

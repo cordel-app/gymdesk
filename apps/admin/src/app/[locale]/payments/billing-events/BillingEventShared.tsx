@@ -11,6 +11,7 @@ import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { useToast } from '@/components/Toast';
 import { ContextMenu, ContextMenuItem } from '@/components/ContextMenu';
+import { retryProgressLabel } from '@/lib/retryProgress';
 import { useModuleAccess } from '@/lib/useModuleAccess';
 import { ExpandedRow, StatusBadge, fmtAmount, fmtDate, fmtDateTime } from './BillingEventExpandedRow';
 import type { GymFormatSettings } from '@/lib/gymFormat';
@@ -65,9 +66,10 @@ export interface BillingEventHeaderRow {
   /** #3442: Pay now is offered, and why it refuses (a cancelled or expired cart). */
   can_pay_now?: boolean;
   pay_now_block?: string | null;
-  /** #2480: the latest attempt's payment method snapshot and the event's own attempt counter. */
+  /** #2480: the latest attempt's payment method snapshot; #4906: the automatic retries made, of how many. */
   payment_method_name?: string | null;
-  attempt_count?: number;
+  retry_count?: number;
+  max_retries?: number | null;
   /** #2480: the API's flags for Cancel (pending only) and Refund (admin, flag on, money left to return). */
   can_cancel?: boolean;
   /** #4896: Change payment method is offered (a scheduled event). */
@@ -213,7 +215,10 @@ export function BillingEventsTable<R extends BillingEventsTableRow>({
                   <td style={{ ...td, fontWeight: 500 }}>{row.member_name ?? '—'}</td>
                   <td style={billingEventsMutedCellStyle}>{billingEventDisplayName(row)}</td>
                   <td style={td}>{row.payment_method_name ?? '—'}</td>
-                  <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{row.attempt_count ?? 0}</td>
+                  <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}
+                    title={row.max_retries != null ? t('billing_events_page.attempts_hint', { max: row.max_retries }) : undefined}>
+                    {retryProgressLabel(row)}
+                  </td>
                   <td style={{ ...td, whiteSpace: 'nowrap' }}>{fmtDate(row.billing_date, gym)}</td>
                   <td style={{ ...td, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
                     {row.last_transaction_at ? fmtDateTime(row.last_transaction_at, gym) : ''}

@@ -11,6 +11,7 @@ import { discountEntries, type LineReasonLike } from '../../members/productsWork
 import { LineReasonText } from '../../members/LineReasonText';
 import { LineItemNotes, LineProrationNote, type LineNotesLike } from '../../members/LineNotes';
 import { useApiClient } from '@/lib/apiClient';
+import { retryProgressLabel } from '@/lib/retryProgress';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymAmount, formatGymDate, formatGymDateTime, formatGymDateOnly, type GymFormatSettings } from '@/lib/gymFormat';
 import { ReceiptsInvoicesSection } from './InvoicesSection';
@@ -38,6 +39,9 @@ export interface Transaction {
   provider_ref: string | null;
   source: string | null;
   attempt: number | null;
+  /** #4906: on an attempt of the billing run, 0 for the initial one, else which automatic retry it was. */
+  retry_number?: number | null;
+  max_retries?: number | null;
   payment_method_name?: string | null;
   /** #4694: the provider's response code and message, on any outcome; independent of each other. */
   response_code: string | null;
@@ -506,7 +510,12 @@ export function ExpandedRow({
                     {tx.notes && <div style={{ color: BILLING_EVENTS_MUTED_TEXT, fontSize: 12 }}>{tx.notes}</div>}
                   </td>
                   <td style={cell}>{paymentActorLabel(tx, t as (k: string) => string)}</td>
-                  <td style={{ ...cell, fontVariantNumeric: 'tabular-nums' }}>{tx.transaction_type === 'refund' ? '—' : (tx.attempt ?? '—')}</td>
+                  <td style={{ ...cell, fontVariantNumeric: 'tabular-nums' }}>
+                    {tx.transaction_type === 'refund' ? '—'
+                      : tx.retry_number === 0 ? t('billing_events_page.tx_attempt_initial')
+                        : tx.retry_number != null ? retryProgressLabel({ retry_count: tx.retry_number, max_retries: tx.max_retries })
+                          : (tx.attempt ?? '—')}
+                  </td>
                   <td style={cell}>{tx.payment_method_name ?? '—'}</td>
                   <td style={cell}>
                     {tx.card_brand && tx.card_last4 ? `${tx.card_brand} ···${tx.card_last4}` : '—'}

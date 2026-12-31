@@ -6,7 +6,7 @@ import { type MemberDebtInputRow, rankMemberDebt } from '../domain/memberDebtRan
 
 const row = (o: Partial<MemberDebtInputRow>): MemberDebtInputRow => ({
   billing_event_id: 1, member_id: 1, event_type: 'charge_created', status: 'failed',
-  billing_date: '2026-11-01', created_at: '2026-11-01', attempt_count: 1, amount: '10.00',
+  billing_date: '2026-11-01', created_at: '2026-11-01', amount: '10.00',
   member_name: 'A', member_phone: null, member_image_url: null, ...o,
 });
 
