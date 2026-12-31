@@ -16,6 +16,7 @@ import { holdsPlace, isPreBooked, type BookingEntitlementState } from '@/lib/boo
 import { SERVICE_SELECTION_CODE, OVERRIDABLE_ACCESS_CODES, serviceOptionsFrom, type ServiceOption } from '@/lib/bookingAdd';
 import type { OfferedService } from '@/lib/participantSave';
 import type { WaitlistMode } from '@/lib/waitlistModes';
+import { TrialGuestChip, TrialGuestRemarks } from '@/components/TrialGuest';
 import { MemberSearchInput, type MemberResult } from './MemberSearchInput';
 import { ServiceParticipantsEditor } from './ServiceParticipantsEditor';
 
@@ -33,9 +34,13 @@ import { ServiceParticipantsEditor } from './ServiceParticipantsEditor';
 
 export interface EventBooking {
   id: number;
-  member_id: number;
+  /** `null` for a Trial Guest (#4877): `member_name` is then the guest's. */
+  member_id: number | null;
   member_name: string;
-  member_email: string;
+  member_email: string | null;
+  guest_phone?: string | null;
+  guest_email?: string | null;
+  guest_remarks?: string | null;
   status: string;
   waitlist_position: number | null;
   /** #1162 — when the booking was created (`calendar_event_bookings.booked_at`), the value the cancellation rule is decided from. */
@@ -345,12 +350,16 @@ export function EventParticipantsSection({
               <div>
                 <div style={{ fontSize: 13, fontWeight: 600 }}>
                   {b.member_name}
+                  {b.member_id == null && <TrialGuestChip />}
                   {/* #3648 stage 3: a place held before its credit arrived. */}
                   {isPreBooked(b) && (
                     <span data-testid={`prebooked-${b.id}`} style={{ ...listNameBadgeStyle, marginLeft: 6 }}>{t('booking_pre_booked')}</span>
                   )}
                 </div>
-                <div style={{ fontSize: 11, color: '#6b7280' }}>{b.member_email}</div>
+                <div style={{ fontSize: 11, color: '#6b7280' }}>
+                  {b.member_id == null ? [b.guest_phone, b.guest_email].filter(Boolean).join(' · ') : b.member_email}
+                </div>
+                <TrialGuestRemarks remarks={b.guest_remarks} />
                 {b.booked_on && (
                   <div style={{ fontSize: 11, color: '#6b7280' }}>Booked on: {fmtBookedOn(b.booked_on, gymFormat)}</div>
                 )}
@@ -431,7 +440,8 @@ export function EventParticipantsSection({
         <ServiceParticipantsEditor
           sessionId={session.id}
           services={serviceOffer}
-          bookedMemberIds={[...enrolled, ...waitlist].map((b) => b.member_id)}
+          bookedMemberIds={[...enrolled, ...waitlist].flatMap((b) => b.member_id ?? [])}
+          allowGuest={!hasStarted}
           onSaved={async () => { setAddMode('none'); await load(); }}
           onCancel={() => setAddMode('none')}
         />
@@ -600,12 +610,13 @@ export function EventParticipantsSection({
           background: 'var(--gd-card-bg, #fff)', borderRadius: 10, padding: 24,
           width: 340, boxShadow: '0 8px 32px rgba(0,0,0,0.2)',
         }}>
-          <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 8 }}>Remove member?</div>
+          <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 8 }}>{removingBooking.member_id == null ? t('guest_remove_title') : 'Remove member?'}</div>
           <div style={{ fontSize: 13, color: '#374151', marginBottom: 16 }}>
             <strong>{removingBooking.member_name}</strong> will be removed from this event.<br />
             <span style={{ color: '#6b7280' }}>
               {fmt(session.starts_at, gymFormat)} · {fmtTime(session.starts_at, gymFormat)} – {fmtTime(session.ends_at, gymFormat)}
             </span>
+            {removingBooking.member_id == null && <div style={{ marginTop: 8 }}>{t('guest_remove_hint')}</div>}
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
             <button
@@ -619,7 +630,7 @@ export function EventParticipantsSection({
               onClick={() => setRemovingBooking(null)}
               style={{ ...btnBase, ...secondaryActionColors, flex: 1 }}
             >
-              Keep member
+              {removingBooking.member_id == null ? t('guest_keep') : 'Keep member'}
             </button>
           </div>
         </div>

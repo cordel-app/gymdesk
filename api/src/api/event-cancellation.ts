@@ -3,6 +3,7 @@ import { holdsPlace, LIVE_BOOKING_STATUSES_SQL } from '../domain/bookingStatus';
 import { returnSessionForBooking } from './service-consumption';
 import { releaseEventReservations } from './service-reservation';
 import { refundPackageCredit } from './package-credits';
+import { deleteTrialGuests } from './trial-guests';
 
 export interface EventBookingsCancellation {
   /** Members who held a place (`booked` / `pre_booked`): the `event_cancelled` recipients. */
@@ -43,6 +44,8 @@ export async function cancelEventBookings(
   eventId: number,
   actor: string | null,
 ): Promise<EventBookingsCancellation> {
+  // #4877: a Trial Guest holds nothing to give back; the row goes with their details.
+  await deleteTrialGuests(tx, gymId, [eventId]);
   const { rows } = await tx.query(
     `SELECT id, member_id, status, user_class_package_id FROM calendar_event_bookings
       WHERE calendar_event_id = ? AND gym_id = ? AND status IN ${LIVE_BOOKING_STATUSES_SQL}

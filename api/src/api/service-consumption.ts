@@ -46,6 +46,8 @@ export async function spendSessionForBooking(
     [bookingId, gymId],
   );
   if (bRows.length === 0) return { spent: false, skipped: 'not_applicable' };
+  // #4877: a Trial Guest has no wallet.
+  if (bRows[0].member_id == null) return { spent: false, skipped: 'not_applicable' };
   // #4098: a Pre-booked session holds no unit and never consumes one.
   if (bRows[0].status === 'pre_booked') return { spent: false, skipped: 'not_applicable' };
   const { calendar_event_id: eventId, activity_type_id: activityTypeId } = bRows[0];

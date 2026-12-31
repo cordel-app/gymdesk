@@ -227,7 +227,7 @@ export interface HomeData {
   tasks: HomeTask[];
   /** #4746: the pending reminders addressed to the caller that today shows. */
   reminders: StaffReminder[];
-  classes?: { id: number; name: string; starts_at: string; ends_at: string; status: string; trainer_name: string | null; space_name: string | null; service_name: string | null; center_name: string | null; has_service: boolean; attendees: { member_id: number; name: string; image_url: string | null; last_attended: string | null }[]; capacity: number | null; booked_count: number; waitlist_count: number }[];
+  classes?: { id: number; name: string; starts_at: string; ends_at: string; status: string; trainer_name: string | null; space_name: string | null; service_name: string | null; center_name: string | null; has_service: boolean; attendees: { booking_id: number; member_id: number | null; is_guest: boolean; remarks: string | null; name: string; image_url: string | null; last_attended: string | null }[]; capacity: number | null; booked_count: number; waitlist_count: number }[];
   /** #1984 stage 3: upcoming services with some, not all, places booked. */
   incomplete_classes?: {
     count: number;

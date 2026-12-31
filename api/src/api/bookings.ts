@@ -16,6 +16,8 @@ import { bookingEntitlementStateSql } from '../domain/prebooking';
 import { PLACE_HOLDING_STATUSES_SQL, holdsPlace } from '../domain/bookingStatus';
 import { loadServiceOccupancy, loadOccupyingServiceIds } from './service-capacity';
 import { isAdHocBookable } from '../domain/calendarEventType';
+import { parseTrialGuest } from '../domain/trialGuest';
+import { bookTrialGuest } from './trial-guests';
 // Late-imported by callers to avoid a cycle (package-credits imports registerBookingAccessHook).
 let serviceConsumptionModule: typeof import('./service-consumption') | null = null;
 async function serviceConsumption() {
@@ -45,7 +47,9 @@ const SELECT = `
          ceb.booked_at AS booked_on,
          -- #3648 stage 1: Booked vs Pre-booked (\`domain/prebooking.ts\` states the rule).
          ${bookingEntitlementStateSql('ceb')} AS entitlement_state,
-         m.name AS member_name, m.email AS member_email,
+         -- #4877: a Trial Guest has no Member; the row carries their name and details.
+         COALESCE(m.name, ceb.guest_name) AS member_name, m.email AS member_email,
+         ceb.member_id IS NULL AS is_guest,
          ce.starts_at AS session_starts_at, ce.ends_at AS session_ends_at,
          ce.status AS session_status,
          -- #4496: an ad-hoc event (no Activity Type) is named by its own title.
@@ -59,7 +63,7 @@ const SELECT = `
          EXISTS (SELECT 1 FROM professional_service_consumptions psc
                   WHERE psc.calendar_event_booking_id = ceb.id AND psc.returned_at IS NOT NULL) AS service_returned
   FROM calendar_event_bookings ceb
-  JOIN members m ON m.id = ceb.member_id
+  LEFT JOIN members m ON m.id = ceb.member_id
   JOIN calendar_events ce ON ce.id = ceb.calendar_event_id
   LEFT JOIN activity_types at ON at.id = ce.activity_type_id
 `;
@@ -349,7 +353,10 @@ export async function cancelBooking(
       throw Object.assign(new Error('The booking is not Pre-booked any more'), { status: 409, code: 'not_prebooked' });
     }
 
-    await tx.query(
+    // #4877: a Trial Guest's row is deleted, so their contact details and remarks go with it.
+    const memberId = b.member_id == null ? null : Number(b.member_id);
+    if (memberId === null) await tx.query('DELETE FROM calendar_event_bookings WHERE id = ?', [bookingId]);
+    else await tx.query(
       `UPDATE calendar_event_bookings SET status='cancelled', cancelled_at=UTC_TIMESTAMP(), modified_at=UTC_TIMESTAMP(), modified_by=?${
         opts.releasePrebooking ? ', prebooking_released_at=UTC_TIMESTAMP()' : ''} WHERE id = ?`,
       [opts.actor ?? null, bookingId],
@@ -394,7 +401,7 @@ export async function cancelBooking(
     // an alert about having done it.
     // #4098: a `pre_booked` row held a place too, so freeing it promotes the queue.
     if (!holdsPlace(b.status)) {
-      return { promoted: null, promotedMemberId: null, previousStatus: b.status as string, memberId: Number(b.member_id) };
+      return { promoted: null, promotedMemberId: null, previousStatus: b.status as string, memberId };
     }
 
     // #1984 stage 2b-4: a waiting-list place belongs to the Professional Service
@@ -431,7 +438,7 @@ export async function cancelBooking(
       break;
     }
     if (waitRows.length === 0) {
-      return { promoted: null, promotedMemberId: null, previousStatus: b.status as string, memberId: Number(b.member_id) };
+      return { promoted: null, promotedMemberId: null, previousStatus: b.status as string, memberId };
     }
     await tx.query(
       "UPDATE calendar_event_bookings SET status='booked', booked_at=UTC_TIMESTAMP(), waitlist_position=NULL, modified_at=UTC_TIMESTAMP(), modified_by=? WHERE id = ?",
@@ -450,7 +457,7 @@ export async function cancelBooking(
 
     return {
       promoted: waitRows[0].id, promotedMemberId: waitRows[0].member_id,
-      previousStatus: b.status as string, memberId: Number(b.member_id),
+      previousStatus: b.status as string, memberId,
     };
   });
 }
@@ -502,6 +509,9 @@ bookingsRouter.post('/', requireModuleWrite('MEMBERS'), async (req, res, next) =
         }
         if (!holdsPlace(original.status) || original.attendance_status !== 'absent') {
           throw Object.assign(new Error('Only an absent, booked participant can be replaced'), { status: 409, code: 'replacement_requires_absent' });
+        }
+        if (original.member_id == null) {
+          throw Object.assign(new Error('A trial guest cannot be replaced: remove them and add the member'), { status: 409, code: 'guest_not_replaceable' });
         }
         if (Number(original.member_id) === Number(member_id)) {
           throw Object.assign(new Error('A member cannot replace themselves'), { status: 400 });
@@ -599,11 +609,34 @@ bookingsRouter.post('/batch', requireModuleWrite('MEMBERS'), async (req, res, ne
   }
 });
 
+/**
+ * #4877 — add a Trial Guest (a person who is not a Member) to a future event, on
+ * one of its Professional Services (`api/trial-guests.ts`).
+ */
+bookingsRouter.post('/trial-guests', requireModuleWrite('MEMBERS'), async (req, res, next) => {
+  const ctx = getTenantContext(req);
+  const parsed = parseTrialGuest(req.body);
+  if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+  try {
+    const { bookingId, standalone } = await bookTrialGuest(ctx, parsed.value);
+    // Without the guest's details: they must not outlive the booking.
+    recordAudit(req, {
+      action: 'add_trial_guest', entityType: standalone ? 'calendar_event' : 'class_session', entityId: String(parsed.value.eventId),
+      next: { booking_id: bookingId, professional_service_id: parsed.value.serviceId },
+    });
+    const { rows } = await db.query(`${SELECT} WHERE ceb.id = ? AND ceb.gym_id = ?`, [bookingId, ctx.gymId]);
+    res.status(201).json(rows[0]);
+  } catch (err: any) {
+    if (err.status) return res.status(err.status).json({ error: err.message, code: err.code });
+    next(err);
+  }
+});
+
 bookingsRouter.delete('/:id', requireModuleWrite('MEMBERS'), async (req, res, next) => {
   const { gymId, gymMembershipId } = getTenantContext(req);
   try {
-    const { rows: sessionRows } = await db.query<{ calendar_event_id: number; title: string; starts_at: string }>(
-      `SELECT ceb.calendar_event_id, ce.starts_at, COALESCE(at.name, ce.title) AS title
+    const { rows: sessionRows } = await db.query<{ calendar_event_id: number; activity_type_id: number | null; title: string; starts_at: string }>(
+      `SELECT ceb.calendar_event_id, ce.activity_type_id, ce.starts_at, COALESCE(at.name, ce.title) AS title
          FROM calendar_event_bookings ceb
          JOIN calendar_events ce ON ce.id = ceb.calendar_event_id
          LEFT JOIN activity_types at ON at.id = ce.activity_type_id
@@ -614,6 +647,14 @@ bookingsRouter.delete('/:id', requireModuleWrite('MEMBERS'), async (req, res, ne
     if (cancelResult.promotedMemberId && sessionRows.length > 0) {
       sendNotification(gymId, cancelResult.promotedMemberId, 'promoted_from_waitlist', 'session',
         sessionRows[0].calendar_event_id, { title: sessionRows[0].title, starts_at: sessionRows[0].starts_at });
+    }
+    // #4877: a guest has no account to alert; the audit row says the place was taken back.
+    if (cancelResult.memberId === null) {
+      recordAudit(req, {
+        action: 'remove_trial_guest', entityType: sessionRows[0].activity_type_id == null ? 'calendar_event' : 'class_session',
+        entityId: String(sessionRows[0].calendar_event_id), previous: { booking_id: Number(req.params.id) },
+      });
+      return res.status(204).send();
     }
     // #980 stage 2 — staff took this member off the waiting list. Not
     // `waitlist_closed`, which says the list itself is gone: this one is still

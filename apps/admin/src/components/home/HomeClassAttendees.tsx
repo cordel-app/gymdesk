@@ -8,6 +8,7 @@ import { overlayStyle, modalStyle, primaryBtnSmall, dangerBtnStyle } from '@/com
 import { secondaryBtnSmall, cardMutedTextStyle, formControlStyle, dashedAddBtnStyle, secondaryBtnStyle } from '@/components/formChrome';
 import { MemberSearchInput, type MemberResult } from '@/app/[locale]/calendar/MemberSearchInput';
 import { addAttendeeBody, classifyAddRefusal, isClassFull, type ServiceOption } from '@/lib/bookingAdd';
+import { TrialGuestChip, TrialGuestRemarks } from '@/components/TrialGuest';
 import { holdsPlace } from '@/lib/bookingEntitlement';
 
 // #1877 — the attendee list behind Today's classes. One dialog, two modes: `view`
@@ -17,7 +18,9 @@ import { holdsPlace } from '@/lib/bookingEntitlement';
 
 interface Attendee {
   id: number;
-  member_id: number;
+  /** `null` for a Trial Guest (#4877). */
+  member_id: number | null;
+  guest_remarks?: string | null;
   effective_capacity?: number | string | null;
   member_name: string;
   status: string;
@@ -122,7 +125,8 @@ export function HomeClassAttendees({ sessionId, sessionName, mode, hasService, o
           ) : rows.map((b) => (
             <div key={b.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '8px 0', borderTop: '1px solid var(--gd-border, #e5e7eb)' }} data-testid={`home-attendee-${b.id}`}>
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontWeight: 600, fontSize: 13 }}>{b.member_name}</div>
+                <div style={{ fontWeight: 600, fontSize: 13 }}>{b.member_name}{b.member_id == null && <TrialGuestChip />}</div>
+                <TrialGuestRemarks remarks={b.guest_remarks} />
                 <div style={{ fontSize: 11, fontWeight: 700, color: b.attendance_status === 'absent' ? '#b45309' : b.attendance_status === 'present' ? '#047857' : '#6b7280' }}>
                   {busyId === b.id ? tc('attendance_saving') : tc(`attendance_${b.attendance_status === 'pending' ? 'unconfirmed' : b.attendance_status}` as any)}
                 </div>

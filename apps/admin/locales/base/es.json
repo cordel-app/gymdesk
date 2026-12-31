@@ -6103,7 +6103,20 @@
     "ps_continue_editing": "Seguir editando",
     "ps_kind_service": "Servicio Profesional",
     "ps_kind_space": "Espacio",
-    "ps_kind_event": "Evento"
+    "ps_kind_event": "Evento",
+    "guest_add": "+ Añadir invitado de prueba",
+    "guest_chip": "Invitado de prueba",
+    "guest_event_chip": "Invitado",
+    "guest_name": "Nombre del invitado",
+    "guest_phone": "Teléfono",
+    "guest_email": "Correo electrónico",
+    "guest_remarks": "Observaciones",
+    "guest_saved": "Invitado de prueba añadido",
+    "guest_save_error": "No se ha podido añadir el invitado de prueba.",
+    "guest_no_places": "No quedan plazas de este Servicio Profesional en este evento.",
+    "guest_remove_title": "¿Quitar el invitado de prueba?",
+    "guest_remove_hint": "Se borrarán sus datos de contacto y sus observaciones.",
+    "guest_keep": "Mantener invitado"
   },
   "gym_charges": {
     "title": "Cargos del Gimnasio",

@@ -1,5 +1,6 @@
 import type { Tx } from '../infra/db';
 import { recordNotifications } from '../infra/notifications';
+import { deleteTrialGuests } from './trial-guests';
 
 /**
  * #2324 — what happens to an Activity's future events when it is deactivated
@@ -51,7 +52,8 @@ export async function discontinueFutureEvents(
 
   const { rows: members } = await tx.query(
     `SELECT DISTINCT member_id FROM calendar_event_bookings
-     WHERE gym_id = ? AND calendar_event_id IN (${inList}) AND status IN ('booked','pre_booked','waitlisted')`,
+     WHERE gym_id = ? AND member_id IS NOT NULL AND calendar_event_id IN (${inList})
+       AND status IN ('booked','pre_booked','waitlisted')`,
     [gymId, ...ids],
   );
 
@@ -72,6 +74,7 @@ export async function discontinueFutureEvents(
 
   if (keepIds.length > 0) {
     const keepList = keepIds.map(() => '?').join(',');
+    await deleteTrialGuests(tx, gymId, keepIds);
     await tx.query(
       `UPDATE calendar_event_bookings
        SET status = 'cancelled', cancelled_at = UTC_TIMESTAMP(),
