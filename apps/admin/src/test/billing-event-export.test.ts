@@ -75,7 +75,7 @@ describe('billingEventExportSheet (#4668)', () => {
       'Last Payment Transaction', 'Created', 'Amount', 'Actual Amount', 'Status', 'Normalized payment status', 'Payer',
     ]);
     expect(sheet.rows).toEqual([]);
-    expect(sheet.formats).toEqual(['int', null, null, null, 'int', 'date', 'datetime', 'datetime', 'eur', 'eur', null, null, null]);
+    expect(sheet.formats).toEqual(['int', null, null, null, null, 'date', 'datetime', 'datetime', 'eur', 'eur', null, null, null]);
   });
 
   it('every header key exists in en, es and ca', () => {

@@ -25,6 +25,10 @@ import { executeDueScheduledEvents, simulateDueScheduledEvents } from '../api/sc
 import { onScheduleSql } from '../domain/billingEventPersistedStatus';
 import { encryptStoredCardOf, makeStoredCardUnreadable } from './paymentTokenFixture';
 
+import createKnex from 'knex';
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const migration620 = require('../infra/migrations/620_billing_events_auto_retry_stopped.js');
+
 let gymId: string;
 const TODAY = new Date().toISOString().slice(0, 10);
 const YESTERDAY = (() => { const d = new Date(); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); })();
@@ -414,6 +418,41 @@ describe('executing persisted Billing Events (#1325 PR 2c)', () => {
       await ageAttempts(eventId, 1);
       await Promise.all([run(), run()]);
       expect((await attempts(eventId)).map((a: any) => a.status)).toEqual(['failed', 'failed', 'failed']);
+    });
+
+    it('migration 620 stops exactly the due events tried on two days, also when only its backfill is left', async () => {
+      const NEXT_WEEK = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+      const tried = async (daysAgo: number[], over: { type?: string; source?: string; date?: string; cancelled?: boolean } = {}) => {
+        const { eventId, memberId } = await setup({ date: over.date ?? YESTERDAY });
+        for (const d of daysAgo) {
+          await db.query(
+            `INSERT INTO payment_requests (gym_id, member_id, amount, currency, billing_event_id, status, provider, provider_order, source, method, created_at)
+             VALUES (?, ?, 25, 'EUR', ?, 'failed', 'monei', ?, ?, 'provider', UTC_TIMESTAMP() - INTERVAL ? DAY)`,
+            [gymId, memberId, eventId, `M620-${eventId}-${d}-${Math.random().toString(36).slice(2, 6)}`, over.source ?? 'billing_run', d]);
+        }
+        await db.query('UPDATE billing_events SET event_type = ?, cancelled_at = ? WHERE id = ?',
+          [over.type ?? 'failed_billing', over.cancelled ? new Date() : null, eventId]);
+        return eventId;
+      };
+      const stopped = [
+        await tried([5, 4]),
+        await tried([5, 4], { type: 'charge_created' }), // failed by webhook: never retyped
+        await tried([5, 4], { type: 'charge_created', source: 'admin' }),
+      ];
+      const following = [
+        await tried([4]), await tried([4, 4]), await tried([5, 4], { cancelled: true }),
+        await tried([5, 4], { type: 'recurring_payment' }), await tried([5, 4], { type: 'charge_created', source: 'admin', date: NEXT_WEEK }),
+      ];
+      // The column exists already here, as after a run that failed between the ALTER and the backfill.
+      const knex = createKnex({ client: 'mysql2', connection: process.env.DATABASE_URL });
+      try { await migration620.up(knex); } finally { await knex.destroy(); }
+      const { rows } = await db.query<any>(
+        'SELECT id FROM billing_events WHERE gym_id = ? AND auto_retry_stopped_at IS NOT NULL', [gymId]);
+      const marked = rows.map((r: any) => Number(r.id));
+      expect(marked).toEqual(expect.arrayContaining(stopped));
+      expect(marked.filter((id: number) => following.includes(id))).toEqual([]);
+      await run();
+      for (const id of stopped) expect(await count(id)).toBe(2);
     });
 
     it('never retries an event the previous rule had given up on (migration 620)', async () => {
