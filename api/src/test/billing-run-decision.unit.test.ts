@@ -2,8 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { decideDueEvent, skipMessage, type DecisionAttempt } from '../domain/billingRunDecision';
 
-const due = { status: 'scheduled', event_type: 'charge_created', amount: 25, overdue_at: null };
-const card = { has_card: true, card_readable: true, default_payment_method: null };
+const due = { status: 'scheduled', event_type: 'charge_created', amount: 25, overdue_at: null, payment_method: 'automated' };
+const card = { has_card: true, card_readable: true };
 
 function attempt(over: Partial<DecisionAttempt> = {}): DecisionAttempt {
   return {
@@ -13,7 +13,7 @@ function attempt(over: Partial<DecisionAttempt> = {}): DecisionAttempt {
 }
 
 describe('decideDueEvent (#3808 stage 9)', () => {
-  it('charges a due event of an Automated payer with a stored card', () => {
+  it('charges a due Automated event whose payer has a stored card', () => {
     expect(decideDueEvent(due, [], card, 2)).toEqual({ kind: 'charge' });
   });
 
@@ -27,11 +27,21 @@ describe('decideDueEvent (#3808 stage 9)', () => {
     expect(d).toMatchObject({ kind: 'skip', reason: 'charge_guard', attemptIds: [1] });
   });
 
-  it('marks a non-Automated payer Overdue once, then skips', () => {
-    const cash = { ...card, default_payment_method: 'cash' };
-    expect(decideDueEvent(due, [], cash, 2)).toEqual({ kind: 'overdue' });
-    expect(decideDueEvent({ ...due, status: 'overdue', overdue_at: '2026-12-01' }, [], cash, 2))
+  it('marks a non-Automated event Overdue once, then skips', () => {
+    const cash = { ...due, payment_method: 'cash' };
+    expect(decideDueEvent(cash, [], card, 2)).toEqual({ kind: 'overdue' });
+    expect(decideDueEvent({ ...cash, status: 'overdue', overdue_at: '2026-12-01' }, [], card, 2))
       .toMatchObject({ kind: 'skip', reason: 'already_overdue' });
+  });
+
+  it('never charges an event with no payment method: Failed once, then skipped; Overdue and zero amounts as they were (#4904)', () => {
+    const none = { ...due, payment_method: null };
+    expect(decideDueEvent(none, [], card, 2)).toEqual({ kind: 'no_method' });
+    expect(decideDueEvent({ ...none, status: 'failed', event_type: 'failed_billing' }, [], card, 2))
+      .toMatchObject({ kind: 'skip', reason: 'already_failed_no_method' });
+    expect(decideDueEvent({ ...none, status: 'overdue', overdue_at: '2026-12-01' }, [], card, 2))
+      .toMatchObject({ kind: 'skip', reason: 'already_overdue' });
+    expect(decideDueEvent({ ...none, amount: 0 }, [], card, 2)).toEqual({ kind: 'waive' });
   });
 
   it('keeps one attempt per day and stops after the failed days', () => {
@@ -56,7 +66,7 @@ describe('decideDueEvent (#3808 stage 9)', () => {
     const unreadable = { ...card, card_readable: false };
     expect(decideDueEvent(due, [], unreadable, 2)).toEqual({ kind: 'token_unreadable' });
     expect(decideDueEvent({ ...due, amount: 0 }, [], unreadable, 2)).toEqual({ kind: 'waive' });
-    expect(decideDueEvent(due, [], { ...unreadable, default_payment_method: 'cash' }, 2)).toEqual({ kind: 'overdue' });
+    expect(decideDueEvent({ ...due, payment_method: 'cash' }, [], unreadable, 2)).toEqual({ kind: 'overdue' });
   });
 
   it('words a skip for the report', () => {
