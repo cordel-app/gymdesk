@@ -11,6 +11,7 @@
  * member (as `mass_communications.send_key` is per gym). NULL for older rows and staff readings.
  *
  * `down` refuses while a row holds one of the new metrics: dropping the columns would lose it.
+ * It discards `entry_key`, which only tells a repeated save apart.
  */
 const SETS = 'exercise_log_sets';
 const LOGS = 'exercise_logs';
@@ -20,9 +21,9 @@ exports.up = async (knex) => {
   // One statement per table, so a failed run leaves neither half-changed.
   if (!(await knex.schema.hasColumn(SETS, COLUMNS[0]))) {
     await knex.raw(`ALTER TABLE ${SETS}
-      ADD COLUMN distance_meters DECIMAL(8,2) UNSIGNED NULL,
+      ADD COLUMN distance_meters DECIMAL(8,2) NULL,
       ADD COLUMN pace_seconds SMALLINT UNSIGNED NULL,
-      ADD COLUMN speed_kmh DECIMAL(5,2) UNSIGNED NULL,
+      ADD COLUMN speed_kmh DECIMAL(5,2) NULL,
       ADD COLUMN calories SMALLINT UNSIGNED NULL,
       ADD COLUMN rest_seconds SMALLINT UNSIGNED NULL`);
   }

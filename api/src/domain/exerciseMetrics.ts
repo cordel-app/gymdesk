@@ -42,7 +42,7 @@ export function recordedMetrics(configured: readonly string[]): string[] {
   return known.length > 0 ? known : slugs.filter((s) => UNCONFIGURED.includes(s));
 }
 
-const given = (v: unknown): boolean => v !== undefined && v !== null && v !== '';
+const given = (v: unknown): boolean => v !== undefined && v !== null;
 
 /**
  * The 400 message for a log's metric values, or `null` when all are acceptable: each belongs to
@@ -60,7 +60,8 @@ export function metricValueError(
     if (values.length === 0) continue;
     if (restricted && !configured.includes(m.slug)) return `This exercise does not record ${m.slug}.`;
     for (const v of values) {
-      const n = Number(v);
+      // A number, or a decimal string as an older caller may send: what MySQL would store as is.
+      const n = typeof v === 'number' || (typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v)) ? Number(v) : NaN;
       if (!Number.isFinite(n) || n < m.min || n > m.max || (m.integer && !Number.isInteger(n))) {
         return `${m.field} must be a ${m.integer ? 'whole ' : ''}number between ${m.min} and ${m.max}`;
       }

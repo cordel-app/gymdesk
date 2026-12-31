@@ -23,7 +23,7 @@ describe('metricValueError', () => {
   });
   it.each([
     ['distance', { distance_meters: -1 }], ['distance', { distance_meters: 1_000_000 }], ['calories', { calories: 1.5 }],
-    ['rpe', { rpe: 11 }], ['rpe', { rpe: 0 }], ['pace', { pace_seconds: 'fast' }],
+    ['rpe', { rpe: 11 }], ['rpe', { rpe: 0 }], ['pace', { pace_seconds: 'fast' }], ['pace', { pace_seconds: ' ' }], ['weight', { weight: '0x10' }], ['weight', { weight: [] }],
   ])('refuses an out-of-range %s: %j', (slug, set) => {
     expect(metricValueError({ sets: [set] }, [slug])).toMatch(/must be a/);
   });
