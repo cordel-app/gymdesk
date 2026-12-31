@@ -275,6 +275,28 @@ describe('executing persisted Billing Events (#1325 PR 2c)', () => {
     });
   });
 
+  describe('#4896: the method chosen for the event comes before the payer default', () => {
+    const choose = (eventId: number, method: string) =>
+      db.query('UPDATE billing_events SET payment_method = ? WHERE id = ?', [method, eventId]);
+
+    it('an event moved to cash is never charged to an Automated payer card: it becomes Overdue', async () => {
+      const { eventId } = await setup({ date: YESTERDAY });
+      await choose(eventId, 'cash');
+      await executeDueScheduledEvents({ today: TODAY });
+      expect(provider.calls).toEqual([]);
+      expect(await attempts(eventId)).toEqual([]);
+      expect((await event(eventId)).status).toBe('overdue');
+    });
+
+    it('an event moved to Automated is charged although the payer default is cash', async () => {
+      const { eventId, memberId } = await setup({ date: YESTERDAY });
+      await db.query("UPDATE members SET default_payment_method = 'cash' WHERE id = ?", [memberId]);
+      await choose(eventId, 'automated');
+      await executeDueScheduledEvents({ today: TODAY });
+      expect(await attempts(eventId)).toEqual([expect.objectContaining({ method: 'provider', status: 'completed' })]);
+    });
+  });
+
   it('keeps a PENDING_PROCESSING outcome unresolved, never a failure, and refuses to charge it again', async () => {
     provider.next = { success: false, providerRef: 'ref', providerStatus: 'PENDING_PROCESSING' };
     const { eventId } = await setup();

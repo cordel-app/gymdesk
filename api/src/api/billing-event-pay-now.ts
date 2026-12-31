@@ -52,6 +52,7 @@ import { recordProviderCallError } from './provider-call-error';
 import { PaymentTokenUnreadable, readCardCredentials } from './payment-token';
 import { classifyProviderStatus, normaliseProviderStatus } from '../domain/providerPaymentStatus';
 import { payNowDefaultMethodCode } from '../domain/billingEventPayNow';
+import { eventPaymentMethodPreference } from '../domain/billingEventPaymentMethod';
 import type { ExecuteRecurringResult } from '../payments/types';
 import { checkoutStartsRecurringSequence } from './checkout-tokenisation';
 
@@ -68,6 +69,8 @@ interface PayNowContext {
   set_status: string | null;
   event_type: string;
   amount: string | null;
+  /** #4896: the method chosen for this event; NULL follows the payer's default. */
+  payment_method: string | null;
   charge_type_id: number | null;
   persisted_status: string | null;
   /** #3566: `billing_events.overdue_at` is set. */
@@ -84,7 +87,7 @@ interface PayNowContext {
 async function loadContext(exec: Pick<Tx, 'query'>, gymId: string, billingEventId: number): Promise<PayNowContext | null> {
   const { rows } = await exec.query<PayNowContext>(
     `SELECT be.id, be.gym_id, be.member_id, be.payer_member_id, ${eventAssignmentSql()} AS user_membership_id,
-            be.product_set_id, ps.status AS set_status, be.event_type, be.amount, be.charge_type_id,
+            be.product_set_id, ps.status AS set_status, be.event_type, be.amount, be.payment_method, be.charge_type_id,
             be.status AS persisted_status, (be.overdue_at IS NOT NULL) AS overdue, (be.cancelled_at IS NOT NULL) AS cancelled, (be.expired_at IS NOT NULL) AS expired,
             (SELECT pr.status FROM payment_requests pr WHERE pr.billing_event_id = be.id
               ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS latest_tx_status,
@@ -190,8 +193,8 @@ async function chargeTypeIdFor(ev: PayNowContext): Promise<number | null> {
 }
 
 /** #4167: whether the payer holds both stored MONEI credentials. */
-async function hasPayerCredentials(gymId: string, payerMemberId: number): Promise<boolean> {
-  const { rows } = await db.query(
+export async function hasPayerCredentials(gymId: string, payerMemberId: number, exec: Pick<Tx, 'query'> = db): Promise<boolean> {
+  const { rows } = await exec.query(
     `SELECT 1 FROM payment_methods
       WHERE gym_id = ? AND member_id = ? AND payment_token IS NOT NULL AND payment_token <> ''
         AND sequence_id IS NOT NULL AND sequence_id <> '' LIMIT 1`, [gymId, payerMemberId]);
@@ -204,7 +207,7 @@ export interface PayNowStateResult {
   status: BillingEventStatus | null;
   /** #4167: the payer holds both a MONEI token and a sequence id (Automated is available). */
   has_monei_token: boolean;
-  /** #4167: the catalogue code of the payer's effective Default Payment Method. */
+  /** #4167: the catalogue code of the method chosen for the event (#4896), else the payer's effective Default Payment Method. */
   default_method: string;
 }
 
@@ -219,7 +222,7 @@ export async function payNowState(gymId: string, billingEventId: number): Promis
   return {
     ok: true, amount: ev!.amount!, status: statusOf(ev!),
     has_monei_token: await hasPayerCredentials(gymId, payer.payerMemberId),
-    default_method: payNowDefaultMethodCode(rows[0]?.default_payment_method ?? null),
+    default_method: payNowDefaultMethodCode(eventPaymentMethodPreference(ev!.payment_method, rows[0]?.default_payment_method)),
   };
 }
 

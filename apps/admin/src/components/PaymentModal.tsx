@@ -132,7 +132,8 @@ export function PaymentMethodSelect({ label, chooseLabel, methods, value, onChan
   );
 }
 
-const headlineAmount: CSSProperties = { fontSize: 28, fontWeight: 700, lineHeight: 1.1, whiteSpace: 'nowrap', textAlign: 'right' };
+/** The amount at the top right of a payment modal; also Change payment method's (#4896). */
+export const headlineAmount: CSSProperties = { fontSize: 28, fontWeight: 700, lineHeight: 1.1, whiteSpace: 'nowrap', textAlign: 'right' };
 const table: CSSProperties = { width: '100%', borderCollapse: 'collapse', fontSize: 14 };
 const th: CSSProperties = {
   textAlign: 'left', padding: '6px 8px', fontSize: 12, fontWeight: 600,

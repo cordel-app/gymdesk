@@ -43,6 +43,39 @@ export function canAccept(kind: PaymentActionKind, reason: string, busy: boolean
   return kind === 'waive' ? reason.trim().length > 0 : true;
 }
 
+/** #4896: a method a scheduled event may be moved to, as `GET …/payment-method` reports it. */
+export interface EventPaymentMethodOption {
+  code: string;
+  /** The catalogue's name; `null` for Automated, whose label is a locale key. */
+  name: string | null;
+  catalogue_code: string;
+  description?: string | null;
+  image_url: string | null;
+  image_thumbnail_url: string | null;
+  available: boolean;
+  reason: string | null;
+}
+
+/** #4896: the option Accept may send: another method than the current one, and usable. */
+export function acceptableMethodChange(
+  options: readonly EventPaymentMethodOption[], currentCode: string | null, selected: string, busy: boolean,
+): EventPaymentMethodOption | null {
+  if (busy || currentCode == null || selected === currentCode) return null;
+  return options.find((o) => o.code === selected && o.available) ?? null;
+}
+
+/** #4896: the one request Accept sends. */
+export function changeMethodRequest(billingEventId: number, code: string): ActionRequest {
+  return { path: `/payments/billing-events/${billingEventId}/payment-method`, body: { payment_method: code } };
+}
+
+/** #4896: the locale key of a refusal the modal words itself, or null for the generic one. */
+export function changeMethodErrorKey(code: unknown): 'change_method_not_scheduled' | 'change_method_unavailable' | null {
+  if (code === 'billing_event_not_scheduled') return 'change_method_not_scheduled';
+  if (code === 'payment_method_unavailable') return 'change_method_unavailable';
+  return null;
+}
+
 /** #3442: why Pay now refuses before any method is chosen (the API's `pay_now_block`). */
 export type PayNowBlock = 'cart_cancelled' | 'cart_expired';
 

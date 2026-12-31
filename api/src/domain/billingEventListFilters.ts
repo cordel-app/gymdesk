@@ -1,3 +1,5 @@
+import { chosenMethodCodeSql } from './billingEventPaymentMethod';
+
 /**
  * #2886: the filters of the Billing Events list (`GET /payments/billing-events`),
  * spelled once as SQL over `billing_events be`.
@@ -13,7 +15,8 @@
  * - `processed_by`: the plain-text actor (#1182) who created the event or any of
  *   its payment attempts.
  * - `payment_method`: the method code snapshotted on the latest attempt that
- *   carries one — the same attempt the list's Payment method column reads (#2451).
+ *   carries one — the same attempt the list's Payment method column reads (#2451) —
+ *   or, while the event awaits collection, the method chosen for it (#4896).
  * - `date_from` / `date_to`: the event's billing date as the list shows it
  *   (`billing_date`, else the day the ledger row was created), inclusive.
  * - `amount_min` / `amount_max`: the event's total (`billing_events.amount`),
@@ -70,7 +73,7 @@ export function billingEventListFilterSql(f: BillingEventListFilter): { clauses:
 
   const method = f.payment_method?.trim();
   if (method) {
-    clauses.push(`${LATEST_PAYMENT_METHOD_CODE_SQL} = ?`);
+    clauses.push(`COALESCE(${chosenMethodCodeSql('be')}, ${LATEST_PAYMENT_METHOD_CODE_SQL}) = ?`);
     params.push(method);
   }
 

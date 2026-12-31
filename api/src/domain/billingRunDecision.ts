@@ -33,6 +33,7 @@ export interface DecisionPayer {
   has_card: boolean;
   /** #4688: whether they can be decrypted. */
   card_readable: boolean;
+  /** The method chosen for the event (#4896), else the payer's Default Payment Method. */
   default_payment_method: string | null;
 }
 

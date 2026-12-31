@@ -178,6 +178,27 @@ afterAll(async () => {
   await db.end();
 });
 
+describe('#4896 a payment method chosen for a future event', () => {
+  it('stays on that date when a new version of the Product Set replaces the event', async () => {
+    const { memberId } = await memberWithPlan();
+    const scheduled = async () => (await db.query<any>(
+      `SELECT id, DATE_FORMAT(billing_date, '%Y-%m-%d') AS date, payment_method FROM billing_events
+        WHERE gym_id = ? AND member_id = ? AND status = 'scheduled' AND billing_date > ? ORDER BY billing_date, id`,
+      [gymId, memberId, TODAY])).rows;
+    const before = await scheduled();
+    expect(before.length).toBeGreaterThan(1);
+    const put = await auth(request.put(`/payments/billing-events/${before[0].id}/payment-method`)).send({ payment_method: 'cash' });
+    expect(put.status, JSON.stringify(put.body)).toBe(200);
+
+    await addLine(memberId);
+
+    const after = await scheduled();
+    expect(after.some((e: any) => e.id === before[0].id)).toBe(false);
+    expect(after.filter((e: any) => e.date === before[0].date).map((e: any) => e.payment_method)).toEqual(['cash']);
+    expect(after.filter((e: any) => e.date !== before[0].date).every((e: any) => e.payment_method === null)).toBe(true);
+  });
+});
+
 describe('#4570 — cancelling a plan', () => {
   it('cancels the future attempted obligations, keeps their transactions, and still deletes the unattempted ones', async () => {
     const { memberId, umId } = await memberWithPlan();

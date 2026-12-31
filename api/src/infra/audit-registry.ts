@@ -9,7 +9,9 @@ export const AUDIT_ACTIONS: string[] = [
   'revoke', 'revoke_invite', 'link', 'status_change',
   'impersonation_started', 'impersonation_ended',
   // #640: manual financial interventions on a Billing Event.
-  'retry_payment', 'manual_payment',
+  'retry_payment', 'manual_payment', 'waive_payment', 'pay_now',
+  // #4896: the payment method of a scheduled Billing Event.
+  'change_payment_method',
   // #3571: a Billing Event's payment history (api/billing-event-audit.ts).
   'payment_attempt_created', 'payment_outcome_changed', 'refund_created', 'refund_outcome_changed',
   'billing_event_created', 'billing_event_status_changed',
