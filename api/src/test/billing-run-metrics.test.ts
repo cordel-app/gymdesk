@@ -65,16 +65,16 @@ async function member(gymId: string, opts: { card?: boolean; manual?: boolean } 
     await db.query("INSERT INTO payment_methods (gym_id, member_id, provider, payment_token, sequence_id) VALUES (?, ?, 'monei', 'tok', 'seq')",
       [gymId, m.insertId]);
   }
-  return { memberId: m.insertId as number, setId: s.insertId as number };
+  return { memberId: m.insertId as number, setId: s.insertId as number, method: opts.manual ? 'cash' : 'automated' };
 }
 
 /** `n` Scheduled 25 € obligations of one member's set on `date`, inserted in one statement. */
-async function events(gymId: string, owner: { memberId: number; setId: number }, date: string, n: number, amount = 25): Promise<number[]> {
+async function events(gymId: string, owner: { memberId: number; setId: number; method: string }, date: string, n: number, amount = 25): Promise<number[]> {
   if (n === 0) return [];
-  const values = Array.from({ length: n }, () => "(?, ?, 'charge_created', 'system', ?, ?, ?)").join(', ');
-  const params = Array.from({ length: n }, () => [gymId, owner.memberId, amount, owner.setId, date]).flat();
+  const values = Array.from({ length: n }, () => "(?, ?, 'charge_created', 'system', ?, ?, ?, ?)").join(', ');
+  const params = Array.from({ length: n }, () => [gymId, owner.memberId, amount, owner.setId, date, owner.method]).flat();
   const r = await db.query(
-    `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date) VALUES ${values}`, params);
+    `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date, payment_method) VALUES ${values}`, params);
   return Array.from({ length: n }, (_, i) => (r.insertId as number) + i);
 }
 

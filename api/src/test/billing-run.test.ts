@@ -116,8 +116,8 @@ async function seedScheduledEvent(
   const { rows: ct } = await db.query<{ id: number }>("SELECT id FROM charge_types WHERE code = 'membership_fee' LIMIT 1");
   const { insertId: eventId } = await db.query(
     `INSERT INTO billing_events
-       (gym_id, member_id, product_set_id, event_type, amount, charge_type_id, source, billing_date)
-     VALUES (?, ?, ?, 'charge_created', ?, ?, 'system', DATE_ADD(UTC_DATE(), INTERVAL ? DAY))`,
+       (gym_id, member_id, product_set_id, event_type, amount, charge_type_id, source, billing_date, payment_method)
+     VALUES (?, ?, ?, 'charge_created', ?, ?, 'system', DATE_ADD(UTC_DATE(), INTERVAL ? DAY), 'automated')`,
     [gymId, memberId, setId, opts.amount, ct[0]?.id ?? null, opts.daysFromToday ?? 0],
   );
   return { setId, eventId };
