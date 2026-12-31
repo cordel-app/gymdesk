@@ -1,13 +1,14 @@
 'use client';
 
 import React, { useEffect, useId, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import Link from 'next/link';
+import { useLocale, useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { SectionEditButton } from '@/components/SectionEditButton';
 import { RelationMark } from '@/components/RelationMark';
 import { primaryBtnSmall } from '@/components/ui';
 import {
-  cardMutedTextStyle, formCheckboxLabelStyle, formControlStyle, formErrorStyle, inlineActionsRowStyle, rowRemoveBtnStyle,
+  cardMutedTextStyle, cardTextLinkStyle, formCheckboxLabelStyle, formControlStyle, formErrorStyle, inlineActionsRowStyle, rowRemoveBtnStyle,
   secondaryBtnSmall, themedCheckboxStyle,
 } from '@/components/formChrome';
 import type { StaffOption } from '@/lib/staffMultiSelect';
@@ -16,7 +17,7 @@ import type { MemberProfile } from './memberProfile';
 import { profileValueStyle } from './MemberProfileLayout';
 
 /**
- * #4840 — the Member's assigned staff on the Profile, with its own editor (as the Health notes
+ * #4840 — the Member's assigned staff, on the Profile and on the card's Assigned Staff tab, with its own editor (as the Health notes
  * have, #4786) because whoever opens the Member may assign. Removing and the Permanent mark are
  * for the roles that write Members. Each change is saved at once and answers the whole list.
  */
@@ -29,6 +30,7 @@ export function MemberAssignedStaff({ memberId, canWrite, stored, onSaved }: {
   onSaved: (staff: NonNullable<MemberProfile['assigned_staff']>) => void;
 }) {
   const t = useTranslations('staff_assignments');
+  const locale = useLocale();
   const { apiFetch } = useApiClient();
   const selectId = useId();
   const url = `/members/${memberId}/assigned-staff`;
@@ -85,7 +87,7 @@ export function MemberAssignedStaff({ memberId, canWrite, stored, onSaved }: {
         <ul style={{ ...profileValueStyle, listStyle: 'none', margin: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
           {list.map((r) => (
             <li key={r.id} style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-              <span>{r.name}{!(editing && canWrite && r.is_permanent) && <RelationMark relation={r} />}</span>
+              <span><Link href={`/${locale}/staff?staff=${r.id}`} style={cardTextLinkStyle}>{r.name}</Link>{!(editing && canWrite && r.is_permanent) && <RelationMark relation={r} />}</span>
               {editing && canWrite && (
                 <label style={formCheckboxLabelStyle}>
                   <input

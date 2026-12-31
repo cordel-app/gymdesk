@@ -67,7 +67,7 @@ function renderedSections(): string[] {
 describe('Member card tabs: the declaration (#961)', () => {
   it('is the tabs the tickets name, in its order', () => {
     expect(MEMBER_TABS.map((tab) => tab.id)).toEqual([
-      'profile', 'family', 'products_services', 'bookings', 'professional_services', 'nutrition', 'personal_goals', 'training_plan', 'progress', 'payments', 'purchases',
+      'profile', 'family', 'assigned_staff', 'products_services', 'bookings', 'professional_services', 'nutrition', 'personal_goals', 'training_plan', 'progress', 'payments', 'purchases',
     ]);
     expect(MEMBER_TAB_IDS).toEqual(MEMBER_TABS.map((tab) => tab.id));
     // Profile is what a Member opens on (§"Navigation behaviour").
@@ -96,6 +96,8 @@ describe('Member card tabs: the declaration (#961)', () => {
     ]);
     // #2123: the Family tab, between Profile and Products.
     expect(sectionsForTab('family')).toEqual(['section_family']);
+    // #4840: Assigned Staff, between Family and Products.
+    expect(sectionsForTab('assigned_staff')).toEqual(['section_assigned_staff']);
     // #2720: Bookings, between Products and Professional Services; #4598: with the
     // Professional Services Schedule moved into it.
     expect(sectionsForTab('bookings')).toEqual(['section_bookings', 'section_pt_slots']);

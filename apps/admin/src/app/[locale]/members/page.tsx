@@ -368,6 +368,7 @@ export default function MembersPage() {
     canReadPayments,
     canReadNutrition,
     canReadPersonalGoals,
+    membersLimited: activeGym?.staff_member_access === 'assigned',
   });
   // #948 §4: the PERSONAL GOALS section writes through `/member-personal-goals`,
   // which is mounted on NUTRITION — the same module the catalogue is. #1070: and

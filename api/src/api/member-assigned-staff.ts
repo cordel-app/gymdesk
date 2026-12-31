@@ -68,8 +68,8 @@ interface RelationRow {
   is_permanent: number; assigned: number; from_sessions: number;
 }
 
-/** Every relation of the Members the caller may open, or of one of them. */
-async function loadRelations(req: Request, memberId?: number): Promise<RelationRow[]> {
+/** Every relation of the Members the caller may open, or those of one Member or one staff member. */
+async function loadRelations(req: Request, { memberId, staffId }: { memberId?: number; staffId?: number } = {}): Promise<RelationRow[]> {
   const ctx = getTenantContext(req);
   const { rows } = await db.query<RelationRow>(
     `SELECT m.id AS member_id, m.name AS member_name, s.id AS staff_id, ${NAME_SQL} AS staff_name,
@@ -83,10 +83,10 @@ async function loadRelations(req: Request, memberId?: number): Promise<RelationR
        JOIN members m ON m.id = r.member_id AND m.gym_id = ? AND m.deleted_at IS NULL
        JOIN staff s ON s.id = r.staff_id AND s.gym_id = m.gym_id AND s.deleted_at IS NULL
       WHERE (r.assigned = 1 OR ${ELIGIBLE_SQL}) AND ${memberScope(ctx)('m.id')}
-        ${memberId === undefined ? '' : 'AND m.id = ?'}
+        ${memberId === undefined ? '' : 'AND m.id = ?'} ${staffId === undefined ? '' : 'AND s.id = ?'}
       GROUP BY m.id, m.name, s.id, s.first_name, s.last_name
       ORDER BY m.name, m.id, s.first_name, s.last_name, s.id`,
-    [ctx.gymId, ctx.gymId, ctx.gymId, ...(memberId === undefined ? [] : [memberId])],
+    [ctx.gymId, ctx.gymId, ctx.gymId, ...[memberId, staffId].filter((id) => id !== undefined)],
   );
   return rows;
 }
@@ -97,7 +97,7 @@ const relation = (id: number, name: string, r: RelationRow): Relation => ({
 });
 
 export async function staffOfMember(req: Request, memberId: number): Promise<Relation[]> {
-  return (await loadRelations(req, memberId)).map((r) => relation(r.staff_id, r.staff_name, r));
+  return (await loadRelations(req, { memberId })).map((r) => relation(r.staff_id, r.staff_name, r));
 }
 
 /** Members → Assigned Staff: every Member the caller may open, with their staff. */
@@ -116,10 +116,12 @@ export async function membersWithStaff(req: Request): Promise<(Target & { staff:
   return members.map((m) => ({ id: Number(m.id), name: m.name, staff: byMember.get(Number(m.id))! }));
 }
 
-/** Staff → Assigned Members: who can be assigned, and anyone still assigned, with their Members. */
-export async function staffWithMembers(req: Request): Promise<(Target & { members: Relation[] })[]> {
-  const [relations, options] = await Promise.all([loadRelations(req), loadAssignableStaff(getTenantContext(req).gymId)]);
-  const out = new Map(options.map((s) => [s.id, { ...s, members: [] as Relation[] }]));
+/** Staff → Assigned Members: who can be assigned, and anyone still assigned, with their Members.
+ * With `staffId`, that staff member only: no item when they are neither. */
+export async function staffWithMembers(req: Request, staffId?: number): Promise<(Target & { members: Relation[] })[]> {
+  const [relations, options] = await Promise.all([loadRelations(req, { staffId }), loadAssignableStaff(getTenantContext(req).gymId)]);
+  const shown = staffId === undefined ? options : options.filter((s) => s.id === staffId);
+  const out = new Map(shown.map((s) => [s.id, { ...s, members: [] as Relation[] }]));
   for (const r of relations) {
     const id = Number(r.staff_id);
     if (!out.has(id)) out.set(id, { id, name: r.staff_name, members: [] });

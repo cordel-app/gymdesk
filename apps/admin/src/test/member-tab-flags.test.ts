@@ -10,9 +10,9 @@ const read = (...p: string[]) => readFileSync(join(SRC, ...p), 'utf8');
 const ids = (tabs: { id: string }[]) => tabs.map((tab) => tab.id);
 const all = MEMBER_TABS.map((tab) => tab.id);
 type Opts = Parameters<typeof visibleTabsFor>[0];
-/** A role that reads everything, unless the case says otherwise. */
-const visibleMemberTabs = (opts: Omit<Opts, 'canReadNutrition' | 'canReadPersonalGoals'> & Partial<Opts>) =>
-  visibleTabsFor({ canReadNutrition: true, canReadPersonalGoals: true, ...opts });
+/** A role that reads everything, in a gym with Only their Members, unless the case says otherwise. */
+const visibleMemberTabs = (opts: Omit<Opts, 'canReadNutrition' | 'canReadPersonalGoals' | 'membersLimited'> & Partial<Opts>) =>
+  visibleTabsFor({ canReadNutrition: true, canReadPersonalGoals: true, membersLimited: true, ...opts });
 
 describe('#3731 stage 2 — Member card tab flags', () => {
   it('every tab is its own child flag of membership.members', () => {
@@ -52,6 +52,17 @@ describe('#3731 stage 2 — Member card tab flags', () => {
     expect(ids(visibleMemberTabs({ ...base, canReadNutrition: false }))).toEqual(all.filter((id) => id !== 'nutrition'));
     // A saved link to a hidden tab opens the first one the role sees.
     expect(resolveMemberTab('nutrition', visibleMemberTabs({ ...base, canReadNutrition: false }))).toBe('profile');
+  });
+
+  it('has Assigned Staff only while the gym shows its trainers Only their Members, a superadmin included (#4840)', () => {
+    const base = { flags: {}, canReadPayments: true, membersLimited: false };
+    for (const allFlagsOn of [false, true]) {
+      const visible = visibleMemberTabs({ ...base, allFlagsOn });
+      expect(ids(visible)).toEqual(all.filter((id) => id !== 'assigned_staff'));
+      expect(resolveMemberTab('assigned_staff', visible)).toBe('profile');
+    }
+    expect(ids(visibleMemberTabs({ ...base, allFlagsOn: false, membersLimited: true, flags: { 'membership.members.assigned_staff': false } })))
+      .not.toContain('assigned_staff');
   });
 
   it('a superadmin acting as themselves sees every tab', () => {
