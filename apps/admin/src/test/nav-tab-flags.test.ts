@@ -61,7 +61,15 @@ describe('#3731 the sidebar follows the tab flags', () => {
 
 describe('#3731 every declared tab is a labelled flag', () => {
   it('names each tab flag as its tab strip does', () => {
-    for (const tab of allNavTabs()) expect(featureFlagLabelKey(tab.featureKey)).toBe(tab.labelKey);
+    // By the name on screen: Assigned Staff is also a tab of the Member card, with that card's label key (#4840).
+    for (const code of ['en', 'es', 'ca']) {
+      const messages = JSON.parse(read('..', 'locales', 'base', `${code}.json`));
+      const name = (key: string) => key.split('.').reduce((at, part) => at?.[part], messages);
+      for (const tab of allNavTabs()) {
+        expect(name(tab.labelKey), `${code} ${tab.labelKey}`).toBeTruthy();
+        expect(name(featureFlagLabelKey(tab.featureKey)!), `${code} ${tab.featureKey}`).toBe(name(tab.labelKey));
+      }
+    }
   });
   it('orders the tab flags as the strip does', () => {
     const keys = calendarTabs.map((t) => t.featureKey);

@@ -35,8 +35,9 @@ const LABEL_KEYS: Map<string, string> = (() => {
     if (group.featureKey && !map.has(group.featureKey)) map.set(group.featureKey, group.labelKey);
     for (const item of group.items) {
       if (item.featureKey && !map.has(item.featureKey)) map.set(item.featureKey, item.labelKey);
-      // #3731: a page's tabs are flags too, named as the tab strip names them.
-      for (const tab of [...(item.tabs ?? []), ...(item.cardTabs ?? [])]) {
+      // #3731: a page's tabs are flags too, named as the tab strip names them. The card's come
+      // first: Assigned Staff is a tab of both the Member card and the page, behind one flag (#4840).
+      for (const tab of [...(item.cardTabs ?? []), ...(item.tabs ?? [])]) {
         if (!map.has(tab.featureKey)) map.set(tab.featureKey, tab.labelKey);
       }
     }
@@ -143,7 +144,7 @@ const ITEM_ORDER: Map<string, number> = (() => {
       if (item.featureKey && !map.has(item.featureKey)) map.set(item.featureKey, index);
       index += 1;
       // #3731: tab flags follow the strip's order.
-      for (const tab of [...(item.tabs ?? []), ...(item.cardTabs ?? [])]) {
+      for (const tab of [...(item.cardTabs ?? []), ...(item.tabs ?? [])]) {
         if (!map.has(tab.featureKey)) map.set(tab.featureKey, index);
         index += 1;
       }

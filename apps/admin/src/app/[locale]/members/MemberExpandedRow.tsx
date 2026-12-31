@@ -1058,6 +1058,18 @@ export function MemberExpandedRow({
         </>
       )}
 
+      {tab === 'assigned_staff' && (
+        <>
+          {/* Assigned Staff (#4840) — the Profile's own field and editor, on a tab while the gym limits its trainers. */}
+          <Section label={t('members.section_assigned_staff')} divider={false}>
+            <MemberAssignedStaff
+              memberId={memberId} canWrite={canWriteMembers} stored={member.assigned_staff}
+              onSaved={onAssignedStaffChanged}
+            />
+          </Section>
+        </>
+      )}
+
       {tab === 'payments' && (
         <>
           {/* Payments (#2099) — read-only: actual billing events and their transactions. */}

@@ -28,6 +28,7 @@ import { SortableHeaderLabel, headerAriaSort, sortableHeaderBandStyle } from '@/
 import type { ListSort } from '@/lib/listSort';
 import { useModuleAccess } from '@/lib/useModuleAccess';
 import { NavPageTabs } from '@/components/NavPageTabs';
+import { StaffAssignedMembers } from './StaffAssignedMembers';
 import { PROFILE_ROLE_MAP } from '@/config/permissions';
 import {
   CONTRACT_OPEN_ENDED_KEY,
@@ -1042,6 +1043,8 @@ export default function StaffPage() {
               <p style={{ margin: 0, color: '#888', fontSize: 13 }}>{t('permissions_note')}</p>
             </div>
           </div>
+
+          <StaffAssignedMembers staffId={member.id} labelStyle={subsectionLabelStyle} />
 
           {renderReadOnlySection(member, 'section_employment')}
 

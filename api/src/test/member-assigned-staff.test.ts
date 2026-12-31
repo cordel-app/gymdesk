@@ -159,7 +159,12 @@ describe('who may do it', () => {
     expect((await call('get', w, `/members/${theirs}/assigned-staff`)).status).toBe(404);
     // Both views show them their own Members only.
     expect((await call('get', w, '/members/assigned-staff')).body.items.map((i: any) => i.name)).toEqual(['Mine']);
-    expect(JSON.stringify((await call('get', w, '/staff/assigned-members')).body)).not.toContain('Theirs');
+    await db.query('INSERT INTO member_staff_assignments (gym_id, member_id, staff_id) VALUES (?, ?, ?)', [w.gymId, theirs, w.ana]);
+    for (const query of ['', `?staff_id=${w.ana}`]) {
+      const view = JSON.stringify((await call('get', w, `/staff/assigned-members${query}`)).body);
+      expect(view).toContain('Mine');
+      expect(view).not.toContain('Theirs');
+    }
   });
 
   it('refuses a role without Members, and nobody signed in', async () => {
@@ -182,7 +187,7 @@ describe('who may do it', () => {
     expect((await call('post', w, url).send({ staff_id: w.ana })).status).toBe(404);
     expect((await call('put', w, `${url}/${other.ana}`).send({ is_permanent: true })).status).toBe(404);
     expect((await call('delete', w, `${url}/${other.ana}`)).status).toBe(404);
-    for (const view of ['/members/assigned-staff', '/staff/assigned-members']) {
+    for (const view of ['/members/assigned-staff', '/staff/assigned-members', `/staff/assigned-members?staff_id=${other.ana}`]) {
       expect(JSON.stringify((await call('get', w, view)).body)).not.toContain('Foreign');
     }
   });
@@ -227,6 +232,12 @@ describe('the two views', () => {
       { id: w.ana, name: 'Ana Coach', members: [relation(a, 'Alba', permanent), relation(b, 'Bruno', auto)] },
       { id: w.ben, name: 'Ben Coach', members: [] },
     ]);
+    // One staff member, for their card: nobody when no Member can be assigned to them.
+    const one = async (id: unknown) => call('get', w, `/staff/assigned-members?staff_id=${id}`);
+    expect((await one(w.ana)).body.items).toEqual((await staff()).slice(0, 1));
+    expect((await one(w.ben)).body.items).toEqual([{ id: w.ben, name: 'Ben Coach', members: [] }]);
+    expect((await one(w.myStaffId)).body.items).toEqual([]);
+    expect((await one('x')).status).toBe(400);
     // All Members and back: nothing is lost.
     for (const staff_member_access of ['all', 'assigned']) {
       expect((await call('put', w, '/system/gym-settings/staff-member-access').send({ staff_member_access })).status).toBe(200);

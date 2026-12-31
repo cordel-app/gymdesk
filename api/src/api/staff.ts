@@ -256,10 +256,16 @@ staffRouter.get('/', async (req, res) => {
   res.json(readPeople('staff', rows).map((row) => visibleStaff(row, roles)));
 });
 
-/** #4840: Staff → Assigned Members. It names Members, so it also needs their module; the caller's own limit applies. */
+/** #4840: Staff → Assigned Members. It names Members, so it also needs their module; the caller's own limit applies.
+ * `?staff_id=` answers one staff member, for their card. */
 staffRouter.get('/assigned-members', requireModuleAccess('MEMBERS'), requireFeatureEnabled('organization.staff.assigned_members'),
   async (req, res, next) => {
-    try { res.json({ items: await staffWithMembers(req) }); } catch (err) { next(err); }
+    const { staff_id } = req.query;
+    const staffId = staff_id === undefined ? undefined : Number(staff_id);
+    if (staffId !== undefined && (!Number.isInteger(staffId) || staffId <= 0)) {
+      return res.status(400).json({ error: 'staff_id must be a staff id' });
+    }
+    try { res.json({ items: await staffWithMembers(req, staffId) }); } catch (err) { next(err); }
   });
 
 staffRouter.get('/:id', async (req, res) => {
