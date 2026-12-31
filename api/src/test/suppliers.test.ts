@@ -159,12 +159,12 @@ describe('creating and editing', () => {
       name: '  Iron & Co ', legal_name: 'Iron and Company SL', tax_id: 'b-1234567.8', tax_country_code: 'es',
       email: 'billing@iron.example', phone: '+34 600 000 000', website: 'iron.example/shop',
       address_line_1: 'Street 1', address_line_2: 'Floor 2', postal_code: '08001', city: 'Barcelona', region: 'Barcelona',
-      country_code: 'US', category_id, payment_terms_days: 30, currency_code: 'usd', notes: 'Ask for Joan', status: 'inactive',
+      country_code: 'US', category_id, default_payment_method: 'direct_debit', payment_terms_days: 30, currency_code: 'usd', notes: 'Ask for Joan', status: 'inactive',
     });
     expect(supplier).toMatchObject({
       supplier_type: 'company', name: 'Iron & Co', legal_name: 'Iron and Company SL', tax_id: 'B12345678', tax_country_code: 'ES',
       email: 'billing@iron.example', website: 'https://iron.example/shop', address_line_2: 'Floor 2', postal_code: '08001',
-      country_code: 'US', category_id, category_name: 'Stored category', payment_terms_days: 30, currency_code: 'USD',
+      country_code: 'US', category_id, category_name: 'Stored category', default_payment_method: 'direct_debit', payment_terms_days: 30, currency_code: 'USD',
       notes: 'Ask for Joan', status: 'inactive', modified_at: null,
     });
     expect(supplier.created_by).toBeTruthy();
@@ -179,7 +179,7 @@ describe('creating and editing', () => {
   it.each([
     ['supplier_type', 'charity'], ['status', 'archived'], ['email', 'not-an-email'], ['tax_country_code', 'XX'],
     ['country_code', 'Spain'], ['currency_code', 'XYZ'], ['payment_terms_days', -1], ['payment_terms_days', 1.5],
-    ['payment_terms_days', 366], ['website', 'javascript:alert(1)'], ['website', 'ftp://files.example'], ['name', 'x'.repeat(256)],
+    ['payment_terms_days', 366], ['default_payment_method', 'cheque'], ['website', 'javascript:alert(1)'], ['website', 'ftp://files.example'], ['name', 'x'.repeat(256)],
   ])('refuses %s = %s', async (field, value) => {
     expect((await call('post', '/suppliers', input({ [field]: value }))).status).toBe(400);
   });

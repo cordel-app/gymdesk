@@ -40,17 +40,16 @@ export function RecurringExpenseCard({ recurring, detail, expanded, gymFmt, menu
     [t('col_base'), money(recurring.base_amount)],
     [t('col_tax'), money(recurring.tax_amount)],
     [t('col_deductible'), money(recurring.deductible_tax_amount)],
-    [t('col_due_date'), formatGymDateOnly(recurring.due_date, gymFmt)],
+    [t('payment_method'), recurring.payment_method ? t(`method_${recurring.payment_method}` as any) : '—'],
     [t('col_total_paid'), money(recurring.total_paid)],
   ];
   const every = tr(`every_${recurring.frequency}` as any, { count: recurring.interval_count });
-  const upcoming = recurring.finished ? tr('finished') : tr('next_on', { date: formatGymDateOnly(recurring.next_occurrence_date, gymFmt) });
 
   return (
     <ExpenseCardShell
       name={recurring.name} facts={facts} menuItems={menuItems} expanded={expanded} onToggle={onToggle} loaded={detail} onRetry={onRetry}
       badges={<StatusBadge themed status={recurring.status} label={tr(`status_${recurring.status}` as any)} />}
-      subtitle={`${tr('template')} · ${every} · ${upcoming}`}
+      subtitle={`${tr('template')} · ${every}${recurring.finished ? ` · ${tr('finished')}` : ''}`}
     >
       {(d) => form ?? <ExpandedRecurring detail={d} every={every} gymFmt={gymFmt} />}
     </ExpenseCardShell>
@@ -78,9 +77,8 @@ function ExpandedRecurring({ detail, every, gymFmt }: { detail: RecurringExpense
         <div style={cardSectionLabelStyle}>{tr('section_schedule')}</div>
         <CardDetailRow label={tr('repeats')} value={every} />
         <CardDetailRow label={tr('start_date')} value={date(detail.start_date)} />
-        <CardDetailRow label={tr('next_occurrence')} value={detail.finished ? tr('finished') : date(detail.next_occurrence_date)} />
         <CardDetailRow label={tr('end_date')} value={detail.end_date ? date(detail.end_date) : tr('no_end')} />
-        <CardDetailRow label={tr('payment_terms')} value={detail.payment_terms_days ?? '—'} />
+        <CardDetailRow label={t('payment_terms')} value={detail.payment_terms_days ?? '—'} />
       </div>
       <div style={cardSectionDividedStyle}>
         <div style={cardSectionLabelStyle}>{t('section_other')}</div>

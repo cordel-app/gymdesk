@@ -126,7 +126,7 @@ describe('job timer, daily and weekly jobs', () => {
     await settle();
     const first = await counts();
     for (const job of ['billing_cleanup', 'promotion_lifecycle', 'assignment_lifecycle', 'plan_allowance_renewals',
-      'billing_window_maintenance', 'alerts_retention_cleanup', 'calendar_event_cleanup', 'personal_data_retention']) {
+      'billing_window_maintenance', 'alerts_retention_cleanup', 'calendar_event_cleanup', 'personal_data_retention', 'recurring_expense_generation']) {
       expect(first[job], job).toBeGreaterThanOrEqual(1);
     }
     expect(await countOf('recurring_booking_run_log')).toBe(1);

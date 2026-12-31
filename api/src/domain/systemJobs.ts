@@ -79,6 +79,9 @@ export const SYSTEM_JOBS: readonly SystemJob[] = [
   // #4783: removes the personal data of Members and Staff deleted long ago, nightly. Off until
   // PERSONAL_DATA_RETENTION_ENABLED; a Sandbox evaluates the records either way.
   { job: 'personal_data_retention', path: '/personal-data-retention/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['17 2 * * *'], diagnostics: { amount: null } },
+  // #4886: creates the draft expenses of the recurring expenses due, daily. Just after midnight UTC,
+  // when every time zone is on the date it generates for. No Debug / Sandbox path yet.
+  { job: 'recurring_expense_generation', path: '/recurring-expense-generation/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['11 0 * * *'], diagnostics: null },
 ];
 
 /**

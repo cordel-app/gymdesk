@@ -18,7 +18,14 @@ export interface ExpenseRow {
   status: ExpenseStatus;
   payment_status: ExpensePaymentStatus;
   issue_date: string;
+  /** The date of its recurring expense it stands for. */
+  occurrence_date: string | null;
   due_date: string | null;
+  /** The day it was paid in full. */
+  payment_date: string | null;
+  /** How it is to be paid; each payment has its own. */
+  payment_method: ExpensePaymentMethod | null;
+  payment_terms_days: number | null;
   base_amount: string;
   tax_amount: string;
   deductible_tax_amount: string;
@@ -82,7 +89,13 @@ export interface ExpenseDetail extends ExpenseRow {
 }
 
 /** `GET /expenses/options`. */
-export interface ExpenseSupplier { id: number; name: string; status: 'active' | 'inactive' }
+export interface ExpenseSupplier {
+  id: number;
+  name: string;
+  status: 'active' | 'inactive';
+  default_payment_method: ExpensePaymentMethod | null;
+  payment_terms_days: number | null;
+}
 export interface ExpenseCategory { id: number; name: string; status: 'active' | 'inactive' }
 
 /** What each status allows, as the API enforces it. */
@@ -114,6 +127,9 @@ export interface ExpenseFormValues {
   name: string;
   supplier_id: string;
   issue_date: string;
+  payment_method: string;
+  payment_terms_days: string;
+  /** Empty, the API works it out from the payment terms. */
   due_date: string;
   notes: string;
   lines: ExpenseLineForm[];
@@ -125,7 +141,7 @@ export const emptyExpenseLine = (key: string): ExpenseLineForm => ({
 });
 
 export const emptyExpenseForm = (): ExpenseFormValues => ({
-  number: '', name: '', supplier_id: '', issue_date: '', due_date: '', notes: '', lines: [emptyExpenseLine('new-0')],
+  number: '', name: '', supplier_id: '', issue_date: '', payment_method: '', payment_terms_days: '', due_date: '', notes: '', lines: [emptyExpenseLine('new-0')],
 });
 
 export const expenseLineForms = (lines: readonly ExpenseLine[]): ExpenseLineForm[] => lines.map((l) => ({
@@ -146,16 +162,37 @@ export function expenseFormFrom(e: ExpenseDetail): ExpenseFormValues {
     name: e.name,
     supplier_id: e.supplier_id === null ? '' : String(e.supplier_id),
     issue_date: e.issue_date,
+    payment_method: e.payment_method ?? '',
+    payment_terms_days: e.payment_terms_days === null ? '' : String(e.payment_terms_days),
     due_date: e.due_date ?? '',
     notes: e.notes ?? '',
     lines: expenseLineForms(e.lines),
   };
 }
 
+/** What choosing a supplier fills in: its defaults, leaving alone what it has none for. */
+export function supplierDefaults(suppliers: readonly ExpenseSupplier[], id: string): { payment_method?: string; payment_terms_days?: string } {
+  const s = suppliers.find((x) => String(x.id) === id);
+  return {
+    ...(s?.default_payment_method ? { payment_method: s.default_payment_method } : {}),
+    ...(typeof s?.payment_terms_days === 'number' ? { payment_terms_days: String(s.payment_terms_days) } : {}),
+  };
+}
+
+/** Other payment terms empty the due date, which belonged to the old ones: the API then works it out. */
+export function patchExpense(f: ExpenseFormValues, patch: Partial<ExpenseFormValues>): ExpenseFormValues {
+  const terms = patch.payment_terms_days;
+  return { ...f, ...(terms !== undefined && terms !== f.payment_terms_days ? { due_date: '' } : {}), ...patch };
+}
+
+export const EXPENSE_MAX_TERMS = 365;
+export const validTerms = (value: string) => value === '' || (/^\d+$/.test(value) && Number(value) <= EXPENSE_MAX_TERMS);
+
 /** The locale key (`expenses_page.*`) of the first thing missing, or null when the form can be sent. */
 export function expenseFormProblem(f: ExpenseFormValues): string | null {
   if (!f.name.trim()) return 'error_name';
   if (!f.issue_date) return 'error_issue_date';
+  if (!validTerms(f.payment_terms_days)) return 'error_terms';
   return expenseLinesProblem(f.lines);
 }
 
@@ -175,7 +212,9 @@ export function expensePayload(f: ExpenseFormValues) {
     name: f.name.trim(),
     supplier_id: f.supplier_id ? Number(f.supplier_id) : null,
     issue_date: f.issue_date,
-    due_date: f.due_date || null,
+    payment_method: f.payment_method || null,
+    payment_terms_days: f.payment_terms_days ? Number(f.payment_terms_days) : null,
+    ...(f.due_date || !f.payment_terms_days ? { due_date: f.due_date || null } : {}),
     notes: f.notes.trim() || null,
     lines: expenseLinesPayload(f.lines),
   };
@@ -209,8 +248,8 @@ export const heldSupplier = (e: { supplier_id: number | null; supplier_name: str
 
 export interface PaymentFormValues { payment_date: string; amount: string; payment_method: string; reference: string }
 
-export const emptyPaymentForm = (today: string): PaymentFormValues => ({
-  payment_date: today, amount: '', payment_method: 'bank_transfer', reference: '',
+export const emptyPaymentForm = (today: string, method: ExpensePaymentMethod | null = null): PaymentFormValues => ({
+  payment_date: today, amount: '', payment_method: method ?? 'bank_transfer', reference: '',
 });
 
 export const paymentFormFrom = (p: ExpensePayment): PaymentFormValues => ({

@@ -5,6 +5,8 @@
 // puts back what it found. Callers are plain users, since a superadmin bypasses flags and
 // permissions. The dates of a schedule are covered by recurring-expenses.unit.test.ts.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { todayInZone } from '../domain/homeDashboard';
+import { addDays } from '../domain/recurringExpenses';
 import { db } from '../infra/db';
 import { invalidateFeatureFlagsCache } from '../infra/featureFlags';
 import {
@@ -125,6 +127,8 @@ async function generate(id: number, occurrence_date: string, gym = gymId) {
 async function pay(expenseId: number, amount: string, payment_date: string, gym = gymId) {
   await ok(201, 'post', `/expenses/${expenseId}/payments`, { payment_date, amount, payment_method: 'cash' }, gym);
 }
+/** Only the API moves it, so a test that needs another one writes it. */
+const setNext = (id: number, date: string) => db.query('UPDATE recurring_expenses SET next_occurrence_date = ? WHERE id = ?', [date, id]);
 async function generatedRows(id: number) {
   return (await db.query<{ id: number; occurrence_date: string }>(
     `SELECT id, DATE_FORMAT(occurrence_date, '%Y-%m-%d') AS occurrence_date
@@ -211,7 +215,7 @@ describe('creating a recurring expense', () => {
     const before = await ok(200, 'get', '/expenses');
 
     const recurring = await create({
-      number: 'REC-1', supplier_id: supplier.id, interval_count: 2, end_date: '2026-12-31', payment_terms_days: 30,
+      number: 'REC-1', supplier_id: supplier.id, interval_count: 2, end_date: '2026-12-31', payment_method: 'direct_debit', payment_terms_days: 30,
       lines: [
         // 3 x 33.3333 = 99.9999, less 10 % = 89.99991 -> 90.00; 21 % = 18.90; half deductible = 9.45
         {
@@ -225,7 +229,7 @@ describe('creating a recurring expense', () => {
     expect(recurring).toMatchObject({
       number: 'REC-1', supplier_id: supplier.id, supplier_name: supplier.name, status: 'active',
       frequency: 'monthly', interval_count: 2, start_date: '2026-01-31', next_occurrence_date: '2026-01-31',
-      end_date: '2026-12-31', payment_terms_days: 30, categories: [category.name],
+      end_date: '2026-12-31', payment_method: 'direct_debit', payment_terms_days: 30, categories: [category.name],
       base_amount: '140.00', tax_amount: '18.90', deductible_tax_amount: '9.45', total_amount: '158.90',
       total_paid: '0.00', payments: [], documents: [], created_by: 'Test User', modified_at: null,
     });
@@ -238,11 +242,7 @@ describe('creating a recurring expense', () => {
   });
 
   it('needs neither a number, a supplier, an end nor payment terms', async () => {
-    expect(await create()).toMatchObject({ number: null, supplier_id: null, end_date: null, payment_terms_days: null });
-  });
-
-  it('may start at a later occurrence of its schedule', async () => {
-    expect((await create({ next_occurrence_date: '2026-02-28' })).next_occurrence_date).toBe('2026-02-28');
+    expect(await create()).toMatchObject({ number: null, supplier_id: null, end_date: null, payment_method: null, payment_terms_days: null });
   });
 
   it.each<[string, object, string?]>([
@@ -257,8 +257,7 @@ describe('creating a recurring expense', () => {
     ['an unknown status', { status: 'paused' }],
     ['negative payment terms', { payment_terms_days: -1 }],
     ['an end before the start', { end_date: '2026-01-30' }],
-    ['a next occurrence off the schedule', { next_occurrence_date: '2026-03-28' }, 'recurring_expense_off_schedule'],
-    ['a next occurrence before the start', { next_occurrence_date: '2025-12-31' }, 'recurring_expense_off_schedule'],
+    ['an unknown payment method', { payment_method: 'cheque' }],
   ])('refuses one with %s', async (_case, overrides, code) => {
     await refused(400, code, 'post', '/recurring-expenses', template(overrides));
   });
@@ -268,7 +267,8 @@ describe('creating a recurring expense', () => {
 
 describe('editing a recurring expense', () => {
   it('moves the next occurrence to the first date of the new schedule from the current one on', async () => {
-    const { id } = await create({ next_occurrence_date: '2026-03-31' });
+    const { id } = await create();
+    await setNext(id, '2026-03-31');
     const path = `/recurring-expenses/${id}`;
     expect(await ok(200, 'put', path, { name: 'Renamed' })).toMatchObject({ name: 'Renamed', next_occurrence_date: '2026-03-31' });
     // Every Saturday from 31 January: 28 March is before the current next one, 4 April is not.
@@ -276,12 +276,26 @@ describe('editing a recurring expense', () => {
     expect((await ok(200, 'put', path, { start_date: '2026-06-01' })).next_occurrence_date).toBe('2026-06-01');
   });
 
-  it('refuses a next occurrence off the schedule and an end before the start, and changes nothing', async () => {
-    const recurring = await create();
+  it('ignores a next occurrence sent to it, and refuses an end before the start, changing nothing', async () => {
+    const recurring = await create({ next_occurrence_date: '2026-02-28' });
+    expect(recurring.next_occurrence_date).toBe('2026-01-31');
     const path = `/recurring-expenses/${recurring.id}`;
-    await refused(400, 'recurring_expense_off_schedule', 'put', path, { name: 'No', next_occurrence_date: '2026-02-27' });
-    await refused(400, undefined, 'put', path, { name: 'No', end_date: '2026-01-30' });
-    expect(await read(recurring.id)).toEqual(recurring);
+    expect((await ok(200, 'put', path, { next_occurrence_date: '2026-03-31' })).next_occurrence_date).toBe('2026-01-31');
+    const before = await read(recurring.id);
+    await refused(400, 'recurring_expense_end_before_start', 'put', path, { name: 'No', end_date: '2026-01-30' });
+    expect(await read(recurring.id)).toEqual(before);
+  });
+
+  it('never goes back to a date already generated, nor makes up past ones, when the schedule changes', async () => {
+    const today = todayInZone('Europe/Madrid');
+    // Every year, a month ago: the next one is eleven months away.
+    const { id } = await create({ frequency: 'yearly', start_date: addDays(today, -30) });
+    await generate(id, addDays(today, -30));
+    const path = `/recurring-expenses/${id}`;
+    const weekly = await ok(200, 'put', path, { frequency: 'weekly', start_date: addDays(today, -28) });
+    expect(weekly.next_occurrence_date).toBe(today);
+    await generate(id, today);
+    expect((await ok(200, 'put', path, { interval_count: 2 })).next_occurrence_date).toBe(addDays(today, 14));
   });
 
   it('takes lines as the whole list, and refuses a line id of another template', async () => {
@@ -314,7 +328,7 @@ it('neither editing nor deleting a template changes the expenses generated from 
   const expense = await own((await generate(id, '2026-01-31')).id);
 
   await ok(200, 'put', `/recurring-expenses/${id}`, {
-    name: 'Edited', supplier_id: second.id, payment_terms_days: 60, lines: [untaxed({ id: lines[0].id, description: 'Edited', unit_price: '7' })],
+    name: 'Edited', supplier_id: second.id, payment_method: 'cash', payment_terms_days: 60, lines: [untaxed({ id: lines[0].id, description: 'Edited', unit_price: '7' })],
   });
   expect(expense.name).toBe(name);
   expect(await own(expense.id)).toEqual(expense);
@@ -336,7 +350,7 @@ describe('generating the next expense', () => {
     const category = await createCategory();
     const supplier = await insertSupplier();
     const recurring = await create({
-      number: 'REC-2', supplier_id: supplier.id, payment_terms_days: 30,
+      number: 'REC-2', supplier_id: supplier.id, payment_method: 'card', payment_terms_days: 30,
       lines: [
         {
           description: 'Phone', category_id: category.id, quantity: '3', unit_price: '33.3333', discount_percent: '10',
@@ -349,7 +363,7 @@ describe('generating the next expense', () => {
 
     expect(expense).toMatchObject({
       name: recurring.name, number: null, status: 'draft', payment_status: 'unpaid', recurring_expense_id: recurring.id,
-      supplier_id: supplier.id, issue_date: '2026-01-31', due_date: '2026-03-02',
+      supplier_id: supplier.id, occurrence_date: '2026-01-31', issue_date: '2026-01-31', due_date: '2026-03-02', payment_method: 'card', payment_terms_days: 30, payment_date: null,
       base_amount: '140.00', tax_amount: '18.90', deductible_tax_amount: '9.45', total_amount: '158.90',
       created_by: 'Test User', payments: [],
     });
@@ -405,10 +419,10 @@ describe('generating the next expense', () => {
   });
 
   it.each<[string, Method, string]>([['cancelled', 'post', '/cancel'], ['deleted', 'delete', '']])(
-    'an occurrence staff went back to is refused while its expense is alive, and allowed once it is %s', async (_case, method, suffix) => {
+    'an occurrence that comes round again is refused while its expense is alive, and allowed once it is %s', async (_case, method, suffix) => {
       const { id } = await create();
       const expense = await generate(id, '2026-01-31');
-      await ok(200, 'put', `/recurring-expenses/${id}`, { next_occurrence_date: '2026-01-31' });
+      await setNext(id, '2026-01-31');
       await refused(409, 'recurring_expense_already_generated', 'post', `/recurring-expenses/${id}/generate`, { occurrence_date: '2026-01-31' });
       expect(await generatedRows(id)).toHaveLength(1);
 
@@ -478,8 +492,8 @@ describe('GET /recurring-expenses', () => {
     await create({ name: 'Water', start_date: '2026-02-01', status: 'inactive' }, listGym);
   });
 
-  it('is ordered by the next occurrence, the soonest first', async () => {
-    expect(await names()).toEqual(['Power', 'Water', 'Rent']);
+  it('is ordered by name', async () => {
+    expect(await names()).toEqual(['Power', 'Rent', 'Water']);
   });
 
   it.each([
@@ -499,7 +513,7 @@ describe('GET /recurring-expenses', () => {
     const first = await list('limit=2');
     const second = await list('limit=2&offset=2');
     expect([first.total, second.total]).toEqual([3, 3]);
-    expect([...first.items, ...second.items].map((r: any) => r.name)).toEqual(['Power', 'Water', 'Rent']);
+    expect([...first.items, ...second.items].map((r: any) => r.name)).toEqual(['Power', 'Rent', 'Water']);
     expect(first.items).toHaveLength(2);
   });
 });

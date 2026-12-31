@@ -31,6 +31,7 @@ export const JOB_RUN_JOBS = [
   'verifactu_submission',
   'service_reservation_conversion',
   'personal_data_retention',
+  'recurring_expense_generation',
 ] as const;
 export type JobRunJob = (typeof JOB_RUN_JOBS)[number];
 
@@ -53,6 +54,7 @@ export const JOB_RUN_SOURCES = {
   verifactu_submission: 'job_run_log',
   service_reservation_conversion: 'job_run_log',
   personal_data_retention: 'job_run_log',
+  recurring_expense_generation: 'job_run_log',
 } as const satisfies Record<JobRunJob, string>;
 
 export const JOB_RUN_RESULTS = ['success', 'warning', 'error'] as const;

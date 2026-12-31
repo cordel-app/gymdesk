@@ -2,6 +2,7 @@
 // rules and one writer for both tables, plus the supplier either of them may name.
 import type { Response } from 'express';
 import { MAX_AMOUNT_CENTS, expenseLineAmounts, expenseTotalCents, type ExpenseLineAmounts } from '../domain/expenseAmounts';
+import { EXPENSE_PAYMENT_METHODS } from '../domain/expenseList';
 import { db, type Tx } from '../infra/db';
 import { z } from '../infra/validate';
 
@@ -106,6 +107,10 @@ export async function checkSupplier(tx: Tx, gymId: string, supplierId: number | 
   if (rows[0].status !== 'active') throw new Refusal(400, `Supplier ${supplierId} is inactive`);
 }
 export const supplierField = z.number({ message: 'supplier_id must be a supplier id' }).int().positive().nullish();
+
+export const paymentMethodField = z.enum(EXPENSE_PAYMENT_METHODS, { message: `payment_method must be one of: ${EXPENSE_PAYMENT_METHODS.join(', ')}` });
+const TERMS_MESSAGE = 'payment_terms_days must be a whole number between 0 and 365';
+export const paymentTermsField = z.number({ message: TERMS_MESSAGE }).int(TERMS_MESSAGE).min(0, TERMS_MESSAGE).max(365, TERMS_MESSAGE);
 
 /** A category must be the gym's and active, unless the line already had it. The rows stay locked against a delete. */
 export async function checkCategories(tx: Tx, gymId: string, lines: readonly ExpenseLineBody[], held: ReadonlyMap<number, number | null>): Promise<void> {

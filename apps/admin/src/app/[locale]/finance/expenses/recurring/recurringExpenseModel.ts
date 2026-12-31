@@ -4,8 +4,8 @@
  */
 import { appendListSortParams, type ListSort } from '@/lib/listSort';
 import {
-  emptyExpenseLine, expenseLineForms, expenseLinesPayload, expenseLinesProblem,
-  type ExpenseDocument, type ExpenseLine, type ExpenseLineForm, type ExpensePayment,
+  EXPENSE_MAX_TERMS, emptyExpenseLine, expenseLineForms, expenseLinesPayload, expenseLinesProblem, validTerms,
+  type ExpenseDocument, type ExpenseLine, type ExpenseLineForm, type ExpensePayment, type ExpensePaymentMethod,
 } from '../expenseModel';
 
 export const RECURRING_STATUS_VALUES = ['active', 'inactive'] as const;
@@ -16,7 +16,7 @@ export type RecurringFrequency = (typeof RECURRING_FREQUENCY_VALUES)[number];
 /** Each one's name on screen is the shared label of its unit (`lib/billingFrequency.ts`). */
 export const RECURRING_FREQUENCY_UNIT = { weekly: 'week', monthly: 'month', yearly: 'year' } as const;
 export const RECURRING_MAX_INTERVAL = 99;
-export const RECURRING_MAX_TERMS = 365;
+export const RECURRING_MAX_TERMS = EXPENSE_MAX_TERMS;
 
 /** The amounts are what one occurrence costs; `total_paid` is what the generated expenses have been paid. */
 export interface RecurringExpenseRow {
@@ -29,12 +29,13 @@ export interface RecurringExpenseRow {
   frequency: RecurringFrequency;
   interval_count: number;
   start_date: string;
+  /** What *Generate expense* asks for; the API alone moves it. */
   next_occurrence_date: string;
   end_date: string | null;
   /** The next occurrence is past the end date: nothing is left to generate. */
   finished: boolean;
+  payment_method: ExpensePaymentMethod | null;
   payment_terms_days: number | null;
-  due_date: string | null;
   base_amount: string;
   tax_amount: string;
   deductible_tax_amount: string;
@@ -70,16 +71,16 @@ export interface RecurringFormValues {
   frequency: string;
   interval_count: string;
   start_date: string;
-  next_occurrence_date: string;
   end_date: string;
+  payment_method: string;
   payment_terms_days: string;
   notes: string;
   lines: ExpenseLineForm[];
 }
 
 export const emptyRecurringForm = (): RecurringFormValues => ({
-  number: '', name: '', supplier_id: '', frequency: 'monthly', interval_count: '1', start_date: '', next_occurrence_date: '', end_date: '',
-  payment_terms_days: '', notes: '', lines: [emptyExpenseLine('new-0')],
+  number: '', name: '', supplier_id: '', frequency: 'monthly', interval_count: '1', start_date: '', end_date: '',
+  payment_method: '', payment_terms_days: '', notes: '', lines: [emptyExpenseLine('new-0')],
 });
 
 export const recurringFormFrom = (r: RecurringExpenseDetail): RecurringFormValues => ({
@@ -89,17 +90,12 @@ export const recurringFormFrom = (r: RecurringExpenseDetail): RecurringFormValue
   frequency: r.frequency,
   interval_count: String(r.interval_count),
   start_date: r.start_date,
-  next_occurrence_date: r.next_occurrence_date,
   end_date: r.end_date ?? '',
+  payment_method: r.payment_method ?? '',
   payment_terms_days: r.payment_terms_days === null ? '' : String(r.payment_terms_days),
   notes: r.notes ?? '',
   lines: expenseLineForms(r.lines),
 });
-
-/** A change of the schedule empties the next occurrence, which belonged to the old one: the API then works it out. */
-export function patchSchedule(f: RecurringFormValues, patch: Partial<Pick<RecurringFormValues, 'frequency' | 'interval_count' | 'start_date'>>): RecurringFormValues {
-  return { ...f, ...patch, next_occurrence_date: '' };
-}
 
 const wholeBetween = (value: string, min: number, max: number) => /^\d+$/.test(value) && Number(value) >= min && Number(value) <= max;
 
@@ -111,7 +107,7 @@ export function recurringFormProblem(f: RecurringFormValues): FormProblem | null
   if (!wholeBetween(f.interval_count, 1, RECURRING_MAX_INTERVAL)) return { page: 'recurring_expenses_page', key: 'error_interval' };
   if (!f.start_date) return { page: 'recurring_expenses_page', key: 'error_start_date' };
   if (f.end_date && f.end_date < f.start_date) return { page: 'recurring_expenses_page', key: 'refused_recurring_expense_end_before_start' };
-  if (f.payment_terms_days && !wholeBetween(f.payment_terms_days, 0, RECURRING_MAX_TERMS)) return { page: 'recurring_expenses_page', key: 'error_terms' };
+  if (!validTerms(f.payment_terms_days)) return { page: 'recurring_expenses_page', key: 'error_terms' };
   const line = expenseLinesProblem(f.lines);
   return line ? { page: 'expenses_page', key: line } : null;
 }
@@ -123,8 +119,8 @@ export const recurringPayload = (f: RecurringFormValues) => ({
   frequency: f.frequency,
   interval_count: Number(f.interval_count),
   start_date: f.start_date,
-  next_occurrence_date: f.next_occurrence_date || null,
   end_date: f.end_date || null,
+  payment_method: f.payment_method || null,
   payment_terms_days: f.payment_terms_days ? Number(f.payment_terms_days) : null,
   notes: f.notes.trim() || null,
   lines: expenseLinesPayload(f.lines),
@@ -156,10 +152,10 @@ export function recurringFilterParams(f: RecurringFilters): URLSearchParams {
   return p;
 }
 
-/** The columns the API sorts by (`RECURRING_EXPENSE_SORT`), and its default: what comes next first. */
-export const RECURRING_SORT_KEYS = ['next_occurrence_date', 'name', 'total'] as const;
+/** The columns the API sorts by (`RECURRING_EXPENSE_SORT`), and its default. */
+export const RECURRING_SORT_KEYS = ['name', 'total'] as const;
 export type RecurringSort = ListSort<(typeof RECURRING_SORT_KEYS)[number]>;
-export const DEFAULT_RECURRING_SORT: RecurringSort = { key: 'next_occurrence_date', direction: 'asc' };
+export const DEFAULT_RECURRING_SORT: RecurringSort = { key: 'name', direction: 'asc' };
 
 export function recurringSortFromUrl(p: ParamReader): RecurringSort {
   const key = RECURRING_SORT_KEYS.find((k) => k === p.get('sort'));
@@ -176,7 +172,7 @@ export function recurringUrl(f: RecurringFilters, sort: RecurringSort): string {
 // ─── Refusals ────────────────────────────────────────────────────────────────
 
 const REFUSAL_CODES = [
-  'recurring_expense_end_before_start', 'recurring_expense_off_schedule', 'recurring_expense_inactive', 'recurring_expense_finished',
+  'recurring_expense_end_before_start', 'recurring_expense_inactive', 'recurring_expense_finished',
   'recurring_expense_moved', 'recurring_expense_already_generated',
 ];
 

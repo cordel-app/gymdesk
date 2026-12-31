@@ -155,6 +155,7 @@ import { planAllowanceRenewalsRouter } from './api/plan-allowance-renewals';
 import { assignmentLifecycleRouter } from './api/assignment-lifecycle';
 import { alertsRetentionRouter } from './api/alerts-retention';
 import { personalDataRetentionRouter } from './api/personal-data-retention';
+import { recurringExpenseGenerationRouter } from './api/recurring-expense-generation';
 import { paymentTransactionReconcileRouter } from './api/payment-transaction-reconcile';
 import { calendarEventCleanupRouter } from './api/calendar-event-cleanup';
 import { verifactuSubmissionRouter } from './api/verifactu-submission-job';
@@ -343,6 +344,8 @@ app.use('/verifactu-submission', internalRunLimiter as any, verifactuSubmissionR
 app.use('/service-reservation-conversion', internalRunLimiter as any, serviceReservationConversionRouter);
 // #4783: removes the personal data of Members and Staff deleted long ago.
 app.use('/personal-data-retention', internalRunLimiter as any, personalDataRetentionRouter);
+// #4886: the daily generation of the recurring expenses due.
+app.use('/recurring-expense-generation', internalRunLimiter as any, recurringExpenseGenerationRouter);
 
 // #1113: internal runner that raises the 2-hour training reminder — same
 // X-Internal-Secret pattern, with its own secret because it has a schedule of

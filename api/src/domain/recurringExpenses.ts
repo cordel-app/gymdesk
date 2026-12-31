@@ -63,6 +63,15 @@ export function occurrenceAfter(s: RecurringSchedule, date: string): string {
   return occurrenceFrom(s, iso(new Date(utc(date).getTime() + DAY_MS)));
 }
 
+/** How many days back the daily job still generates an occurrence it missed (#4886). */
+export const RECURRING_EXPENSE_CATCH_UP_DAYS = 7;
+/** The oldest occurrence the daily job generates on `today`. */
+export const catchUpFrom = (today: string): string => addDays(today, -RECURRING_EXPENSE_CATCH_UP_DAYS);
+
+/** The schedule has run past its end: nothing is left to generate. */
+export const recurringExpenseIsFinished = (r: { next_occurrence_date: string; end_date: string | null }): boolean =>
+  r.end_date !== null && r.next_occurrence_date > r.end_date;
+
 export function addDays(date: string, days: number): string {
   return iso(new Date(utc(date).getTime() + days * DAY_MS));
 }
@@ -80,21 +89,20 @@ export const RECURRING_EXPENSE_FROM_SQL = `FROM recurring_expenses r
   LEFT JOIN suppliers s ON s.id = r.supplier_id AND s.gym_id = r.gym_id`;
 
 const TOTAL_SQL = '(COALESCE(l.base, 0) + COALESCE(l.tax, 0))';
-/** The schedule has run past its end: nothing is left to generate. */
+/** As `recurringExpenseIsFinished()`. */
 const FINISHED_SQL = '(r.end_date IS NOT NULL AND r.next_occurrence_date > r.end_date)';
 
 export const RECURRING_EXPENSE_COLUMNS_SQL = `r.id, r.number, r.name, r.status, r.supplier_id, s.name AS supplier_name,
   r.frequency, r.interval_count, DATE_FORMAT(r.start_date, '%Y-%m-%d') AS start_date,
   DATE_FORMAT(r.next_occurrence_date, '%Y-%m-%d') AS next_occurrence_date, DATE_FORMAT(r.end_date, '%Y-%m-%d') AS end_date,
-  ${FINISHED_SQL} AS finished, r.payment_terms_days,
-  IF(${FINISHED_SQL}, NULL, DATE_FORMAT(DATE_ADD(r.next_occurrence_date, INTERVAL r.payment_terms_days DAY), '%Y-%m-%d')) AS due_date,
+  ${FINISHED_SQL} AS finished, r.payment_method, r.payment_terms_days,
   COALESCE(l.base, 0.00) AS base_amount, COALESCE(l.tax, 0.00) AS tax_amount,
   COALESCE(l.deductible_tax, 0.00) AS deductible_tax_amount, ${TOTAL_SQL} AS total_amount,
   COALESCE(p.paid, 0.00) AS total_paid`;
 
-export const RECURRING_EXPENSE_SORT: ListSortSpec<'next_occurrence_date' | 'name' | 'total'> = {
-  columns: { next_occurrence_date: 'r.next_occurrence_date', name: 'r.name', total: TOTAL_SQL },
-  defaultKey: 'next_occurrence_date',
+export const RECURRING_EXPENSE_SORT: ListSortSpec<'name' | 'total'> = {
+  columns: { name: 'r.name', total: TOTAL_SQL },
+  defaultKey: 'name',
   tiebreaker: 'r.id',
 };
 

@@ -63,6 +63,8 @@ export const INTERNAL_RUN_API_PATHS = [
   '/service-reservation-conversion/run',
   // #4783: the nightly removal of deleted Members' and Staff's personal data.
   '/personal-data-retention/run',
+  // #4886: the daily generation of the recurring expenses due.
+  '/recurring-expense-generation/run',
 ] as const;
 
 /**

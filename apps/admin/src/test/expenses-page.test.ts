@@ -6,11 +6,12 @@ import {
   expenseSortFromUrl, hasExpenseFilter, type ExpenseFilters,
 } from '@/app/[locale]/finance/expenses/expenseFilters';
 import {
+  emptyPaymentForm, patchExpense, supplierDefaults,
   categoryOptions, emptyExpenseForm, expenseFormFrom, expenseFormProblem, expensePayload, paymentFormFrom, paymentFormProblem,
   EXPENSE_DOCUMENT_MAX_MB, documentFileProblem, documentUploadPath, paymentPayload, refusalKey, supplierOptions, type ExpenseDetail,
 } from '@/app/[locale]/finance/expenses/expenseModel';
 import {
-  DEFAULT_RECURRING_SORT, EMPTY_RECURRING_FILTERS, canGenerate, emptyRecurringForm, patchSchedule, recurringFilterParams,
+  DEFAULT_RECURRING_SORT, EMPTY_RECURRING_FILTERS, canGenerate, emptyRecurringForm, recurringFilterParams,
   recurringFiltersFromUrl, recurringFormFrom, recurringFormProblem, recurringPayload, recurringRefusalKey, recurringSortFromUrl,
   recurringUrl, type RecurringExpenseDetail,
 } from '@/app/[locale]/finance/expenses/recurring/recurringExpenseModel';
@@ -22,8 +23,11 @@ const all: ExpenseFilters = {
   q: 'rent', status: ['draft', 'confirmed'], paymentStatus: ['unpaid'], categoryId: '4', from: '2026-01-01', to: '2026-01-31',
 };
 
+const noDefaults = { default_payment_method: null, payment_terms_days: null };
+
 const saved: ExpenseDetail = {
   id: 7, number: null, name: 'Rent', supplier_id: 3, supplier_name: 'Landlord', recurring_expense_id: null, recurring_expense_name: null, status: 'confirmed', payment_status: 'unpaid', issue_date: '2026-01-01', due_date: null,
+  occurrence_date: null, payment_date: null, payment_method: null, payment_terms_days: null,
   base_amount: '100.00', tax_amount: '21.00', deductible_tax_amount: '10.50', total_amount: '121.00', total_paid: '0.00',
   categories: ['Rent & Lease'], notes: null, payments: [], documents: [],
   created_at: '2026-01-01T10:00:00Z', created_by: 'Ana', modified_at: null, modified_by: null,
@@ -60,7 +64,7 @@ describe('#4833 Expenses filters', () => {
 describe('#4833 the expense form', () => {
   it('sends back a saved expense unchanged, its lines with their ids', () => {
     expect(expensePayload(expenseFormFrom(saved))).toEqual({
-      number: null, name: 'Rent', supplier_id: 3, issue_date: '2026-01-01', due_date: null, notes: null,
+      number: null, name: 'Rent', supplier_id: 3, issue_date: '2026-01-01', due_date: null, payment_method: null, payment_terms_days: null, notes: null,
       lines: [{
         id: 9, description: 'Premises', category_id: 4, quantity: '100', unit_price: '1.25', discount_percent: '20', tax_rate: '21', deductible_tax_rate: '50',
       }],
@@ -84,13 +88,36 @@ describe('#4833 the expense form', () => {
   });
 
   it('offers the active suppliers and the one it already has, even inactive or deleted', () => {
-    const list = [{ id: 1, name: 'A', status: 'active' as const }, { id: 2, name: 'B', status: 'inactive' as const }];
+    const list = [{ id: 1, name: 'A', status: 'active' as const, ...noDefaults }, { id: 2, name: 'B', status: 'inactive' as const, ...noDefaults }];
     expect(supplierOptions(list, null).map((s) => s.id)).toEqual([1]);
     expect(supplierOptions(list, { id: 2, name: 'B' }).map((s) => s.id)).toEqual([1, 2]);
     expect(supplierOptions(list, { id: 9, name: 'Gone' }).map((s) => s.name)).toEqual(['Gone', 'A']);
   });
 
+  it('takes a supplier\'s payment defaults, and keeps what it has none for', () => {
+    const list = [
+      { id: 1, name: 'A', status: 'active' as const, default_payment_method: 'direct_debit' as const, payment_terms_days: 0 },
+      { id: 2, name: 'B', status: 'active' as const, ...noDefaults },
+    ];
+    expect(supplierDefaults(list, '1')).toEqual({ payment_method: 'direct_debit', payment_terms_days: '0' });
+    expect(supplierDefaults(list, '2')).toEqual({});
+    expect(supplierDefaults(list, '')).toEqual({});
+  });
+
+  it('leaves the due date to the API once the payment terms change, unless one is typed after', () => {
+    const form = { ...expenseFormFrom(saved), payment_terms_days: '10', due_date: '2026-01-11' };
+    expect(expensePayload(patchExpense(form, { payment_method: 'card', payment_terms_days: '10' }))).toMatchObject({ due_date: '2026-01-11' });
+    const changed = patchExpense(form, { payment_terms_days: '30' });
+    expect(expensePayload(changed)).toMatchObject({ payment_terms_days: 30 });
+    expect(expensePayload(changed)).not.toHaveProperty('due_date');
+    expect(expensePayload(patchExpense(changed, { due_date: '2026-02-05' }))).toMatchObject({ due_date: '2026-02-05', payment_terms_days: 30 });
+    expect(expensePayload(patchExpense(form, { payment_terms_days: '' }))).toMatchObject({ due_date: null, payment_terms_days: null });
+    expect(expenseFormProblem({ ...form, payment_terms_days: '366' })).toBe('error_terms');
+  });
+
   it('seeds and checks a payment', () => {
+    expect(emptyPaymentForm('2026-01-02', 'cash').payment_method).toBe('cash');
+    expect(emptyPaymentForm('2026-01-02').payment_method).toBe('bank_transfer');
     const form = paymentFormFrom({ id: 1, payment_date: '2026-01-02', amount: '60.50', payment_method: 'card', reference: null });
     expect(paymentPayload(form)).toEqual({ payment_date: '2026-01-02', amount: '60.5', payment_method: 'card', reference: null });
     expect(paymentFormProblem({ ...form, amount: '0' })).toBe('error_payment_amount');
@@ -119,7 +146,7 @@ describe('#4833 the expense form', () => {
 describe('#4833 stage 4 a recurring expense', () => {
   const template: RecurringExpenseDetail = {
     id: 5, number: null, name: 'Rent', status: 'active', supplier_id: 3, supplier_name: 'Landlord', frequency: 'monthly', interval_count: 2,
-    start_date: '2026-01-31', next_occurrence_date: '2026-03-31', end_date: null, finished: false, payment_terms_days: 0, due_date: '2026-03-31',
+    start_date: '2026-01-31', next_occurrence_date: '2026-03-31', end_date: null, finished: false, payment_method: 'direct_debit', payment_terms_days: 0,
     base_amount: '100.00', tax_amount: '21.00', deductible_tax_amount: '10.50', total_amount: '121.00', total_paid: '0.00',
     categories: [], notes: null, lines: saved.lines, payments: [], documents: [],
     created_at: '2026-01-01T10:00:00Z', created_by: 'Ana', modified_at: null, modified_by: null,
@@ -128,14 +155,9 @@ describe('#4833 stage 4 a recurring expense', () => {
   it('sends back a saved one unchanged, zero days to pay included', () => {
     expect(recurringPayload(recurringFormFrom(template))).toEqual({
       number: null, name: 'Rent', supplier_id: 3, frequency: 'monthly', interval_count: 2, start_date: '2026-01-31',
-      next_occurrence_date: '2026-03-31', end_date: null, payment_terms_days: 0, notes: null,
+      end_date: null, payment_method: 'direct_debit', payment_terms_days: 0, notes: null,
       lines: expensePayload(expenseFormFrom(saved)).lines,
     });
-  });
-
-  it('leaves the next occurrence to the API once the schedule changes', () => {
-    const form = patchSchedule(recurringFormFrom(template), { frequency: 'weekly' });
-    expect(recurringPayload(form)).toMatchObject({ frequency: 'weekly', next_occurrence_date: null });
   });
 
   it('checks the schedule and the lines before sending', () => {
@@ -165,7 +187,7 @@ describe('#4833 stage 4 a recurring expense', () => {
 
   it('has a sentence for every refusal the API names', () => {
     const copy = en.recurring_expenses_page as Record<string, string>;
-    for (const code of ['end_before_start', 'off_schedule', 'inactive', 'finished', 'moved', 'already_generated']) {
+    for (const code of ['end_before_start', 'inactive', 'finished', 'moved', 'already_generated']) {
       expect(copy[recurringRefusalKey({ body: { code: `recurring_expense_${code}` } })!], code).toBeTruthy();
     }
   });

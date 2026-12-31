@@ -10,10 +10,11 @@ import {
 import { primaryBtnSmall } from '@/components/ui';
 import { BILLING_FREQUENCY_NAMESPACE, billingFrequencyLabel } from '@/lib/billingFrequency';
 import { ExpenseLinesEditor, expenseGridStyle, expenseWideStyle } from '../ExpenseLinesEditor';
+import { PaymentTermsFields } from '../PaymentTermsFields';
 import { SupplierSelect } from '../SupplierSelect';
-import type { ExpenseCategory, ExpenseSupplier } from '../expenseModel';
+import { supplierDefaults, type ExpenseCategory, type ExpenseSupplier } from '../expenseModel';
 import {
-  RECURRING_FREQUENCY_UNIT, RECURRING_FREQUENCY_VALUES, RECURRING_MAX_INTERVAL, RECURRING_MAX_TERMS, patchSchedule, recurringFormProblem,
+  RECURRING_FREQUENCY_UNIT, RECURRING_FREQUENCY_VALUES, RECURRING_MAX_INTERVAL, RECURRING_MAX_TERMS, recurringFormProblem,
   type FormProblem, type RecurringFormValues,
 } from './recurringExpenseModel';
 
@@ -36,8 +37,7 @@ export function RecurringExpenseForm({ idPrefix, initial, categories, suppliers,
   const [form, setForm] = useState(initial);
   const [problem, setProblem] = useState<FormProblem | null>(null);
 
-  const change = (next: RecurringFormValues) => { setProblem(null); setForm(next); };
-  const set = (patch: Partial<RecurringFormValues>) => change({ ...form, ...patch });
+  const set = (patch: Partial<RecurringFormValues>) => { setProblem(null); setForm((f) => ({ ...f, ...patch })); };
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -66,8 +66,12 @@ export function RecurringExpenseForm({ idPrefix, initial, categories, suppliers,
           <input id={id} value={form.number} maxLength={100} onChange={(e) => set({ number: e.target.value })} style={formControlStyle} />
         ))}
         {field('supplier', t('col_supplier'), (id) => (
-          <SupplierSelect id={id} value={form.supplier_id} suppliers={suppliers} held={supplier} onChange={(supplier_id) => set({ supplier_id })} />
+          <SupplierSelect
+            id={id} value={form.supplier_id} suppliers={suppliers} held={supplier}
+            onChange={(supplier_id) => set({ supplier_id, ...supplierDefaults(suppliers, supplier_id) })}
+          />
         ))}
+        <PaymentTermsFields idPrefix={idPrefix} value={form} onChange={set} />
         {field('notes', t('notes'), (id) => (
           <textarea
             id={id} rows={2} value={form.notes} maxLength={5000} onChange={(e) => set({ notes: e.target.value })}
@@ -81,25 +85,18 @@ export function RecurringExpenseForm({ idPrefix, initial, categories, suppliers,
         <p style={{ ...formHelpTextStyle, margin: '0 0 10px' }}>{tr('help_schedule')}</p>
         <div style={expenseGridStyle}>
           {field('frequency', tr('label_frequency'), (id) => (
-            <select id={id} value={form.frequency} onChange={(e) => change(patchSchedule(form, { frequency: e.target.value }))} style={formControlStyle}>
+            <select id={id} value={form.frequency} onChange={(e) => set({ frequency: e.target.value })} style={formControlStyle}>
               {RECURRING_FREQUENCY_VALUES.map((f) => <option key={f} value={f}>{billingFrequencyLabel(RECURRING_FREQUENCY_UNIT[f], tFreq)}</option>)}
             </select>
           ))}
           {field('interval', tr('label_interval'), (id) => (
             <input
               id={id} type="number" inputMode="numeric" min={1} max={RECURRING_MAX_INTERVAL} step={1} value={form.interval_count}
-              onChange={(e) => change(patchSchedule(form, { interval_count: e.target.value }))} style={formControlStyle}
+              onChange={(e) => set({ interval_count: e.target.value })} style={formControlStyle}
             />
           ))}
-          {field('start', tr('label_start_date'), (id) => dateInput(id, form.start_date, (v) => change(patchSchedule(form, { start_date: v }))))}
-          {field('next', tr('next_occurrence'), (id) => dateInput(id, form.next_occurrence_date, (v) => set({ next_occurrence_date: v }), form.start_date))}
+          {field('start', tr('label_start_date'), (id) => dateInput(id, form.start_date, (v) => set({ start_date: v })))}
           {field('end', tr('end_date'), (id) => dateInput(id, form.end_date, (v) => set({ end_date: v }), form.start_date))}
-          {field('terms', tr('payment_terms'), (id) => (
-            <input
-              id={id} type="number" inputMode="numeric" min={0} max={RECURRING_MAX_TERMS} step={1} value={form.payment_terms_days}
-              onChange={(e) => set({ payment_terms_days: e.target.value })} style={formControlStyle}
-            />
-          ))}
         </div>
       </div>
 

@@ -1,6 +1,7 @@
 // #4828 stage 3 — Finance → Expenses → Suppliers: who the gym buys from. Deletes are logical.
 import { Router } from 'express';
 import { resolveRequestActor } from '../domain/auditActor';
+import { EXPENSE_PAYMENT_METHODS } from '../domain/expenseList';
 import { parseListSort } from '../domain/listSort';
 import {
   SUPPLIER_COUNTRIES, SUPPLIER_CURRENCIES, SUPPLIER_SORT, SUPPLIER_STATUSES, SUPPLIER_TYPES,
@@ -58,6 +59,9 @@ const updateBody = z.object({
   region: optionalText('region', 100),
   country_code: optionalCode('country_code', SUPPLIER_COUNTRIES),
   category_id: z.number({ message: 'category_id must be a category id' }).int().positive().nullish(),
+  default_payment_method: z.preprocess((v) => (v === '' ? null : v), z.enum(EXPENSE_PAYMENT_METHODS, {
+    message: `default_payment_method must be one of: ${EXPENSE_PAYMENT_METHODS.join(', ')}`,
+  }).nullish()),
   payment_terms_days: z.number({ message: 'payment_terms_days must be a whole number of days' })
     .int('payment_terms_days must be a whole number of days')
     .min(0, 'payment_terms_days must be between 0 and 365').max(365, 'payment_terms_days must be between 0 and 365').nullish(),
@@ -80,7 +84,7 @@ const listQuery = z.object({
 
 const SELECT = `SELECT s.id, s.supplier_type, s.name, s.legal_name, s.tax_id, s.tax_country_code, s.email, s.phone, s.website,
     s.address_line_1, s.address_line_2, s.postal_code, s.city, s.region, s.country_code, s.category_id, c.name AS category_name,
-    s.payment_terms_days, s.currency_code, s.notes, s.status, s.created_at, s.created_by, s.modified_at, s.modified_by
+    s.default_payment_method, s.payment_terms_days, s.currency_code, s.notes, s.status, s.created_at, s.created_by, s.modified_at, s.modified_by
   FROM suppliers s LEFT JOIN expense_categories c ON c.id = s.category_id AND c.gym_id = s.gym_id`;
 
 async function findSupplier(gymId: string, id: unknown) {

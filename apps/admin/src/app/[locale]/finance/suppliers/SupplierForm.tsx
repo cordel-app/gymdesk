@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { formActionsRowStyle, formControlStyle, formErrorStyle, secondaryBtnSmall } from '@/components/formChrome';
 import { primaryBtnSmall } from '@/components/ui';
 import { orderCountryOptions } from '@/components/gyms/gymForm';
+import { EXPENSE_PAYMENT_METHOD_VALUES } from '../expenses/expenseModel';
 import { SupplierLayout } from './SupplierLayout';
 import {
   SUPPLIER_TYPES, emptySupplierForm, offeredCategories, toSupplierForm, toSupplierPayload,
@@ -26,6 +27,7 @@ export function SupplierForm({ supplier, options, onSave, onCancel }: {
   onCancel: () => void;
 }) {
   const t = useTranslations('suppliers_page');
+  const tExpenses = useTranslations('expenses_page');
   const locale = useLocale();
   const [values, setValues] = useState(() => (supplier ? toSupplierForm(supplier) : emptySupplierForm()));
   const [saving, setSaving] = useState(false);
@@ -89,6 +91,13 @@ export function SupplierForm({ supplier, options, onSave, onCancel }: {
           <select {...common}>
             <option value="">—</option>
             {offeredCategories(options, supplier).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        );
+      case 'payment_method':
+        return (
+          <select {...common}>
+            <option value="">—</option>
+            {EXPENSE_PAYMENT_METHOD_VALUES.map((m) => <option key={m} value={m}>{tExpenses(`method_${m}`)}</option>)}
           </select>
         );
       case 'multiline':

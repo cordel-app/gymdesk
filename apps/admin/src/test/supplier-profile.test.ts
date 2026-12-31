@@ -7,7 +7,7 @@ import {
 const supplier = {
   id: 7, supplier_type: 'individual', name: 'Ana', legal_name: null, tax_id: '1Z', tax_country_code: 'ES', email: null,
   phone: null, website: null, address_line_1: null, address_line_2: null, postal_code: '08001', city: null, region: null,
-  country_code: null, category_id: 3, category_name: 'Rent', payment_terms_days: 0, currency_code: 'EUR', notes: null,
+  country_code: null, category_id: 3, category_name: 'Rent', default_payment_method: 'direct_debit', payment_terms_days: 0, currency_code: 'EUR', notes: null,
   status: 'active', created_at: '', created_by: null, modified_at: null, modified_by: null,
 } as Supplier;
 
