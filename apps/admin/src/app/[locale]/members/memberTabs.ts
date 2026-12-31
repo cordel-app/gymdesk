@@ -33,6 +33,7 @@ import { isFeatureFlagOn } from '@/lib/featureFlagAccess';
 export const MEMBER_TAB_IDS = [
   'profile',
   'family',
+  'assigned_staff',
   'products_services',
   'bookings',
   'professional_services',
@@ -52,6 +53,7 @@ export type MemberSectionKey =
   | 'section_account'
   | 'section_center_access'
   | 'section_family'
+  | 'section_assigned_staff'
   | 'section_membership_plan'
   | 'section_billing_event_simulation'
   | 'section_recurring_products'
@@ -98,6 +100,9 @@ export const MEMBER_TABS: readonly MemberTab[] = [
   },
   // #2123 — Family sits between Profile and Products.
   { id: 'family', featureKey: 'membership.members.family', labelKey: 'tab_family', sections: ['section_family'] },
+  // #4840 — who the Member is assigned to, while the gym limits its trainers to their own Members.
+  // The flag is the Members page's own Assigned Staff tab's: one switch for both.
+  { id: 'assigned_staff', featureKey: 'membership.members.assigned_staff', labelKey: 'tab_assigned_staff', sections: ['section_assigned_staff'] },
   {
     id: 'products_services',
     featureKey: 'membership.members.products_services',
@@ -162,7 +167,8 @@ export function memberTabFromParam(value: string | null | undefined): MemberTabI
  * tab is shown while its flag and every ancestor are on
  * (`isFeatureFlagOn()`, the API's rule) and, for Payments and Purchases, while
  * the role reads PAYMENTS (#2099, unchanged), and for Nutrition and Personal
- * Goals while the role reads each of them (#4785). A superadmin acting as
+ * Goals while the role reads each of them (#4785). Assigned Staff exists only while
+ * the gym shows its trainers *Only their Members* (#4840), for everybody. A superadmin acting as
  * themselves sees every tab, as they see every sidebar entry (#439).
  */
 export function visibleMemberTabs(opts: {
@@ -171,11 +177,14 @@ export function visibleMemberTabs(opts: {
   canReadPayments: boolean;
   canReadNutrition: boolean;
   canReadPersonalGoals: boolean;
+  /** #4840 — `gyms.staff_member_access` is `assigned`. */
+  membersLimited: boolean;
 }): MemberTab[] {
   return MEMBER_TABS.filter((tab) => {
     if ((tab.id === 'payments' || tab.id === 'purchases') && !opts.canReadPayments) return false;
     if (tab.id === 'nutrition' && !opts.canReadNutrition) return false;
     if (tab.id === 'personal_goals' && !opts.canReadPersonalGoals) return false;
+    if (tab.id === 'assigned_staff' && !opts.membersLimited) return false;
     return opts.allFlagsOn || isFeatureFlagOn(opts.flags, tab.featureKey);
   });
 }

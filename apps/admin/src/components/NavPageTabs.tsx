@@ -24,6 +24,17 @@ export function navPageTabs(page: NavTabsPage) {
   return navigationGroups.flatMap((g) => g.items).find((item) => item.href === PAGES[page])?.tabs ?? [];
 }
 
+/** The page's tabs this user sees now. */
+export function useNavPageTabs(page: NavTabsPage) {
+  const { flags } = useFeatureFlags();
+  const { isSuperadmin, activeGym } = useGym();
+  const { isImpersonating } = useImpersonation();
+  const role = isSuperadmin && !isImpersonating ? 'superadmin' : (activeGym ? gymRoles(activeGym) : 'member');
+  return visibleNavTabs(navPageTabs(page), role, flags, {
+    membersLimited: activeGym?.staff_member_access === 'assigned',
+  });
+}
+
 export function NavPageTabs({ page, active, guard = (go) => go() }: {
   page: NavTabsPage;
   active: string;
@@ -33,13 +44,7 @@ export function NavPageTabs({ page, active, guard = (go) => go() }: {
   const t = useTranslations();
   const locale = useLocale();
   const router = useRouter();
-  const { flags } = useFeatureFlags();
-  const { isSuperadmin, activeGym } = useGym();
-  const { isImpersonating } = useImpersonation();
-  const role = isSuperadmin && !isImpersonating ? 'superadmin' : (activeGym ? gymRoles(activeGym) : 'member');
-  const tabs = visibleNavTabs(navPageTabs(page), role, flags, {
-    membersLimited: activeGym?.staff_member_access === 'assigned',
-  });
+  const tabs = useNavPageTabs(page);
   if (tabs.length < 2) return null;
   return (
     <div style={{ marginBottom: 16 }}>
