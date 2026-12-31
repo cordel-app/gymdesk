@@ -46,7 +46,7 @@ async function activeSet(gymId: string, name: string): Promise<{ setId: number; 
   await db.query(`INSERT INTO billing_policies (gym_id, membership_plan_id, recurring_billing_interval, recurring_billing_unit)
                   VALUES (?, ?, 1, 'month')`, [gymId, planId]);
   const setId = await db.transaction(async (tx) => {
-    const d = await createDraft(tx, { gymId, ownerMemberId: memberId, membershipPlanId: planId, startsAt: TODAY, actor });
+    const d = await createDraft(tx, { gymId, ownerMemberId: memberId, startsAt: TODAY, actor });
     if (d.kind !== 'created') throw new Error(`expected created, got ${d.kind}`);
     await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: 50, startsAt: TODAY });
     return d.productSet.id;

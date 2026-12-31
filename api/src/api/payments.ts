@@ -1,3 +1,4 @@
+import { planNamesOfSetSql } from './plan-snapshot-lines';
 import { normalizePaymentStatus } from '../domain/providerPaymentStatus';
 import { recordedPayerSql } from './payer-resolution';
 import { lineReasonsView } from '../domain/checkoutSummary';
@@ -553,7 +554,7 @@ async function loadBillingEventList(req: Request, q: BillingEventListQuery): Pro
             EXISTS (SELECT 1 FROM invoices i WHERE i.billing_event_id = be.id AND i.gym_id = be.gym_id
                       AND i.invoice_type = 'full' AND i.related_invoice_id IS NULL AND i.status = 'issued') AS has_full_invoice,
             ${eventAssignmentSql()} AS user_membership_id,
-            COALESCE(${planNameSql('mp')}, ${planNameSql('mpp')}) AS plan_name,
+            COALESCE(${planNameSql('mp')}, ${planNamesOfSetSql('be.product_set_id')}) AS plan_name,
             be.name AS event_name, be.purchase_id,
             be.created_at, be.amount, be.event_type, NULL AS currency,
             be.created_by AS be_created_by, be.modified_at, be.modified_by,
@@ -592,7 +593,6 @@ async function loadBillingEventList(req: Request, q: BillingEventListQuery): Pro
      LEFT JOIN plan_snapshots ps_pa
        ON ps_pa.gym_id = be.gym_id AND ${assignmentOfLegacyIdSql(eventAssignmentSql(), 'ps_pa')}
      LEFT JOIN membership_plans mp ON mp.id = ps_pa.membership_plan_id
-     LEFT JOIN membership_plans mpp ON mpp.id = ps.membership_plan_id
      WHERE ${whereSql}
      ORDER BY be.created_at DESC, be.id DESC
      LIMIT 10000`,

@@ -44,7 +44,7 @@ async function product(): Promise<number> {
 async function draftSet(owner: number): Promise<number> {
   const planId = await plan();
   return db.transaction(async (tx) => {
-    const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt: TODAY, actor });
+    const d = await createDraft(tx, { gymId, ownerMemberId: owner, startsAt: TODAY, actor });
     if (d.kind !== 'created') throw new Error(d.kind);
     await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: 20, startsAt: TODAY });
     return d.productSet.id;

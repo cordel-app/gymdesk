@@ -39,7 +39,7 @@ async function plan(name: string): Promise<number> {
 /** Commits a first version for `owner`, returning its set id. */
 async function commit(owner: number): Promise<number> {
   return db.transaction(async (tx) => {
-    const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt: TODAY, actor });
+    const d = await createDraft(tx, { gymId, ownerMemberId: owner, startsAt: TODAY, actor });
     if (d.kind !== 'created') throw new Error(d.kind);
     await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: 30, startsAt: TODAY });
     await addCoverage(tx, { gymId, productSetId: d.productSet.id, memberId: owner, isOwner: true });
@@ -97,7 +97,7 @@ describe('#2125 M6b-36 / #4471: a Product Set carries the assignments of the pla
   it('an uncommitted Draft that projects nothing is linked to no assignment', async () => {
     const owner = await member();
     const setId = await db.transaction(async (tx) => {
-      const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt: TODAY, actor });
+      const d = await createDraft(tx, { gymId, ownerMemberId: owner, startsAt: TODAY, actor });
       if (d.kind !== 'created') throw new Error(d.kind);
       return d.productSet.id;
     });
@@ -129,7 +129,7 @@ describe('#2125 M6b-36 / #4471: a Product Set carries the assignments of the pla
     const active = await commit(owner);
     const { um } = await setOf(active);
     const draftId = await db.transaction(async (tx) => {
-      const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt: TODAY, actor });
+      const d = await createDraft(tx, { gymId, ownerMemberId: owner, startsAt: TODAY, actor });
       if (d.kind !== 'created') throw new Error(d.kind);
       await tx.query(
         `INSERT INTO product_set_plan_snapshots (product_set_id, plan_snapshot_id)
@@ -143,7 +143,7 @@ describe('#2125 M6b-36 / #4471: a Product Set carries the assignments of the pla
   it('a set with no plan carries no assignment', async () => {
     const owner = await member();
     const setId = await db.transaction(async (tx) => {
-      const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: null, startsAt: TODAY, actor });
+      const d = await createDraft(tx, { gymId, ownerMemberId: owner, startsAt: TODAY, actor });
       if (d.kind !== 'created') throw new Error(d.kind);
       return d.productSet.id;
     });
@@ -153,7 +153,7 @@ describe('#2125 M6b-36 / #4471: a Product Set carries the assignments of the pla
   it('a set holding two plans carries both assignments, each found by its own anchor', async () => {
     const owner = await member();
     const { setId, first } = await db.transaction(async (tx) => {
-      const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt: TODAY, actor });
+      const d = await createDraft(tx, { gymId, ownerMemberId: owner, startsAt: TODAY, actor });
       if (d.kind !== 'created') throw new Error(d.kind);
       await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: 30, startsAt: TODAY });
       return { setId: d.productSet.id, first: await openAssignmentOnSet(tx, gymId, d.productSet.id) };
@@ -174,7 +174,7 @@ describe('#2125 M6b-36 / #4471: a Product Set carries the assignments of the pla
     const active = await commit(owner);
     const { um } = await setOf(active);
     const draftId = await db.transaction(async (tx) => {
-      const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt: TODAY, actor });
+      const d = await createDraft(tx, { gymId, ownerMemberId: owner, startsAt: TODAY, actor });
       if (d.kind !== 'created') throw new Error(d.kind);
       await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: secondPlanId, membershipFeePrice: 30, startsAt: TODAY });
       await openAssignmentOnSet(tx, gymId, d.productSet.id);

@@ -49,7 +49,7 @@ describe('Product Set <-> snapshot junctions (M2)', () => {
     const planId = await plan();
     const productId = await product();
     const setId = await db.transaction(async (tx) => {
-      const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt: TODAY, actor });
+      const d = await createDraft(tx, { gymId, ownerMemberId: owner, startsAt: TODAY, actor });
       if (d.kind !== 'created') throw new Error(d.kind);
       await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: 20, startsAt: TODAY });
       return d.productSet.id;
@@ -136,7 +136,7 @@ describe('Product Set <-> snapshot junctions (M2)', () => {
     expect(cols).toEqual([]);
 
     const draft = async () => db.transaction(async (tx) => {
-      const d = await createDraft(tx, { gymId, ownerMemberId: await member(), membershipPlanId: null, startsAt: TODAY, actor });
+      const d = await createDraft(tx, { gymId, ownerMemberId: await member(), startsAt: TODAY, actor });
       if (d.kind !== 'created') throw new Error(d.kind);
       return d.productSet.id;
     });

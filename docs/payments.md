@@ -142,6 +142,13 @@ Judged by the first plan alone, a cart that edited the first of two plans and ad
 write that event. A version's own recurring Product lines end with its **last** plan
 (`versionLinesEndAt()`), so they keep billing when the plan listed first ends and another runs on.
 
+**What a cart owes does not depend on which plan was added first (#4881 stage 4).** A first version is
+priced from `product_sets.starts_at`, which is the earliest start among its plans
+(`startDraftWithItsPlans()`), so a plan due today is charged today beside one that starts later; before,
+a cart whose first plan started later owed nothing for it at Save & Pay. A plan that joins a schedule
+opened by the same cart for a later start takes that schedule's anchor back to its own grid date
+(`allocatePlanSchedule()`), so its first stretch is prorated instead of billed as a whole period.
+
 **A plan is assigned at its current price, never the start date's window (#3886).** The regular
 Membership Fee frozen onto a new assignment's plan snapshot (`plan_snapshots.membership_fee_price`)
 is `currentPlanPrice()` (`api/src/api/user-memberships.ts`): the price row covering today (UTC, the
@@ -372,7 +379,8 @@ staff may waive one line of its Initial Payment (`POST /product-sets/:id/initial
 PAYMENTS write, body `{ line_key }`) and revert it (`…/revert-waive`). Each line carries a stable
 `line_key` (`initialPaymentLineKeys()`, `domain/initialPaymentWaiver.ts`: the plan assignment and
 member of a fee or included Product, a recurring line's `line_ref`, a one-time purchase's id; a
-repeated identity takes `#2`, `#3`). The waiver is a row of `initial_payment_waivers` on the cart
+repeated identity takes `#2`, `#3`). A plan is named by its plan snapshot's id, every plan alike (#4881
+stage 4; migration 614 renamed the keys that named the first plan by the set). The waiver is a row of `initial_payment_waivers` on the cart
 (`purchases`), and `initialCharge()` applies it after the engine priced the line: amount and net
 0, quantity and regular price kept, the original reasons kept plus a `manual_adjustment` reason
 coded `initial_payment_waive`. So the review's `amount_due`, the payment request, the cash/card/

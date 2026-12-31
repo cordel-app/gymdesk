@@ -6,12 +6,12 @@ import { refreshSetCart } from './purchases';
 import { staffProductDraftSql } from './editable-draft';
 import { addPlanSnapshotToProductSet } from './product-set-configuration';
 import { syncDraftAssignment } from './product-set-projection';
-import { addStaffPlanToDraft, isRefusal, lockDraft, removeStaffPlanFromDraft, syncMandatoryQuantities } from './product-set-draft';
+import { addStaffPlanToDraft, isRefusal, lockDraft, removeStaffPlanFromDraft, startDraftWithItsPlans, syncMandatoryQuantities } from './product-set-draft';
 import { cloneConfiguration } from './product-set-bridge';
 import { ensureRecurringDraft } from './recurring-purchase-draft';
 import { mergeActiveVersionIntoDraft } from './plan-snapshot-add';
 import { ownAssignmentPlanSnapshot, ownAssignmentSnapshot, ownPlanSnapshot, discardDraftSet } from './plan-snapshot-ownership';
-import { planSnapshotInheritedSql, planSnapshotOfAssignment, primaryPlanSnapshotId } from './plan-snapshot-lines';
+import { planSnapshotInheritedSql, planSnapshotOfAssignment } from './plan-snapshot-lines';
 import { linkCancellingPlans } from './entitlement-plan-links';
 import { productSetCarriedAssignmentsSql, productSetCarriesNoAssignmentSql, productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
 
@@ -91,14 +91,11 @@ export async function createDraftSetForAssignment(tx: Tx, input: DraftSetInput):
   let setId: number;
   if (cart[0]) {
     setId = Number(cart[0].id);
-    await tx.query(
-      `UPDATE product_sets SET membership_plan_id = ?, starts_at = ?
-        WHERE id = ? AND gym_id = ?`, [input.membershipPlanId, input.startsAt, setId, input.gymId]);
+    await tx.query('UPDATE product_sets SET starts_at = ? WHERE id = ? AND gym_id = ?', [input.startsAt, setId, input.gymId]);
     await refreshSetCart(tx, input.gymId, setId);
   } else {
     const created = await createDraft(tx, {
-      gymId: input.gymId, ownerMemberId: input.ownerMemberId, membershipPlanId: input.membershipPlanId,
-      startsAt: input.startsAt, actor: input.actor,
+      gymId: input.gymId, ownerMemberId: input.ownerMemberId, startsAt: input.startsAt, actor: input.actor,
     });
     if (created.kind === 'in_flight') {
       throw Object.assign(
@@ -108,7 +105,6 @@ export async function createDraftSetForAssignment(tx: Tx, input: DraftSetInput):
     }
     setId = created.productSet.id;
   }
-  await tx.query('UPDATE product_sets SET ends_at = ? WHERE id = ? AND gym_id = ?', [input.endsAt, setId, input.gymId]);
   const snapshotId = await addPlanSnapshotToProductSet(tx, {
     gymId: input.gymId, productSetId: setId, membershipPlanId: input.membershipPlanId,
     membershipFeePrice: input.membershipFeePrice, startsAt: input.startsAt, endsAt: input.endsAt,
@@ -293,7 +289,7 @@ export async function linkedDraftSetFor(
 /**
  * Discarding a Draft assignment. #4471 stage 2: every plan of a cart is an assignment of its own, so a
  * cart that holds further plans keeps them: only this assignment's plan snapshot is taken off it
- * (`removeStaffPlanFromDraft()`, which re-points the cart at its next plan when this was its first).
+ * (`removeStaffPlanFromDraft()`).
  * The cart's only plan takes its version with it: a Draft is a hard delete (#1240), and the version
  * would otherwise sit as the owner's one in-flight version, locking them out of starting another.
  */
@@ -341,8 +337,8 @@ export async function writeDiscountOnVersion(tx: Tx, gymId: string, userMembersh
 
 /**
  * #2125 M6b-51b — a Draft's dates, edited by `PUT /user-memberships/:id`, are written on the Draft's
- * own plan snapshot (owned first, so a snapshot another Product Set links is never moved) and then
- * mirrored onto its version from that snapshot. `startsAt` null keeps the stored start; `endsAt` null
+ * own plan snapshot (owned first, so a snapshot another Product Set links is never moved); the version
+ * then starts on the earliest of its plans (`startDraftWithItsPlans()`). `startsAt` null keeps the stored start; `endsAt` null
  * keeps the stored end, `{ value: null }` clears it. Nothing is written for an assignment no Draft
  * version is linked to.
  */
@@ -355,57 +351,62 @@ export async function writeDraftAssignmentDates(tx: Tx, gymId: string, userMembe
   const target = await ownAssignmentPlanSnapshot(tx, gymId, draft.id, userMembershipId);
   if (target == null) return;
   const day = (v: string | null) => (v == null ? null : String(v).slice(0, 10));
+  const { rows: before } = await tx.query<any>(
+    'SELECT starts_at FROM plan_snapshots WHERE id = ? AND gym_id = ?', [target, gymId]);
+  const { rows: set } = await tx.query<any>(
+    'SELECT starts_at, previous_product_set_id FROM product_sets WHERE id = ? AND gym_id = ?', [draft.id, gymId]);
   await tx.query(
     `UPDATE plan_snapshots
         SET starts_at = COALESCE(?, starts_at), ends_at = IF(?, ?, ends_at)
       WHERE id = ? AND gym_id = ?`,
     [day(input.startsAt), input.endsAt ? 1 : 0, day(input.endsAt?.value ?? null), target, gymId]);
-  await syncDraftSetFromAssignment(tx, gymId, userMembershipId);
+  if (!before[0] || input.startsAt == null) return;
+  await startDraftWithItsPlans(tx, gymId, draft.id, dateOnly(before[0].starts_at));
+  // A chain's schedules are never re-anchored once a version has billed on them (a replacement keeps the
+  // chain's dates) — but a first version that has not been committed yet is the only thing that anchored
+  // them, so moving a plan's start date moves what was anchored on it.
+  if (!set[0] || set[0].previous_product_set_id != null) return;
+  await moveDraftAnchors(tx, gymId, draft.id, {
+    planSnapshotId: target, oldPlanStart: dateOnly(before[0].starts_at), oldSetStart: dateOnly(set[0].starts_at),
+  });
 }
+
+const dateOnly = (v: unknown): string => (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10);
 
 /**
- * A Draft's version carries the same dates as its assignment, so a write of them is mirrored onto
- * it in the same transaction. #2125 M6b-51b: the dates are read from the Draft's plan snapshot that
- * names the assignment (where `writeDraftAssignmentDates()` wrote them), never `user_memberships`.
+ * Re-anchors the schedules a first Draft version opened, after one of its plans changed its start date.
+ * #2125 M5c — the anchors are calendar-grid dates, so a schedule moves only when its anchor is the grid
+ * date of the start it was opened on. #4881 stage 4: the same for every plan of the cart, whichever was
+ * added first. A schedule the edited plan bills on (its own, or an included Product's) goes to the earliest
+ * start among the plans billed on it; a schedule no plan bills on (a recurring Product's) follows the version's own start.
  */
-export async function syncDraftSetFromAssignment(tx: Tx, gymId: string, userMembershipId: number): Promise<void> {
-  const draft = await linkedDraftSetFor(tx, gymId, userMembershipId);
-  if (!draft) return;
-  const snapshotId = draft.plan_snapshot_id;
-  if (snapshotId == null) return;
-  // #4471 stage 2: the version's own dates are its first plan's (`product_sets.starts_at`, which anchors
-  // the chain's schedules); a further plan of the cart keeps its dates on its own snapshot only.
-  if (Number(await primaryPlanSnapshotId(tx, gymId, draft.id)) !== Number(snapshotId)) return;
+async function moveDraftAnchors(tx: Tx, gymId: string, draftId: number, was: {
+  planSnapshotId: number; oldPlanStart: string; oldSetStart: string;
+}): Promise<void> {
   const { rows } = await tx.query<any>(
-    'SELECT starts_at, ends_at FROM plan_snapshots WHERE id = ? AND gym_id = ?', [snapshotId, gymId]);
-  const um = rows[0];
-  if (!um) return;
-  const dateOnly = (v: unknown) => (v == null ? null : (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10));
-  const { rows: before } = await tx.query<any>(
-    'SELECT starts_at, previous_product_set_id FROM product_sets WHERE id = ? AND gym_id = ?', [draft.id, gymId]);
-  const oldStart = dateOnly(before[0]?.starts_at);
-  const newStart = dateOnly(um.starts_at);
-  await tx.query('UPDATE product_sets SET starts_at = ?, ends_at = ? WHERE id = ? AND gym_id = ?',
-    [newStart, dateOnly(um.ends_at), draft.id, gymId]);
-  // A chain's schedules are never re-anchored once a version has billed on them
-  // (a replacement keeps the chain's dates) — but a first version that has not
-  // been committed yet is the only thing that anchored them, so moving its start
-  // date moves them with it.
-  // #2125 M5c — the anchors are calendar-grid dates, so a schedule moves when its anchor is the grid
-  // date of the old start, and moves to the grid date of the new one.
-  if (oldStart && newStart && oldStart !== newStart && before[0] && before[0].previous_product_set_id == null) {
-    const { rows: schedules } = await tx.query<any>(
-      `SELECT id, anchor_date, cadence_interval, cadence_unit FROM product_set_schedules
-        WHERE gym_id = ? AND opened_by_product_set_id = ?`, [gymId, draft.id]);
-    for (const s of schedules) {
-      const cadence = { interval: Number(s.cadence_interval), unit: String(s.cadence_unit) };
-      if (dateOnly(s.anchor_date) !== calendarAnchorOnOrBefore(cadence, oldStart)) continue;
-      await tx.query('UPDATE product_set_schedules SET anchor_date = ? WHERE id = ?',
-        [calendarAnchorOnOrBefore(cadence, newStart), s.id]);
-    }
+    `SELECT sch.id, sch.anchor_date, sch.cadence_interval, sch.cadence_unit, ps.starts_at AS set_start,
+            MIN(s.starts_at) AS plans_start, MAX(s.id = ?) AS edited
+       FROM product_sets ps
+       JOIN product_set_schedules sch ON sch.opened_by_product_set_id = ps.id AND sch.gym_id = ps.gym_id
+       LEFT JOIN (product_set_plan_snapshots j JOIN plan_snapshots s ON s.id = j.plan_snapshot_id)
+         ON j.product_set_id = ps.id AND j.entitlement_only = 0
+        AND (s.schedule_id = sch.id OR EXISTS (SELECT 1 FROM plan_periodical_snapshots l
+                                                WHERE l.plan_snapshot_id = s.id AND l.schedule_id = sch.id))
+      WHERE ps.id = ? AND ps.gym_id = ?
+      GROUP BY sch.id, sch.anchor_date, sch.cadence_interval, sch.cadence_unit, ps.starts_at`,
+    [was.planSnapshotId, draftId, gymId]);
+  for (const s of rows) {
+    const plans = s.plans_start != null;
+    if (plans && Number(s.edited) !== 1) continue;
+    const from = plans ? was.oldPlanStart : was.oldSetStart;
+    const to = dateOnly(plans ? s.plans_start : s.set_start);
+    if (from === to) continue;
+    const cadence = { interval: Number(s.cadence_interval), unit: String(s.cadence_unit) };
+    if (dateOnly(s.anchor_date) !== calendarAnchorOnOrBefore(cadence, from)) continue;
+    await tx.query('UPDATE product_set_schedules SET anchor_date = ? WHERE id = ?',
+      [calendarAnchorOnOrBefore(cadence, to), s.id]);
   }
 }
-
 
 /**
  * #2091 — `⋮ → Edit` on a running plan: a Draft assignment whose version is a
@@ -417,7 +418,7 @@ export async function createDraftSetFromActive(tx: Tx, input: {
   gymId: string; ownerMemberId: number; activeSetId: number;
   /** The running assignment being edited, whose Plan Promotions the Draft carries (#2946). */
   editedUserMembershipId: number;
-  membershipPlanId: number | null; startsAt: string; endsAt: string | null;
+  startsAt: string;
   actor: { name: string | null; type?: string | null };
 }): Promise<{ setId: number; assignmentId: number }> {
   // #2966: the owner's live plain Draft with no Membership Plan yet (their cart of recurring
@@ -436,14 +437,11 @@ export async function createDraftSetFromActive(tx: Tx, input: {
   let setId: number;
   if (cart[0]) {
     setId = Number(cart[0].id);
-    await tx.query(
-      `UPDATE product_sets SET membership_plan_id = ?, starts_at = ?
-        WHERE id = ? AND gym_id = ?`, [input.membershipPlanId, input.startsAt, setId, input.gymId]);
+    await tx.query('UPDATE product_sets SET starts_at = ? WHERE id = ? AND gym_id = ?', [input.startsAt, setId, input.gymId]);
     await refreshSetCart(tx, input.gymId, setId);
   } else {
     const created = await createDraft(tx, {
-      gymId: input.gymId, ownerMemberId: input.ownerMemberId, membershipPlanId: input.membershipPlanId,
-      startsAt: input.startsAt, actor: input.actor,
+      gymId: input.gymId, ownerMemberId: input.ownerMemberId, startsAt: input.startsAt, actor: input.actor,
     });
     if (created.kind === 'in_flight') {
       throw Object.assign(
@@ -453,7 +451,6 @@ export async function createDraftSetFromActive(tx: Tx, input: {
     }
     setId = created.productSet.id;
   }
-  await tx.query('UPDATE product_sets SET ends_at = ? WHERE id = ? AND gym_id = ?', [input.endsAt, setId, input.gymId]);
   await cloneConfiguration(tx, input.gymId, input.activeSetId, setId);
   const assignmentId = await openEditedAssignmentCopy(tx, input.gymId, setId, input.editedUserMembershipId);
   return { setId, assignmentId };

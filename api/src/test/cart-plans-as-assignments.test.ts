@@ -108,13 +108,13 @@ describe('a further plan of a cart is configured through its own anchor (#4471 s
 });
 
 describe('discarding one plan of a cart keeps the others (#4471 stage 2)', () => {
-  it('discarding the cart\'s first plan leaves the second in the same cart, which now names it', async () => {
+  it('discarding the cart\'s first plan leaves the second in the same cart', async () => {
     const { owner, a, b, secondPlan, setId } = await twoPlanCart();
     const del = await staff('delete', `/user-memberships/${a}/draft`);
     expect(del.status, JSON.stringify(del.body)).toBe(204);
     expect(await setPlans(setId)).toEqual([[b, secondPlan]]);
-    const { rows } = await db.query<any>('SELECT status, membership_plan_id FROM product_sets WHERE id = ?', [setId]);
-    expect([rows[0].status, Number(rows[0].membership_plan_id)]).toEqual(['in_cart', secondPlan]);
+    const { rows } = await db.query<any>('SELECT status FROM product_sets WHERE id = ?', [setId]);
+    expect(rows[0].status).toBe('in_cart');
     const cfg = await staff('get', `/user-memberships/member/${owner}/configuration`);
     expect((cfg.body.plans as any[]).filter((r) => r.is_live).map((r) => r.id)).toEqual([b]);
   });

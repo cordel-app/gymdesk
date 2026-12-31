@@ -48,7 +48,7 @@ describe('Plan Promotion duplicate check is scoped to the edited plan snapshot',
   it('refuses a duplicate on the same snapshot, and reads stacking from the snapshot', async () => {
     const owner = (globalThis as any).__owner as number;
     await db.transaction(async (tx) => {
-      const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt: TODAY, actor });
+      const d = await createDraft(tx, { gymId, ownerMemberId: owner, startsAt: TODAY, actor });
       if (d.kind !== 'created') throw new Error(d.kind);
       const setId = d.productSet.id;
       await addPlanSnapshotToProductSet(tx, { gymId, productSetId: setId, membershipPlanId: planId, membershipFeePrice: 30, startsAt: TODAY });

@@ -39,7 +39,7 @@ import { loadPlanPromotionGrantSnapshots, loadPromotionGrantSnapshots } from './
 import { activate, MoveOutcome } from './product-sets';
 import { projectActiveProductSet } from './product-set-projection';
 import { syncPlanSnapshot } from './plan-snapshot-sync';
-import { PLAN_LINE_TABLE, planSnapshotIdsOfSet } from './plan-snapshot-lines';
+import { PLAN_LINE_TABLE, planSnapshotIdsOfSet, setPlansEndAtSql } from './plan-snapshot-lines';
 import { loadPlanSnapshotInheritance, loadPlanSnapshotScheduleKeys, loadProductSetSimulationAssignments } from './plan-snapshot-assignments';
 import { productSetHistoryIds } from './product-set-history';
 import { insertRecurringLine, ownRecurringLine, updateRecurringLine } from './recurring-line-writer';
@@ -186,7 +186,16 @@ export async function allocatePlanSchedule(tx: Tx, input: {
     cadence: input.cadence, purchaseDate: input.startsAt, schedules, ownCalendar: true,
   });
   if (allocation.kind === 'new') return ensure(allocation.key, allocation.anchorDate);
-  return schedules.find((s) => s.key === allocation.key)!.id!;
+  const joined = schedules.find((s) => s.key === allocation.key)!;
+  // #4881 stage 4: a schedule this very set opened has billed nothing yet, so a plan that starts before its
+  // anchor takes the anchor back to its own grid date. Otherwise the plan would find no date to be prorated
+  // to and owe a whole period, only because a plan that starts later was added to the cart first.
+  const opener = rows.find((r: any) => Number(r.id) === joined.id)?.opened_by_product_set_id;
+  if (opener != null && Number(opener) === input.productSetId && input.startsAt < joined.anchorDate) {
+    await tx.query('UPDATE product_set_schedules SET anchor_date = ? WHERE id = ?',
+      [calendarAnchorOnOrBefore(input.cadence, input.startsAt), joined.id]);
+  }
+  return joined.id!;
 }
 
 /* ── Writing a version's configuration ───────────────────────────────────── */
@@ -484,7 +493,8 @@ export async function loadProductSetSimulationAssignment(
   const several = planIds.length > 1;
   const solePlan = planIds.length === 1 ? planIds[0] : null;
   const { rows } = await exec.query(
-    `SELECT ps.id, ps.owner_member_id, ps.membership_plan_id, ps.starts_at, ps.ends_at,
+    `SELECT ps.id, ps.owner_member_id, COALESCE(snap.starts_at, ps.starts_at) AS starts_at,
+            ${setPlansEndAtSql('ps')} AS ends_at,
             ${planNameSql('mp')} AS plan_name,
             snap.membership_fee_price, snap.free_periods, snap.paid_periods, snap.bonus_periods,
             snap.pay_beforehand_periods, snap.auto_renew, snap.ends_after_cycle,
@@ -494,10 +504,10 @@ export async function loadProductSetSimulationAssignment(
             ${feeMemberDiscountsSql('snap')} AS fee_member_discounts
        FROM product_sets ps
        LEFT JOIN plan_snapshots snap ON snap.id = ?
-       LEFT JOIN membership_plans mp ON mp.id = IF(?, NULL, COALESCE(snap.membership_plan_id, ps.membership_plan_id))
+       LEFT JOIN membership_plans mp ON mp.id = snap.membership_plan_id
        LEFT JOIN product_set_schedules sch ON sch.id = snap.schedule_id
       WHERE ps.id = ? AND ps.gym_id = ?`,
-    [solePlan, several ? 1 : 0, productSetId, gymId],
+    [solePlan, productSetId, gymId],
   );
   const row = rows[0];
   if (!row) return null;
@@ -578,9 +588,9 @@ export async function loadProductSetSimulationAssignment(
   }));
 
   return {
-    // The engine's identifier for the contract; a ProductSet has no assignment,
-    // so its own id stands in (it only labels lines).
-    userMembershipId: Number(row.id),
+    // The engine's label for the contract: the version's only plan snapshot, as
+    // `loadProductSetSimulationAssignments()` labels it; the version itself when it states no plan.
+    userMembershipId: solePlan ?? Number(row.id),
     planName: row.plan_name ?? null,
     startsAt,
     endsAt: row.ends_at != null ? toDateOnly(row.ends_at) : null,

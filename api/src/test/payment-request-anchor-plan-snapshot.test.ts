@@ -24,7 +24,7 @@ async function member(): Promise<number> {
 /** Commits a first version for `owner`, returning its set id and the assignment it projects. */
 async function commit(owner: number): Promise<{ setId: number; um: number }> {
   const setId = await db.transaction(async (tx) => {
-    const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt: TODAY, actor });
+    const d = await createDraft(tx, { gymId, ownerMemberId: owner, startsAt: TODAY, actor });
     if (d.kind !== 'created') throw new Error(d.kind);
     await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: 30, startsAt: TODAY });
     await addCoverage(tx, { gymId, productSetId: d.productSet.id, memberId: owner, isOwner: true });

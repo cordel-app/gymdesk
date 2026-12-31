@@ -71,10 +71,10 @@ describe('POST /me/product-sets/:id/plans', () => {
     }
     expect((await as(m.clerk, 'delete', `/${draft.id}/plans/${added[0]}`)).status).toBe(200);
     const { rows } = await db.query<any>(
-      `SELECT s.id, s.membership_plan_id, ps.membership_plan_id AS set_plan FROM product_set_plan_snapshots j
-         JOIN plan_snapshots s ON s.id = j.plan_snapshot_id JOIN product_sets ps ON ps.id = j.product_set_id
+      `SELECT s.id, s.membership_plan_id FROM product_set_plan_snapshots j
+         JOIN plan_snapshots s ON s.id = j.plan_snapshot_id
         WHERE j.product_set_id = ?`, [draft.id]);
-    expect(rows.map((r: any) => [Number(r.id), Number(r.membership_plan_id), Number(r.set_plan)])).toEqual([[added[1], second, second]]);
+    expect(rows.map((r: any) => [Number(r.id), Number(r.membership_plan_id)])).toEqual([[added[1], second]]);
   });
 
   it('puts the plan on the same Draft as the Products, and commits as one version', async () => {

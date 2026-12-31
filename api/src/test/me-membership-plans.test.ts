@@ -220,13 +220,13 @@ describe('POST /me/membership-plans/:id/assign', () => {
     // #1325 PR 3a: the member's plan is a ProductSet version, with the plan frozen
     // beside it and the Promotion applied (by reference until the Draft is confirmed).
     const { rows: ps } = await db.query<any>(
-      'SELECT owner_member_id, created_by, status, membership_plan_id FROM product_sets WHERE id = ?', [res.body.id]);
+      'SELECT owner_member_id, created_by, status FROM product_sets WHERE id = ?', [res.body.id]);
     expect(ps[0].owner_member_id).toBe(member.id);
     expect(ps[0].created_by).toBe('MMP Member');
     expect(ps[0].status).toBe('in_cart');
-    expect(ps[0].membership_plan_id).toBe(planId);
     const { rows: snap } = await db.query<any>(
-      'SELECT membership_fee_price FROM plan_snapshots WHERE id IN (SELECT plan_snapshot_id FROM product_set_plan_snapshots WHERE product_set_id = ?)', [res.body.id]);
+      'SELECT membership_plan_id, membership_fee_price FROM plan_snapshots WHERE id IN (SELECT plan_snapshot_id FROM product_set_plan_snapshots WHERE product_set_id = ?)', [res.body.id]);
+    expect(snap.map((s: any) => s.membership_plan_id)).toEqual([planId]);
     expect(Number(snap[0].membership_fee_price)).toBe(40);
     const { rows: apps } = await legacyChildQuery(
       "SELECT promotion_id, status, snapshot FROM user_membership_promotions WHERE product_set_id = ? AND status = 'applied'", [res.body.id],

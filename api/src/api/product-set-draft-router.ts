@@ -332,7 +332,6 @@ productSetDraftRouter.post('/promotions', requireModuleWrite('PAYMENTS'), (req, 
   const promotionId = Number(req.body?.promotion_id);
   if (!Number.isInteger(promotionId) || promotionId <= 0) return res.status(400).json({ error: 'promotion_id must be a positive integer' });
   return edit(req, res, 'update', async (tx, draft) => {
-    if (draft.membership_plan_id == null) return { kind: 'invalid' as const, message: 'A ProductSet without a Membership Plan takes no Promotion' };
     // #4881 stage 2: judged against, and applied onto, the plan the request names (else the set's only one).
     const planSnapshotId = await requestedPlan(tx, draft, namedPlan(req.body?.plan_snapshot_id));
     if (isRef(planSnapshotId)) return planSnapshotId;

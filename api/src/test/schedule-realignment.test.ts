@@ -46,7 +46,7 @@ async function legacyChain() {
      VALUES (?, ?, 1, 'month')`, [gymId, planId]);
 
   const setId = await db.transaction(async (tx) => {
-    const d = await createDraft(tx, { gymId, ownerMemberId: memberId, membershipPlanId: planId, startsAt: START, actor });
+    const d = await createDraft(tx, { gymId, ownerMemberId: memberId, startsAt: START, actor });
     if (d.kind !== 'created') throw new Error(d.kind);
     await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: 31, startsAt: START });
     return d.productSet.id;
@@ -238,7 +238,7 @@ describe('consolidating schedules of one cadence (#2125 M5c-2)', () => {
       `INSERT INTO billing_policies (gym_id, membership_plan_id, recurring_billing_interval, recurring_billing_unit)
        VALUES (?, ?, 1, 'month')`, [gymId, planId]);
     const setId = await db.transaction(async (tx) => {
-      const d = await createDraft(tx, { gymId, ownerMemberId: memberId, membershipPlanId: null, startsAt: TODAY, actor });
+      const d = await createDraft(tx, { gymId, ownerMemberId: memberId, startsAt: TODAY, actor });
       if (d.kind !== 'created') throw new Error(d.kind);
       return d.productSet.id;
     });

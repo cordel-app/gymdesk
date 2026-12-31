@@ -51,14 +51,14 @@ async function twoSets(): Promise<{ a: number; b: number; snapshot: number }> {
   const owner = await member();
   const planId = await plan();
   const a = await db.transaction(async (tx) => {
-    const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt: TODAY, actor });
+    const d = await createDraft(tx, { gymId, ownerMemberId: owner, startsAt: TODAY, actor });
     if (d.kind !== 'created') throw new Error(d.kind);
     await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: 20, startsAt: TODAY });
     await tx.query("UPDATE product_sets SET status = 'superseded' WHERE id = ?", [d.productSet.id]);
     return d.productSet.id;
   });
   const b = await db.transaction(async (tx) => {
-    const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt: TODAY, actor });
+    const d = await createDraft(tx, { gymId, ownerMemberId: owner, startsAt: TODAY, actor });
     if (d.kind !== 'created') throw new Error(d.kind);
     return d.productSet.id;
   });
@@ -335,7 +335,7 @@ describe('activating a version that reuses the plan unchanged keeps its assignme
     const owner = await member();
     const planId = await plan();
     const a = await db.transaction(async (tx) => {
-      const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt: TODAY, actor });
+      const d = await createDraft(tx, { gymId, ownerMemberId: owner, startsAt: TODAY, actor });
       if (d.kind !== 'created') throw new Error(d.kind);
       await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: 20, startsAt: TODAY });
       await addCoverage(tx, { gymId, productSetId: d.productSet.id, memberId: owner, isOwner: true });
@@ -350,7 +350,7 @@ describe('activating a version that reuses the plan unchanged keeps its assignme
   /** A successor Draft cloned from A, optionally with its fee edited, then activated. */
   async function successor(owner: number, planId: number, a: number, edit: boolean): Promise<number> {
     return db.transaction(async (tx) => {
-      const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt: TODAY, actor });
+      const d = await createDraft(tx, { gymId, ownerMemberId: owner, startsAt: TODAY, actor });
       if (d.kind !== 'created') throw new Error(d.kind);
       await cloneConfiguration(tx, gymId, a, d.productSet.id);
       if (edit) {

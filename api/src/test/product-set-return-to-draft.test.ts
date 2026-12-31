@@ -90,9 +90,11 @@ describe('Pending Payment returns to Draft (#1991 stage 4)', () => {
     await db.query(`UPDATE payment_requests SET status = 'failed' WHERE id = ?`, [p.requestId]);
     const del = await auth(request.delete(`/product-sets/${p.id}`));
     expect(del.status).toBe(204);
-    const { rows } = await db.query<any>('SELECT status, membership_plan_id, payment_request_id FROM product_sets WHERE id = ?', [p.id]);
+    const { rows } = await db.query<any>('SELECT status, payment_request_id FROM product_sets WHERE id = ?', [p.id]);
     expect(rows[0].status).toBe('in_cart');
-    expect(Number(rows[0].membership_plan_id)).toBe(p.planId);
+    const { rows: held } = await db.query<any>(
+      'SELECT s.membership_plan_id FROM product_set_plan_snapshots j JOIN plan_snapshots s ON s.id = j.plan_snapshot_id WHERE j.product_set_id = ?', [p.id]);
+    expect(held.map((r: any) => Number(r.membership_plan_id))).toEqual([p.planId]);
     expect(rows[0].payment_request_id).toBeNull();
     expect(await eventCount(p.id)).toBe(0);
     const { rows: pr } = await db.query<any>('SELECT id FROM payment_requests WHERE id = ?', [p.requestId]);

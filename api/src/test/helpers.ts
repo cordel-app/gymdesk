@@ -190,13 +190,6 @@ async function relinkTestSet(setId: number, umId: number): Promise<void> {
 async function adoptConfigHolder(setId: number, umId: number | null): Promise<void> {
   if (umId == null) return;
   await relinkTestSet(setId, umId);
-  // A version is the assignment's: it carries its plan (a plan-less version is
-  // the retirement of a plan, which the projection treats as such).
-  await db.query(
-    `UPDATE product_sets
-        SET membership_plan_id = COALESCE(membership_plan_id,
-              (SELECT membership_plan_id FROM ${fixtureAssignments()} fa WHERE fa.id = ?))
-      WHERE id = ?`, [umId, setId]);
   const { rows: own } = await db.query('SELECT plan_snapshot_id AS id FROM product_set_plan_snapshots WHERE product_set_id = ?', [setId]);
   if (own.length > 0) return;
   const { rows: holder } = await db.query<{ id: number }>(
@@ -208,9 +201,10 @@ async function adoptConfigHolder(setId: number, umId: number | null): Promise<vo
   const { insertId: inserted } = await db.query(
     `INSERT INTO plan_snapshots
        (gym_id, member_id, membership_plan_id, status, starts_at, ends_at, ${cols})
-     SELECT s.gym_id, ps.owner_member_id, ps.membership_plan_id, ps.status, ps.starts_at, ps.ends_at,
+     SELECT s.gym_id, ps.owner_member_id, fa.membership_plan_id, ps.status, ps.starts_at, fa.ends_at,
             ${scols}
-       FROM plan_snapshots s JOIN product_sets ps ON ps.id = ? WHERE s.id = ?`, [setId, holder[0].id]);
+       FROM plan_snapshots s JOIN product_sets ps ON ps.id = ? JOIN ${fixtureAssignments()} fa ON fa.id = ?
+      WHERE s.id = ?`, [setId, umId, holder[0].id]);
   await db.query('INSERT IGNORE INTO product_set_plan_snapshots (product_set_id, plan_snapshot_id) VALUES (?, ?)', [setId, inserted]);
   await anchorHandAssignment(Number(inserted), umId);
   // The Active version is the assignment's now: a holder only existed to carry
@@ -283,14 +277,14 @@ export async function setAssignmentConfig(umId: number, patch: AssignmentConfigP
   let setId = await latestLinkedSet(umId);
   if (setId == null) {
     const { rows } = await db.query<any>(
-      `SELECT gym_id, member_id, membership_plan_id, starts_at, ends_at FROM ${fixtureAssignments()} fa WHERE fa.id = ?`, [umId]);
+      `SELECT gym_id, member_id, starts_at FROM ${fixtureAssignments()} fa WHERE fa.id = ?`, [umId]);
     const um = rows[0];
     if (!um) throw new Error(`setAssignmentConfig: assignment ${umId} not found`);
     const { insertId } = await db.query(
       `INSERT INTO product_sets
-         (gym_id, owner_member_id, status, membership_plan_id, starts_at, ends_at, superseded_at)
-       VALUES (?, ?, 'superseded', ?, ?, ?, UTC_TIMESTAMP())`,
-      [um.gym_id, um.member_id, um.membership_plan_id, um.starts_at, um.ends_at]);
+         (gym_id, owner_member_id, status, starts_at, superseded_at)
+       VALUES (?, ?, 'superseded', ?, UTC_TIMESTAMP())`,
+      [um.gym_id, um.member_id, um.starts_at]);
     await db.query("UPDATE product_sets SET created_by = ? WHERE id = ?", [FIXTURE_HOLDER, insertId]);
     setId = Number(insertId);
   }
@@ -301,8 +295,8 @@ export async function setAssignmentConfig(umId: number, patch: AssignmentConfigP
     const { insertId } = await db.query(
       `INSERT INTO plan_snapshots
          (gym_id, member_id, membership_plan_id, status, starts_at, ends_at)
-       SELECT ps.gym_id, ps.owner_member_id, ps.membership_plan_id, ps.status, ps.starts_at, ps.ends_at
-         FROM product_sets ps WHERE ps.id = ?`, [setId]);
+       SELECT ps.gym_id, ps.owner_member_id, fa.membership_plan_id, ps.status, ps.starts_at, fa.ends_at
+         FROM product_sets ps JOIN ${fixtureAssignments()} fa ON fa.id = ? WHERE ps.id = ?`, [umId, setId]);
     await db.query('INSERT IGNORE INTO product_set_plan_snapshots (product_set_id, plan_snapshot_id) VALUES (?, ?)', [setId, Number(insertId)]);
     snapshotId = await anchorHandAssignment(Number(insertId), umId);
     await relinkTestSet(setId, umId);
@@ -592,16 +586,15 @@ export async function legacyAssignmentQuery(sql: string, params: unknown[] = [])
  * to `userMembershipId` when given — what a test's hand-written Billing Event
  * must belong to since migration 253.
  */
-/** The version a fixture links to an assignment carries that assignment's dates. */
+/** The version a fixture links to an assignment starts with that assignment. */
 async function followAssignmentDates(setId: number, userMembershipId: number | null): Promise<void> {
   if (userMembershipId == null) return;
   // A hand-written row's own dates (its snapshot may still carry the set's placeholder ones).
   const hand = handRow(userMembershipId);
   const { rows } = hand ? { rows: [hand as any] } : await db.query<any>(
-    `SELECT starts_at, ends_at FROM ${fixtureAssignments()} fa WHERE fa.id = ?`, [userMembershipId]);
+    `SELECT starts_at FROM ${fixtureAssignments()} fa WHERE fa.id = ?`, [userMembershipId]);
   if (!rows[0]) return;
-  await db.query('UPDATE product_sets ps SET ps.starts_at = ?, ps.ends_at = ? WHERE ps.id = ?',
-    [rows[0].starts_at, rows[0].ends_at ?? null, setId]);
+  await db.query('UPDATE product_sets ps SET ps.starts_at = ? WHERE ps.id = ?', [rows[0].starts_at, setId]);
 }
 
 export async function ensureTestProductSet(
@@ -1167,9 +1160,9 @@ export async function snapshotTestAssignment(umId: number): Promise<number> {
     return Number(existing[0].id);
   }
   const { insertId: setId } = await db.query(
-    `INSERT INTO product_sets (gym_id, owner_member_id, status, starts_at, membership_plan_id)
-     VALUES (?, ?, 'superseded', ?, ?)`,
-    [um.gym_id, um.member_id, um.starts_at, um.membership_plan_id]);
+    `INSERT INTO product_sets (gym_id, owner_member_id, status, starts_at)
+     VALUES (?, ?, 'superseded', ?)`,
+    [um.gym_id, um.member_id, um.starts_at]);
   const { insertId: inserted } = await db.query(
     `INSERT INTO plan_snapshots (gym_id, member_id, membership_plan_id, status, starts_at, ends_at, closed_at, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,

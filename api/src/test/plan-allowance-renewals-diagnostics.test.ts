@@ -54,7 +54,7 @@ async function renewingLine(gymId: string, memberName: string, planName: string,
     [gymId, planId, productId]);
 
   const setId = await db.transaction(async (tx) => {
-    const d = await createDraft(tx, { gymId, ownerMemberId: memberId, membershipPlanId: planId, startsAt: day(0), actor });
+    const d = await createDraft(tx, { gymId, ownerMemberId: memberId, startsAt: day(0), actor });
     if (d.kind !== 'created') throw new Error(d.kind);
     await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: 30, startsAt: day(0) });
     await addCoverage(tx, { gymId, productSetId: d.productSet.id, memberId, isOwner: true });

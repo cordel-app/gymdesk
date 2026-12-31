@@ -17,28 +17,15 @@ export async function loadInitialChargeTaxRates(
   const system = rateOf(sys[0]?.rate_percent);
 
   // A Membership Fee line is keyed as `loadProductSetSimulationAssignments()` keys its
-  // assignment: the set's id for its first plan snapshot, the snapshot's id for any other,
-  // and the set's id for a version with no plan snapshot (its own `membership_plan_id`).
+  // assignment: by its plan snapshot's id, every plan of the set alike (#4881 stage 4).
   const { rows: plans } = await exec.query<any>(
     `SELECT s.id, tr.rate_percent
        FROM product_set_plan_snapshots psj
        JOIN plan_snapshots s ON s.id = psj.plan_snapshot_id
        LEFT JOIN membership_plans mp ON mp.id = s.membership_plan_id
        LEFT JOIN tax_rates tr ON tr.id = mp.tax_rate_id AND tr.gym_id = s.gym_id
-      WHERE s.gym_id = ? AND psj.product_set_id = ? AND psj.entitlement_only = 0
-      ORDER BY psj.id`, [gymId, productSetId]);
-  const byFeeKey = new Map<number, number | null>();
-  if (plans.length > 0) {
-    plans.forEach((p: any, i: number) => byFeeKey.set(i === 0 ? productSetId : Number(p.id), rateOf(p.rate_percent)));
-  } else {
-    const { rows: own } = await exec.query<any>(
-      `SELECT tr.rate_percent
-         FROM product_sets ps
-         LEFT JOIN membership_plans mp ON mp.id = ps.membership_plan_id
-         LEFT JOIN tax_rates tr ON tr.id = mp.tax_rate_id AND tr.gym_id = ps.gym_id
-        WHERE ps.id = ? AND ps.gym_id = ?`, [productSetId, gymId]);
-    byFeeKey.set(productSetId, rateOf(own[0]?.rate_percent));
-  }
+      WHERE s.gym_id = ? AND psj.product_set_id = ? AND psj.entitlement_only = 0`, [gymId, productSetId]);
+  const byFeeKey = new Map<number, number | null>(plans.map((p: any) => [Number(p.id), rateOf(p.rate_percent)]));
 
   const byProduct = new Map<number, number | null>();
   const ids = [...new Set(productIds)];

@@ -130,7 +130,6 @@ function shape(row: any) {
     owner_member_id: Number(row.owner_member_id),
     previous_product_set_id: row.previous_product_set_id != null ? Number(row.previous_product_set_id) : null,
     status: String(row.status),
-    membership_plan_id: row.membership_plan_id != null ? Number(row.membership_plan_id) : null,
     /** #3251 stage 3: the cart (`purchases`) the version belongs to; null for one no checkout made. */
     purchase_id: row.purchase_id != null ? Number(row.purchase_id) : null,
     starts_at: row.starts_at instanceof Date ? row.starts_at.toISOString().slice(0, 10) : String(row.starts_at).slice(0, 10),
@@ -228,8 +227,8 @@ productSetsRouter.post('/', requireModuleWrite('PAYMENTS'), async (req, res) => 
   if (planId !== null && parseConflictResolution(req.body) === 'add') {
     // #2125 stage 4: this route versions the owner's own chain, so 'add' beside its plan is refused.
     const { rows: ownPlan } = await db.query(
-      `SELECT 1 FROM product_sets WHERE gym_id = ? AND owner_member_id = ? AND status = 'active'
-          AND membership_plan_id IS NOT NULL LIMIT 1`, [gymId, memberId]);
+      `SELECT 1 FROM product_sets ps JOIN product_set_plan_snapshots j ON j.product_set_id = ps.id AND j.entitlement_only = 0
+        WHERE ps.gym_id = ? AND ps.owner_member_id = ? AND ps.status = 'active' LIMIT 1`, [gymId, memberId]);
     if (ownPlan.length > 0) return res.status(409).json(addPlanUnsupportedBody());
   }
   if (planId !== null && parseConflictResolution(req.body) !== 'add') {
@@ -251,7 +250,7 @@ productSetsRouter.post('/', requireModuleWrite('PAYMENTS'), async (req, res) => 
   // #3846: nor do they block committing it (Save & Pay, activation).
 
   const out = await db.transaction(async (tx) => {
-    const draft = await createDraft(tx, { gymId, ownerMemberId: memberId, membershipPlanId: planId, startsAt: starts_at, actor: actorOf(req) });
+    const draft = await createDraft(tx, { gymId, ownerMemberId: memberId, startsAt: starts_at, actor: actorOf(req) });
     if (draft.kind !== 'created') return draft;
     if (planId !== null) {
       await addPlanSnapshotToProductSet(tx, {

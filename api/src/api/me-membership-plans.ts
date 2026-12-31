@@ -523,7 +523,7 @@ meMembershipPlansRouter.post('/:id/assign', async (req, res, next) => {
       });
       if (!('ok' in added)) throw Object.assign(new Error('refused'), { refusal: added });
       await syncPlanSnapshot(tx, gymId, draft.id);
-      return { kind: 'ok' as const, productSetId: draft.id, startsAt: draft.membership_plan_id != null ? startsAt : draft.starts_at };
+      return { kind: 'ok' as const, productSetId: draft.id, startsAt: draft.has_plan ? startsAt : draft.starts_at };
     }).catch((err) => {
       if (err?.refusal) return { kind: 'refused' as const, refusal: err.refusal };
       throw err;

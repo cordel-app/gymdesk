@@ -42,9 +42,9 @@ async function member(clerk: string | null = null): Promise<number> {
  */
 async function versionOf(owner: number, status: string, plans: Array<{ planId: number; startsAt?: string }>) {
   const { insertId: setId } = await db.query(
-    `INSERT INTO product_sets (gym_id, owner_member_id, membership_plan_id, status, starts_at, cancelled_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-    [gymId, owner, plans[0].planId, status, TODAY, status === 'cancelled' ? new Date() : null]);
+    `INSERT INTO product_sets (gym_id, owner_member_id, status, starts_at, cancelled_at)
+     VALUES (?, ?, ?, ?, ?)`,
+    [gymId, owner, status, TODAY, status === 'cancelled' ? new Date() : null]);
   const snapshots: number[] = [];
   for (const p of plans) {
     const { insertId } = await db.query(

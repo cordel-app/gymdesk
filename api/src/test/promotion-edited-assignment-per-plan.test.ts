@@ -50,9 +50,9 @@ async function draftWithFurtherPlan() {
       WHERE j.product_set_id = ? AND s.anchor_plan_snapshot_id = ? AND j.entitlement_only = 0`, [activeId, a]);
   const planB = await plan(50);
   const { insertId: draftId } = await db.query(
-    `INSERT INTO product_sets (gym_id, owner_member_id, status, starts_at, previous_product_set_id, membership_plan_id)
-     VALUES (?, ?, 'in_cart', ?, ?, (SELECT membership_plan_id FROM plan_snapshots WHERE id = ?))`,
-    [gymId, owner, TODAY, activeId, aSnap[0].id]);
+    `INSERT INTO product_sets (gym_id, owner_member_id, status, starts_at, previous_product_set_id)
+     VALUES (?, ?, 'in_cart', ?, ?)`,
+    [gymId, owner, TODAY, activeId]);
   await db.query('INSERT INTO product_set_plan_snapshots (product_set_id, plan_snapshot_id) VALUES (?, ?)', [draftId, aSnap[0].id]);
   const { insertId: b } = await db.query(
     `INSERT INTO plan_snapshots (gym_id, member_id, membership_plan_id, status, starts_at)

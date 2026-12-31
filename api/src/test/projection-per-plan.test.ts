@@ -72,18 +72,15 @@ async function statusOf(id: number): Promise<string> {
   return res.body.status;
 }
 
-/** The owner's Active Product Set: its id, its Membership Plan and the assignments it bills. */
+/** The owner's Active Product Set: its id and the assignments it bills. */
 async function activeSet(owner: number) {
   const { rows } = await db.query<any>(
-    `SELECT id, membership_plan_id FROM product_sets WHERE gym_id = ? AND owner_member_id = ? AND status = 'active'`, [gymId, owner]);
+    `SELECT id FROM product_sets WHERE gym_id = ? AND owner_member_id = ? AND status = 'active'`, [gymId, owner]);
   expect(rows).toHaveLength(1);
   const { rows: links } = await db.query<any>(
     `SELECT s.anchor_plan_snapshot_id AS anchor FROM product_set_plan_snapshots j JOIN plan_snapshots s ON s.id = j.plan_snapshot_id
       WHERE j.product_set_id = ? AND j.entitlement_only = 0 ORDER BY j.id`, [rows[0].id]);
-  return {
-    id: Number(rows[0].id), membershipPlanId: rows[0].membership_plan_id == null ? null : Number(rows[0].membership_plan_id),
-    billed: links.map((l: any) => Number(l.anchor)),
-  };
+  return { id: Number(rows[0].id), billed: links.map((l: any) => Number(l.anchor)) };
 }
 const planOf = async (assignment: number) => Number((await db.query<any>(
   'SELECT membership_plan_id FROM plan_snapshots WHERE id = ?', [assignment])).rows[0].membership_plan_id);
@@ -208,7 +205,7 @@ describe('a version that freezes new plans (#4881)', () => {
   /** Activates a version of the owner's chain holding these Membership Plans, none opened beforehand. */
   async function freeze(owner: number, planIds: number[]): Promise<number> {
     return db.transaction(async (tx) => {
-      const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planIds[0], startsAt: TODAY, actor });
+      const d = await createDraft(tx, { gymId, ownerMemberId: owner, startsAt: TODAY, actor });
       if (d.kind !== 'created') throw new Error(d.kind);
       for (const id of planIds) {
         await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: id, membershipFeePrice: 20, startsAt: TODAY });
@@ -244,7 +241,7 @@ describe('a version that freezes new plans (#4881)', () => {
     const before = await identity(a, setId);
 
     const next = await db.transaction(async (tx) => {
-      const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planA, startsAt: TODAY, actor });
+      const d = await createDraft(tx, { gymId, ownerMemberId: owner, startsAt: TODAY, actor });
       if (d.kind !== 'created') throw new Error(d.kind);
       await cloneConfiguration(tx, gymId, setId, d.productSet.id);
       const out = await activateWithEvents(tx, { gymId, productSetId: d.productSet.id, today: TODAY });

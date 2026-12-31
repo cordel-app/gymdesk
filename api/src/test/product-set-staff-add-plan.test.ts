@@ -95,8 +95,8 @@ describe('staff adds a plan to the in-cart ProductSet (#2966 stage 2)', () => {
     const p = await plan(40);
     const res = await auth(request.post(`/product-sets/${setId}/plans`)).send({ membership_plan_id: p });
     expect(res.status).toBe(200);
-    const { rows } = await db.query<any>('SELECT membership_plan_id FROM product_sets WHERE id = ?', [setId]);
-    expect(Number(rows[0].membership_plan_id)).toBe(p);
+    const { rows } = await db.query<any>('SELECT s.membership_plan_id FROM product_set_plan_snapshots j JOIN plan_snapshots s ON s.id = j.plan_snapshot_id WHERE j.product_set_id = ?', [setId]);
+    expect(rows.map((r: any) => Number(r.membership_plan_id))).toEqual([p]);
     const { rows: um } = await db.query<any>(`SELECT COUNT(*) AS n FROM ${TEST_ASSIGNMENTS} um WHERE gym_id = ? AND member_id = ?`, [gymId, owner]);
     expect(Number(um[0].n)).toBe(0);
   });

@@ -67,7 +67,7 @@ async function plan(price: number, periodical: Array<{ productId: number }> = []
 /** An Active version whose `plan` schedule is moved to the 7th: a plan opened before #2125 M5c. */
 async function establishedOffGridVersion(owner: number, planId: number, fee: number): Promise<{ setId: number; scheduleId: number }> {
   return db.transaction(async (tx) => {
-    const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt: OFF_GRID_ANCHOR, actor });
+    const d = await createDraft(tx, { gymId, ownerMemberId: owner, startsAt: OFF_GRID_ANCHOR, actor });
     if (d.kind !== 'created') throw new Error(d.kind);
     await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: fee, startsAt: OFF_GRID_ANCHOR });
     await addCoverage(tx, { gymId, productSetId: d.productSet.id, memberId: owner, isOwner: true });
@@ -150,7 +150,7 @@ describe('a Membership Plan added beside an off-calendar plan (#3280)', () => {
     const second = await plan(31);
     const established = await establishedOffGridVersion(owner, first, 50);
     const snapshotId = await db.transaction(async (tx) => {
-      const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: second, startsAt: JOIN_START, actor });
+      const d = await createDraft(tx, { gymId, ownerMemberId: owner, startsAt: JOIN_START, actor });
       if (d.kind !== 'created') throw new Error(d.kind);
       await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: second, membershipFeePrice: 31, startsAt: JOIN_START });
       const { rows } = await tx.query<any>(

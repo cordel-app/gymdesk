@@ -269,7 +269,7 @@ describe('#3446: a yearly and a four-weekly line over one two-year horizon', () 
       [gymId, 'Two-year member', `ptl2-${uniq()}@test.com`])).insertId;
     const actor = { name: 'Test', type: 'staff' };
     const set = await db.transaction(async (tx) => {
-      const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: null, startsAt: today, actor });
+      const d = await createDraft(tx, { gymId, ownerMemberId: owner, startsAt: today, actor });
       if (d.kind !== 'created') throw new Error('expected created');
       const existing: any[] = [];
       for (const [productId, freq] of [[insurance, 'year'], [locker, 'four_weeks']] as const) {

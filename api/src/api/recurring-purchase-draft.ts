@@ -107,7 +107,7 @@ export async function ensureRecurringDraft(tx: Tx, input: {
   gymId: string; memberId: number; actor: Actor; today: string; staff?: boolean;
 }): Promise<EnsureDraftOutcome> {
   const { rows: activeRows } = await tx.query<any>(
-    `SELECT id, membership_plan_id, starts_at, ends_at FROM product_sets
+    `SELECT id, starts_at FROM product_sets
       WHERE gym_id = ? AND owner_member_id = ? AND status = 'active' FOR UPDATE`,
     [input.gymId, input.memberId]);
   const active = activeRows[0] ?? null;
@@ -115,7 +115,6 @@ export async function ensureRecurringDraft(tx: Tx, input: {
   const created = await createDraft(tx, {
     gymId: input.gymId,
     ownerMemberId: input.memberId,
-    membershipPlanId: active?.membership_plan_id != null ? Number(active.membership_plan_id) : null,
     startsAt: active ? dateOnly(active.starts_at) : input.today,
     actor: input.actor,
   });
@@ -134,8 +133,6 @@ export async function ensureRecurringDraft(tx: Tx, input: {
   }
   const draftId = created.productSet.id;
   if (active) {
-    await tx.query('UPDATE product_sets SET ends_at = ? WHERE id = ?',
-      [active.ends_at == null ? null : dateOnly(active.ends_at), draftId]);
     await cloneConfiguration(tx, input.gymId, Number(active.id), draftId);
   }
   return { kind: 'ok', productSetId: draftId, created: true };
