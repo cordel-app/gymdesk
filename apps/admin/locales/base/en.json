@@ -5968,6 +5968,7 @@
     "details_max_capacity": "Maximum capacity",
     "details_intensity": "Intensity",
     "details_intensity_na": "N/A",
+    "intensity_value": "Intensity {level} of 5",
     "details_access": "Booking access",
     "details_access_public": "Public",
     "details_access_private": "Private",

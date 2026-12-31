@@ -36,6 +36,8 @@ import {
   noticeStyle,
 } from '@/lib/memberChrome';
 import { CANCELLATION_NOTICE_TITLE_KEY, cancellationNoticeKey, type CancellationBlock } from '@/lib/bookingCancellation';
+import { IntensityFlames } from '@/components/IntensityFlames';
+import { eventIntensityLevel } from '@/lib/eventIntensity';
 import { ActivityMetaIcon } from '@/components/ActivityMetaIcon';
 import { swipeWeekDelta } from '@/lib/trainingWeek';
 import { EventServicesList, type EventService } from '@/components/EventServicesList';
@@ -77,6 +79,8 @@ interface ScheduleSession {
   /** #3742: physical (default) or online. */
   location_type?: string | null;
   trainer_name: string | null;
+  /** #4879 — the event's own intensity, 1–5; null when it has none. */
+  intensity_level?: number | null;
   effective_capacity: number;
   booked_count: number;
   spots_left: number;
@@ -730,14 +734,20 @@ export default function MemberCalendarPage() {
                     ))}
                   </div>
                 )}
-                <div style={{ opacity: 0.85, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                <div style={{ opacity: 0.85, display: 'flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap', overflow: 'hidden' }}>
                   {/* #2903: a Professional Service event reads each service's own places, never the Activity's. */}
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>
                   {memberEventOccupancy(s)
                     .map((o) => {
                       const count = t('occupancy_count', { booked: o.booked, capacity: o.capacity });
                       return o.name ? `${o.name} ${count}` : count;
                     })
                     .join(MEMBER_META_SEPARATOR)}
+                  </span>
+                  {/* #4879: the Day view only — a week column or a month cell is narrower than five flames. */}
+                  {arg.view.type === 'timeGridDay' && eventIntensityLevel(s.intensity_level) !== null && (
+                    <IntensityFlames level={s.intensity_level} label={tRoot('event_intensity.value', { level: s.intensity_level! })} size={11} />
+                  )}
                 </div>
                 {statusLine && (
                   <div style={{ marginTop: 1, overflow: 'hidden' }}>
@@ -846,6 +856,11 @@ export default function MemberCalendarPage() {
                 <span>{value.trim()}</span>
               </p>
             ) : null))}
+            {eventIntensityLevel(selected.intensity_level) !== null && (
+              <p style={{ margin: '0 0 2px', fontSize: 13, color: memberTheme.textMuted, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <IntensityFlames level={selected.intensity_level} label={tRoot('event_intensity.value', { level: selected.intensity_level! })} showValue />
+              </p>
+            )}
             {(selected.event_description ?? selected.class_type_description)?.trim() && (
               <p
                 style={{

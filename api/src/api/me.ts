@@ -1114,6 +1114,8 @@ meRouter.get('/schedule', requireRole('member'), requireFeatureEnabled('calendar
               -- member app renders as the theme's own Calendar event colour
               -- rather than inventing one.
               COALESCE(ce.color, at.color) AS color,
+              -- #4879: the occurrence's own intensity (1-5, NULL = not set), never the Activity's.
+              ce.intensity_level,
               ce.center_id, c.name AS center_name,
               sp.name AS space_name,
               -- #3742: physical or Online, so the member sees where it is held.
@@ -3506,6 +3508,8 @@ meRouter.get('/activity-history', requireRole('member'), requireFeatureEnabled('
               ce.id AS entity_id, ${occurrenceName(req)} AS title,
               ce.starts_at, ce.ends_at, ceb.status AS booking_status,
               ceb.attendance_status, ceb.cancelled_at,
+              -- #4879: the occurrence's own intensity, as GET /me/schedule reports it.
+              ce.intensity_level,
               -- #2326: the event's own image, else the Activity's (as upcoming bookings).
               COALESCE(NULLIF(TRIM(ce.image_url), ''), NULLIF(TRIM(at.image_url), '')) AS class_type_image_url,
               ${occurrenceDescription(req)} AS class_type_description

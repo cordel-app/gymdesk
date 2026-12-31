@@ -1315,6 +1315,10 @@
     "unit_seconds": "s",
     "summary": "{days, plural, one {# dia} other {# dies}}"
   },
+  "event_intensity": {
+    "label": "Intensitat",
+    "value": "Intensitat {level} de 5"
+  },
   "booking_detail": {
     "center": "Centre",
     "space": "Espai",
