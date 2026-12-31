@@ -5,7 +5,7 @@ import { refreshSetCart } from './purchases';
 import { Router, Response } from 'express';
 import { nameSimulatedEvents } from './billing-event-name';
 import { syncPlanSnapshot } from './plan-snapshot-sync';
-import { ownPrimaryPlanSnapshot } from './plan-snapshot-ownership';
+import { PlanNotNamedError, planSnapshotSharedSql } from './plan-snapshot-lines';
 import { db } from '../infra/db';
 import { refuseWhilePurchasePending } from './pending-purchase-guard';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
@@ -30,7 +30,7 @@ import { cartPurchasesForCharge } from './cart-checkout';
 import { IN_CART_PURCHASE_STATUS, PENDING_PURCHASE_STATUS } from '../domain/memberProductPurchase';
 import {
   DraftRefusal, LockedDraft, addCoveredMember, addService, isRefusal, loadBenefitSection, lockDraft,
-  addStaffPlanToDraft, namedPlanTarget, removeStaffPlanFromDraft,
+  addStaffPlanToDraft, namedPlanTarget, removeStaffPlanFromDraft, requestedPlan,
   removeCoveredMember, removeService, cancelServiceImmediately, setBillingDuration, setServiceQuantity, setFeeBenefit, setNegotiatedFee, writeBenefitSection,
 } from './product-set-draft';
 
@@ -73,6 +73,9 @@ function refuse(res: Response, r: DraftRefusal) {
 
 const isRef = (o: any): o is DraftRefusal => o != null && typeof o.kind === 'string' && !('ok' in o);
 
+/** The plan snapshot a set-level request names (`plan_snapshot_id`), absent when it names none; a bad id is a 404. */
+const namedPlan = (raw: unknown): number | undefined => (raw == null || raw === '' ? undefined : Number(raw));
+
 /** Runs `fn` on the locked Draft in one transaction and answers uniformly. */
 export async function edit(req: any, res: Response, action: string,
   fn: (tx: any, draft: LockedDraft) => Promise<{ ok: true; [k: string]: unknown } | DraftRefusal>,
@@ -97,6 +100,7 @@ export async function edit(req: any, res: Response, action: string,
     return res.json({ product_set_id: id, ...out });
   } catch (err: any) {
     if (err?.status && err.body) return res.status(err.status).json(err.body);
+    if (err?.body) return res.status(err.status).json(err.body);
     if (err?.status) return res.status(err.status).json({ error: err.message });
     return next(err);
   }
@@ -110,7 +114,11 @@ productSetDraftRouter.get('/benefits/:category', async (req, res, next) => {
     const { rows } = await db.query('SELECT id FROM product_sets WHERE id = ? AND gym_id = ?', [Number((req.params as any).id), gymId]);
     if (!rows[0]) return res.status(404).json({ error: 'not_found' });
     res.json(await loadBenefitSection(gymId, Number((req.params as any).id), category));
-  } catch (err) { next(err); }
+  } catch (err) {
+    // #4881 stage 2: a set holding several plans has no section of its own; the plan is named.
+    if (err instanceof PlanNotNamedError) return res.status(err.status).json(err.body);
+    next(err);
+  }
 });
 
 productSetDraftRouter.put('/benefits/:category', requireModuleWrite('PAYMENTS'), (req, res, next) => {
@@ -148,11 +156,11 @@ productSetDraftRouter.put('/services/:serviceId', requireModuleWrite('PAYMENTS')
     { service_quantity: { service: Number(req.params.serviceId), quantity: req.body?.quantity } }));
 
 productSetDraftRouter.post('/members', requireModuleWrite('PAYMENTS'), (req, res, next) =>
-  edit(req, res, 'update', (tx, d) => addCoveredMember(tx, d, Number(req.body?.member_id)), next,
+  edit(req, res, 'update', (tx, d) => addCoveredMember(tx, d, Number(req.body?.member_id), { planSnapshotId: namedPlan(req.body?.plan_snapshot_id) }), next,
     { add_member: req.body?.member_id }));
 
 productSetDraftRouter.delete('/members/:memberId', requireModuleWrite('PAYMENTS'), (req, res, next) =>
-  edit(req, res, 'update', (tx, d) => removeCoveredMember(tx, d, Number(req.params.memberId)), next,
+  edit(req, res, 'update', (tx, d) => removeCoveredMember(tx, d, Number(req.params.memberId), { planSnapshotId: namedPlan(req.query.plan_snapshot_id) }), next,
     { remove_member: Number(req.params.memberId) }));
 
 /**
@@ -234,7 +242,8 @@ productSetDraftRouter.delete('/plans/:planSnapshotId', requireModuleWrite('PAYME
 /*
  * #2966 stage 9 — the configuration of one plan of the cart, addressed by its plan snapshot id
  * (the owner's contract: the set id names the cart, the snapshot id the plan within it). The same
- * writers and the same contract as the set-level routes above, which keep editing the primary plan;
+ * writers and the same contract as the set-level routes above, which edit the set's only plan and answer
+ * `409 plan_required` when it holds several (#4881 stage 2);
  * a plan shared with or inherited from a running version answers `409 plan_not_editable`, and one
  * the set does not hold `404`.
  */
@@ -323,10 +332,15 @@ productSetDraftRouter.post('/promotions', requireModuleWrite('PAYMENTS'), (req, 
   if (!Number.isInteger(promotionId) || promotionId <= 0) return res.status(400).json({ error: 'promotion_id must be a positive integer' });
   return edit(req, res, 'update', async (tx, draft) => {
     if (draft.membership_plan_id == null) return { kind: 'invalid' as const, message: 'A ProductSet without a Membership Plan takes no Promotion' };
-    const selectionError = await validatePromotionSelection(gymId, draft.membership_plan_id, [promotionId], draft.owner_member_id);
+    // #4881 stage 2: judged against, and applied onto, the plan the request names (else the set's only one).
+    const planSnapshotId = await requestedPlan(tx, draft, namedPlan(req.body?.plan_snapshot_id));
+    if (isRef(planSnapshotId)) return planSnapshotId;
+    const { rows: plan } = await tx.query('SELECT membership_plan_id FROM plan_snapshots WHERE id = ? AND gym_id = ?', [planSnapshotId, gymId]);
+    if (planSnapshotId == null || plan[0]?.membership_plan_id == null) return { kind: 'invalid' as const, message: 'A ProductSet without a Membership Plan takes no Promotion' };
+    const selectionError = await validatePromotionSelection(gymId, Number(plan[0].membership_plan_id), [promotionId], draft.owner_member_id);
     if (selectionError) return { kind: 'invalid' as const, message: selectionError.error };
     try {
-      const applied = await applyPromotionToProductSet(tx, gymId, resolveRequestActor(getTenantContext(req)), draft.id, promotionId);
+      const applied = await applyPromotionToProductSet(tx, gymId, resolveRequestActor(getTenantContext(req)), draft.id, promotionId, { planSnapshotId });
       await refreshSetCart(tx, gymId, draft.id);
       return { ok: true as const, application_id: applied.application_id };
     } catch (err: any) {
@@ -340,17 +354,17 @@ productSetDraftRouter.delete('/promotions/:applicationId', requireModuleWrite('P
   edit(req, res, 'update', async (tx, draft) => {
     // A Draft has charged nothing, so removing an application deletes it (and
     // its grant snapshots, by the FK) — there is no history to preserve yet.
-    // M4b-2: the plan's applied Promotions change, so the Draft takes its own copy of the plan.
-    await ownPrimaryPlanSnapshot(tx, draft.gym_id, draft.id);
     // #3026 stage 3d-3c: a Product application is its line's Product snapshot row.
     const onLine = await deleteProductApplication(tx, draft.gym_id, draft.id, Number(req.params.applicationId));
-    // #3026 stage 3d-1: a Plan application's id is its plan snapshot row's, on the Draft's own primary plan.
+    // #3026 stage 3d-1: a Plan application's id is its plan snapshot row's, so it names its plan by itself
+    // (#4881 stage 2): any plan the Draft holds as its own. One another version links is never written.
     if (!onLine) {
-      const { primaryPlanSnapshotId } = await import('./plan-snapshot-lines');
-      const snapshotId = await primaryPlanSnapshotId(tx, draft.gym_id, draft.id);
-      const { rowCount: onSnapshot } = snapshotId == null ? { rowCount: 0 } : await tx.query(
-        'DELETE FROM plan_promotion_snapshots WHERE id = ? AND gym_id = ? AND plan_snapshot_id = ?',
-        [Number(req.params.applicationId), draft.gym_id, snapshotId]);
+      const { rowCount: onSnapshot } = await tx.query(
+        `DELETE pps FROM plan_promotion_snapshots pps
+           JOIN product_set_plan_snapshots j ON j.plan_snapshot_id = pps.plan_snapshot_id AND j.entitlement_only = 0
+          WHERE pps.id = ? AND pps.gym_id = ? AND j.product_set_id = ?
+            AND NOT ${planSnapshotSharedSql('pps.plan_snapshot_id', 'j.product_set_id')}`,
+        [Number(req.params.applicationId), draft.gym_id, draft.id]);
       if (onSnapshot === 0) return { kind: 'not_found' as const };
     }
     await refreshSetCart(tx, draft.gym_id, draft.id);

@@ -32,7 +32,42 @@ export async function primaryPlanSnapshotId(exec: Exec, gymId: string, productSe
 }
 
 /**
- * The same answer as a scalar subselect, for a statement that reads or writes the primary snapshot
+ * #4881 stage 2 — a write that names no plan of a Product Set holding several. No plan stands for the set,
+ * so there is nothing to fall back to: the caller answers `409 plan_required` (`body`) and writes nothing.
+ */
+export class PlanNotNamedError extends Error {
+  readonly status = 409;
+  readonly body = {
+    error: 'plan_required',
+    message: 'This Product Set holds several Membership Plans; name the plan to change.',
+  };
+
+  constructor() {
+    super('This Product Set holds several Membership Plans; name the plan to change.');
+  }
+}
+
+/** Every plan snapshot the version bills (entitlement-only links are not its plans). No order is meant by it. */
+export async function planSnapshotIdsOfSet(exec: Exec, gymId: string, productSetId: number): Promise<number[]> {
+  const { rows } = await exec.query<{ id: number }>(
+    `SELECT s.id FROM product_set_plan_snapshots psj JOIN plan_snapshots s ON s.id = psj.plan_snapshot_id
+      WHERE s.gym_id = ? AND psj.product_set_id = ? AND psj.entitlement_only = 0 ORDER BY s.id`, [gymId, productSetId]);
+  return rows.map((r) => Number(r.id));
+}
+
+/**
+ * #4881 stage 2 — the plan a write that names none is about: the version's **only** plan, `null` when it
+ * has none. A version with several has no answer (`PlanNotNamedError`), whichever was linked first. Every
+ * writer of a plan snapshot resolves its default here.
+ */
+export async function solePlanSnapshotId(exec: Exec, gymId: string, productSetId: number): Promise<number | null> {
+  const ids = await planSnapshotIdsOfSet(exec, gymId, productSetId);
+  if (ids.length > 1) throw new PlanNotNamedError();
+  return ids[0] ?? null;
+}
+
+/**
+ * The same answer as `primaryPlanSnapshotId()` as a scalar subselect, for a statement that reads or writes the primary snapshot
  * by id: `setExpr` is the set's id and `gymExpr` the gym (the set's own, so another gym's set answers
  * nothing). Never `MIN(plan_snapshot_id)`: after a copy-on-write the primary has the highest id.
  */
@@ -44,7 +79,8 @@ export const primaryPlanSnapshotSql = (setExpr: string, gymExpr: string): string
 
 /**
  * The plan snapshot of `userMembershipId` inside one version (#2125 stage 21): the copy that names the
- * assignment as its contract, else the version's primary snapshot (a Draft not yet linked).
+ * assignment as its contract, else the version's only plan (a Draft not yet linked). #4881 stage 2: a
+ * version with several plans, none of them the assignment's, throws `PlanNotNamedError`.
  */
 export async function planSnapshotOfAssignment(
   exec: Exec, gymId: string, productSetId: number, userMembershipId: number | null,
@@ -56,7 +92,7 @@ export async function planSnapshotOfAssignment(
         ORDER BY psj.id LIMIT 1`, [gymId, productSetId, userMembershipId]);
     if (rows[0]) return Number(rows[0].id);
   }
-  return primaryPlanSnapshotId(exec, gymId, productSetId);
+  return solePlanSnapshotId(exec, gymId, productSetId);
 }
 
 /**

@@ -8,7 +8,7 @@ import type { Tx } from '../infra/db';
 import { syncProductSnapshotsOfVersion } from './product-snapshot-sync';
 import { stampAssignmentIds, syncPlanAssignment } from './plan-assignment-sync';
 import { settleSharedPlanLifecycle } from './plan-assignment-lifecycle';
-import { isPlanSnapshotShared, planSnapshotSharedSql, primaryPlanSnapshotId } from './plan-snapshot-lines';
+import { planSnapshotSharedSql } from './plan-snapshot-lines';
 import { productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
 
 /**
@@ -23,9 +23,9 @@ import { productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
  *     than taking `superseded`, so a closed plan reads as what it is on its last snapshot. M6b-7: that
  *     snapshot also takes the assignment's end date (`ends_at`), for an assignment that is over
  *     (cancelled, expired, superseded), instead of its Product Set's;
- *   - the version's primary snapshot (the lowest id) takes the version's own member, plan, dates
- *     and linked assignment;
- *   - the primary snapshot's beneficiaries are the owner plus whoever the chain covers.
+ *   - every snapshot's member is the version's owner, who is one of its beneficiaries when the plan says
+ *     so (`owner_is_beneficiary`). Its Membership Plan, dates and assignment are its own (#4881 stage 2):
+ *     no plan of a set takes them from the set, whichever was linked first.
  *
  * Since M4b-1 the snapshots a version holds are the ones the junction links (`product_set_plan_snapshots`),
  * (since M5b a snapshot names no set at all), and **a snapshot linked by more than one Product Set is not
@@ -76,36 +76,32 @@ async function syncPlanSnapshotConfiguration(tx: Tx, gymId: string, productSetId
       WHERE s.gym_id = ? AND NOT ${planSnapshotSharedSql('s.id', 'psj.product_set_id')}`,
     [productSetId, gymId]);
 
-  const snapshotId = await primaryPlanSnapshotId(tx, gymId, productSetId);
-  if (snapshotId == null) return;
-  // A primary snapshot another set links is that set's contract too: nothing below may move it.
-  if (await isPlanSnapshotShared(tx, productSetId, snapshotId)) return;
-  // The dates are the set's, except the end date of a closed assignment on a superseded or cancelled set, which
-  // the statement above took from the assignment (M6b-7) and the set's own end date must not undo.
+  // #4881 stage 2: every plan the version holds as its own is re-derived by the same statements, whichever
+  // was linked first. Its payer is the set's owner; its Membership Plan and its dates are its own and are
+  // never taken from the set (`writeDraftAssignmentDates()` and the plan's writers write them).
+  const { rows: own } = await tx.query<{ id: number }>(
+    `SELECT s.id FROM product_set_plan_snapshots psj JOIN plan_snapshots s ON s.id = psj.plan_snapshot_id
+      WHERE psj.product_set_id = ? AND s.gym_id = ? AND psj.entitlement_only = 0
+        AND NOT ${planSnapshotSharedSql('s.id', 'psj.product_set_id')} ORDER BY s.id`, [productSetId, gymId]);
+  if (own.length === 0) return;
+  const ids = own.map((r) => Number(r.id));
+  const marks = ids.map(() => '?').join(',');
   await tx.query(
-    `UPDATE plan_snapshots s
-       JOIN product_sets ps ON ps.id = ? AND ps.gym_id = s.gym_id
-        SET s.member_id = ps.owner_member_id, s.membership_plan_id = COALESCE(ps.membership_plan_id, s.membership_plan_id),
-            s.starts_at = ps.starts_at,
-            s.ends_at = IF(ps.status IN ('superseded','cancelled') AND s.closed_at IS NOT NULL, s.ends_at, ps.ends_at)
-      WHERE s.id = ?`,
-    // #4471 stage 11: the snapshot's assignment is its own `anchor_plan_snapshot_id`, which its writer
-    // names (`nameAssignmentSnapshot()`); nothing here renames it after the set's first plan.
-    [productSetId, snapshotId]);
-  const { rows: snap } = await tx.query<{ id: number; member_id: number }>(
-    'SELECT s.id, s.member_id FROM plan_snapshots s WHERE s.id = ? AND s.gym_id = ?', [snapshotId, gymId]);
+    `UPDATE plan_snapshots s JOIN product_sets ps ON ps.id = ? AND ps.gym_id = s.gym_id
+        SET s.member_id = ps.owner_member_id
+      WHERE s.gym_id = ? AND s.id IN (${marks})`, [productSetId, gymId, ...ids]);
 
   // Beneficiaries (#2125 stage 21): each snapshot's own; the sync only guarantees the owner's row.
   // The owner's row follows the plan's own choice (#2125 stage 22): a payer who is not a beneficiary has none.
   await tx.query(
     `INSERT INTO plan_snapshot_beneficiaries (gym_id, plan_snapshot_id, member_id, is_owner)
-     SELECT s.gym_id, s.id, ?, 1 FROM plan_snapshots s WHERE s.id = ? AND s.owner_is_beneficiary = 1
-     ON DUPLICATE KEY UPDATE is_owner = 1`,
-    [snap[0].member_id, snapshotId]);
+     SELECT s.gym_id, s.id, s.member_id, 1 FROM plan_snapshots s
+      WHERE s.gym_id = ? AND s.id IN (${marks}) AND s.owner_is_beneficiary = 1
+     ON DUPLICATE KEY UPDATE is_owner = 1`, [gymId, ...ids]);
   await tx.query(
     `DELETE b FROM plan_snapshot_beneficiaries b JOIN plan_snapshots s ON s.id = b.plan_snapshot_id
-      WHERE b.plan_snapshot_id = ? AND b.member_id = ? AND s.owner_is_beneficiary = 0`,
-    [snapshotId, snap[0].member_id]);
+      WHERE s.gym_id = ? AND s.id IN (${marks}) AND b.member_id = s.member_id AND s.owner_is_beneficiary = 0`,
+    [gymId, ...ids]);
 
   // #2125 stage 16: the included Products are the snapshot's own lines; nothing derives them here.
 

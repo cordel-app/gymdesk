@@ -2,10 +2,9 @@ import { Tx } from '../infra/db';
 import { linkedDraftSetFor } from './assignment-draft-set';
 import { syncDraftAssignment } from './product-set-projection';
 import { reconfigureProjected } from './product-set-bridge';
-import { ownPlanSnapshot, ownPrimaryPlanSnapshot, ownAssignmentSnapshot } from './plan-snapshot-ownership';
+import { ownPlanSnapshot, ownAssignmentSnapshot } from './plan-snapshot-ownership';
 import { productSetCarryingAssignmentSql, productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
 import { PlanRepriceBlocker, repriceBlockerOf } from '../domain/planRepriceBlocker';
-import { primaryPlanSnapshotId } from './plan-snapshot-lines';
 import { moveSessionLedger } from './plan-assignment-lifecycle';
 
 /**
@@ -45,31 +44,11 @@ async function latestLinkedStatus(tx: Tx, gymId: string, userMembershipId: numbe
   return rows[0]?.status ?? null;
 }
 
-async function writePrice(
-  tx: Tx, gymId: string, setId: number, price: number, successor = false,
-  /** #4471 stage 3 — the plan of the version being repriced, when it is not the version's first one. */
-  planSnapshotId?: number,
-) {
-  // M4b-2: the version's primary plan is the one being repriced; the set owns that one and no other.
-  let target: number | null;
-  if (planSnapshotId !== undefined) {
-    // #4471 stage 3: a further plan of the set, already owned for this version by `reconfigureProjected()`
-    // (copied with its Promotion snapshots reused and its Session Benefit ledger moved, as below).
-    target = planSnapshotId;
-  } else if (successor) {
-    // #3890: a successor version's own snapshot, copied from the running one with its Promotion
-    // snapshots reused and its Session Benefit ledger moved onto the copy's lines.
-    const shared = await primaryPlanSnapshotId(tx, gymId, setId);
-    if (shared == null) return;
-    target = await ownPlanSnapshot(tx, gymId, setId, shared, { reusePromotions: true });
-    if (target !== shared) await moveSessionLedger(tx, gymId, shared, target);
-  } else {
-    target = await ownPrimaryPlanSnapshot(tx, gymId, setId);
-  }
-  if (target == null) return;
+/** Writes the new regular fee on one plan snapshot the version holds as its own (#4881 stage 2: the caller names it). */
+async function writePrice(tx: Tx, gymId: string, planSnapshotId: number, price: number) {
   await tx.query(
     `UPDATE plan_snapshots SET membership_fee_price = ?, base_price = ? WHERE id = ? AND gym_id = ?`,
-    [price, price, target, gymId],
+    [price, price, planSnapshotId, gymId],
   );
 }
 
@@ -93,10 +72,9 @@ export async function repriceOnVersion(tx: Tx, input: {
 
   if (status === 'in_cart') {
     const draft = await linkedDraftSetFor(tx, gymId, userMembershipId);
-    if (!draft) return { outcome: 'skipped' };
+    if (draft?.plan_snapshot_id == null) return { outcome: 'skipped' };
     // #4471 stage 3: the assignment's own plan of the cart, owned before it is written.
-    const own = draft.plan_snapshot_id != null ? await ownPlanSnapshot(tx, gymId, draft.id, draft.plan_snapshot_id) : undefined;
-    await writePrice(tx, gymId, draft.id, price, false, own);
+    await writePrice(tx, gymId, await ownPlanSnapshot(tx, gymId, draft.id, draft.plan_snapshot_id), price);
     await syncDraftAssignment(tx, gymId, draft.id, { assignmentId: Number(userMembershipId), actor: input.actor.name });
     return { outcome: 'updated' };
   }
@@ -104,7 +82,13 @@ export async function repriceOnVersion(tx: Tx, input: {
   if (status === 'active') {
     const out = await reconfigureProjected(tx, {
       gymId, userMembershipId, actor: input.actor,
-      mutate: async (t, d) => { await writePrice(t, gymId, d.id, price, true, d.plan_snapshot_id); return { ok: true as const }; },
+      mutate: async (t, d) => {
+        // `reconfigureProjected()` names the plan and has copied it for the new version (#3890: Promotion
+        // snapshots reused, Session Benefit ledger moved, below).
+        if (d.plan_snapshot_id == null) return { kind: 'not_found' as const };
+        await writePrice(t, gymId, d.plan_snapshot_id, price);
+        return { ok: true as const };
+      },
       ownCopy: { reusePromotions: true },
       afterCopy: (t, from, to) => moveSessionLedger(t, gymId, from, to),
     });

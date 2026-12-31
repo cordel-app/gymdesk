@@ -3,7 +3,7 @@ import { db } from '../infra/db';
 import { beneficiarySelectionError, parseBeneficiaryIds } from '../domain/planBeneficiaries';
 import { ownerFamilyMemberIds } from './owner-family';
 import { addCoverage } from './product-sets';
-import { primaryPlanSnapshotId, setOwnerIsBeneficiary } from './plan-snapshot-lines';
+import { setOwnerIsBeneficiary } from './plan-snapshot-lines';
 
 /**
  * #3091: the beneficiaries a member picks while contracting a Membership Plan in the Members App.
@@ -27,11 +27,9 @@ export async function judgeMemberBeneficiaries(
 
 /** Writes the judged selection onto the plan snapshot the caller has just created (same transaction). */
 export async function applyMemberBeneficiaries(
-  tx: Tx, gymId: string, productSetId: number, ownerId: number, ids: readonly number[] | undefined,
+  tx: Tx, gymId: string, productSetId: number, snapshotId: number, ownerId: number, ids: readonly number[] | undefined,
 ): Promise<void> {
   if (ids === undefined) return;
-  const snapshotId = await primaryPlanSnapshotId(tx, gymId, productSetId);
-  if (snapshotId == null) return;
   if (!ids.includes(ownerId)) await setOwnerIsBeneficiary(tx, gymId, snapshotId, false);
   for (const memberId of ids) {
     if (memberId === ownerId) continue;

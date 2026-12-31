@@ -11,7 +11,7 @@ import { cloneConfiguration } from './product-set-bridge';
 import { ensureRecurringDraft } from './recurring-purchase-draft';
 import { mergeActiveVersionIntoDraft } from './plan-snapshot-add';
 import { ownAssignmentPlanSnapshot, ownAssignmentSnapshot, ownPlanSnapshot, discardDraftSet } from './plan-snapshot-ownership';
-import { planSnapshotInheritedSql, planSnapshotOfAssignment, primaryPlanSnapshotId, primaryPlanSnapshotSql } from './plan-snapshot-lines';
+import { planSnapshotInheritedSql, planSnapshotOfAssignment, primaryPlanSnapshotId } from './plan-snapshot-lines';
 import { linkCancellingPlans } from './entitlement-plan-links';
 import { productSetCarriedAssignmentsSql, productSetCarriesNoAssignmentSql, productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
 
@@ -109,18 +109,18 @@ export async function createDraftSetForAssignment(tx: Tx, input: DraftSetInput):
     setId = created.productSet.id;
   }
   await tx.query('UPDATE product_sets SET ends_at = ? WHERE id = ? AND gym_id = ?', [input.endsAt, setId, input.gymId]);
-  await addPlanSnapshotToProductSet(tx, {
+  const snapshotId = await addPlanSnapshotToProductSet(tx, {
     gymId: input.gymId, productSetId: setId, membershipPlanId: input.membershipPlanId,
     membershipFeePrice: input.membershipFeePrice, startsAt: input.startsAt, endsAt: input.endsAt,
     declinedBenefits: input.declinedBenefits, origin: 'admin',
   });
   // #2125 N1: the new assignment is opened on the plan snapshot just frozen; its id is that snapshot's.
-  const assignmentId = await openAssignmentOnSet(tx, input.gymId, setId);
+  const assignmentId = await openAssignmentOnSet(tx, input.gymId, setId, snapshotId);
   await tx.query(
     `UPDATE plan_snapshots
         SET base_price = ?, discount_reason = ?, discount_expires_at = ?
-      WHERE id = ${primaryPlanSnapshotSql('?', '?')}`,
-    [input.basePrice, input.discountReason, input.discountExpiresAt, setId, input.gymId],
+      WHERE id = ? AND gym_id = ?`,
+    [input.basePrice, input.discountReason, input.discountExpiresAt, snapshotId, input.gymId],
   );
   await syncMandatoryQuantities(tx, input.gymId, setId);
   // #2659 stage 3: Add Membership Plan's Draft carries the owner's plans cancelling at their period
@@ -471,7 +471,7 @@ async function openEditedAssignmentCopy(
   tx: Tx, gymId: string, setId: number, editedUserMembershipId: number,
 ): Promise<number> {
   // Strictly the edited assignment's own snapshot in the set (`planSnapshotOfAssignment()` would fall
-  // back to the set's first plan, which is exactly the other plan this must leave alone).
+  // back to a set's only plan, which is another plan than the one this edits).
   const { rows: linked } = await tx.query<{ id: number }>(
     `SELECT s.id FROM product_set_plan_snapshots psj JOIN plan_snapshots s ON s.id = psj.plan_snapshot_id
       WHERE s.gym_id = ? AND psj.product_set_id = ? AND s.anchor_plan_snapshot_id = ? AND psj.entitlement_only = 0
