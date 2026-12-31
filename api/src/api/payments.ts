@@ -1,4 +1,5 @@
 import { planNamesOfSetSql } from './plan-snapshot-lines';
+import { methodForNewEvent } from './billing-event-method-default';
 import { normalizePaymentStatus } from '../domain/providerPaymentStatus';
 import { recordedPayerSql } from './payer-resolution';
 import { lineReasonsView } from '../domain/checkoutSummary';
@@ -222,12 +223,13 @@ paymentsRouter.post('/', requireModuleWrite('PAYMENTS'), async (req, res, next) 
       if (setId == null) {
         throw Object.assign(new Error('This member has no ProductSet to record the event against'), { status: 400 });
       }
+      const payerId = await payerForNewEvent(tx, gymId, Number(memberId));
       const { insertId } = await tx.query(
         `INSERT INTO billing_events
-         (gym_id, product_set_id, member_id, payer_member_id, event_type, charge_type_id, source, created_by, amount, notes)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (gym_id, product_set_id, member_id, payer_member_id, payment_method, event_type, charge_type_id, source, created_by, amount, notes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
-          gymId, setId, memberId, await payerForNewEvent(tx, gymId, Number(memberId)), event_type, charge_type_id ?? null,
+          gymId, setId, memberId, payerId, await methodForNewEvent(tx, gymId, payerId), event_type, charge_type_id ?? null,
           source ?? sourceForRole(role), resolveRequestActor(getTenantContext(req)), parsedAmount,
           notes && String(notes).trim() ? String(notes).trim() : null,
         ],

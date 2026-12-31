@@ -1,6 +1,7 @@
 import { providerResponseOf } from '../domain/providerResponse';
 import { confirmationStage } from '../infra/cartConfirmation';
 import { touchProcessedProviderResponse } from './payment-transaction-updated-at';
+import { methodForNewEvent } from './billing-event-method-default';
 import { ensurePaidEventDocuments } from './paid-event-documents';
 import type { logger } from '../lib/logger';
 import { SYSTEM_ACTOR } from '../domain/auditActor';
@@ -324,9 +325,9 @@ async function settleInTransaction(
       if (pr.billing_event_id == null) {
         const { insertId: billingEventId } = await tx.query(
           `INSERT INTO billing_events
-             (gym_id, member_id, payer_member_id, event_type, amount, charge_type_id, source, created_by)
-           VALUES (?, ?, ?, 'product_purchase', ?, ?, 'provider', ?)`,
-          [pr.gym_id, pr.member_id, recordedPayer(pr), pr.amount, pr.charge_type_id, SYSTEM_ACTOR],
+             (gym_id, member_id, payer_member_id, payment_method, event_type, amount, charge_type_id, source, created_by)
+           VALUES (?, ?, ?, ?, 'product_purchase', ?, ?, 'provider', ?)`,
+          [pr.gym_id, pr.member_id, recordedPayer(pr), await methodForNewEvent(tx, pr.gym_id, recordedPayer(pr)), pr.amount, pr.charge_type_id, SYSTEM_ACTOR],
         );
         await tx.query(
           `UPDATE payment_requests SET billing_event_id = ?, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?`,
@@ -413,9 +414,9 @@ async function settleInTransaction(
         } else {
           const { insertId: billingEventId } = await tx.query(
             `INSERT INTO billing_events
-               (gym_id, product_set_id, member_id, payer_member_id, event_type, amount, charge_type_id, source, created_by)
-             VALUES (?, ?, ?, ?, 'payment_recorded', ?, ?, 'provider', ?)`,
-            [pr.gym_id, ownerSetId, pr.member_id, recordedPayer(pr), pr.amount, pr.charge_type_id, SYSTEM_ACTOR],
+               (gym_id, product_set_id, member_id, payer_member_id, payment_method, event_type, amount, charge_type_id, source, created_by)
+             VALUES (?, ?, ?, ?, ?, 'payment_recorded', ?, ?, 'provider', ?)`,
+            [pr.gym_id, ownerSetId, pr.member_id, recordedPayer(pr), await methodForNewEvent(tx, pr.gym_id, recordedPayer(pr)), pr.amount, pr.charge_type_id, SYSTEM_ACTOR],
           );
           await tx.query(
             `UPDATE payment_requests SET billing_event_id = ?, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?`,

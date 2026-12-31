@@ -2,10 +2,11 @@
  * #4896 — the payment method of one Billing Event. Pure; the I/O half is
  * `api/billing-event-payment-method.ts`.
  *
- * `billing_events.payment_method` (migration 617) is the method staff chose for that event, in the
- * vocabulary of the Member's Default Payment Method (#3497), or the default its payer was changed
- * to while the event was unresolved (#4897). NULL means neither happened and the event follows its
- * payer's default, read when the attempt is decided.
+ * `billing_events.payment_method` (migration 617) is how the event is collected, in the vocabulary
+ * of the Member's Default Payment Method (#3497). It is written with the event from its payer's
+ * default (#4904), then changed by staff for that event (#4896) or with the payer's default while
+ * the event is unresolved (#4897). The billing run reads this value and nothing else. NULL is an
+ * event from before #4904 or one whose payer had no valid default: the run marks it Failed.
  */
 import {
   DEFAULT_PAYMENT_METHOD_OPTIONS, catalogueCodeForOption, isDefaultPaymentMethodOption, resolveDefaultPaymentMethod,
@@ -15,7 +16,19 @@ import type { PersistedBillingEventStatus } from './billingEventPersistedStatus'
 import { isNonObligationEvent } from './billingEventStatus';
 import { methodAvailability, type UnavailableReason } from './productSetPayment';
 
-/** The stored preference an attempt on the event is decided with: its own choice, else the payer's default. */
+/**
+ * #4904: the method a new event is written with. No stored preference is Automated, as it is for the
+ * member (#3497); a value outside the vocabulary is no method at all, never replaced by another.
+ */
+export function initialEventPaymentMethod(payerDefault: string | null | undefined): DefaultPaymentMethod | null {
+  const method = resolveDefaultPaymentMethod(payerDefault);
+  return isDefaultPaymentMethodOption(method) ? method : null;
+}
+
+/**
+ * The method a screen proposes or shows for the event: its own, else (an event that holds none) the
+ * payer's default. Never what a charge is decided with: the billing run reads the event's own only.
+ */
 export function eventPaymentMethodPreference(chosen: string | null | undefined, payerDefault: string | null | undefined): string | null {
   return chosen ?? payerDefault ?? null;
 }

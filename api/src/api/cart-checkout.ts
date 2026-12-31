@@ -37,6 +37,7 @@ import { providerResponseOf } from '../domain/providerResponse';
 import { confirmationStage, failureFields, logConvertedError, noteConfirmation } from '../infra/cartConfirmation';
 import { adjustmentBenefits, toDirectAdjustment, type DirectAdjustment } from '../domain/lineDirectAdjustment';
 import { startCheckoutDeadline } from './checkout-deadline';
+import { methodForNewEvent } from './billing-event-method-default';
 import { amountChangedBody, isStaleAmount } from '../domain/expectedCheckoutAmount';
 import { checkoutNameStillHolds, nameCheckoutFromContents, paymentDescriptionForEvent, planCheckoutPurchase, splitOffCheckout, stampEventPurchase } from './purchases';
 import crypto from 'crypto';
@@ -358,9 +359,9 @@ export async function startCartCheckout(input: {
         const eventName = await cartPurchaseEventNameFor(tx, gymId, names, new Date().toISOString().slice(0, 10));
         const { insertId: eventId } = await tx.query(
           `INSERT INTO billing_events
-             (gym_id, member_id, payer_member_id, event_type, name, amount, charge_type_id, source, created_by)
-           VALUES (?, ?, ?, 'product_purchase', ?, '0.00', ?, 'provider', ?)`,
-          [gymId, memberId, payer.payerMemberId, eventName, chargeTypeId, input.actorName],
+             (gym_id, member_id, payer_member_id, payment_method, event_type, name, amount, charge_type_id, source, created_by)
+           VALUES (?, ?, ?, ?, 'product_purchase', ?, '0.00', ?, 'provider', ?)`,
+          [gymId, memberId, payer.payerMemberId, await methodForNewEvent(tx, gymId, payer.payerMemberId), eventName, chargeTypeId, input.actorName],
         );
         await recordBillingEventCreatedAudit(tx, gymId, Number(eventId));
         await writeLines(tx as Tx, gymId, Number(eventId), purchases.map(purchaseLine));
@@ -387,9 +388,9 @@ export async function startCartCheckout(input: {
       const eventName = await cartPurchaseEventNameFor(tx, gymId, names, new Date().toISOString().slice(0, 10));
       const { insertId: eventId } = await tx.query(
         `INSERT INTO billing_events
-           (gym_id, member_id, payer_member_id, event_type, name, amount, charge_type_id, source, created_by)
-         VALUES (?, ?, ?, 'product_purchase', ?, ?, ?, 'provider', ?)`,
-        [gymId, memberId, payer.payerMemberId, eventName, amount.toFixed(2), chargeTypeId, input.actorName],
+           (gym_id, member_id, payer_member_id, payment_method, event_type, name, amount, charge_type_id, source, created_by)
+         VALUES (?, ?, ?, ?, 'product_purchase', ?, ?, ?, 'provider', ?)`,
+        [gymId, memberId, payer.payerMemberId, await methodForNewEvent(tx, gymId, payer.payerMemberId), eventName, amount.toFixed(2), chargeTypeId, input.actorName],
       );
       await recordBillingEventCreatedAudit(tx, gymId, Number(eventId));
       // #3865: only the member's hosted checkout waits on them; a staff charge or cash resolves now.
@@ -769,9 +770,9 @@ export async function payHandedOffPurchase(input: {
     const eventName = await cartPurchaseEventNameFor(tx, gymId, fresh.map((l) => l.product_name), new Date().toISOString().slice(0, 10));
     const { insertId: eventId } = await tx.query(
       `INSERT INTO billing_events
-         (gym_id, member_id, payer_member_id, event_type, name, amount, charge_type_id, source, created_by)
-       VALUES (?, ?, ?, 'product_purchase', ?, ?, ?, 'provider', ?)`,
-      [gymId, memberId, payer.payerMemberId, eventName, amount.toFixed(2), chargeTypeId, input.actorName],
+         (gym_id, member_id, payer_member_id, payment_method, event_type, name, amount, charge_type_id, source, created_by)
+       VALUES (?, ?, ?, ?, 'product_purchase', ?, ?, ?, 'provider', ?)`,
+      [gymId, memberId, payer.payerMemberId, await methodForNewEvent(tx, gymId, payer.payerMemberId), eventName, amount.toFixed(2), chargeTypeId, input.actorName],
     );
     await recordBillingEventCreatedAudit(tx, gymId, Number(eventId));
     await startCheckoutDeadline(tx, gymId, Number(eventId));

@@ -1,5 +1,6 @@
 import type { DirectAdjustment } from '../domain/lineDirectAdjustment';
 import { startCheckoutDeadline } from './checkout-deadline';
+import { methodForNewEvent } from './billing-event-method-default';
 import { resolvePayerFor } from './payer-resolution';
 import { expireCarts } from './cart-expiry';
 import { recordPaymentAttempt } from './payment-attempt';
@@ -677,9 +678,9 @@ export async function startProductPurchase(
           tx, input.gymId, snapshot.product_name, new Date().toISOString().slice(0, 10));
         const { insertId: billingEventId } = await tx.query(
           `INSERT INTO billing_events
-             (gym_id, member_id, payer_member_id, event_type, name, amount, charge_type_id, source, created_by)
-           VALUES (?, ?, ?, 'product_purchase', ?, ?, ?, 'provider', ?)`,
-          [input.gymId, input.memberId, payer.payerMemberId, eventName, '0.00', row.charge_type_id ?? null, actorName],
+             (gym_id, member_id, payer_member_id, payment_method, event_type, name, amount, charge_type_id, source, created_by)
+           VALUES (?, ?, ?, ?, 'product_purchase', ?, ?, ?, 'provider', ?)`,
+          [input.gymId, input.memberId, payer.payerMemberId, await methodForNewEvent(tx, input.gymId, payer.payerMemberId), eventName, '0.00', row.charge_type_id ?? null, actorName],
         );
         await recordBillingEventCreatedAudit(tx, input.gymId, Number(billingEventId));
         const id = await insertPurchase(tx, {
@@ -787,9 +788,9 @@ export async function startProductPurchase(
         tx, input.gymId, snapshot.product_name, new Date().toISOString().slice(0, 10));
       const { insertId: billingEventId } = await tx.query(
         `INSERT INTO billing_events
-           (gym_id, member_id, payer_member_id, event_type, name, amount, charge_type_id, source, created_by)
-         VALUES (?, ?, ?, 'product_purchase', ?, ?, ?, 'provider', ?)`,
-        [input.gymId, input.memberId, payer.payerMemberId, eventName, snapshot.amount.toFixed(2), row.charge_type_id ?? null, actorName],
+           (gym_id, member_id, payer_member_id, payment_method, event_type, name, amount, charge_type_id, source, created_by)
+         VALUES (?, ?, ?, ?, 'product_purchase', ?, ?, ?, 'provider', ?)`,
+        [input.gymId, input.memberId, payer.payerMemberId, await methodForNewEvent(tx, input.gymId, payer.payerMemberId), eventName, snapshot.amount.toFixed(2), row.charge_type_id ?? null, actorName],
       );
       await recordBillingEventCreatedAudit(tx, input.gymId, Number(billingEventId));
       // #3865: a hosted checkout's 24 hours; linking its attempt below restarts them from the attempt.

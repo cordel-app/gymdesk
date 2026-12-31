@@ -1,4 +1,5 @@
 import { startCheckoutDeadline } from './checkout-deadline';
+import { methodForNewEvent } from './billing-event-method-default';
 import { confirmationStage, noteConfirmation } from '../infra/cartConfirmation';
 import { planSnapshotInheritedSql } from './plan-snapshot-lines';
 import { recordPaymentAttempt } from './payment-attempt';
@@ -571,13 +572,14 @@ async function writeInitialEvent(tx: Tx, input: InitialEventInput): Promise<numb
       [input.gymId, scheduleId, input.startsAt]);
   }
   const billingDate = input.charge.billingDate ?? input.startsAt;
+  const payerId = await payerForNewEvent(tx, input.gymId, input.memberId);
   const { insertId } = await tx.query(
     // #4669: the payer is recorded at creation, like every other writer (`payerForNewEvent()`).
     `INSERT INTO billing_events
-       (gym_id, member_id, payer_member_id, event_type, name, source, amount, charge_type_id, product_set_id, schedule_id,
+       (gym_id, member_id, payer_member_id, payment_method, event_type, name, source, amount, charge_type_id, product_set_id, schedule_id,
         period_start, period_end, billing_date, created_by, defers_future_start)
-     VALUES (?, ?, ?, 'payment_recorded', ?, 'customer', ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
-    [input.gymId, input.memberId, await payerForNewEvent(tx, input.gymId, input.memberId),
+     VALUES (?, ?, ?, ?, 'payment_recorded', ?, 'customer', ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+    [input.gymId, input.memberId, payerId, await methodForNewEvent(tx, input.gymId, payerId),
       name, input.charge.amount.toFixed(2), input.chargeTypeId, input.productSetId,
       // #4696: an event paid before the version starts pays for no period of its own.
       scheduleId, billingDate < input.startsAt ? billingDate : input.startsAt,
