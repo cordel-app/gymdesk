@@ -689,7 +689,8 @@ describe('the supplier of an expense', () => {
     const hidden = [await insertDeletedSupplier(), await insertSupplier('active', otherGymId)];
     const res = await as('expenses-accountant', 'get', '/expenses/options');
     expect(res.status).toBe(200);
-    expect(res.body.suppliers).toEqual(expect.arrayContaining([active, inactive]));
+    expect(res.body.suppliers).toEqual(expect.arrayContaining(
+      [active, inactive].map((s) => ({ ...s, default_payment_method: null, payment_terms_days: null }))));
     const ids = res.body.suppliers.map((s: any) => s.id);
     for (const { id } of hidden) expect(ids).not.toContain(id);
   });
