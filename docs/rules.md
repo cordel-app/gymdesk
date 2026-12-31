@@ -749,6 +749,8 @@ Conventions in the entries: a **Membership Plan** is the gym's catalogue offer; 
 
 - **The two options of *New Nutrition Plan* and *New Training Plan* follow the active Theme** (#4821). *From a template* and *From scratch* are drawn on the Theme's card background with its card border and text colours, in light and dark Themes alike, and the option under the pointer or the keyboard focus is marked with the Theme's Link colour. Enforced in `apps/admin/src/components/ChoiceCard.tsx` and `formChrome.ts` (`choiceCardStyle`, `CHOICE_CARD_CSS`).
 
+- **The up and down buttons of a number field follow the active Theme** (#4871). The arrows take the field's own text colour on its own background, in the Admin and the Members App; Firefox, which does not let a page colour them, shows its dark or its light version to match the field. Enforced in `lib/numberInputSpinner.ts` of each app.
+
 - **Every chart takes its colours from the Theme of the screen it sits on** (#1037 stage 4). Both apps draw charts through one shared charting layer whose palette, grid, axis and tooltip colours are read from the Theme (a Center's own Theme reaches a chart on its page); a series beyond the palette repeats it rather than inventing a hue. A change of period on a line is a change of colour, never a gap in the line; the curve is drawn so it never overshoots a recorded value; the tooltip opens on tap as well as hover; and the mouse wheel scrolls the page rather than zooming the chart, which zooms by drag or pinch inside it. Enforced in `shared/charts/src/chartTheme.ts`.
 
 ## Admin app conventions

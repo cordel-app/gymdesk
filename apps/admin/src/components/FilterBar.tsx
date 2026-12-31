@@ -1,6 +1,8 @@
 'use client';
 
 import React from 'react';
+import { secondaryBtnSmall } from './formChrome';
+import { primaryActionColors } from './ui';
 
 // #724 — the labelled filter bar Assigned Plans introduced (#411), extracted so
 // every list can wear it. The shape is "label above the control", the controls
@@ -25,15 +27,24 @@ export const filterLabelStyle: React.CSSProperties = {
   marginBottom: 4,
 };
 
-/** A secondary button sized to line up with the controls (e.g. Clear). */
+/**
+ * A secondary button sized to line up with the controls (e.g. Clear): the
+ * Theme's Secondary Button, text colour included (#4872).
+ */
 export const filterButtonStyle: React.CSSProperties = {
-  padding: '6px 12px',
-  fontSize: 13,
-  cursor: 'pointer',
-  border: '1px solid var(--gd-input-border, #d1d5db)',
-  borderRadius: 6,
-  background: 'var(--gd-input-bg, #ffffff)',
+  ...secondaryBtnSmall,
   alignSelf: 'flex-end',
+};
+
+/**
+ * The bar's primary action (e.g. Apply): the Theme's Primary Button (#4872).
+ * It has no border, so 1px more padding keeps it the size of the one beside it.
+ */
+export const filterPrimaryButtonStyle: React.CSSProperties = {
+  ...filterButtonStyle,
+  ...primaryActionColors,
+  border: 'none',
+  padding: '7px 13px',
 };
 
 /**

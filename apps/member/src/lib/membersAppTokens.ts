@@ -18,6 +18,7 @@
 // overrides it. The alignment variables carry the CSS property value rather
 // than the stored word, so `memberChrome.ts` reads them with no mapping.
 import { DEFAULT_TOKENS, isHexColor, type ThemeTokens } from './themeTokens';
+import { inputColorScheme } from './numberInputSpinner';
 
 export type MembersAppSettingType = 'color' | 'font' | 'length' | 'pixels' | 'font-size' | 'align-v' | 'align-h' | CardEffectType | 'card-fill';
 
@@ -725,6 +726,8 @@ export function applyMembersAppTokens(tokens: ThemeTokens) {
   for (const [cssVar, value] of Object.entries(membersAppCssVars(tokens))) {
     el.style.setProperty(cssVar, value);
   }
+  // #4871 — from the Members App's own Input Background, which may differ from the Admin's.
+  el.style.setProperty('--gd-input-color-scheme', inputColorScheme(membersAppCssVars(tokens)['--gd-input-bg']));
   // #1321 stage 3 — CSS cannot branch on a variable's value, so the Touch
   // Effect's word is also an attribute the stylesheet in lib/cardTouch.ts selects.
   el.setAttribute('data-card-touch', membersAppCssVars(tokens)['--gd-members-card-touch'] || 'none');
