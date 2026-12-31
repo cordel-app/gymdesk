@@ -386,19 +386,17 @@ describe('activating a version that reuses the plan unchanged keeps its assignme
     expect(await snapshotState(snapshot)).toEqual({ status: 'active', um });
   });
 
-  it('an edited plan: the successor opens its own assignment and the predecessor keeps the original', async () => {
+  // #4881 stage 1: until then an edited copy of the set's *first* plan opened a new assignment while the
+  // copy of any other plan continued its own. Every plan now follows the second rule: snapshots sharing an
+  // `anchor_plan_snapshot_id` are versions of one assignment.
+  it('an edited plan: the copy is a new version of the same assignment and the predecessor keeps the original', async () => {
     const { owner, planId, a, um, snapshot } = await activeSet();
     const b = await successor(owner, planId, a, true);
-    const rows = await assignments(owner);
-    expect(rows.map((r) => r.status)).toEqual(['superseded', 'active']);
-    expect(rows[0].id).toBe(um);
-    const successorUm = rows[1].id;
-    const { rows: setB } = await db.query<any>(`SELECT ${productSetFirstCarriedAssignmentSql('product_sets')} AS um FROM product_sets WHERE id = ?`, [b]);
-    expect(Number(setB[0].um)).toBe(successorUm);
+    expect(await assignments(owner)).toEqual([{ id: um, status: 'active' }]);
     const [copy] = await linked(b);
     expect(copy).not.toBe(snapshot);
     expect(await linked(a)).toEqual([snapshot]);
-    expect(await snapshotState(copy)).toEqual({ status: 'active', um: successorUm });
+    expect(await snapshotState(copy)).toEqual({ status: 'active', um });
     expect((await snapshotState(snapshot)).um).toBe(um);
   });
 });

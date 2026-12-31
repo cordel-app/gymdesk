@@ -90,7 +90,7 @@ describe('a Product Set link value is read through its anchor (#2125 M6b-42)', (
       .filter((f) => !f.includes('/migrations/'))
       .filter((f) => readFileSync(f, 'utf8').split('\n')
         .filter((line) => !/^\s*(\*|\/\/|\/\*)/.test(line))
-        .some((line) => /\bproductSet(?:Primary|Legacy)Assignment(?:Id)?Sql\b/.test(line)))
+        .some((line) => /\bproductSet(?:OwnPrimary|Primary|Legacy)Assignment(?:Id)?Sql\b/.test(line)))
       .map((f) => f.slice(API_SRC.length + 1).replace(/\\/g, '/'))
       .sort();
     expect(found).toEqual([]);

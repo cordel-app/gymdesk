@@ -420,7 +420,7 @@ export async function reconfigureProjected(
     }
     const edited = await input.mutate(tx, locked);
     if ('kind' in edited) return edited;
-    await syncDraftAssignment(tx, input.gymId, locked.id, input.actor.name);
+    await syncDraftAssignment(tx, input.gymId, locked.id, { assignmentId: Number(input.userMembershipId), actor: input.actor.name });
     return { kind: 'ok', productSetId: locked.id };
   }
 
@@ -472,12 +472,10 @@ export async function reconfigureProjected(
   const edited = await input.mutate(tx, locked);
   if ('kind' in edited) return edited;
 
-  // The new version takes over the same assignment (it is the same contract), named explicitly at
-  // activation (#4471 stage 1): its snapshot may be a copy, which alone would open a new assignment.
-  // #4471 stage 3: that is the assignment the edit was addressed to, whichever plan of the set it is.
+  // The edited plan's copy names the assignment it was copied from, so the new version continues it
+  // (`projectActiveProductSet()`); the set's other plans run on untouched.
   const out = await activateWithEvents(tx, {
     gymId: input.gymId, productSetId: draftId, today: todayUtc(), actor: input.actor.name,
-    continuesAssignmentId: input.userMembershipId,
   });
   if (out.kind !== 'ok') return { kind: 'not_a_draft', status: out.kind };
   return { kind: 'ok', productSetId: draftId };
@@ -534,9 +532,9 @@ async function otherPlansOfSet(
  *    activation closes the assignment (the projection), supersedes the previous version and deletes its
  *    obsolete future events, so nothing more is billed.
  *  - One plan of **several**: a new version of the set without that plan, on the set's own dates — the
- *    other plans stay linked unchanged and keep their assignments (the first remaining one continues
- *    the version) — and the cancelled assignment is closed on its own. Cancelling one plan never ends
- *    another, and no plan of the set is the one a cancellation acts on by default.
+ *    other plans stay linked unchanged and keep their assignments — and the cancelled assignment is
+ *    closed on its own. Cancelling one plan never ends another, and no plan of the set is the one a
+ *    cancellation acts on by default.
  *
  * Either way a plan that still runs to its last paid day is carried by the new version for entitlement
  * only (`linkCancellingPlan()`), as the empty version does.
@@ -582,12 +580,10 @@ export async function retireProjected(
     [first.membership_plan_id, first.ends_at, draftId]);
   const out = await activateWithEvents(tx, {
     gymId: input.gymId, productSetId: draftId, today: todayUtc(), actor: input.actor.name,
-    continuesAssignmentId: first.anchor,
   });
   if (out.kind !== 'ok') return { kind: 'not_a_draft', status: out.kind };
-  // The plan left the set, so the projection (which continued the set's first plan) did not close it:
-  // it is closed here, as the projection closes a plan-less version's, and carried for entitlement only
-  // while it still runs to its last paid day.
+  // The plans left run on untouched; this one left the set, so it is closed here on its own end date and
+  // carried for entitlement only while it still runs to its last paid day.
   const closedAs = await closeAssignment(tx, input.gymId, input.userMembershipId, endsOn, input.actor.name);
   if (closedAs === CANCELS_AT_PERIOD_END_STATUS) await linkCancellingPlan(tx, input.gymId, draftId, input.userMembershipId);
   await syncPlanSnapshot(tx, input.gymId, set.id);

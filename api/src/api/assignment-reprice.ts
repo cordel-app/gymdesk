@@ -97,7 +97,7 @@ export async function repriceOnVersion(tx: Tx, input: {
     // #4471 stage 3: the assignment's own plan of the cart, owned before it is written.
     const own = draft.plan_snapshot_id != null ? await ownPlanSnapshot(tx, gymId, draft.id, draft.plan_snapshot_id) : undefined;
     await writePrice(tx, gymId, draft.id, price, false, own);
-    await syncDraftAssignment(tx, gymId, draft.id, input.actor.name);
+    await syncDraftAssignment(tx, gymId, draft.id, { assignmentId: Number(userMembershipId), actor: input.actor.name });
     return { outcome: 'updated' };
   }
   if (status === 'pending_payment') return { outcome: 'refused', reason: 'pending_payment' };

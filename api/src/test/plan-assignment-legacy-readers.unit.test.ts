@@ -334,7 +334,7 @@ describe('user_memberships is being retired (#2125 M6b-3)', () => {
     const links = readFileSync(join(API_SRC, 'api/entitlement-plan-links.ts'), 'utf8');
     expect(links).toContain("isCurrentAssignmentSnapshotSql('pa')");
     // A plan the activation's projection has just cancelled is linked by the projection itself.
-    expect(readFileSync(join(API_SRC, 'api/product-set-projection.ts'), 'utf8')).toContain('linkCancellingPlan(tx, gymId, productSetId, previousUmId)');
+    expect(readFileSync(join(API_SRC, 'api/product-set-projection.ts'), 'utf8')).toContain('linkCancellingPlan(tx, gymId, productSetId, id)');
   });
 
   it('M6b-50: a Promotion apply reads the assignment from plan_snapshots', () => {
