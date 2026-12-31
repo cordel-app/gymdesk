@@ -2774,9 +2774,19 @@ method** (`can_change_payment_method`). Its modal reads `GET /payments/billing-e
 `{ payment_method }`: `automated`, `members_app`, `cash` or `card`. Only `billing_events.payment_method`
 changes; the billing run and Pay now read it before the payer's default. `409 billing_event_not_scheduled`
 once the event left `scheduled`, `409 payment_method_unavailable` for an inactive method or Automated with
-no stored card. Decisions taken: Automated needs the payer's stored card, as in Pay now; the choice stays
-on the event when the member's default changes; an edit of the plan carries it to the new event of the
-same date.
+no stored card. Decisions taken: Automated needs the payer's stored card, as in Pay now; an edit of
+the plan carries the choice to the new event of the same date.
+
+**12a-ter. Change of the Default Payment Method (#4897).** `PUT /members/:id/default-payment-method`,
+after the Profile's confirmation, also writes the new method on the Billing Events the member pays that
+are `scheduled`, `failed`, `overdue` or `pending` and dated today (UTC) or later, in one transaction with
+the audit entries of the member and of each event; it answers `billing_events_updated`. Nothing is
+charged and no payment request changes. Decisions taken: the **payer's** default is the one that counts,
+so a Family Owner's change reaches the events they pay and a child's reaches none of them; a `pending`
+event's attempt goes on as it is, and the method decides the next one if it fails; the change overrides a
+method chosen for one event (#4896); Automated stays saveable with no stored card (#3497), and the
+confirmation warns about it; an earlier unpaid event is not written, so it follows the new default only
+when it has no method of its own.
 
 **12b. Pay now (#3442).** The `⋮` of a **Failed**, **Pending payment** or **Scheduled** event that
 nothing has paid offers **Pay now** (`can_pay_now`). Its modal reads `GET

@@ -1,6 +1,8 @@
 /**
  * #4896 — **Change payment method** on a scheduled Billing Event: the one place
- * that decides `billing_events.payment_method` (`billing-event-method-carry.ts` only copies it), over the pure `domain/billingEventPaymentMethod.ts`.
+ * that decides `billing_events.payment_method` for one event, over the pure
+ * `domain/billingEventPaymentMethod.ts`. (`billing-event-method-carry.ts` copies it to a replacement
+ * event; `member-default-method-propagation.ts` writes a changed default to the member's unresolved ones.)
  *
  * The change is decided under the event's row lock (status and availability are checked again
  * there) and commits with its audit entry. It writes nothing else: no amount, date or status, no

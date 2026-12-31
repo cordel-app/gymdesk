@@ -33,7 +33,7 @@ import type { StaffOption } from '@/lib/staffMultiSelect';
 import { MemberEditForm, MemberProfileFieldControl, documentIdShowsError } from './MemberEditForm';
 import { DefaultPaymentMethodChange } from './MemberDefaultPaymentMethod';
 import {
-  defaultPaymentMethodLabel, needsDefaultPaymentMethodConfirmation, optionFor, type DefaultPaymentMethodView,
+  defaultPaymentMethodConfirmation, defaultPaymentMethodLabel, needsDefaultPaymentMethodConfirmation, optionFor, type DefaultPaymentMethodView,
 } from './defaultPaymentMethod';
 import { MemberImageField } from '@/components/MemberImageField';
 import { MemberAvatar } from '@/components/MemberAvatar';
@@ -718,6 +718,9 @@ export default function MembersPage() {
     setMembers((prev) => prev.map((x) => (x.id === row.id ? { ...x, ...row } : x)));
   }
 
+  const paymentMethodConfirmation = editPaymentMethodView && editPaymentMethod
+    ? defaultPaymentMethodConfirmation(editPaymentMethodView, editPaymentMethod) : null;
+
   // #709: ConfirmDialog, not window.confirm() — like the rest of the admin
   // (confirm() is also auto-cancelled by embedded browsers).
   const [confirming, setConfirming] = useState<{ kind: 'delete' | 'revoke' | 'access_revoke'; id: number } | null>(null);
@@ -1289,11 +1292,12 @@ export default function MembersPage() {
         <MemberDetailModal memberId={detailFor.id} memberName={detailFor.name} onClose={() => setDetailFor(null)} />
       )}
 
-      {/* #3497: confirming a Default Payment Method change, against the persisted one. */}
+      {/* #3497: confirming a Default Payment Method change, against the persisted one.
+          #4897: it says which Billing Events the change reaches. */}
       <ConfirmDialog
         open={paymentMethodConfirmOpen && !!editPaymentMethodView && !!editPaymentMethod}
         title={t('members.default_payment_method_confirm_title')}
-        message={t('members.default_payment_method_confirm_message')}
+        message={paymentMethodConfirmation ? t(`members.${paymentMethodConfirmation.message}`) : ''}
         details={editPaymentMethodView && editPaymentMethod ? (
           <DefaultPaymentMethodChange
             previous={optionFor(editPaymentMethodView.default_payment_method, editPaymentMethodView.options)}
@@ -1302,6 +1306,7 @@ export default function MembersPage() {
             nextLabel={defaultPaymentMethodLabel(editPaymentMethod, editPaymentMethodView.options, t('members.default_payment_method_automated'))}
             previousCaption={t('members.default_payment_method_previous')}
             nextCaption={t('members.default_payment_method_new')}
+            notes={(paymentMethodConfirmation?.notes ?? []).map((key) => t(`members.${key}`))}
           />
         ) : null}
         confirmLabel={t('members.default_payment_method_accept')}

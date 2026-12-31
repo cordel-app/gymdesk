@@ -22,6 +22,10 @@ export interface DefaultPaymentMethodView {
   default_payment_method: string;
   is_explicit: boolean;
   options: DefaultPaymentMethodOption[];
+  /** #4897: false when a Family Owner pays this member's Billing Events, so a change moves none. */
+  pays_own_events?: boolean;
+  /** #4897: a card is stored that Automated could charge. */
+  has_stored_card?: boolean;
 }
 
 /** The label of an option: the catalogue's name, or the Automated key resolved by the caller. */
@@ -46,4 +50,21 @@ export function optionFor(code: string, options: readonly DefaultPaymentMethodOp
 export function needsDefaultPaymentMethodConfirmation(persisted: string | null, selected: string | null): boolean {
   if (persisted == null || selected == null) return false;
   return persisted !== selected;
+}
+
+/**
+ * #4897: what the confirmation says, as `members.*` locale keys: which Billing Events the change
+ * reaches and, for Automated with no stored card, that nothing can be charged until there is one.
+ * Which events move is decided by the API.
+ */
+export function defaultPaymentMethodConfirmation(
+  view: Pick<DefaultPaymentMethodView, 'pays_own_events' | 'has_stored_card'>,
+  selected: string,
+): { message: string; notes: string[] } {
+  if (view.pays_own_events === false) return { message: 'default_payment_method_confirm_message_family', notes: [] };
+  const noCard = selected === AUTOMATED_PAYMENT_METHOD && view.has_stored_card === false;
+  return {
+    message: 'default_payment_method_confirm_message',
+    notes: ['default_payment_method_confirm_earlier', ...(noCard ? ['default_payment_method_confirm_no_card'] : [])],
+  };
 }
