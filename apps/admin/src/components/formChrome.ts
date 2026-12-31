@@ -25,6 +25,7 @@ import { secondaryActionColors, tertiaryActionColors } from './ui';
 // `applyTokens()` has run — never as a second source of truth.
 
 import { cardSurfaceStyle } from './ui';
+import { NUMBER_INPUT_SPINNER_CSS } from '@/lib/numberInputSpinner';
 
 /** A section header inside a card — `PROFILE`, `MEMBERSHIP PLANS`. */
 export const cardSectionLabelStyle: React.CSSProperties = {
@@ -297,7 +298,7 @@ input:disabled::-webkit-calendar-picker-indicator {
 }
 `;
 
-export const FORM_CONTROL_THEME_CSS = `${DATE_INPUT_ICON_CSS}
+export const FORM_CONTROL_THEME_CSS = `${DATE_INPUT_ICON_CSS}${NUMBER_INPUT_SPINNER_CSS}
 ${TEXT_CONTROL_SELECTOR.join(',\n')} {
   color: var(--gd-input-text, #111827);
   background-color: var(--gd-input-bg, #ffffff);
