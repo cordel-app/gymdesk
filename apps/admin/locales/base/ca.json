@@ -1832,6 +1832,8 @@
     "bank_holder": "Titular del compte",
     "bank_iban": "IBAN",
     "bank_iban_keep": "Deixa-ho buit per mantenir {iban}",
+    "bank_iban_group": "IBAN, casella {number} de {total}",
+    "bank_iban_paste_error": "El que has enganxat no cap en un IBAN. No ha canviat res.",
     "bank_bic": "BIC / SWIFT",
     "bank_primary": "Principal",
     "bank_primary_hint": "Compte principal (substitueix l'actual)",
