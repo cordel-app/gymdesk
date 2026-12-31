@@ -26,10 +26,12 @@ import { useGym } from '@/context/GymContext';
 import { useApiClient } from '@/lib/apiClient';
 import { formatGymDateTime, type GymFormatSettings } from '@/lib/gymFormat';
 import { useReadOnlyTitle } from '@/lib/useModuleAccess';
+import { IbanInput } from './IbanInput';
 import {
   bankAccountForm, bankAccountPayload, canRevealIban, groupedIban, maskedIban, type BankAccountFormValues, type SupplierBankAccount,
 } from './supplierBankAccount';
 
+const NOTES_MAX = 500;
 const REVEAL_MS = 60_000;
 
 export function SupplierBankAccounts({ supplierId, gymFmt, canWrite }: {
@@ -231,6 +233,9 @@ export function SupplierBankAccounts({ supplierId, gymFmt, canWrite }: {
             <DetailsModalField label={t('col_created_by')} value={details.created_by ?? '—'} />
             <DetailsModalField label={t('modified_at')} value={dateTime(details.modified_at)} />
             <DetailsModalField label={t('modified_by')} value={details.modified_by ?? '—'} />
+            <div style={{ gridColumn: '1 / -1' }}>
+              <DetailsModalField label={t('label_notes')} value={details.notes ?? '—'} />
+            </div>
           </div>
         )}
       </CrudModal>
@@ -274,11 +279,11 @@ function BankAccountForm({ account, first, idPrefix, onSave, onCancel }: {
     }
   }
 
-  const text = (key: 'account_holder' | 'iban' | 'bic', label: string, maxLength: number, placeholder?: string) => (
+  const text = (key: 'account_holder' | 'bic', label: string, maxLength: number) => (
     <div>
       <label htmlFor={`${idPrefix}-${key}`} style={formFieldLabelStyle}>{label}</label>
       <input
-        id={`${idPrefix}-${key}`} value={form[key]} maxLength={maxLength} placeholder={placeholder} disabled={saving}
+        id={`${idPrefix}-${key}`} value={form[key]} maxLength={maxLength} disabled={saving}
         autoFocus={key === 'account_holder'} autoComplete="off" spellCheck={false}
         onChange={(e) => set({ [key]: e.target.value })} style={formControlStyle}
       />
@@ -290,8 +295,20 @@ function BankAccountForm({ account, first, idPrefix, onSave, onCancel }: {
       <div style={inlineEditorTitleStyle}>{t(account ? 'bank_edit' : 'bank_new')}</div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: 12 }}>
         {text('account_holder', `${t('bank_holder')} *`, 255)}
-        {text('iban', account ? t('bank_iban') : `${t('bank_iban')} *`, 64, account ? t('bank_iban_keep', { iban: maskedIban(account) }) : undefined)}
         {text('bic', t('bank_bic'), 20)}
+        <div style={{ gridColumn: '1 / -1' }}>
+          <IbanInput
+            id={`${idPrefix}-iban`} label={account ? t('bank_iban') : `${t('bank_iban')} *`} disabled={saving}
+            help={account ? t('bank_iban_keep', { iban: maskedIban(account) }) : undefined} onChange={(iban) => set({ iban })}
+          />
+        </div>
+        <div style={{ gridColumn: '1 / -1' }}>
+          <label htmlFor={`${idPrefix}-notes`} style={formFieldLabelStyle}>{t('label_notes')}</label>
+          <textarea
+            id={`${idPrefix}-notes`} rows={2} value={form.notes} maxLength={NOTES_MAX} disabled={saving}
+            onChange={(e) => set({ notes: e.target.value })} style={{ ...formControlStyle, resize: 'vertical' }}
+          />
+        </div>
       </div>
       <label style={{ ...formCheckboxLabelStyle, marginTop: 12 }}>
         <input
@@ -338,11 +355,7 @@ function VerifyModal({ account, onVerify, onClose }: {
       cancelLabel={t('cancel')} saveLabel={t('bank_verify')} onCancel={onClose} onSave={submit}
     >
       <p style={{ ...formHelpTextStyle, marginTop: 0 }}>{t('bank_verify_help')}</p>
-      <label htmlFor={id} style={formFieldLabelStyle}>{t('bank_iban')}</label>
-      <input
-        id={id} value={iban} maxLength={64} autoFocus autoComplete="off" spellCheck={false} disabled={saving}
-        onChange={(e) => setIban(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') submit(); }} style={formControlStyle}
-      />
+      <IbanInput id={id} label={t('bank_iban')} autoFocus disabled={saving} onChange={setIban} onEnter={submit} />
     </CrudModal>
   );
 }

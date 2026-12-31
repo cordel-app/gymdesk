@@ -1818,6 +1818,8 @@
     "bank_holder": "Account holder",
     "bank_iban": "IBAN",
     "bank_iban_keep": "Leave it empty to keep {iban}",
+    "bank_iban_group": "IBAN, box {number} of {total}",
+    "bank_iban_paste_error": "What you pasted does not fit an IBAN. Nothing has changed.",
     "bank_bic": "BIC / SWIFT",
     "bank_primary": "Primary",
     "bank_primary_hint": "Primary account (replaces the current one)",

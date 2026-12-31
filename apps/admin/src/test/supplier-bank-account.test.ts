@@ -10,7 +10,7 @@ describe('supplier bank account form', () => {
   it('keeps the stored IBAN unless a new one is typed', () => {
     const form = bankAccountForm(account, false);
     expect(form.iban).toBe('');
-    expect(bankAccountPayload(form)).toEqual({ account_holder: 'Iron SL', bic: 'CAIXESBB', is_primary: false });
+    expect(bankAccountPayload(form)).toEqual({ account_holder: 'Iron SL', bic: 'CAIXESBB', notes: null, is_primary: false });
     expect(bankAccountPayload({ ...form, iban: ' ES91 ', bic: ' ' })).toMatchObject({ iban: 'ES91', bic: null });
   });
 
