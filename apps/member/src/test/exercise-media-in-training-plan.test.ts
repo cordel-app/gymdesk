@@ -248,7 +248,7 @@ describe('My Training Plan page (#723 Scope, Hierarchy, API)', () => {
     expect(src).toContain('(block.exercises ?? []).map');
     expect(src).toContain('setSelectedDate');
     expect(src).toContain("t('training.fully_done')");
-    expect(src).toContain('commitDraft(we)');
+    expect(src).toContain('<ExerciseRegister');
   });
 
   it('adds no request per exercise — the media comes with the plan tree', () => {

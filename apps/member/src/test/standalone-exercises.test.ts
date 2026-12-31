@@ -8,30 +8,33 @@ import { join } from 'path';
 const SRC = join(__dirname, '..');
 const page = readFileSync(join(SRC, 'app', '[locale]', 'training', 'page.tsx'), 'utf8');
 const section = readFileSync(join(SRC, 'components', 'StandaloneExercises.tsx'), 'utf8');
+const register = readFileSync(join(SRC, 'components', 'ExerciseRegister.tsx'), 'utf8');
 
 describe('My Training — Add Exercise (#1916)', () => {
   it('renders the section for the selected day', () => {
     expect(page).toContain('<StandaloneExercises date={selectedDate} />');
   });
   it('offers Register, never Mark done, and logs through the exercise-log model', () => {
-    expect(section).toContain("t('register')");
     expect(section).not.toContain('mark_done');
-    expect(section).toContain('standalone_exercise_id');
-    expect(section).toContain('/me/exercise-logs');
+    expect(section).toContain('target={{ standalone_exercise_id: item.id }}');
+    expect(register).toContain("t('training.register')");
+    expect(register).toContain('/me/exercise-logs');
   });
   it('draws the same card as a plan exercise (#1955, #3998): shared card, full-width Register', () => {
     expect(section).toContain('<ExerciseCardSummary exercise={asExercise(item)}');
     expect(page).toContain('<ExerciseCardSummary exercise={we}');
     expect(section).toContain('exercise_image_url');
-    expect(section).toContain("calc(100% - 24px)");
+    // #4898: both cards use the one Register, with its full-width button.
+    expect(section).toContain('<ExerciseRegister');
+    expect(page).toContain('<ExerciseRegister');
+    expect(register).toContain('calc(100% - 24px)');
   });
   it('opens the same details modal and video viewer as a plan exercise (#3998)', () => {
     expect(section).toContain('onClick={() => setDetailsItem(item)}');
     expect(section).toContain('<ExerciseDetailsDialog exercise={asExercise(detailsItem)}');
     expect(section).toContain('onPlay={() => setVideoItem(item)}');
     expect(section).toContain('<ExerciseVideoViewer');
-    // Register, Remove and the log entry never open the details.
-    expect(section).toContain('e.stopPropagation(); setOpen(');
+    // Remove never opens the details (nor does Register: training-exercise-details.test.ts).
     expect(section).toContain('e.stopPropagation(); remove(item);');
   });
   it('titles the section Other Exercises Trained and keeps a left-aligned, content-width Add Exercise button (#3475)', () => {

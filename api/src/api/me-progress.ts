@@ -8,9 +8,11 @@ import { localizedExerciseNameExpr } from '../domain/exerciseTranslations';
 import { localizedDescriptionExprs } from '../domain/exerciseDescriptionTranslations';
 import { effectiveImageThumbnailUrlSql, effectiveImageUrlSql, effectiveVideoPosterSql, effectiveVideoUrlSql, imageSexForGender } from '../domain/effectiveExerciseImage';
 import {
-  defaultResultType, progressDays, summarizeExercise,
+  defaultResultType, performedLogs, progressDays, sessionEntries, summarizeExercise,
   type AllowedResultType, type ProgressLog,
 } from '../domain/exerciseProgress';
+import { SET_METRICS } from '../domain/exerciseMetrics';
+import { setMetricPairsSql } from './exercise-log-entry';
 import { resolveMemberId } from './me';
 
 /**
@@ -38,6 +40,8 @@ export const json = (v: unknown): any => {
   return v;
 };
 
+const OTHER_SET_FIELDS = SET_METRICS.map((m) => m.field).filter((f) => f !== 'weight' && f !== 'reps');
+
 export function toLog(r: any): ProgressLog {
   const sets = (json(r.sets) ?? []) as any[];
   const d = r.logged_date instanceof Date ? r.logged_date.toISOString().slice(0, 10) : String(r.logged_date).slice(0, 10);
@@ -50,12 +54,14 @@ export function toLog(r: any): ProgressLog {
       set_count: Number(s.set_count ?? 1),
       weight: s.weight === null || s.weight === undefined ? null : Number(s.weight),
       reps: s.reps === null || s.reps === undefined ? null : Number(s.reps),
+      // #4898 — the other metrics only when the set holds one.
+      ...Object.fromEntries(OTHER_SET_FIELDS.filter((f) => s[f] !== null && s[f] !== undefined).map((f) => [f, Number(s[f])])),
     })),
   };
 }
 
 export const LOG_SELECT = `COALESCE(el.base_exercise_id, el.exercise_id) AS exercise_id, el.logged_date, el.duration_seconds, el.skipped,
-  (SELECT JSON_ARRAYAGG(JSON_OBJECT('set_number', s.set_number, 'set_count', s.set_count, 'weight', s.weight, 'reps', s.reps))
+  (SELECT JSON_ARRAYAGG(JSON_OBJECT('set_number', s.set_number, 'set_count', s.set_count, ${setMetricPairsSql('s')}))
      FROM exercise_log_sets s WHERE s.exercise_log_id = el.id AND s.gym_id = el.gym_id) AS sets`;
 
 export const allowedTypesSql = `(SELECT JSON_ARRAYAGG(JSON_OBJECT('id', rt.id, 'slug', rt.slug, 'name', rt.name))
@@ -153,7 +159,10 @@ meProgressRouter.get('/exercises/:exerciseId', async (req: Request, res: Respons
       exercise_id: exerciseId,
       exercise_name: exRows[0].exercise_name,
       ...summarizeExercise(logs, allowed),
-      days: progressDays(logs, defaultResultType(allowed)),
+      // #4898 — `entries`: everything each day recorded, whichever metrics the exercise has now.
+      days: progressDays(logs, defaultResultType(allowed)).map((d) => ({
+        ...d, entries: sessionEntries(performedLogs(logs).filter((l) => l.logged_date === d.logged_date)),
+      })),
     });
   } catch (err) { next(err); }
 });

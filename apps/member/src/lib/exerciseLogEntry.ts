@@ -1,63 +1,188 @@
-// #4720 — the entry row of an exercise log (Weight, Reps, Series): what the member may
-// type, when it can be registered and the one record it becomes. No JSX.
+// #4720, #4898 — the entry form of an exercise log: which fields an exercise's recorded metrics
+// give it, what the member may type, when it can be saved and the one record it becomes. No JSX.
 //
-// One Register is one `sets` entry whose `set_count` says how many identical sets it
-// stands for; it is never expanded into one entry per set.
+// One entry is one `sets` row whose `set_count` says how many identical sets it stands for; it
+// is never expanded into one row per set. Which metrics an exercise records is the API's answer
+// (`GET /me/exercise-logs/entry-form`), never decided here.
 import { DEFAULT_GYM_FORMAT, formatGymNumber, type GymFormatSettings } from './gymFormat';
 
-export type EntryField = 'weight' | 'reps' | 'series';
-export interface EntryDraft { weight: string; reps: string; series: string }
+export type MetricSlug =
+  | 'weight' | 'repetitions' | 'distance' | 'duration' | 'pace' | 'speed' | 'calories' | 'rpe' | 'rest_time';
+export type EntryField = MetricSlug | 'series';
+export type EntryDraft = Partial<Record<EntryField, string>>;
 
-/** The fields in the order they are shown, with their `training.*` label key. */
-export const ENTRY_FIELDS: ReadonlyArray<readonly [EntryField, string]> = [
-  ['weight', 'weight'], ['reps', 'reps'], ['series', 'series_count'],
+interface MetricDisplay {
+  slug: MetricSlug;
+  /** The API's name for the value (`domain/exerciseMetrics.ts`). */
+  field: 'weight' | 'reps' | 'distance_meters' | 'duration_seconds' | 'pace_seconds' | 'speed_kmh' | 'calories' | 'rpe' | 'rest_seconds';
+  /** Full locale keys. RPE has no unit. */
+  labelKey: string;
+  unitKey: string | null;
+  partial: RegExp;
+  min: number;
+  max: number;
+}
+
+const digits = (n: number) => new RegExp(`^\\d{0,${n}}$`);
+const decimal = (n: number) => new RegExp(`^\\d{0,${n}}([.,]\\d{0,2})?$`);
+
+/** In the order they are shown. */
+export const ENTRY_METRICS: readonly MetricDisplay[] = [
+  { slug: 'weight', field: 'weight', labelKey: 'training.weight', unitKey: 'progress.unit_kg', partial: decimal(4), min: 0, max: 9999.99 },
+  { slug: 'repetitions', field: 'reps', labelKey: 'training.reps', unitKey: 'progress.unit_reps', partial: digits(4), min: 0, max: 9999 },
+  { slug: 'distance', field: 'distance_meters', labelKey: 'training.distance', unitKey: 'progress.unit_meters', partial: decimal(6), min: 0, max: 999999.99 },
+  { slug: 'duration', field: 'duration_seconds', labelKey: 'training.duration', unitKey: 'progress.unit_seconds', partial: digits(5), min: 0, max: 86400 },
+  { slug: 'pace', field: 'pace_seconds', labelKey: 'training.pace', unitKey: 'progress.unit_pace', partial: /^\d{0,2}(:([0-5]\d?)?)?$/, min: 0, max: 5999 },
+  { slug: 'speed', field: 'speed_kmh', labelKey: 'training.speed', unitKey: 'progress.unit_speed', partial: decimal(3), min: 0, max: 999.99 },
+  { slug: 'calories', field: 'calories', labelKey: 'training.calories', unitKey: 'progress.unit_calories', partial: digits(4), min: 0, max: 9999 },
+  { slug: 'rpe', field: 'rpe', labelKey: 'training.rpe', unitKey: null, partial: /^\d{0,2}([.,]\d?)?$/, min: 1, max: 10 },
+  { slug: 'rest_time', field: 'rest_seconds', labelKey: 'training.rest_time', unitKey: 'progress.unit_seconds', partial: digits(4), min: 0, max: 5999 },
 ];
+
+const metric = (slug: string) => ENTRY_METRICS.find((m) => m.slug === slug);
 
 /** The API's bound (`SET_COUNT_MAX` in `api/src/domain/exerciseSetCount.ts`). */
 export const SERIES_MAX = 99;
 
-export const emptyEntry = (): EntryDraft => ({ weight: '', reps: '', series: '3' });
+/**
+ * The form's fields: the exercise's recorded metrics and nothing else. Series belongs to reps
+ * (how many sets of those reps), so an exercise that records none has no Series and each entry
+ * is one set.
+ */
+export function entryFields(recorded: readonly string[]): EntryField[] {
+  const fields: EntryField[] = ENTRY_METRICS.filter((m) => recorded.includes(m.slug)).map((m) => m.slug);
+  return fields.includes('repetitions') ? [...fields, 'series'] : fields;
+}
+
+/** A field's label key, and the key of the unit shown beside it (reps and series need none). */
+export function entryLabel(field: EntryField): { labelKey: string; unitKey: string | null } {
+  if (field === 'series') return { labelKey: 'training.series_count', unitKey: null };
+  const m = metric(field)!;
+  return { labelKey: m.labelKey, unitKey: field === 'repetitions' ? null : m.unitKey };
+}
+
+export const emptyEntry = (): EntryDraft => ({ series: '3' });
 
 /**
  * The field's keypad. The input stays `type="text"`: a number input opens iOS's
  * punctuation keyboard and drops a comma decimal, which is what a Spanish or Catalan
- * keypad types.
+ * keypad types. Pace is typed `5:30`, and no numeric keypad has a colon.
  */
-export const ENTRY_INPUT_MODE: Record<EntryField, 'decimal' | 'numeric'> = {
-  weight: 'decimal', reps: 'numeric', series: 'numeric',
-};
+export function entryInputMode(field: EntryField): 'decimal' | 'numeric' | 'text' {
+  if (field === 'pace') return 'text';
+  return ['weight', 'distance', 'speed', 'rpe'].includes(field) ? 'decimal' : 'numeric';
+}
 
-const PARTIAL: Record<EntryField, RegExp> = { weight: /^\d{0,4}([.,]\d{0,2})?$/, reps: /^\d{0,4}$/, series: /^\d{0,2}$/ };
-
-/** What the field holds after typing `next`: a character it does not take leaves it as it was. */
+/** What the draft holds after typing `next`: a character the field does not take leaves it as it was. */
 export function typeInEntry(draft: EntryDraft, field: EntryField, next: string): EntryDraft {
-  return PARTIAL[field].test(next) ? { ...draft, [field]: next } : draft;
+  const pattern = field === 'series' ? digits(2) : metric(field)!.partial;
+  return pattern.test(next) ? { ...draft, [field]: next } : draft;
 }
 
-export function seriesValid(series: string): boolean {
-  return /^\d+$/.test(series) && Number(series) >= 1 && Number(series) <= SERIES_MAX;
+export function seriesValid(series: string | undefined): boolean {
+  return /^\d+$/.test(series ?? '') && Number(series) >= 1 && Number(series) <= SERIES_MAX;
 }
 
-export interface EntrySet { weight: number | null; reps: number; set_count: number }
-
-/** The record the row registers, or `null` while it cannot be registered (no reps, no valid series). */
-export function entrySet(draft: EntryDraft): EntrySet | null {
-  if (!/^\d+$/.test(draft.reps) || !seriesValid(draft.series)) return null;
-  const weight = Number.parseFloat(draft.weight.replace(',', '.'));
-  return { weight: Number.isFinite(weight) ? weight : null, reps: Number(draft.reps), set_count: Number(draft.series) };
+/** The value typed: `null` for an empty field, `undefined` for one that is not a value it takes. */
+function typedValue(m: MetricDisplay, text: string | undefined): number | null | undefined {
+  if (!text) return null;
+  if (m.slug === 'pace') {
+    const [, min, sec] = /^(\d{1,2})(?::(\d{2}))?$/.exec(text) ?? [];
+    return min === undefined ? undefined : Number(min) * 60 + Number(sec ?? 0);
+  }
+  const n = Number(text.replace(',', '.'));
+  return /\d/.test(text) && Number.isFinite(n) && n >= m.min && n <= m.max ? n : undefined;
 }
 
-export interface LoggedEntry { set_number: number; set_count?: number; weight: number | string | null; reps: number | null }
+/** Whether what a field holds stops the entry being saved (an empty metric does not mark itself). */
+export function fieldInvalid(draft: EntryDraft, field: EntryField): boolean {
+  return field === 'series' ? !seriesValid(draft.series) : typedValue(metric(field)!, draft[field]) === undefined;
+}
+
+export interface EntryBody { duration_seconds?: number; sets: [Record<string, number>] }
+
+/**
+ * What saving sends, or `null` while it cannot be saved: a field holds no valid value, nothing
+ * is entered, or the exercise records reps and none is given.
+ */
+export function entryBody(draft: EntryDraft, recorded: readonly string[]): EntryBody | null {
+  const fields = entryFields(recorded);
+  if (fields.some((f) => fieldInvalid(draft, f))) return null;
+  if (fields.includes('repetitions') && !draft.repetitions) return null;
+  const set: Record<string, number> = { set_count: fields.includes('series') ? Number(draft.series) : 1 };
+  const body: EntryBody = { sets: [set] };
+  let entered = false;
+  for (const m of ENTRY_METRICS) {
+    const value = fields.includes(m.slug) ? typedValue(m, draft[m.slug]) : null;
+    if (value === null || value === undefined) continue;
+    entered = true;
+    if (m.field === 'duration_seconds') body.duration_seconds = value;
+    else set[m.field] = value;
+  }
+  return entered ? body : null;
+}
+
+export interface PendingSave { body: string; key: string }
+
+/**
+ * The key a save is sent with. Repeating the same save (its answer was lost) keeps the key, so
+ * the API stores it once; anything else is a new entry. Forget it once a save is answered.
+ */
+export function pendingSave(previous: PendingSave | null, body: object, newKey: () => string): PendingSave {
+  const text = JSON.stringify(body);
+  return previous?.body === text ? previous : { body: text, key: newKey() };
+}
+
+type Value = number | string | null;
+export type LoggedEntry = { set_number: number; set_count?: number } & Partial<Record<MetricDisplay['field'], Value>>;
+export interface LastSession { logged_date: string; entries: LoggedEntry[] }
+export interface EntryForm { exercise_id: number; recorded_metrics: string[]; last_session: LastSession | null }
+
+/** A log's entries, its own duration shown on the first of them. */
+export function logEntries(log: { duration_seconds?: number | null; sets: LoggedEntry[] | null }): LoggedEntry[] {
+  const sets = log.sets ?? [];
+  if (log.duration_seconds == null) return sets;
+  const [first, ...rest] = sets.length > 0 ? sets : [{ set_number: 1 }];
+  return [{ ...first, duration_seconds: log.duration_seconds }, ...rest];
+}
 
 /** A record from before the count existed is the single set it was written as. */
 export function setsIn(entry: Pick<LoggedEntry, 'set_count'>): number {
   return entry.set_count ?? 1;
 }
 
-/** `50 kg × 10 reps`, the values one entry holds for each of its sets. */
-export function entryValues(entry: LoggedEntry, units: { kg: string; reps: string }, gym: GymFormatSettings = DEFAULT_GYM_FORMAT): string {
-  const weight = entry.weight === null ? '—' : `${formatGymNumber(Number(entry.weight), gym)} ${units.kg}`;
-  return `${weight} × ${entry.reps === null ? '—' : `${entry.reps} ${units.reps}`}`;
+/** One metric's stored value, without its unit; `—` when there is none. */
+export function formatMetric(slug: MetricSlug, value: Value | undefined, gym: GymFormatSettings = DEFAULT_GYM_FORMAT): string {
+  if (value === null || value === undefined) return '—';
+  const n = Number(value);
+  return slug === 'pace' ? `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}` : formatGymNumber(n, gym);
+}
+
+type Translate = (key: string, values?: Record<string, string | number>) => string;
+
+/** `50 kg × 10 reps · 60 s`: every metric the entry holds, whatever the exercise records today. */
+export function entryValues(entry: LoggedEntry, t: Translate, gym: GymFormatSettings = DEFAULT_GYM_FORMAT): string {
+  const parts = ENTRY_METRICS.filter((m) => entry[m.field] !== null && entry[m.field] !== undefined).map((m) => {
+    const value = formatMetric(m.slug, entry[m.field], gym);
+    return { slug: m.slug, text: m.unitKey ? `${value} ${t(m.unitKey)}` : `${t(m.labelKey)} ${value}` };
+  });
+  if (parts.length === 0) return '—';
+  return parts.reduce((text, p, i) => (i === 0 ? p.text
+    : `${text}${p.slug === 'repetitions' ? ' × ' : ' · '}${p.text}`), '');
+}
+
+/** One entry in a list: how many sets of which values. */
+export function entryText(entry: LoggedEntry, t: Translate, gym: GymFormatSettings = DEFAULT_GYM_FORMAT): string {
+  const values = entryValues(entry, t, gym);
+  // An exercise without reps has no sets to count.
+  if (setsIn(entry) === 1 && entry.reps == null) return values;
+  return t('training.sets_entry', { count: setsIn(entry), values });
+}
+
+/** The metrics a list of entries holds any value of, in display order (the columns of a table). */
+export function metricsIn(entries: LoggedEntry[]): readonly MetricDisplay[] {
+  const present = ENTRY_METRICS.filter((m) => entries.some((e) => e[m.field] !== null && e[m.field] !== undefined));
+  return present.length > 0 ? present : ENTRY_METRICS.slice(0, 2);
 }
 
 /** The set numbers an entry covers in its day: `4`, or `1–3` for three identical sets. */

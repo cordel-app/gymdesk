@@ -10,10 +10,8 @@ import { MemberProgress } from '@/components/MemberProgress';
 import { ExerciseCardSummary } from '@/components/ExerciseCardSummary';
 import { TrainingSummaryCards } from '@/components/TrainingSummaryCards';
 import { TrainingStatusLegend, DAY_STATUS_COLOR } from '@/components/TrainingStatusLegend';
-import { ExerciseEntryInput } from '@/components/ExerciseEntryInput';
-import {
-  ENTRY_FIELDS, SERIES_MAX, emptyEntry, entrySet, entryValues, seriesValid, setsIn, type EntryDraft, type LoggedEntry,
-} from '@/lib/exerciseLogEntry';
+import { ExerciseRegister } from '@/components/ExerciseRegister';
+import { entryText, logEntries, type LoggedEntry } from '@/lib/exerciseLogEntry';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { BlockExerciseCarousel } from '@/components/BlockExerciseCarousel';
 import { StandaloneExercises } from '@/components/StandaloneExercises';
@@ -94,11 +92,11 @@ interface TrainingPlan {
 }
 
 interface ExerciseLog {
-  id: number; logged_date: string;
+  id: number; logged_date: string; duration_seconds?: number | null;
   sets: (LoggedEntry & { id: number })[] | null;
 }
 
-/** #1297: how many existing logs the inline table shows under the entry row. */
+/** #1297: how many existing logs are listed under the entry form. */
 const INLINE_LOG_LIMIT = 5;
 
 
@@ -157,7 +155,6 @@ export default function TrainingPage() {
   const [videoExercise, setVideoExercise] = useState<BlockExercise | null>(null);
   const [logs, setLogs] = useState<Record<number, ExerciseLog[]>>({});
   const gym = useGymFormatSettings();
-  const [draft, setDraft] = useState<EntryDraft>(emptyEntry);
   const [savingLog, setSavingLog] = useState(false);
   const [allBlockLogs, setAllBlockLogs] = useState<DayBlockLog[]>([]);
   const [pending, setPending] = useState(false);
@@ -233,35 +230,12 @@ export default function TrainingPage() {
     } catch (err: any) { setMessage(err.message ?? t('common.error')); }
   }
 
-  function openExercise(we: BlockExercise) {
-    if (expandedExercise === we.id) { setExpandedExercise(null); return; }
-    setExpandedExercise(we.id);
-    setDraft(emptyEntry());
-    loadLogs(we);
-  }
+  // An entry belongs to the day it was opened on: another day closes the form.
+  useEffect(() => { setExpandedExercise(null); }, [selectedDate]);
 
-  // #1297: no Save button — the entry row is persisted as soon as focus leaves
-  // it with the required input (reps) filled in. One entry is one record: Series is its
-  // set count (#4720).
-  async function commitDraft(we: BlockExercise) {
-    const set = entrySet(draft);
-    if (savingLog || !set) return;
-    setSavingLog(true);
-    try {
-      await apiFetch('/me/exercise-logs', {
-        method: 'POST',
-        body: JSON.stringify({
-          workout_exercise_id: we.id,
-          logged_date: selectedDate,
-          sets: [set],
-        }),
-      });
-      setDraft(emptyEntry());
-      await loadLogs(we);
-      // #4719: a recorded exercise fixes the day's numbered workout.
-      if (numbered.plans.length > 0) await loadProgress(requestedDate.current);
-    } catch (err: any) { setMessage(err.message ?? t('common.error')); }
-    finally { setSavingLog(false); }
+  function toggleExercise(we: BlockExercise, open: boolean) {
+    setExpandedExercise(open ? we.id : null);
+    if (open) loadLogs(we);
   }
 
   // #3494: Fully Done / Partially Done. The API keeps one completion per block and date, so a
@@ -485,58 +459,28 @@ export default function TrainingPage() {
                         {we.sets ? ` × ${we.sets} sets` : ''} · {we.rest_seconds ?? '—'}s
                       </span>
                     </ExerciseCardSummary>
-                    <button type="button" onClick={(e) => { e.stopPropagation(); openExercise(we); }} aria-expanded={expandedExercise === we.id} style={{ ...styles.registerBtn, width: 'calc(100% - 24px)', margin: '8px 12px 12px' }}>
-                      {t('training.register')}
-                    </button>
-
-                    {expandedExercise === we.id && (
-                      <div style={styles.expandBody} onClick={(e) => e.stopPropagation()}>
+                    <ExerciseRegister key={selectedDate} exerciseId={we.exercise_id} target={{ workout_exercise_id: we.id }} date={selectedDate}
+                                      open={expandedExercise === we.id} onOpenChange={(open) => toggleExercise(we, open)}
+                                      onSavingChange={setSavingLog}
+                                      // #4719: a recorded exercise fixes the day's numbered workout.
+                                      onSaved={async () => { if (numbered.plans.length > 0) await loadProgress(requestedDate.current); }}>
+                      {(logs[we.id] ?? []).length > 0 && (
                         <table style={styles.logTable}>
-                          <thead>
-                            <tr>
-                              <th style={styles.logTh}>{t('training.log_date')}</th>
-                              <th style={styles.logTh}>{t('training.weight')}</th>
-                              <th style={styles.logTh}>{t('training.reps')}</th>
-                              <th style={styles.logTh}>{t('training.series_count')}</th>
-                              <th style={styles.logTh} />
-                            </tr>
-                          </thead>
+                          <caption style={styles.logCaption}>{t('training.history')}</caption>
                           <tbody>
-                            <tr onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) commitDraft(we); }}>
-                              <td style={styles.logTd}>{t('training.new_entry')}</td>
-                              {ENTRY_FIELDS.map(([field, key]) => (
-                                <td key={field} style={styles.logTd}>
-                                  <ExerciseEntryInput field={field} label={t(`training.${key}`)} draft={draft}
-                                                      onChange={setDraft} onEnter={() => commitDraft(we)} />
+                            {(logs[we.id] ?? []).map((log) => (
+                              <tr key={log.id}>
+                                <td style={styles.logTd}>
+                                  {String(log.logged_date).slice(0, 10)}
+                                  {String(log.logged_date).slice(0, 10) === today && <span style={styles.newChip}>{t('training.new_chip')}</span>}
                                 </td>
-                              ))}
-                              <td style={styles.logTd}>
-                                <button type="button" aria-label={t('training.add_log')} onClick={() => commitDraft(we)}
-                                        disabled={savingLog || !entrySet(draft)} style={styles.addSetBtn}>+</button>
-                              </td>
-                            </tr>
-                            {!seriesValid(draft.series) && (
-                              <tr><td colSpan={5} role="alert" style={{ ...styles.logTd, color: memberTheme.statusError }}>{t('training.series_invalid', { max: SERIES_MAX })}</td></tr>
-                            )}
-                            {(logs[we.id] ?? []).map((log) => {
-                              const sets = log.sets ?? [];
-                              const isToday = String(log.logged_date).slice(0, 10) === today;
-                              return (
-                                <tr key={log.id}>
-                                  <td style={styles.logTd}>
-                                    {String(log.logged_date).slice(0, 10)}
-                                    {isToday && <span style={styles.newChip}>{t('training.new_chip')}</span>}
-                                  </td>
-                                  <td colSpan={4} style={styles.logTd}>
-                                    {sets.map((s) => t('training.sets_entry', { count: setsIn(s), values: entryValues(s, { kg: t('progress.unit_kg'), reps: t('progress.unit_reps') }, gym) })).join(' · ') || '—'}
-                                  </td>
-                                </tr>
-                              );
-                            })}
+                                <td style={styles.logTd}>{logEntries(log).map((entry) => entryText(entry, t, gym)).join(' · ') || '—'}</td>
+                              </tr>
+                            ))}
                           </tbody>
                         </table>
-                      </div>
-                    )}
+                      )}
+                    </ExerciseRegister>
                   </div>
                   ))}
                 />
@@ -636,16 +580,13 @@ const styles: Record<string, React.CSSProperties> = {
     background: `color-mix(in srgb, ${memberTheme.title2} 12%, ${memberTheme.surface})`,
   },
   exerciseCard: { marginTop: 8, padding: 0, overflow: 'hidden', borderRadius: 12, border: `1px solid ${memberTheme.separator}`, background: memberTheme.contentSurface },
-  registerBtn: { ...primaryButtonStyle, display: 'block', boxSizing: 'border-box', maxWidth: '100%', width: '100%', margin: '8px 0 0', padding: '10px 14px', borderRadius: 8, fontSize: 14, fontWeight: 600 },
   doneChip: { fontSize: 11, fontWeight: 600, borderRadius: 999, padding: '2px 8px', color: memberTheme.statusSuccess, background: `color-mix(in srgb, ${memberTheme.statusSuccess} 12%, ${memberTheme.surface})` },
   newChip: { marginLeft: 6, fontSize: 10, fontWeight: 600, borderRadius: 999, padding: '1px 6px', color: memberTheme.title2, background: `color-mix(in srgb, ${memberTheme.title2} 12%, ${memberTheme.surface})` },
-  logTable: { width: '100%', borderCollapse: 'collapse', fontSize: 13, color: memberTheme.text },
-  logTh: { textAlign: 'left', fontSize: 11, fontWeight: 600, color: memberTheme.textMuted, padding: '2px 4px' },
+  logCaption: { textAlign: 'left', fontSize: 11, fontWeight: 600, color: memberTheme.textMuted, padding: '2px 4px' },
+  logTable: { width: '100%', marginTop: 14, borderCollapse: 'collapse', fontSize: 13, color: memberTheme.text },
   logTd: { padding: '4px', borderTop: `1px solid ${memberTheme.separator}` },
   exerciseMeta: { fontSize: 12, color: memberTheme.textMuted },
-  expandBody: { margin: '10px 12px 12px', padding: 10, background: memberTheme.pageBackground, borderRadius: 8 },
   miniInput: { ...inputStyle, width: 56, minWidth: 0, boxSizing: 'border-box', padding: '6px 8px', borderRadius: 4, fontSize: 14 },
-  addSetBtn: { ...secondaryButtonStyle, padding: '8px 14px', borderRadius: 6, fontSize: 13, fontWeight: 600 },
   blockDoneRow: { display: 'flex', gap: 8, alignItems: 'center', marginTop: 10, flexWrap: 'wrap' },
   blockDoneBtn: { ...primaryButtonStyle, padding: '8px 14px', borderRadius: 6, fontSize: 13, fontWeight: 600 },
   blockPartialBtn: { ...secondaryButtonStyle, padding: '8px 14px', borderRadius: 6, fontSize: 13, fontWeight: 600 },
