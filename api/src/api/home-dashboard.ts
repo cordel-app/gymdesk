@@ -352,9 +352,9 @@ async function loadIncompleteClasses(gymId: string, now: string, onRoster: Retur
   const ids = events.map((e: any) => Number(e.id));
   const views = await loadServiceCapacityViews(db, gymId, ids);
   const { rows: people } = await db.query<any>(
-    `SELECT ceb.calendar_event_id AS event_id, ceb.professional_service_id AS service_id, m.name
+    `SELECT ceb.calendar_event_id AS event_id, ceb.professional_service_id AS service_id, COALESCE(m.name, ceb.guest_name) AS name
        FROM calendar_event_bookings ceb
-       JOIN members m ON m.id = ceb.member_id AND m.gym_id = ceb.gym_id
+       LEFT JOIN members m ON m.id = ceb.member_id AND m.gym_id = ceb.gym_id
        JOIN calendar_events ce ON ce.id = ceb.calendar_event_id
       WHERE ceb.gym_id = ? AND ceb.status IN ('booked','pre_booked') AND ceb.professional_service_id IS NOT NULL
         AND ${onRoster('ceb.member_id', 'ce')}
@@ -588,7 +588,9 @@ homeDashboardRouter.get('/home', async (req, res, next) => {
       if (ids.length > 0) {
         const ph = ids.map(() => '?').join(',');
         const { rows: att } = await db.query<any>(
-          `SELECT b.calendar_event_id AS event_id, m.id AS member_id, m.name,
+          // #4877: a Trial Guest (no Member) is listed with the remarks of their booking.
+          `SELECT b.calendar_event_id AS event_id, b.id AS booking_id, m.id AS member_id, COALESCE(m.name, b.guest_name) AS name,
+                  b.guest_remarks,
                   COALESCE(m.image_thumbnail_url, m.image_url) AS image_url,
                   (SELECT MAX(pe.starts_at)
                      FROM calendar_event_bookings pb
@@ -597,15 +599,18 @@ homeDashboardRouter.get('/home', async (req, res, next) => {
                       AND pb.attendance_status <> 'absent' AND pe.starts_at < ?
                       AND pe.id <> b.calendar_event_id) AS last_attended
              FROM calendar_event_bookings b
-             JOIN members m ON m.id = b.member_id
+             LEFT JOIN members m ON m.id = b.member_id
              JOIN calendar_events ce ON ce.id = b.calendar_event_id
             WHERE ${onRoster('b.member_id', 'ce')} AND b.gym_id = ? AND b.status IN ('booked','pre_booked') AND b.calendar_event_id IN (${ph})
-            ORDER BY m.name ASC`,
+            ORDER BY name ASC, b.id ASC`,
           [now, gymId, ...ids],
         );
         for (const r of att) {
           const arr = attendeesByEvent.get(Number(r.event_id)) ?? [];
-          arr.push({ member_id: Number(r.member_id), name: r.name, image_url: r.image_url ?? null, last_attended: r.last_attended ? iso(r.last_attended) : null });
+          arr.push({
+            booking_id: Number(r.booking_id), member_id: r.member_id == null ? null : Number(r.member_id),
+            is_guest: r.member_id == null, remarks: r.guest_remarks ?? null, name: r.name, image_url: r.image_url ?? null, last_attended: r.last_attended ? iso(r.last_attended) : null,
+          });
           attendeesByEvent.set(Number(r.event_id), arr);
         }
       }

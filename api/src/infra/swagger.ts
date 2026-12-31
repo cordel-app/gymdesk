@@ -246,6 +246,15 @@ export const swaggerSpec = swaggerJsdoc({
           responses: { '201': { description: 'Booking created', content: { 'application/json': { schema: { $ref: '#/components/schemas/Booking' } } } } },
         },
       },
+      '/bookings/trial-guests': {
+        post: {
+          tags: ['Bookings'],
+          summary: 'Add a trial guest (not a member) to a future event (admin, staff)',
+          parameters: [{ $ref: '#/components/parameters/gymId' }],
+          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['class_session_id', 'professional_service_id', 'guest_name'], properties: { class_session_id: { type: 'integer' }, professional_service_id: { type: 'integer' }, guest_name: { type: 'string' }, guest_phone: { type: 'string' }, guest_email: { type: 'string' }, guest_remarks: { type: 'string' } } } } } },
+          responses: { '201': { description: 'Trial guest added' }, '409': { description: 'No places left' } },
+        },
+      },
       '/bookings/{id}': {
         get: {
           tags: ['Bookings'],

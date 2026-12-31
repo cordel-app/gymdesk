@@ -37,6 +37,12 @@ async function resolveActivityType(activityTypeId: string, gymId: string) {
   return rows[0] ?? null;
 }
 
+/** The distinct Members on these occurrences, plus each Trial Guest's place (#4877). */
+function affectedPeople(occurrences: BookedOccurrence[]): number {
+  const guests = occurrences.reduce((n, o) => n + o.booked_count - o.member_ids.length, 0);
+  return new Set(occurrences.flatMap((o) => o.member_ids)).size + guests;
+}
+
 /**
  * #482: notify every member holding a booking on an occurrence that a rule
  * edit/delete is about to cancel — one `event_cancelled` notification per
@@ -511,13 +517,13 @@ activityTypeScheduleRulesRouter.put('/:ruleId', requireRole('admin'), async (req
 
   if (endDateOnlyChanged) {
     const { outOfRange } = await partitionOutOfRangeOccurrences(Number(ruleId), newConfig, gymTimezone);
-    const bookedOutOfRange = outOfRange.filter((o) => o.member_ids.length > 0);
+    const bookedOutOfRange = outOfRange.filter((o) => o.booked_count > 0);
     if (bookedOutOfRange.length > 0 && req.body.confirm_cancel_booked !== true) {
-      const memberCount = new Set(bookedOutOfRange.flatMap((o) => o.member_ids)).size;
+      const memberCount = affectedPeople(bookedOutOfRange);
       return res.status(409).json({
         error: 'booked_occurrences_impacted',
         message: `Shortening the end date would remove ${outOfRange.length} future occurrence(s), ${bookedOutOfRange.length} of which have ${memberCount} registered member(s). Resend with confirm_cancel_booked: true to proceed — affected members will be notified.`,
-        impacted_occurrences: bookedOutOfRange.map((o) => ({ id: o.id, starts_at: o.starts_at, ends_at: o.ends_at, member_count: o.member_ids.length })),
+        impacted_occurrences: bookedOutOfRange.map((o) => ({ id: o.id, starts_at: o.starts_at, ends_at: o.ends_at, member_count: o.booked_count })),
         member_count: memberCount,
       });
     }
@@ -526,11 +532,11 @@ activityTypeScheduleRulesRouter.put('/:ruleId', requireRole('admin'), async (req
   } else if (!windowUnchanged) {
     ({ preserved, impacted } = await partitionBookedFutureOccurrences(Number(ruleId), newConfig, gymTimezone));
     if (impacted.length > 0 && req.body.confirm_cancel_booked !== true) {
-      const memberCount = new Set(impacted.flatMap((o) => o.member_ids)).size;
+      const memberCount = affectedPeople(impacted);
       return res.status(409).json({
         error: 'booked_occurrences_impacted',
         message: `This change would cancel ${impacted.length} already-booked occurrence(s) affecting ${memberCount} member(s). Resend with confirm_cancel_booked: true to proceed — affected members will be notified.`,
-        impacted_occurrences: impacted.map((o) => ({ id: o.id, starts_at: o.starts_at, ends_at: o.ends_at, member_count: o.member_ids.length })),
+        impacted_occurrences: impacted.map((o) => ({ id: o.id, starts_at: o.starts_at, ends_at: o.ends_at, member_count: o.booked_count })),
         member_count: memberCount,
       });
     }
@@ -612,11 +618,11 @@ activityTypeScheduleRulesRouter.delete('/:ruleId', requireRole('admin'), async (
   // confirm-then-notify guard as the PUT edit path.
   const booked = await findBookedFutureOccurrences(Number(ruleId));
   if (booked.length > 0 && req.query.confirm_cancel_booked !== 'true') {
-    const memberCount = new Set(booked.flatMap((o) => o.member_ids)).size;
+    const memberCount = affectedPeople(booked);
     return res.status(409).json({
       error: 'booked_occurrences_impacted',
       message: `Deleting this availability would cancel ${booked.length} already-booked occurrence(s) affecting ${memberCount} member(s). Resend with ?confirm_cancel_booked=true to proceed — affected members will be notified.`,
-      impacted_occurrences: booked.map((o) => ({ id: o.id, starts_at: o.starts_at, ends_at: o.ends_at, member_count: o.member_ids.length })),
+      impacted_occurrences: booked.map((o) => ({ id: o.id, starts_at: o.starts_at, ends_at: o.ends_at, member_count: o.booked_count })),
       member_count: memberCount,
     });
   }

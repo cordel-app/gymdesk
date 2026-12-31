@@ -46,6 +46,7 @@ import { loadServiceCapacityViews } from './service-capacity';
 import { spendSessionForBooking } from './service-consumption';
 import { cancelEventBookings } from './event-cancellation';
 import { releaseEventReservations } from './service-reservation';
+import { deleteTrialGuests } from './trial-guests';
 import { resolveRequestActor } from '../domain/auditActor';
 import { parseProfessionalServiceId, validateProfessionalServiceId } from '../domain/professionalServices';
 import { isAssignableTrainer } from '../domain/trainerAssignment';
@@ -1080,6 +1081,7 @@ classSessionsRouter.post(
         `SELECT DISTINCT ceb.member_id FROM calendar_event_bookings ceb
            JOIN calendar_events ce ON ce.id = ceb.calendar_event_id
          WHERE ceb.calendar_event_id = ? AND ceb.gym_id = ? AND ceb.status IN ('booked','pre_booked')
+           AND ceb.member_id IS NOT NULL -- #4877: a Trial Guest has no account to alert
            AND ${rosterScope(ctx)('ceb.member_id', 'ce')}`,
         [req.params.id, gymId],
       );
@@ -1266,7 +1268,8 @@ classSessionsRouter.post('/:id/reactivate', requireModuleWrite('CALENDAR'), asyn
 
       const { rows } = await tx.query(
         `SELECT member_id, status FROM calendar_event_bookings
-         WHERE calendar_event_id = ? AND gym_id = ? AND status IN ('booked','pre_booked','waitlisted')`,
+         WHERE calendar_event_id = ? AND gym_id = ? AND member_id IS NOT NULL
+           AND status IN ('booked','pre_booked','waitlisted')`,
         [session.id, gymId],
       );
       return rows;
@@ -2095,6 +2098,7 @@ calendarEventsRouter.delete('/:id', requireModuleWrite('CALENDAR'), async (req, 
      WHERE id = ? AND gym_id = ? AND activity_type_id IS NULL`,
     [actor, actor, req.params.id, gymId],
   );
+  await deleteTrialGuests(db, gymId, [Number(req.params.id)]);
   recordAudit(req, { action: 'delete', entityType: 'calendar_event', entityId: req.params.id, entityName: existing[0].title });
   res.status(204).send();
 });

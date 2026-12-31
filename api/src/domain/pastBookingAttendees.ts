@@ -11,8 +11,9 @@
  */
 export interface AttendeeRow {
   calendar_event_id: number;
-  member_id: number;
-  name: string;
+  /** `null` for a Trial Guest (#4877), who is only ever counted. */
+  member_id: number | null;
+  name: string | null;
 }
 
 export interface PastBookingAttendees {
@@ -38,13 +39,14 @@ export function splitPastBookingAttendees(
   const seen = new Set<string>();
   for (const r of rows) {
     const eventId = Number(r.calendar_event_id);
-    const memberId = Number(r.member_id);
     const entry = out.get(eventId);
+    if (entry && r.member_id == null) { entry.other_attendees_count += 1; continue; }
+    const memberId = Number(r.member_id);
     if (!entry || memberId === Number(selfMemberId)) continue;
     const key = `${eventId}:${memberId}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    if (family.has(memberId)) entry.family_attendees!.push({ member_id: memberId, name: r.name });
+    if (family.has(memberId)) entry.family_attendees!.push({ member_id: memberId, name: r.name ?? '' });
     else entry.other_attendees_count += 1;
   }
   for (const entry of out.values()) {
