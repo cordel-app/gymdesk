@@ -6117,7 +6117,20 @@
     "ps_continue_editing": "Continue editing",
     "ps_kind_service": "Professional Service",
     "ps_kind_space": "Space",
-    "ps_kind_event": "Event"
+    "ps_kind_event": "Event",
+    "guest_add": "+ Add trial guest",
+    "guest_chip": "Trial Guest",
+    "guest_event_chip": "Guest",
+    "guest_name": "Guest name",
+    "guest_phone": "Phone",
+    "guest_email": "Email",
+    "guest_remarks": "Remarks",
+    "guest_saved": "Trial guest added",
+    "guest_save_error": "The trial guest could not be added.",
+    "guest_no_places": "There are no places left for this Professional Service on this event.",
+    "guest_remove_title": "Remove trial guest?",
+    "guest_remove_hint": "Their contact details and remarks will be deleted.",
+    "guest_keep": "Keep guest"
   },
   "gym_charges": {
     "title": "Gym Charges",

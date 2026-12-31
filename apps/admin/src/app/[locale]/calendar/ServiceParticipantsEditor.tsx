@@ -16,6 +16,10 @@
  * bullet per exceeded limit: clickable thumbnail, name, `current/capacity`);
  * **Save** resends with `confirm_over_capacity`, **Continue editing** returns
  * to the editor with the selection intact.
+ *
+ * #4877: **+ Add trial guest**, right below the member search, swaps the search for
+ * the fields of a person who is not a Member; Save/Accept then books that guest
+ * (`POST /bookings/trial-guests`), which is never saved past a capacity.
  */
 
 import { useMemo, useState } from 'react';
@@ -28,6 +32,7 @@ import {
   formControlStyle, formFieldLabelStyle, formHelpTextStyle, mutedTextColor, separatorColor, themedCheckboxStyle,
 } from '@/components/formChrome';
 import { MemberSearchInput, type MemberResult } from './MemberSearchInput';
+import { EMPTY_TRIAL_GUEST, TrialGuestFields, type TrialGuestDraft } from './TrialGuestFields';
 import {
   classifyParticipantSaveRefusal, familyCandidates, holdsAvailableUnit, limitCountLabel, limitImages,
   orderedFamilySelection, participantFlowFor, participantSaveBody,
@@ -39,6 +44,8 @@ interface Props {
   services: OfferedService[];
   /** Members already holding a place or a queue place on the event. */
   bookedMemberIds: number[];
+  /** #4877: the event is still ahead, so a Trial Guest may be added. */
+  allowGuest: boolean;
   onSaved: () => void;
   onCancel: () => void;
 }
@@ -65,7 +72,7 @@ function LimitThumbnail({ limit }: { limit: ExceededLimit }) {
   );
 }
 
-export function ServiceParticipantsEditor({ sessionId, services, bookedMemberIds, onSaved, onCancel }: Props) {
+export function ServiceParticipantsEditor({ sessionId, services, bookedMemberIds, allowGuest, onSaved, onCancel }: Props) {
   const t = useTranslations('calendar');
   const { apiFetch } = useApiClient();
   const { toast } = useToast();
@@ -85,6 +92,9 @@ export function ServiceParticipantsEditor({ sessionId, services, bookedMemberIds
   const [checking, setChecking] = useState(false);
   const [notice, setNotice] = useState<{ title: string; message: string } | null>(null);
 
+  // Trial Guest (#4877); null while members are being added.
+  const [guest, setGuest] = useState<TrialGuestDraft | null>(null);
+
   // Save
   const [saving, setSaving] = useState(false);
   const [limits, setLimits] = useState<ExceededLimit[] | null>(null);
@@ -93,7 +103,7 @@ export function ServiceParticipantsEditor({ sessionId, services, bookedMemberIds
 
   function resetSelection() {
     setSearched(null); setCandidates([]); setSwitchedOn(new Set());
-    setSelection([]); setLimits(null);
+    setSelection([]); setLimits(null); setGuest(null);
   }
 
   function chooseService(raw: string) {
@@ -185,6 +195,37 @@ export function ServiceParticipantsEditor({ sessionId, services, bookedMemberIds
     }
   }
 
+  async function saveGuest() {
+    if (!service || !guest) return;
+    setSaving(true);
+    try {
+      await apiFetch('/bookings/trial-guests', {
+        method: 'POST',
+        body: JSON.stringify({ class_session_id: sessionId, professional_service_id: service.id, ...guest }),
+      });
+      toast(t('guest_saved'), 'success');
+      onSaved();
+    } catch (err: any) {
+      const code = err?.body?.code;
+      setNotice({
+        title: t('ps_refused_title'),
+        message: code === 'service_full' || code === 'session_full' ? t('guest_no_places') : (err?.message ?? t('guest_save_error')),
+      });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const canSave = !saving && (guest ? guest.guest_name.trim() !== '' : memberIds.length > 0);
+  const addGuestButton = allowGuest && !guest && (
+    <button
+      type="button" onClick={() => setGuest(EMPTY_TRIAL_GUEST)} disabled={saving} data-testid="add-trial-guest"
+      style={{ ...btn, ...secondaryActionColors, alignSelf: 'flex-start' }}
+    >
+      {t('guest_add')}
+    </button>
+  );
+
   const kindLabel = (k: ExceededLimit['kind']) => (k === 'service' ? t('ps_kind_service') : k === 'space' ? t('ps_kind_space') : t('ps_kind_event'));
 
   return (
@@ -201,11 +242,14 @@ export function ServiceParticipantsEditor({ sessionId, services, bookedMemberIds
         {!service && <p style={formHelpTextStyle}>{t('ps_select_service_first')}</p>}
       </div>
 
-      {service && flow === 'family' && (
+      {service && guest && <TrialGuestFields draft={guest} onChange={setGuest} disabled={saving} />}
+
+      {service && !guest && flow === 'family' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {!searched ? (
             <>
               <MemberSearchInput placeholder={t('ps_family_search')} onSelect={pickFamilyMember} disabled={loadingFamily || saving} />
+              {addGuestButton}
               <p style={formHelpTextStyle}>{t('ps_family_hint')}</p>
             </>
           ) : (
@@ -239,7 +283,7 @@ export function ServiceParticipantsEditor({ sessionId, services, bookedMemberIds
         </div>
       )}
 
-      {service && flow === 'open' && (
+      {service && !guest && flow === 'open' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {selection.length > 0 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -259,20 +303,22 @@ export function ServiceParticipantsEditor({ sessionId, services, bookedMemberIds
           )}
           <div style={formFieldLabelStyle}>{t('ps_add_member')}</div>
           <MemberSearchInput onSelect={addOpenMember} disabled={checking || saving} />
+          {/* One Save books members or a guest, so a selection already made is saved first. */}
+          {selection.length === 0 && addGuestButton}
         </div>
       )}
 
       <div style={{ display: 'flex', gap: 8 }}>
         {service && (
           <button
-            type="button" onClick={() => save(false)}
-            disabled={saving || memberIds.length === 0}
-            style={{ ...btn, ...primaryActionColors, flex: 1, opacity: saving || memberIds.length === 0 ? 0.6 : 1 }}
+            type="button" onClick={() => (guest ? saveGuest() : save(false))}
+            disabled={!canSave}
+            style={{ ...btn, ...primaryActionColors, flex: 1, opacity: canSave ? 1 : 0.6 }}
           >
             {saving ? t('ps_saving') : flow === 'family' ? t('ps_accept') : t('ps_save')}
           </button>
         )}
-        <button type="button" onClick={onCancel} disabled={saving} style={{ ...btn, ...secondaryActionColors }}>
+        <button type="button" onClick={guest ? () => setGuest(null) : onCancel} disabled={saving} style={{ ...btn, ...secondaryActionColors }}>
           {t('ps_cancel')}
         </button>
       </div>

@@ -3545,7 +3545,7 @@ meRouter.get('/activity-history', requireRole('member'), requireFeatureEnabled('
         `SELECT ab.calendar_event_id, ab.member_id,
                 am.name
            FROM calendar_event_bookings ab
-           JOIN members am ON am.id = ab.member_id AND am.gym_id = ab.gym_id
+           LEFT JOIN members am ON am.id = ab.member_id AND am.gym_id = ab.gym_id
           WHERE ab.gym_id = ? AND ab.status IN ('booked','pre_booked') AND ab.attendance_status = 'present'
             AND ab.calendar_event_id IN (${eventIds.map(() => '?').join(', ')})`,
         [gymId, ...eventIds],

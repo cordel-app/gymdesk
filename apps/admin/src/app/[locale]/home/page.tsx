@@ -25,6 +25,7 @@ import {
 } from '@/components/home/HomeParts';
 import { PlatformStatusCard } from '@/components/home/PlatformStatusCard';
 import { StatusBadge } from '@/components/StatusBadge';
+import { TrialGuestChip, TrialGuestRemarks } from '@/components/TrialGuest';
 import { mandatoryStatusKey, mandatoryStatusTone } from '../members/mandatoryProductsView';
 import { billingEventStatusLabelKey } from '../payments/billing-events/billingEventStatusLabel';
 import { InlineStyle } from '@/components/InlineStyle';
@@ -435,7 +436,7 @@ export default function HomePage() {
                       <div style={{ display: 'flex', gap: 12, minWidth: 0, flex: 1 }}>
                         <strong style={{ minWidth: 54, fontVariantNumeric: 'tabular-nums' }}>{formatGymTime(k.starts_at, fmt)}</strong>
                         <div style={{ minWidth: 0 }}>
-                          <div style={{ fontWeight: 600 }}>{k.name}</div>
+                          <div style={{ fontWeight: 600 }}>{k.name}{k.attendees.some((a) => a.is_guest) && <TrialGuestChip event />}</div>
                           <div style={{ fontSize: 12, color: 'var(--gd-text-muted, #6b7280)' }}>
                             {t('class_duration', { minutes: classMinutes(k) })}
                             {k.service_name ? ` · ${k.service_name}` : ''}
@@ -449,16 +450,17 @@ export default function HomePage() {
                           {k.attendees.length > 0 && (
                             <div style={{ marginTop: 4, display: 'grid', gap: 4 }} data-testid={`home-class-attendees-list-${k.id}`}>
                               {k.attendees.map((a) => (
-                                <div key={a.member_id} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                <div key={a.booking_id} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                                   {a.image_url
                                     // eslint-disable-next-line @next/next/no-img-element
                                     ? <img src={a.image_url} alt="" width={24} height={24} style={{ borderRadius: '50%', objectFit: 'cover' }} />
                                     : <span aria-hidden style={{ width: 24, height: 24, borderRadius: '50%', background: 'var(--gd-border, #e5e7eb)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700 }}>{a.name.charAt(0).toUpperCase()}</span>}
                                   <div style={{ minWidth: 0 }}>
-                                    <div style={{ fontSize: 13, lineHeight: 1.2 }}>{a.name}</div>
-                                    <div style={{ fontSize: 10, color: 'var(--gd-text-muted, #6b7280)' }}>
+                                    <div style={{ fontSize: 13, lineHeight: 1.2 }}>{a.name}{a.is_guest && <TrialGuestChip />}</div>
+                                    <TrialGuestRemarks remarks={a.remarks} />
+                                    {!a.is_guest && <div style={{ fontSize: 10, color: 'var(--gd-text-muted, #6b7280)' }}>
                                       {a.last_attended ? t('class_last_attended', { date: formatGymDate(a.last_attended, fmt) }) : t('class_never_attended')}
-                                    </div>
+                                    </div>}
                                   </div>
                                 </div>
                               ))}
