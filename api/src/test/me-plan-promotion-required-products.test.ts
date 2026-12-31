@@ -81,7 +81,8 @@ describe('a Promotion requiring a Product the plan does not include (#4200 stage
     expect(res.status).toBe(409);
     expect(res.body.error).toBe('promotion_requires_products');
     expect(res.body.products.map((p: any) => p.id)).toEqual([tshirtId]);
-    const { rows } = await db.query<any>('SELECT id FROM product_sets WHERE gym_id = ? AND owner_member_id = ? AND membership_plan_id IS NOT NULL',
+    const { rows } = await db.query<any>(`SELECT ps.id FROM product_sets ps WHERE ps.gym_id = ? AND ps.owner_member_id = ?
+        AND EXISTS (SELECT 1 FROM product_set_plan_snapshots j WHERE j.product_set_id = ps.id)`,
       [gymId, memberId]);
     expect(rows).toHaveLength(0);
   });

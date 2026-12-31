@@ -477,7 +477,9 @@ describe('a recurring purchase is a Draft ProductSet, activated only by Save & P
 
     const draft = await auth(request.get(`/product-sets/${buy.body.product_set_id}`));
     expect(draft.body.status).toBe('in_cart');
-    expect(Number(draft.body.membership_plan_id)).toBe(planId);
+    // The Draft carries the running plan.
+    expect(active.body.plans).toHaveLength(1);
+    expect(draft.body.plans.map((p: any) => p.planInstanceKey)).toEqual(active.body.plans.map((p: any) => p.planInstanceKey));
     // The previous version is untouched and nothing was charged or written.
     const still = await auth(request.get(`/product-sets/${created.body.id}`));
     expect(still.body.status).toBe('active');

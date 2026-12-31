@@ -44,7 +44,6 @@ describe('ProductSet versioning (#1325)', () => {
     if (out.kind !== 'created') return;
     expect(out.productSet.previous_product_set_id).toBeNull();
     expect(out.productSet).not.toHaveProperty('root_product_set_id');
-    expect(out.productSet.membership_plan_id).toBeNull();
     await db.transaction((tx) => cancelInFlight(tx, gymId, out.productSet.id));
   });
 

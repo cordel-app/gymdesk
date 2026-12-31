@@ -4,7 +4,7 @@ import { cleanupTestGyms, createTestGym } from './helpers';
 import { createDraft } from '../api/product-sets';
 import { addPlanSnapshotToProductSet } from '../api/product-set-configuration';
 import { applyPromotionToProductSet } from '../api/membership-promotions';
-import { primaryPlanSnapshotId } from '../api/plan-snapshot-lines';
+import { solePlanSnapshotId } from '../api/plan-snapshot-lines';
 
 // #3026 stage 1: "already applied" is read from the plan snapshot being edited
 // (`plan_promotion_snapshots`), not from the Product Set's legacy applications.
@@ -55,7 +55,7 @@ describe('Plan Promotion duplicate check is scoped to the edited plan snapshot',
       await applyPromotionToProductSet(tx, gymId, 'T', setId, promoId);
       await expect(applyPromotionToProductSet(tx, gymId, 'T', setId, promoId)).rejects.toMatchObject({ status: 409 });
 
-      const snap = await primaryPlanSnapshotId(tx, gymId, setId);
+      const snap = await solePlanSnapshotId(tx, gymId, setId);
       await tx.query('DELETE FROM plan_promotion_snapshots WHERE plan_snapshot_id = ?', [snap]);
       // The snapshot holds nothing, so a non-stackable Promotion has nothing to conflict with.
       await expect(applyPromotionToProductSet(tx, gymId, 'T', setId, strictId)).resolves.toBeTruthy();
