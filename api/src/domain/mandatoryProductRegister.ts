@@ -258,9 +258,9 @@ export interface OutOfDateMember {
 
 /**
  * #3681 stage 2: the members a register reports as not up to date (any Mandatory Product
- * Missing, Expired or, since #4875, Pending: not covered today), each with those Products in the register's own order. A member with an
- * Expired Product leads one with none (a lapse is news, a never-held or not yet started Product
- * is a standing state), then by name and id. Decides nothing the register did not. Pure.
+ * Missing, Expired or, since #4875, Pending: not covered today), each with those Products in the
+ * register's own order. A member with an Expired Product leads one with none (a lapse is news, a
+ * never-held or not yet started Product is a standing state), then by name and id. Decides nothing the register did not. Pure.
  */
 export function outOfDateMembers(rows: readonly RegisterRow[]): OutOfDateMember[] {
   const byMember = new Map<number, OutOfDateMember>();

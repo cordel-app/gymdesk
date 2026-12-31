@@ -283,7 +283,7 @@ async function loadRecurringLineSources(gymId: string, productIds: number[], mem
        FROM product_periodical_snapshots s
        JOIN product_set_periodical_snapshots lnk ON lnk.product_periodical_snapshot_id = s.id
        JOIN product_sets ps ON ps.id = lnk.product_set_id AND ps.gym_id = s.gym_id
-      WHERE s.gym_id = ? AND s.source_id IS NOT NULL 
+      WHERE s.gym_id = ? AND s.source_id IS NOT NULL
         AND (ps.status IN ('active', 'superseded') OR (ps.status = 'pending_payment' AND s.starts_at > ?))
         AND s.product_id IN ${inList(productIds)}
         AND ${holder.sql}
