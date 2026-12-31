@@ -5,7 +5,7 @@ import React from 'react';
  * (#1556), duplicated here because the two apps share no frontend module
  * (#1637). `currentColor` only, so the caller's text colour is the one colour.
  */
-export type ActivityMetaIconName = 'center' | 'trainer' | 'space' | 'service' | 'status' | 'attendees' | 'waitlist' | 'calendar';
+export type ActivityMetaIconName = 'center' | 'trainer' | 'space' | 'service' | 'status' | 'attendees' | 'waitlist' | 'calendar' | 'intensity';
 
 const PATHS: Record<ActivityMetaIconName, React.ReactNode> = {
   center: (
@@ -19,6 +19,10 @@ const PATHS: Record<ActivityMetaIconName, React.ReactNode> = {
       <circle cx="12" cy="8" r="3.5" />
       <path d="M5 20a7 7 0 0 1 14 0" />
     </>
+  ),
+  // #4879 — the Admin's Intensity pulse line.
+  intensity: (
+    <path d="M3 12h4l2-6 4 12 2-6h6" />
   ),
   // #1880 — a briefcase: the activity needs a professional service.
   service: (
