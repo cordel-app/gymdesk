@@ -82,6 +82,7 @@ export const AUDIT_INVENTORY: Readonly<Record<string, readonly [AuditClass, stri
   "space_translations": ["parent", "spaces"],
   "gym_memberships": ["technical", "login grant; the actor is recorded on the staff / member row that caused it"],
   "member_device_tokens": ["technical", "push registration of an installation, upserted by the app"],
+  "gym_presence": ["technical", "open app connections (#4874), upserted by the app's heartbeat and deleted when stale"],
   "merchandise_delivery_entries": ["ledger", "Merchandise Delivery History (#4206): append-only delivery and closure entries, created_by only"],
   "member_notifications": ["ledger", "system-written alerts; the member is the owner"],
   "recurring_booking_skip_notices": ["technical", "dedupe of the recurring-booking skip alerts (#3804), written by the run, pruned once the date passed"],

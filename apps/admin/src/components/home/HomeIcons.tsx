@@ -72,3 +72,8 @@ export function XCircleIcon({ size = 16 }: P) {
 export function ListIcon({ size = 16 }: P) {
   return <Shell size={size}><path d="M8 6h12M8 12h12M8 18h12" /><path d="M4 6h.01M4 12h.01M4 18h.01" /></Shell>;
 }
+
+/** #4874: Platform Status — a signal going out both ways. */
+export function SignalIcon({ size = 20 }: P) {
+  return <Shell size={size}><circle cx="12" cy="12" r="2" /><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8" /></Shell>;
+}

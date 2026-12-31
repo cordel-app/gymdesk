@@ -130,6 +130,7 @@ import { nutritionDashboardRouter } from './api/nutrition-dashboard';
 import { trainingDashboardRouter } from './api/training-dashboard';
 import { organizationDashboardRouter } from './api/organization-dashboard';
 import { homeDashboardRouter } from './api/home-dashboard';
+import { presenceRouter } from './api/platform-presence';
 import { staffRemindersRouter } from './api/staff-reminders';
 import { calendarEventsRouter } from './api/calendar-events';
 import { sharedTrainingRequestsRouter } from './api/shared-training-requests';
@@ -423,6 +424,8 @@ app.use('/me/payment-gateway-status', requireAuth(), tenantContext, centerContex
 app.use('/me/default-payment-method', requireAuth(), tenantContext, centerContext, meDefaultPaymentMethodRouter);
 // #4328: whether a superadmin in Support Mode may enter Member mode. Mounted BEFORE /me.
 app.use('/me/member-mode', requireAuth(), tenantContext, meMemberModeRouter);
+// #4874: the Members App's heartbeat. Mounted BEFORE /me; the Admin App's is beside the dashboard.
+app.use('/me/presence', requireAuth(), tenantContext, presenceRouter('members_app'));
 app.use('/me',      requireAuth(), tenantContext, centerContext, meRouter);
 
 // ORGANIZATION module — admin=RW, trainer*/front_desk/nutritionist=R, accountant/member=NONE
@@ -512,6 +515,8 @@ app.use('/member-personal-goals', requireAuth(), tenantContext, requireFeatureAc
 // #809: mounted on the Nutrition group flag, so turning the Nutrition Plans page off leaves the Dashboard readable.
 // #1367: Home dashboard — any staff role; the router omits sections the role's modules do not allow.
 app.use('/dashboard', requireAuth(), tenantContext, homeDashboardRouter);
+// #4874: the Admin App's heartbeat, any staff role.
+app.use('/presence', requireAuth(), tenantContext, presenceRouter('admin_app'));
 // #4746: staff reminders are Home's, so any staff role; the router refuses a member.
 app.use('/staff-reminders', requireAuth(), tenantContext, staffRemindersRouter);
 app.use('/nutrition/dashboard', requireAuth(), tenantContext, requireModuleAccess('NUTRITION'), requireFeatureEnabled('nutrition'), nutritionDashboardRouter);

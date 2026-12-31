@@ -8,6 +8,7 @@ import { CenterProvider } from '@/context/CenterContext';
 import { ImpersonationProvider } from '@/context/ImpersonationContext';
 import { FeatureFlagsProvider } from '@/context/FeatureFlagsContext';
 import { AppShell } from '@/components/AppShell';
+import { PresenceHeartbeat } from '@/components/PresenceHeartbeat';
 import { ToastProvider } from '@/components/Toast';
 import { ThemeProvider } from '@/components/ThemeProvider';
 import { publicAppTitle } from '@/lib/appTitle';
@@ -56,6 +57,7 @@ export default async function LocaleLayout({
                   <CenterProvider>
                     <FeatureFlagsProvider>
                       <ThemeProvider>
+                        <PresenceHeartbeat />
                         <AppShell>{children}</AppShell>
                       </ThemeProvider>
                     </FeatureFlagsProvider>
