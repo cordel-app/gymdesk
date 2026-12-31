@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   classifyParticipantSaveRefusal, familyCandidates, holdsAvailableUnit, limitCountLabel, limitImages,
-  offeredServices, orderedFamilySelection, participantFlowFor, participantSaveBody,
+  offeredServices, orderedFamilySelection, participantFlowFor, participantSaveBody, serviceInUse,
 } from '@/lib/participantSave';
 
 // #4542 stage 2 — the Admin's reading of the one-Save Professional Services flow.
@@ -22,6 +22,18 @@ describe('offeredServices', () => {
     expect(offeredServices({ services: [], eligible_professional_services: [{ id: 2, name: 'PT' }, { id: 9, name: 'X' }] }, catalogue))
       .toEqual([{ id: 2, name: 'PT', booking_type: 'open_group' }, { id: 9, name: 'X', booking_type: null }]);
     expect(offeredServices({}, catalogue)).toEqual([]);
+  });
+});
+
+describe('serviceInUse', () => {
+  const services = [{ id: 1, name: 'Duo', booking_type: 'family_only' }, { id: 2, name: 'PT', booking_type: 'open_group' }];
+  it('is the service the bookings name, a guest’s included, and nothing once they have left', () => {
+    expect(serviceInUse(services, [{ professional_service_id: 2 }, { professional_service_id: null }, { professional_service_id: 2 }])).toBe(services[1]);
+    expect(serviceInUse(services, [])).toBeNull();
+  });
+  it('leaves the choice to staff when the bookings name several services or one no longer offered', () => {
+    expect(serviceInUse(services, [{ professional_service_id: 1 }, { professional_service_id: 2 }])).toBeNull();
+    expect(serviceInUse(services, [{ professional_service_id: 9 }])).toBeNull();
   });
 });
 

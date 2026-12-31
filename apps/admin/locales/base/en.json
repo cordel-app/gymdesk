@@ -6091,6 +6091,7 @@
     "ps_select_service_label": "Professional Service",
     "ps_select_service_placeholder": "Select a Professional Service…",
     "ps_select_service_first": "Select the Professional Service first, then add the Members.",
+    "ps_service_fixed": "This event's bookings already use this service, so new attendees are added to it.",
     "ps_family_search": "Search a member of the family…",
     "ps_family_hint": "The whole family is listed: switch on the Members who will attend.",
     "ps_already_booked": "Already on this event",

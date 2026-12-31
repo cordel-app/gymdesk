@@ -126,3 +126,14 @@ export function isBlockedByOtherService(
   }
   return false;
 }
+
+/**
+ * #4877 — the Professional Service an occurrence's bookings already use: the first
+ * booking fixes it and it stays while anyone holds a place under it, so staff
+ * adding someone later are not asked again. `null` when no booking holds a place
+ * (the service is released) or, on rows older than #4388, when several are in use.
+ */
+export function serviceInUse(occupyingServiceIds: Iterable<number>): number | null {
+  const ids = new Set([...occupyingServiceIds].map(Number));
+  return ids.size === 1 ? [...ids][0] : null;
+}

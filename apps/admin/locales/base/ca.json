@@ -6105,6 +6105,7 @@
     "ps_select_service_label": "Servei Professional",
     "ps_select_service_placeholder": "Selecciona un Servei Professional…",
     "ps_select_service_first": "Selecciona primer el Servei Professional i després afegeix els Membres.",
+    "ps_service_fixed": "Les reserves d'aquest esdeveniment ja fan servir aquest servei, així que els nous assistents s'hi afegeixen.",
     "ps_family_search": "Cerca un membre de la família…",
     "ps_family_hint": "Es mostra tota la família: activa els Membres que hi assistiran.",
     "ps_already_booked": "Ja és en aquest esdeveniment",
