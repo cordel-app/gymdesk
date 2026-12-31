@@ -274,6 +274,34 @@ describe('verifying', () => {
   });
 });
 
+describe('notes (#4883)', () => {
+  it('belong to one account, and are kept until they are changed', async () => {
+    const path = await supplierPath();
+    const a = await add(path, { notes: '  Rent only ' });
+    const b = await add(path, { iban: OTHER_IBAN });
+    expect([a.notes, b.notes]).toEqual(['Rent only', null]);
+    await call('post', `${path}/${a.id}/verify`, { iban: IBAN });
+    // A request without notes keeps them, and new notes do not touch the verification.
+    expect((await call('put', `${path}/${a.id}`, { is_primary: true })).body.notes).toBe('Rent only');
+    expect((await call('put', `${path}/${a.id}`, { notes: 'Rent and water' })).body)
+      .toMatchObject({ notes: 'Rent and water', verification_status: 'verified', iban_last4: '1332' });
+    const list = (await call('get', path)).body.items;
+    expect(list.map((x: any) => x.notes)).toEqual(['Rent and water', null]);
+    expect((await call('put', `${path}/${a.id}`, { notes: '' })).body.notes).toBeNull();
+    expect((await call('put', `${path}/${b.id}`, { notes: 'x'.repeat(501) })).status).toBe(400);
+  });
+
+  it('never reach the audit log', async () => {
+    const path = await supplierPath();
+    const { id } = await add(path, { notes: 'Private remark' });
+    await call('put', `${path}/${id}`, { notes: 'Private remark two' });
+    await call('delete', `${path}/${id}`);
+    const rows = await auditRows(id);
+    expect(rows.map((r) => r.action)).toEqual(['create', 'update', 'delete']);
+    expect(JSON.stringify(rows)).not.toContain('Private remark');
+  });
+});
+
 describe('primary account', () => {
   it('is at most one per supplier', async () => {
     const path = await supplierPath();

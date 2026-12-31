@@ -30,6 +30,8 @@ const updateBody = z.object({
   bic: z.string({ message: 'bic must be text' }).max(20, 'The BIC is not valid.').nullish()
     .transform((v) => (v ? v.replace(/\s+/g, '').toUpperCase() || null : v === undefined ? undefined : null))
     .refine((v) => !v || isValidBic(v), 'The BIC is not valid.'),
+  notes: z.string({ message: 'notes must be text' }).trim().max(500, 'notes must be at most 500 characters').nullish()
+    .transform((v) => (v === undefined ? undefined : v || null)),
   is_primary: z.boolean({ message: 'is_primary must be true or false' }).optional(),
 });
 const createBody = updateBody.required({ account_holder: true, iban: true });
@@ -46,12 +48,13 @@ interface AccountRow {
   iban_key_version: number;
   iban_last4: string;
   bic: string | null;
+  notes: string | null;
   is_primary: number;
   verification_status: 'not_verified' | 'verified' | 'failed';
 }
 
 /** What an answer carries: never the encrypted IBAN. */
-const SELECT = `SELECT id, supplier_id, account_holder, iban_last4, bic, is_primary, verification_status, verification_checked_at,
+const SELECT = `SELECT id, supplier_id, account_holder, iban_last4, bic, notes, is_primary, verification_status, verification_checked_at,
     verification_checked_by, last_viewed_at, last_viewed_by, created_at, created_by, modified_at, modified_by
   FROM supplier_bank_accounts`;
 
@@ -84,6 +87,9 @@ async function lockAccount(tx: Tx, req: Request): Promise<AccountRow> {
   if (!rows[0]) throw new NotFound();
   return rows[0];
 }
+
+/** Notes are free text, so the audit log only says whether there are any (#4883). */
+const auditNotes = (notes: string | null) => (notes ? '[hidden]' : null);
 
 const readIban = (tx: Tx, row: AccountRow) => openIban(
   tx, { gymId: row.gym_id, supplierId: row.supplier_id, last4: row.iban_last4 },
@@ -131,13 +137,14 @@ supplierBankAccountsRouter.post('/', canWrite, async (req, res, next) => {
       const iban = await sealIban(tx, { gymId: ctx.gymId, supplierId, last4 }, body.iban, actor);
       if (body.is_primary) await clearPrimary(tx, req, supplierId);
       const values = { account_holder: body.account_holder, bic: body.bic ?? null, is_primary: !!body.is_primary };
+      const notes = body.notes ?? null;
       const { insertId } = await tx.query(
         `INSERT INTO supplier_bank_accounts
-           (gym_id, supplier_id, account_holder, iban_encrypted, iban_key_version, iban_last4, bic, is_primary, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [ctx.gymId, supplierId, values.account_holder, iban.encrypted, iban.version, last4, values.bic, values.is_primary ? 1 : 0, actor]);
+           (gym_id, supplier_id, account_holder, iban_encrypted, iban_key_version, iban_last4, bic, notes, is_primary, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [ctx.gymId, supplierId, values.account_holder, iban.encrypted, iban.version, last4, values.bic, notes, values.is_primary ? 1 : 0, actor]);
       await audit(tx, req, 'create', { id: insertId, account_holder: values.account_holder, iban_last4: last4 },
-        { next: { ...values, iban_last4: last4 } });
+        { next: { ...values, notes: auditNotes(notes), iban_last4: last4 } });
       return readAccount(tx, ctx.gymId, insertId);
     });
     res.status(201).json(account);
@@ -180,6 +187,12 @@ supplierBankAccountsRouter.put('/:id', canWrite, async (req, res, next) => {
         change('verification_status', 'not_verified');
         set.verification_checked_at = null;
         set.verification_checked_by = null;
+      }
+      // After the verification check: notes say nothing about whose account it is.
+      if (body.notes !== undefined && body.notes !== row.notes) {
+        previous.notes = auditNotes(row.notes);
+        changed.notes = body.notes && row.notes ? '[changed]' : auditNotes(body.notes);
+        set.notes = body.notes;
       }
       if (body.is_primary !== undefined && body.is_primary !== !!row.is_primary) {
         if (body.is_primary) await clearPrimary(tx, req, row.supplier_id);
@@ -250,7 +263,7 @@ supplierBankAccountsRouter.delete('/:id', canWrite, async (req, res, next) => {
       await tx.query('DELETE FROM supplier_bank_accounts WHERE id = ? AND gym_id = ?', [row.id, ctx.gymId]);
       await audit(tx, req, 'delete', row, {
         previous: {
-          account_holder: row.account_holder, iban_last4: row.iban_last4, bic: row.bic, is_primary: !!row.is_primary,
+          account_holder: row.account_holder, iban_last4: row.iban_last4, bic: row.bic, notes: auditNotes(row.notes), is_primary: !!row.is_primary,
           verification_status: row.verification_status,
         },
       });

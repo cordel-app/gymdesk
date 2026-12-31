@@ -1818,6 +1818,8 @@
     "bank_holder": "Titular de la cuenta",
     "bank_iban": "IBAN",
     "bank_iban_keep": "Déjalo vacío para mantener {iban}",
+    "bank_iban_group": "IBAN, casilla {number} de {total}",
+    "bank_iban_paste_error": "Lo que has pegado no cabe en un IBAN. No ha cambiado nada.",
     "bank_bic": "BIC / SWIFT",
     "bank_primary": "Principal",
     "bank_primary_hint": "Cuenta principal (sustituye a la actual)",

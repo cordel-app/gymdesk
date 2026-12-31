@@ -7,6 +7,7 @@ export interface SupplierBankAccount {
   account_holder: string;
   iban_last4: string;
   bic: string | null;
+  notes: string | null;
   is_primary: boolean;
   verification_status: 'not_verified' | 'verified' | 'failed';
   verification_checked_at: string | null;
@@ -33,6 +34,7 @@ export interface BankAccountFormValues {
   account_holder: string;
   iban: string;
   bic: string;
+  notes: string;
   is_primary: boolean;
 }
 
@@ -41,6 +43,7 @@ export const bankAccountForm = (account: SupplierBankAccount | null, first: bool
   account_holder: account?.account_holder ?? '',
   iban: '',
   bic: account?.bic ?? '',
+  notes: account?.notes ?? '',
   is_primary: account ? account.is_primary : first,
 });
 
@@ -50,6 +53,7 @@ export function bankAccountPayload(values: BankAccountFormValues): Record<string
   return {
     account_holder: values.account_holder.trim(),
     bic: values.bic.trim() || null,
+    notes: values.notes.trim() || null,
     is_primary: values.is_primary,
     ...(iban ? { iban } : null),
   };

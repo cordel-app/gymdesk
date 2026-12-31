@@ -109,6 +109,46 @@ describe('adding a supplier bank account (#4857)', () => {
     expect(add[1].disabled).toBe(false);
   });
 
+  it('takes the IBAN in boxes, typed or pasted, and the notes (#4883)', async () => {
+    await open('admin');
+    await expandAll();
+    await click(buttons('Add bank account')[0]);
+    const id = 'supplier-1-account-new';
+    const box = (n: number) => document.getElementById(n === 1 ? `${id}-iban` : `${id}-iban-${n}`) as HTMLInputElement;
+    const values = () => [1, 2, 3, 4, 5, 6].map((n) => box(n).value);
+    const paste = (el: HTMLInputElement, text: string) => act(async () => {
+      const event = new Event('paste', { bubbles: true, cancelable: true });
+      Object.assign(event, { clipboardData: { getData: () => text } });
+      el.dispatchEvent(event);
+    });
+
+    await type(box(1), 'es91');
+    expect(document.activeElement).toBe(box(2));
+    await paste(box(2), '2100 0418 4502 0005 1332');
+    expect(values()).toEqual(['ES91', '2100', '0418', '4502', '0005', '1332']);
+    expect(document.activeElement).toBe(box(6));
+    await type(box(3), '04a1');
+    expect(values()).toEqual(['ES91', '2100', '041', '4502', '0005', '1332']);
+
+    await paste(box(1), 'ES91 2100 0418 4502 0005 1332 99');
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain('does not fit an IBAN');
+    expect(values()).toEqual(['ES91', '2100', '041', '4502', '0005', '1332']);
+    await paste(box(1), 'ES91-2100-0418-4502-0005-1332');
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+
+    await type(document.getElementById(`${id}-account_holder`) as HTMLInputElement, 'Aigua SL');
+    await act(async () => {
+      const notes = document.getElementById(`${id}-notes`) as HTMLTextAreaElement;
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(notes, 'Rent only');
+      notes.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await click(buttons('Save')[0]);
+    expect(posts).toEqual([{
+      path: '/suppliers/1/bank-accounts',
+      body: expect.objectContaining({ iban: 'ES9121000418450200051332', notes: 'Rent only' }),
+    }]);
+  });
+
   it('is disabled for a role that only reads Finance', async () => {
     await open('accountant');
     await expandAll();
