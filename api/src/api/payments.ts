@@ -44,6 +44,8 @@ import {
   canCancelBillingEvent,
 } from '../domain/billingEventStatus';
 import { issueReceiptNumber } from '../domain/receiptNumbers';
+import { canChangeEventPaymentMethod, chosenMethodCodeSql, chosenMethodNameSql } from '../domain/billingEventPaymentMethod';
+import { changeEventPaymentMethod, readEventPaymentMethod } from './billing-event-payment-method';
 import { recordManualPayment, retryBillingEventPayment, waiveBillingEvent } from '../domain/billingEventPayments';
 import { payNowAutomated, payNowFlags, payNowHandOff, payNowManual, payNowState } from './billing-event-pay-now';
 import { payNowFlowFor, payNowMethodAvailability } from '../domain/billingEventPayNow';
@@ -453,8 +455,10 @@ type BillingEventRow = {
   pay_now_block: 'cart_cancelled' | 'cart_expired' | null;
   /** #1459: a first payment settles through `POST /user-memberships/:id/record-payment`. */
   first_payment: boolean;
-  /** #2480: the latest attempt's payment method snapshot (never the live catalogue). */
+  /** #2480: the latest attempt's payment method snapshot; #4896: while scheduled or overdue, the method chosen for the event. */
   payment_method_name: string | null;
+  /** #4896: Change payment method is offered (scheduled only). */
+  can_change_payment_method: boolean;
   /** #2480: `billing_events.attempt_count`, the authoritative total. */
   attempt_count: number;
   cancelled_at: string | null;
@@ -562,9 +566,10 @@ async function loadBillingEventList(req: Request, q: BillingEventListQuery): Pro
             be.status AS persisted_status,
             (be.product_set_id IS NOT NULL) AS from_product_set,
             be.cancelled_at, be.expired_at, be.expires_at, be.attempt_count,
-            (SELECT pr.payment_method_name FROM payment_requests pr
+            -- #4896: the method chosen for an event awaiting collection, else the latest attempt's snapshot.
+            COALESCE(${chosenMethodNameSql('be')}, (SELECT pr.payment_method_name FROM payment_requests pr
               WHERE pr.billing_event_id = be.id AND pr.payment_method_name IS NOT NULL
-              ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS payment_method_name,
+              ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1)) AS payment_method_name,
             ps_pa.status AS membership_status,
             (SELECT pr.status FROM payment_requests pr
               WHERE pr.billing_event_id = be.id
@@ -650,6 +655,7 @@ async function loadBillingEventList(req: Request, q: BillingEventListQuery): Pro
       // #3865: the checkout's 24-hour deadline (NULL: an event that never expires this way).
       expires_at: r.expires_at ? new Date(r.expires_at).toISOString() : null,
       can_cancel: canCancelBillingEvent(status),
+      can_change_payment_method: canChangeEventPaymentMethod(status),
       can_refund: mayRefund && isPaymentCollected(r.event_type, r.latest_tx_status) && refund != null && Number(refund.refundable_amount) > 0,
       refresh_status_action: refreshStatusAction(
         r.latest_tx == null ? null : (typeof r.latest_tx === 'string' ? JSON.parse(r.latest_tx) : r.latest_tx)),
@@ -813,13 +819,19 @@ paymentsRouter.get('/billing-events/filter-options', async (req, res, next) => {
       [gymId, gymId],
     );
     const { rows: methods } = await db.query<{ code: string; name: string }>(
-      `SELECT pr.payment_method_code AS code, MIN(pr.payment_method_name) AS name
-         FROM payment_requests pr
-         JOIN billing_events be ON be.id = pr.billing_event_id
-        WHERE be.gym_id = ? AND pr.payment_method_code IS NOT NULL AND pr.payment_method_name IS NOT NULL
-        GROUP BY pr.payment_method_code
+      `SELECT x.code, MIN(x.name) AS name FROM (
+         SELECT pr.payment_method_code AS code, pr.payment_method_name AS name
+           FROM payment_requests pr
+           JOIN billing_events be ON be.id = pr.billing_event_id
+          WHERE be.gym_id = ? AND pr.payment_method_code IS NOT NULL AND pr.payment_method_name IS NOT NULL
+         UNION ALL
+         -- #4896: a method chosen for an event that has no attempt yet.
+         SELECT ${chosenMethodCodeSql('be')}, ${chosenMethodNameSql('be')}
+           FROM billing_events be WHERE be.gym_id = ? AND be.payment_method IS NOT NULL
+       ) x WHERE x.code IS NOT NULL AND x.name IS NOT NULL
+        GROUP BY x.code
         ORDER BY name`,
-      [gymId],
+      [gymId, gymId],
     );
     res.json({
       processed_by: actors.map((r) => r.name),
@@ -910,9 +922,9 @@ paymentsRouter.get('/billing-events/:id', async (req, res, next) => {
               be.modified_at, be.modified_by,
               be.cancelled_at, be.cancelled_by, be.expired_at, be.expires_at, be.attempt_count,
               be.billing_date, be.status AS persisted_status,
-              (SELECT pr.payment_method_name FROM payment_requests pr
+              COALESCE(${chosenMethodNameSql('be')}, (SELECT pr.payment_method_name FROM payment_requests pr
                 WHERE pr.billing_event_id = be.id AND pr.payment_method_name IS NOT NULL
-                ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS payment_method_name,
+                ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1)) AS payment_method_name,
               ct.code AS charge_type_code,
               m.name AS member_name,
               ${planNameSql('mp')} AS plan_name,
@@ -1009,6 +1021,7 @@ paymentsRouter.get('/billing-events/:id', async (req, res, next) => {
       expires_at: ev.expires_at ? new Date(ev.expires_at).toISOString() : null,
       cancelled_by: auditActorField(ev.cancelled_by),
       can_cancel: canCancelBillingEvent(status),
+      can_change_payment_method: canChangeEventPaymentMethod(status),
       // #4122: the latest Payment Transaction, when it is a provider one, may be refreshed from the provider.
       refresh_status_transaction_id: refreshableLatestTransactionId(
         ev.latest_tx == null ? null : (typeof ev.latest_tx === 'string' ? JSON.parse(ev.latest_tx) : ev.latest_tx)),
@@ -1243,6 +1256,40 @@ paymentsRouter.post('/billing-events/:id/pay-now', requireModuleWrite('PAYMENTS'
       next: { status: 'paid', method: out.result.method, payment_request_id: out.result.payment_request_id, amount: out.result.amount },
     });
     res.status(201).json({ outcome: 'paid', ...out.result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * GET /payments/billing-events/:id/payment-method — #4896. What the Change payment method modal
+ * shows: the event, the method it would be collected with now (the one chosen for it, else its
+ * payer's default) and the methods it may be moved to. A scheduled event only (409 otherwise).
+ */
+paymentsRouter.get('/billing-events/:id/payment-method', requireModuleWrite('PAYMENTS'), async (req, res, next) => {
+  const billingEventId = parseInt(String(req.params.id), 10);
+  if (!billingEventId) return res.status(400).json({ error: 'Invalid id' });
+  try {
+    const out = await readEventPaymentMethod(req, billingEventId);
+    if (out.failure) return res.status(out.failure.status).json({ error: out.failure.error });
+    res.json(out.view);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * PUT /payments/billing-events/:id/payment-method — #4896. `{ payment_method }` changes how a
+ * scheduled event will be collected, and nothing else: no charge, no payment request, no other
+ * field. Status and availability are checked again under the event's row lock.
+ */
+paymentsRouter.put('/billing-events/:id/payment-method', requireModuleWrite('PAYMENTS'), async (req, res, next) => {
+  const billingEventId = parseInt(String(req.params.id), 10);
+  if (!billingEventId) return res.status(400).json({ error: 'Invalid id' });
+  try {
+    const out = await changeEventPaymentMethod(req, billingEventId, req.body?.payment_method);
+    if ('failure' in out) return res.status(out.failure.status).json({ error: out.failure.error, reason: out.failure.reason ?? null });
+    res.json(out.result);
   } catch (err) {
     next(err);
   }

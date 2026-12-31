@@ -16,6 +16,7 @@ import { ExpandedRow, StatusBadge, fmtAmount, fmtDate, fmtDateTime } from './Bil
 import type { GymFormatSettings } from '@/lib/gymFormat';
 import { PaymentActionModal } from './PaymentActionModal';
 import { PayNowModal } from './PayNowModal';
+import { ChangePaymentMethodModal } from './ChangePaymentMethodModal';
 import { PaymentActionKind, actionRequest } from './paymentActions';
 import { RefundModal } from './RefundModal';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -43,6 +44,9 @@ export { BILLING_EVENT_STATUS_VALUES } from './billingEventStatusLabel';
 /** The fields of a list row the header and the actions read. */
 export interface BillingEventHeaderRow {
   id: number | null;
+  /** #2940: the event's generated name, and the plan name shown for an event written before it. */
+  name?: string | null;
+  plan_name?: string | null;
   member_name?: string | null;
   user_membership_id?: number | null;
   amount: string | null;
@@ -66,6 +70,8 @@ export interface BillingEventHeaderRow {
   attempt_count?: number;
   /** #2480: the API's flags for Cancel (pending only) and Refund (admin, flag on, money left to return). */
   can_cancel?: boolean;
+  /** #4896: Change payment method is offered (a scheduled event). */
+  can_change_payment_method?: boolean;
   can_refund?: boolean;
   /** #4142: the ⋮ menu's Refresh payment status (absent: no item; `disabled`: no provider reference). */
   refresh_status_action?: 'enabled' | 'disabled' | null;
@@ -94,9 +100,6 @@ export function billingEventDisplayName(row: { name?: string | null; plan_name?:
 /** The fields a row of the shared Billing Events table reads. */
 export interface BillingEventsTableRow extends BillingEventHeaderRow {
   type?: 'real' | 'virtual';
-  plan_name?: string | null;
-  /** #2940: the event's generated name; null for an event written before it. */
-  name?: string | null;
   billing_date: string;
   created_at: string | null;
   /** #3605: when the event's latest Payment Transaction was created; null with none. */
@@ -380,6 +383,8 @@ export function useBillingEventActions<R extends BillingEventHeaderRow>(opts: {
   const [refunding, setRefunding] = useState<R | null>(null);
   /** #3442: the event the Pay now modal is open for. */
   const [payingNow, setPayingNow] = useState<R | null>(null);
+  /** #4896: the event the Change payment method modal is open for. */
+  const [changingMethod, setChangingMethod] = useState<R | null>(null);
   /** #3300: the event `⋮ → Details` shows in its modal. */
   const [detailsId, setDetailsId] = useState<number | null>(null);
 
@@ -507,6 +512,10 @@ export function useBillingEventActions<R extends BillingEventHeaderRow>(opts: {
     if (row.can_pay_now) {
       items.push({ label: t('billing_events_page.action_pay_now'), onClick: () => setPayingNow(row), disabled: !canWrite, title: readOnlyTitle });
     }
+    // #4896: how a scheduled event will be collected; nothing is charged.
+    if (row.can_change_payment_method) {
+      items.push({ label: t('billing_events_page.action_change_method'), onClick: () => setChangingMethod(row), disabled: !canWrite, title: readOnlyTitle });
+    }
     // #3442 follow-up: Pay Cash and Pay Card are not menu items any more —
     // Pay now's method choice covers both. The API still reports their flags.
     if (row.can_retry) {
@@ -590,6 +599,20 @@ export function useBillingEventActions<R extends BillingEventHeaderRow>(opts: {
             openDetails(id);
             onChanged();
           }}
+        />
+      )}
+      {changingMethod && (
+        <ChangePaymentMethodModal
+          billingEventId={changingMethod.id!}
+          name={billingEventDisplayName(changingMethod)}
+          amount={changingMethod.amount ?? null}
+          onClose={() => setChangingMethod(null)}
+          onDone={() => {
+            toast(t('billing_events_page.change_method_success'), 'success');
+            setChangingMethod(null);
+            onChanged();
+          }}
+          onStale={onChanged}
         />
       )}
       {invoicing && (

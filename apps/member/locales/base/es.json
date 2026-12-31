@@ -880,7 +880,7 @@
       "failed": "Fallido",
       "pending": "Pendiente",
       "scheduled": "Programado",
-      "waived": "Condonado",
+      "waived": "Exento",
       "cancelled": "Cancelado",
       "expired_24h": "Caducado (24 h)",
       "overdue": "Vencido"
@@ -923,7 +923,7 @@
       "failed": "Fallido",
       "pending": "Pendiente",
       "scheduled": "Programado",
-      "waived": "Condonado",
+      "waived": "Exento",
       "cancelled": "Cancelado",
       "expired_24h": "Caducado (24 h)",
       "overdue": "Vencido",

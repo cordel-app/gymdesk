@@ -1,3 +1,4 @@
+import { carryChosenMethods, chosenMethodsOfFutureEvents, type ChosenMethod } from './billing-event-method-carry';
 import { recordPaymentAttempt } from './payment-attempt';
 import { confirmationStage, logStageRefusal } from '../infra/cartConfirmation';
 import { obligationKey } from '../domain/initialPaymentWaiver';
@@ -1349,13 +1350,17 @@ async function runActivation(tx: Tx, input: ActivationInput): Promise<Activation
   await confirmationStage('commit_pending_immediate_cancellations', () => commitPendingImmediateCancellations(tx, { gymId: input.gymId, productSetId: input.productSetId, today: input.today, actor: input.actor ?? null }));
 
   let replaced = 0;
+  // #4896: the methods staff chose on the events about to be replaced, put back on their successors.
+  let chosenMethods: ChosenMethod[] = [];
   if (previousId != null) {
+    chosenMethods = await chosenMethodsOfFutureEvents(tx, input.gymId, previousId, input.today);
     replaced = await confirmationStage('replace_future_billing_events', () => replaceFutureScheduledEvents(tx, { gymId: input.gymId, previousProductSetId: previousId, today: input.today }));
   }
   const { created } = await confirmationStage('generate_billing_events', () => materialiseScheduledEvents(tx, {
     gymId: input.gymId, productSetId: input.productSetId, today: input.today, cycles: input.cycles,
     actor: input.actor, afterPayment: true,
   }));
+  await carryChosenMethods(tx, input.gymId, input.productSetId, chosenMethods, input.actor === undefined ? SYSTEM_ACTOR : input.actor);
   // #4570: an attempted future obligation of what this version cancelled is cancelled, not left to collect.
   if (previousId != null) {
     await confirmationStage('cancel_obsolete_billing_events', () => cancelAttemptedObsoleteEvents(tx, { gymId: input.gymId, productSetId: input.productSetId, today: input.today, actor: input.actor }));
