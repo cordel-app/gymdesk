@@ -1,6 +1,6 @@
 /**
- * #4896 — **Change payment method** on a scheduled Billing Event: the one writer of
- * `billing_events.payment_method`, over the pure `domain/billingEventPaymentMethod.ts`.
+ * #4896 — **Change payment method** on a scheduled Billing Event: the one place
+ * that decides `billing_events.payment_method` (`billing-event-method-carry.ts` only copies it), over the pure `domain/billingEventPaymentMethod.ts`.
  *
  * The change is decided under the event's row lock (status and availability are checked again
  * there) and commits with its audit entry. It writes nothing else: no amount, date or status, no

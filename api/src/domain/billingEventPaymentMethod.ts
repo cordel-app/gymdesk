@@ -2,7 +2,7 @@
  * #4896 — the payment method of one Billing Event. Pure; the I/O half is
  * `api/billing-event-payment-method.ts`.
  *
- * `billing_events.payment_method` (migration 616) is the method staff chose for that event, in the
+ * `billing_events.payment_method` (migration 617) is the method staff chose for that event, in the
  * vocabulary of the Member's Default Payment Method (#3497). NULL means nobody chose one and the
  * event follows its payer's default, read when the attempt is decided.
  */

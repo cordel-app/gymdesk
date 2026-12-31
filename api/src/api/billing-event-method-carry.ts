@@ -8,14 +8,15 @@ export interface ChosenMethod { date: string; scheduled: number; method: string 
 
 /**
  * The methods chosen on the future events `replaceFutureScheduledEvents()` is about to delete, by
- * date (and whether the event is on a schedule). Read before the deletion.
+ * date (and whether the event is on a schedule). Read before the deletion, and
+ * locked: a choice committed while the version activates is seen, never deleted unread.
  */
 export async function chosenMethodsOfFutureEvents(tx: Tx, gymId: string, productSetId: number, today: string): Promise<ChosenMethod[]> {
   const { rows } = await tx.query<ChosenMethod>(
     `SELECT DATE_FORMAT(billing_date, '%Y-%m-%d') AS date, (schedule_id IS NOT NULL) AS scheduled, payment_method AS method
        FROM billing_events
       WHERE gym_id = ? AND product_set_id = ? AND status = 'scheduled' AND billing_date > ? AND payment_method IS NOT NULL
-      ORDER BY id`, [gymId, productSetId, today]);
+      ORDER BY id FOR UPDATE`, [gymId, productSetId, today]);
   return rows;
 }
 
