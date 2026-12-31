@@ -167,6 +167,9 @@ registerBookingAccessHook(async (tx, gymId, memberId, activityTypeId, _centerId,
           });
         }
         choice.resolved = requested;
+      } else if (options.some((o) => o.id === choice.inUse)) {
+        // #4877: the event's bookings already use one of them: not asked again.
+        choice.resolved = choice.inUse;
       } else if (options.length > 1) {
         throw Object.assign(new Error('Select the Professional Service to use for this booking.'), {
           status: 400, code: 'professional_service_selection_required', professional_services: options,
@@ -188,8 +191,10 @@ registerBookingAccessHook(async (tx, gymId, memberId, activityTypeId, _centerId,
       status: 403,
       code: PROFESSIONAL_SERVICE_REQUIRED_CODE,
       // What would unlock the booking, for the surface (#973 stage 4) that
-      // routes a member to buy it.
-      professional_services: decision.required,
+      // routes a member to buy it. #4877: staff adding to an event whose service is
+      // already fixed are offered that one alone.
+      professional_services: decision.required.some((s) => s.id === opts?.serviceChoice?.inUse)
+        ? decision.required.filter((s) => s.id === opts?.serviceChoice?.inUse) : decision.required,
     },
   );
 });
@@ -216,6 +221,8 @@ export async function holdsRenewingSource(gymId: string, memberId: number, servi
  *     required one, and the booking is marked as accepting a negative balance;
  *     several required services and none requested is a selection request
  *     naming all of them, so staff pick which balance goes negative.
+ * With none requested, the service the event's bookings already use (`inUse`, #4877)
+ * stands in for the choice wherever it is one of the options.
  */
 export async function resolveStaffServiceChoice(
   tx: Tx,
@@ -224,6 +231,7 @@ export async function resolveStaffServiceChoice(
   activityTypeId: number | null,
   calendarEventId: number,
   requested: number | null,
+  inUse: number | null = null,
 ): Promise<{ serviceId: number | null; negativeBalanceOk: boolean }> {
   const decision = await resolveActivityTypeEligibility(tx, gymId, memberId, activityTypeId, { calendarEventId });
   if (decision.required.length === 0) {
@@ -245,6 +253,7 @@ export async function resolveStaffServiceChoice(
       }
       return { serviceId: requested, negativeBalanceOk: false };
     }
+    if (options.some((o) => o.id === inUse)) return { serviceId: inUse, negativeBalanceOk: false };
     return { serviceId: options.length === 1 ? options[0].id : null, negativeBalanceOk: false };
   }
   if (requested != null) {
@@ -255,6 +264,7 @@ export async function resolveStaffServiceChoice(
     }
     return { serviceId: requested, negativeBalanceOk: true };
   }
+  if (requiredOptions.some((o) => o.id === inUse)) return { serviceId: inUse, negativeBalanceOk: true };
   if (requiredOptions.length === 1) return { serviceId: requiredOptions[0].id, negativeBalanceOk: true };
   throw Object.assign(new Error('Select the Professional Service to deduct from.'), {
     status: 400, code: 'professional_service_selection_required', professional_services: requiredOptions,

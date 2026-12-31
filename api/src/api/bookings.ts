@@ -11,7 +11,7 @@ import { sendStaffBookingAlerts } from './staff-booking-alerts';
 import { staffBookingAlertType } from '../domain/staffBookingAlerts';
 import { resolveRequestActor, SYSTEM_ACTOR } from '../domain/auditActor';
 import { isLateCancellation, reasonForAttendance } from '../domain/serviceConsumption';
-import { isServiceFull, isBlockedByOtherService } from '../domain/serviceCapacity';
+import { isServiceFull, serviceInUse, isBlockedByOtherService } from '../domain/serviceCapacity';
 import { bookingEntitlementStateSql } from '../domain/prebooking';
 import { PLACE_HOLDING_STATUSES_SQL, holdsPlace } from '../domain/bookingStatus';
 import { loadServiceOccupancy, loadOccupyingServiceIds } from './service-capacity';
@@ -80,8 +80,11 @@ export interface AccessHook {
     opts?: {
       overrideAccess?: boolean;
       calendarEventId?: number;
-      /** #1985: the service the member picked (in) and the one the gate settled on (out). */
-      serviceChoice?: { requested?: number | null; resolved?: number | null };
+      /**
+       * #1985: the service the member picked (in) and the one the gate settled on (out).
+       * `inUse` (#4877): the service the event's bookings already use, taken instead of asking staff.
+       */
+      serviceChoice?: { requested?: number | null; resolved?: number | null; inUse?: number | null };
       /**
        * #3648 stage 2: a staff recurring-slot booking that may be Pre-booked. The
        * service gate lets a member with no balance through when they hold a
@@ -198,9 +201,13 @@ export async function bookMemberOnSession(
     }
     if (session[0].status !== 'scheduled') throw Object.assign(new Error('Session is not open for bookings'), { status: 400 });
 
+    // #4877: the first booking fixes the event's Professional Service, so staff adding
+    // someone later are not asked for it again. A waiting-list entry may name any service (#4388).
+    const inUse = staffAssignment && professionalServiceId === null && !forceWaitlist
+      ? serviceInUse(await loadOccupyingServiceIds(tx, gymId, Number(session[0].id))) : null;
     // Only a caller that passes the argument (the member's own booking) is asked to choose.
-    const serviceChoice: { requested?: number | null; resolved?: number | null } | undefined =
-      professionalServiceId === undefined ? undefined : { requested: professionalServiceId };
+    const serviceChoice: { requested?: number | null; resolved?: number | null; inUse?: number | null } | undefined =
+      professionalServiceId === undefined ? undefined : { requested: professionalServiceId, inUse };
     for (const hook of accessHooks) {
       await hook(tx, gymId, memberId, activityTypeId, session[0].center_id, { overrideAccess, calendarEventId: Number(session[0].id), serviceChoice, prebook: prebookWhenNoBalance });
     }
@@ -212,7 +219,7 @@ export async function bookMemberOnSession(
       // Lazy: activity-eligibility imports this module to register its hook.
       const { resolveStaffServiceChoice } = await import('./activity-eligibility');
       const staff = await resolveStaffServiceChoice(
-        tx, gymId, memberId, activityTypeId, Number(session[0].id), professionalServiceId,
+        tx, gymId, memberId, activityTypeId, Number(session[0].id), professionalServiceId, inUse,
       );
       chosenServiceId = staff.serviceId;
       negativeBalanceOk = staff.negativeBalanceOk;

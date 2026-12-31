@@ -59,13 +59,15 @@ async function event(opts: { startsAt?: string; status?: string; ruleId?: number
       start.plus({ hours: 1 }).toFormat('yyyy-MM-dd HH:mm:ss'), opts.status ?? 'scheduled']);
   return insertId;
 }
-async function memberWithSession(name: string): Promise<number> {
+async function memberWithSession(name: string, services = [service]): Promise<number> {
   const { insertId } = await db.query('INSERT INTO members (gym_id, name, email) VALUES (?, ?, ?)', [gymId, name, `tg-${uniq()}@test.com`]);
   await db.query('INSERT INTO member_centers (gym_id, member_id, center_id, is_default, assigned_at) VALUES (?, ?, ?, 1, UTC_TIMESTAMP())',
     [gymId, insertId, centerId]);
-  await db.query(
-    `INSERT INTO professional_service_adjustments (gym_id, member_id, professional_service_id, delta, balance_before, balance_after, reason)
-     VALUES (?, ?, ?, 3, 0, 3, 'test')`, [gymId, insertId, service]);
+  for (const svc of services) {
+    await db.query(
+      `INSERT INTO professional_service_adjustments (gym_id, member_id, professional_service_id, delta, balance_before, balance_after, reason)
+       VALUES (?, ?, ?, 3, 0, 3, 'test')`, [gymId, insertId, svc]);
+  }
   return insertId;
 }
 const REMARKS = 'Knee injury\nCall before <b>class</b>';
@@ -184,6 +186,67 @@ describe('removing a Trial Guest', () => {
     expect(res.status).toBe(204);
     expect(await guestRows(ev)).toBe(0);
     expect((await request.post(`/class-sessions/${ev}/reactivate`).set(headers()).send({})).status).toBe(200);
+  });
+});
+
+describe('later bookings reuse the service of the first one', () => {
+  const book = (memberId: number, eventId: number, extra: Record<string, unknown> = {}) =>
+    request.post('/bookings').set(headers()).send({ member_id: memberId, class_session_id: eventId, ...extra });
+
+  it('asks for the service on the first booking only, and again once nobody is left', async () => {
+    const ev = await event();
+    const first = await memberWithSession('First', [service, otherService]);
+    const asked = await book(first, ev);
+    expect(asked.status).toBe(400);
+    expect(asked.body.code).toBe('professional_service_selection_required');
+    const b1 = await book(first, ev, { professional_service_id: otherService });
+    expect(b1.body).toMatchObject({ status: 'booked', professional_service_id: otherService });
+
+    const second = await memberWithSession('Second', [service, otherService]);
+    const b2 = await book(second, ev);
+    expect(b2.body).toMatchObject({ status: 'booked', professional_service_id: otherService });
+
+    // Still fixed while one of them stays.
+    await request.delete(`/bookings/${b1.body.id}`).set(headers());
+    const third = await memberWithSession('Third', [service, otherService]);
+    const b3 = await book(third, ev);
+    expect(b3.body).toMatchObject({ status: 'booked', professional_service_id: otherService });
+
+    for (const id of [b2.body.id, b3.body.id]) await request.delete(`/bookings/${id}`).set(headers());
+    expect((await book(third, ev)).body.code).toBe('professional_service_selection_required');
+    expect((await book(third, ev, { professional_service_id: service })).body)
+      .toMatchObject({ status: 'booked', professional_service_id: service });
+  });
+
+  it('a trial guest fixes it for the members after them, and releases it when removed', async () => {
+    const ev = await event();
+    const { body: guest } = await add(ev);
+    const m = await memberWithSession('After guest', [service, otherService]);
+    const b = await book(m, ev);
+    expect(b.body).toMatchObject({ status: 'booked', professional_service_id: service });
+    await request.delete(`/bookings/${b.body.id}`).set(headers());
+    await request.delete(`/bookings/${guest.id}`).set(headers());
+    expect((await add(ev, { professional_service_id: otherService })).status).toBe(201);
+  });
+
+  it('names only that service when a member without sessions needs staff to confirm', async () => {
+    const ev = await event();
+    await add(ev);
+    const m = await memberWithSession('No sessions', []);
+    const refused = await book(m, ev);
+    expect(refused.body.code).toBe('professional_service_required');
+    expect(refused.body.professional_services.map((x: any) => Number(x.id))).toEqual([service]);
+    expect((await book(m, ev, { override_eligibility: true })).body)
+      .toMatchObject({ status: 'booked', professional_service_id: service });
+  });
+
+  it('leaves a waiting-list entry free to name another service', async () => {
+    const ev = await event();
+    await add(ev);
+    const m = await memberWithSession('Waits', [service, otherService]);
+    expect((await book(m, ev, { waitlist: true })).body.code).toBe('professional_service_selection_required');
+    expect((await book(m, ev, { waitlist: true, professional_service_id: otherService })).body)
+      .toMatchObject({ status: 'waitlisted', professional_service_id: otherService });
   });
 });
 

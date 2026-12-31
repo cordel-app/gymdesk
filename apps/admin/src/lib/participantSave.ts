@@ -50,6 +50,20 @@ export function offeredServices(
   return out;
 }
 
+/**
+ * #4877 — the service a later booking of the event reuses: the one its
+ * place-holding bookings (Members and Trial Guests) already name. `null` while
+ * nobody holds a place, and when the bookings name several or one the event no
+ * longer offers: staff then choose, and the API decides (#4388).
+ */
+export function serviceInUse(
+  services: OfferedService[], enrolled: { professional_service_id?: number | string | null }[],
+): OfferedService | null {
+  const ids = new Set(enrolled.flatMap((b) => (b.professional_service_id == null ? [] : Number(b.professional_service_id))));
+  if (ids.size !== 1) return null;
+  return services.find((s) => ids.has(s.id)) ?? null;
+}
+
 export interface ParticipantSaveInput {
   sessionId: number;
   serviceId: number;

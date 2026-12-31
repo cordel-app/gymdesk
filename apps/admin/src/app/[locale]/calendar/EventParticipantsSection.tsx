@@ -14,7 +14,7 @@ import { formatGymDate, formatGymTime, formatGymDateTime, type GymFormatSettings
 import { listNameBadgeStyle } from '@/components/listChrome';
 import { holdsPlace, isPreBooked, type BookingEntitlementState } from '@/lib/bookingEntitlement';
 import { SERVICE_SELECTION_CODE, OVERRIDABLE_ACCESS_CODES, serviceOptionsFrom, type ServiceOption } from '@/lib/bookingAdd';
-import type { OfferedService } from '@/lib/participantSave';
+import { serviceInUse, type OfferedService } from '@/lib/participantSave';
 import type { WaitlistMode } from '@/lib/waitlistModes';
 import { TrialGuestChip, TrialGuestRemarks } from '@/components/TrialGuest';
 import { MemberSearchInput, type MemberResult } from './MemberSearchInput';
@@ -42,6 +42,8 @@ export interface EventBooking {
   guest_email?: string | null;
   guest_remarks?: string | null;
   status: string;
+  /** The Professional Service the booking uses; `null` when it names none. */
+  professional_service_id?: number | null;
   waitlist_position: number | null;
   /** #1162 — when the booking was created (`calendar_event_bookings.booked_at`), the value the cancellation rule is decided from. */
   booked_on: string | null;
@@ -440,6 +442,7 @@ export function EventParticipantsSection({
         <ServiceParticipantsEditor
           sessionId={session.id}
           services={serviceOffer}
+          fixedService={serviceInUse(serviceOffer, enrolled)}
           bookedMemberIds={[...enrolled, ...waitlist].flatMap((b) => b.member_id ?? [])}
           allowGuest={!hasStarted}
           onSaved={async () => { setAddMode('none'); await load(); }}

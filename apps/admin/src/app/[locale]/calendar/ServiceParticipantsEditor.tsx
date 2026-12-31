@@ -19,7 +19,8 @@
  *
  * #4877: **+ Add trial guest**, right below the member search, swaps the search for
  * the fields of a person who is not a Member; Save/Accept then books that guest
- * (`POST /bookings/trial-guests`), which is never saved past a capacity.
+ * (`POST /bookings/trial-guests`), which is never saved past a capacity. Once the
+ * event has bookings their service is fixed: it is named, not asked for again.
  */
 
 import { useMemo, useState } from 'react';
@@ -42,6 +43,8 @@ import {
 interface Props {
   sessionId: number;
   services: OfferedService[];
+  /** #4877: the service the event's bookings already use (`serviceInUse()`); `null` asks for one. */
+  fixedService: OfferedService | null;
   /** Members already holding a place or a queue place on the event. */
   bookedMemberIds: number[];
   /** #4877: the event is still ahead, so a Trial Guest may be added. */
@@ -72,13 +75,13 @@ function LimitThumbnail({ limit }: { limit: ExceededLimit }) {
   );
 }
 
-export function ServiceParticipantsEditor({ sessionId, services, bookedMemberIds, allowGuest, onSaved, onCancel }: Props) {
+export function ServiceParticipantsEditor({ sessionId, services, fixedService, bookedMemberIds, allowGuest, onSaved, onCancel }: Props) {
   const t = useTranslations('calendar');
   const { apiFetch } = useApiClient();
   const { toast } = useToast();
 
   const [serviceId, setServiceId] = useState<number | null>(services.length === 1 ? services[0].id : null);
-  const service = services.find((s) => s.id === serviceId) ?? null;
+  const service = fixedService ?? services.find((s) => s.id === serviceId) ?? null;
   const flow = service ? participantFlowFor(service.booking_type) : null;
 
   // Family Only
@@ -230,6 +233,13 @@ export function ServiceParticipantsEditor({ sessionId, services, bookedMemberIds
 
   return (
     <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      {fixedService ? (
+        <div data-testid="ps-fixed-service">
+          <div style={formFieldLabelStyle}>{t('ps_select_service_label')}</div>
+          <div style={{ fontSize: 13, fontWeight: 600 }}>{fixedService.name}</div>
+          <p style={formHelpTextStyle}>{t('ps_service_fixed')}</p>
+        </div>
+      ) : (
       <div>
         <label style={formFieldLabelStyle} htmlFor={`ps-service-${sessionId}`}>{t('ps_select_service_label')}</label>
         <select
@@ -241,6 +251,7 @@ export function ServiceParticipantsEditor({ sessionId, services, bookedMemberIds
         </select>
         {!service && <p style={formHelpTextStyle}>{t('ps_select_service_first')}</p>}
       </div>
+      )}
 
       {service && guest && <TrialGuestFields draft={guest} onChange={setGuest} disabled={saving} />}
 

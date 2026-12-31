@@ -6078,6 +6078,7 @@
     "ps_select_service_label": "Servicio Profesional",
     "ps_select_service_placeholder": "Selecciona un Servicio Profesional…",
     "ps_select_service_first": "Selecciona primero el Servicio Profesional y después añade los Miembros.",
+    "ps_service_fixed": "Las reservas de este evento ya usan este servicio, así que los nuevos asistentes se añaden a él.",
     "ps_family_search": "Busca un miembro de la familia…",
     "ps_family_hint": "Se muestra toda la familia: activa los Miembros que asistirán.",
     "ps_already_booked": "Ya está en este evento",
