@@ -4,6 +4,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
 import { activateWithEvents, addPlanSnapshotToProductSet } from '../api/product-set-configuration';
+import { cloneConfiguration } from '../api/product-set-bridge';
 import { createDraft } from '../api/product-sets';
 import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
 
@@ -231,5 +232,30 @@ describe('a version that freezes new plans (#4881)', () => {
     const c = (await assignmentsOf(owner)).at(-1)!;
     expect(await statuses(c)).toEqual(['active']);
     expect((await activeSet(owner)).billed).toEqual([c]);
+  });
+
+  it('a running plan stored without an assignment gets one at the next version, and the other plan is untouched', async () => {
+    // The shape a further plan bought in the Members App was left in before #4881.
+    const owner = await member('Unnamed Plan Owner');
+    const planA = await plan(10); const planB = await plan(20);
+    const setId = await freeze(owner, [planA, planB]);
+    const [a, b] = await assignmentsOf(owner);
+    await db.query('UPDATE plan_snapshots SET anchor_plan_snapshot_id = NULL, assignment_status = NULL WHERE id = ?', [b]);
+    const before = await identity(a, setId);
+
+    const next = await db.transaction(async (tx) => {
+      const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planA, startsAt: TODAY, actor });
+      if (d.kind !== 'created') throw new Error(d.kind);
+      await cloneConfiguration(tx, gymId, setId, d.productSet.id);
+      const out = await activateWithEvents(tx, { gymId, productSetId: d.productSet.id, today: TODAY });
+      if (out.kind !== 'ok') throw new Error(out.kind);
+      return d.productSet.id;
+    });
+    const billed = (await activeSet(owner)).billed;
+    expect(billed).toHaveLength(2);
+    expect(await identity(a, next)).toEqual(before);
+    const opened = billed.find((id: number) => id !== a)!;
+    expect(await planOf(opened)).toBe(planB);
+    expect(await statuses(a, opened)).toEqual(['active', 'active']);
   });
 });
