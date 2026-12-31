@@ -174,13 +174,21 @@ productSetsRouter.get('/:id', localizeCatalogueNames(), async (req, res) => {
   const set = await loadSet(gymId, req.params.id);
   if (!set) return res.status(404).json({ error: 'ProductSet not found' });
   const assignment = await loadProductSetSimulationAssignment(gymId, Number(set.id));
+  // #4881 stage 3: every plan of the version, each from its own snapshot. `configuration` states a
+  // plan's values only when the version holds one.
+  const plans = (await loadProductSetSimulationAssignments(gymId, Number(set.id)))
+    .filter((a) => a.planInstanceKey != null)
+    .map((a) => ({
+      planInstanceKey: a.planInstanceKey, planName: a.planName,
+      membershipFeePrice: a.membershipFeePrice, planBenefits: a.planBenefits,
+    }));
   const { rows: events } = await db.query<any>(
     `SELECT id, event_type, amount, billing_date, period_start, period_end, status, schedule_id, purchase_id
        FROM billing_events WHERE gym_id = ? AND product_set_id = ? ORDER BY billing_date, id`,
     [gymId, Number(set.id)]);
   // #3307 — the purchase (#3251's cart) the version belongs to, with its own status, so the Admin
   // Summary can keep showing a cart after Save & Pay in the state the server gives it.
-  res.json({ ...shape(set), purchase: purchaseView(set), configuration: assignment, billing_events: events });
+  res.json({ ...shape(set), purchase: purchaseView(set), configuration: assignment, plans, billing_events: events });
 });
 
 productSetsRouter.post('/', requireModuleWrite('PAYMENTS'), async (req, res) => {

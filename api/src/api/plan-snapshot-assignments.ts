@@ -8,7 +8,7 @@ import { toProductBenefit } from '../domain/productBenefitActions';
 import { toSessionBenefitFrequency } from '../domain/sessionBenefitFrequency';
 import {
   BillingUnit, ProductFrequency, SimulationAssignment, SimulationGrant, SimulationPlanBenefit,
-  SimulationPromotion,
+  SimulationPromotion, versionLinesEndAt,
 } from '../domain/billingSimulation';
 import type { MembershipFeeBenefit } from '../domain/promotionApplication';
 import type { ProductBenefitCategory } from '../domain/productClassification';
@@ -172,10 +172,13 @@ export async function loadProductSetSimulationAssignments(
   );
   if (rows.length === 0) return [version];
 
+  // The recurring lines are the version's, not a plan's: they run until its last plan ends (#4881 stage 3).
+  const servicesEndAt = versionLinesEndAt((rows as any[]).map((r) => (r.ends_at != null ? toDateOnly(r.ends_at) : null)));
   const productTarget = version.promotions.filter((p) => p.productTarget);
   const out: SimulationAssignment[] = [];
   for (const [index, row] of (rows as any[]).entries()) {
-    out.push(await planRowAssignment(exec, gymId, row, index, version, productTarget));
+    const assignment = await planRowAssignment(exec, gymId, row, index, version, productTarget);
+    out.push(index === 0 ? { ...assignment, servicesEndAt } : assignment);
   }
   return out;
 }

@@ -11,6 +11,7 @@ import { refuseWhilePurchasePending } from './pending-purchase-guard';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
 import { computeAssignmentBillingEventSimulation, sharedCycleHorizon } from '../domain/assignmentBillingEventSimulation';
+import { versionLinesEndAt } from '../domain/billingSimulation';
 import { emptyBillingEventSimulation } from '../domain/billingEventSimulation';
 import { composeDraftSimulation, toBillingEventLine, type DraftSimulationInput } from '../domain/draftBillingSimulation';
 import { commitCharge } from './product-set-checkout';
@@ -415,10 +416,14 @@ export async function productSetForecast(gymId: string, id: number) {
   // end date the commit will give it (`pendingCancellationEndDates()`, the one cancellation rule the
   // commit and the #3302 preview use); the committed version keeps billing it open-ended.
   const cancelEnds = await pendingCancellationEndsForForecast(gymId, id);
-  const assignments = loaded.map((a) => {
+  const ending = loaded.map((a) => {
     const endsOn = a.planInstanceKey != null ? cancelEnds.get(Number(a.planInstanceKey)) : undefined;
     return endsOn == null ? a : { ...a, endsAt: a.endsAt != null && a.endsAt < endsOn ? a.endsAt : endsOn };
   });
+  // #4881 stage 3: the version's recurring lines stop with its last plan, so cancelling one of several
+  // plans never takes them off the forecast, whichever plan it is.
+  const servicesEndAt = versionLinesEndAt(ending.map((a) => a.endsAt));
+  const assignments = ending.map((a) => (a.servicesEndAt === undefined ? a : { ...a, servicesEndAt }));
   // #3030: one shared horizon — two complete cycles of the plan with the longest cycle.
   // #3114 stage 3: a plan the owner marked `to_be_reactivated` bills again once the cart is
   // committed — open-ended, on its own schedule — on every period the commit will generate: the

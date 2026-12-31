@@ -13,7 +13,6 @@ import { createDraft } from '../api/product-sets';
 import { activateWithEvents, addPlanSnapshotToProductSet } from '../api/product-set-configuration';
 import { addCoverage } from '../api/product-sets';
 import { cloneConfiguration } from '../api/product-set-bridge';
-import { primaryPlanSnapshotId, primaryPlanSnapshotSql } from '../api/plan-snapshot-lines';
 import { ownPlanSnapshot, discardDraftSet } from '../api/plan-snapshot-ownership';
 import { copyPlanSnapshotToVersion } from '../api/plan-snapshot-add';
 import { addCoveredMember, isRefusal, lockDraft, setMembershipFeePrice, type LockedDraft } from '../api/product-set-draft';
@@ -291,7 +290,6 @@ describe('cloneConfiguration links the predecessor\'s plans (#2125 M4b-3)', () =
     expect(await snapshotCount()).toBe(before);
     expect(await linkedInOrder(b)).toEqual([snapshot, second]);
     expect(await linkedInOrder(a)).toEqual([snapshot, second]);
-    expect(await db.transaction((tx) => primaryPlanSnapshotId(tx, gymId, b))).toBe(snapshot);
     // Seen from B, both carry over from A.
     const { rows } = await db.query<any>(
       `SELECT ${planSnapshotInheritedSql('s', '?')} AS i FROM plan_snapshots s WHERE s.id IN (?, ?) ORDER BY s.id`, [b, snapshot, second]);
@@ -301,7 +299,7 @@ describe('cloneConfiguration links the predecessor\'s plans (#2125 M4b-3)', () =
     expect(st[0].status).toBe('active');
   });
 
-  it('editing the primary plan keeps it primary although its copy carries the highest id', async () => {
+  it('editing a plan keeps its place in the set although its copy carries the highest id', async () => {
     const { a, b, snapshot, second } = await cloned();
     await db.transaction(async (tx) => {
       expect(await setMembershipFeePrice(tx, await editingPlan(tx, b, snapshot), 30)).toEqual({ ok: true });
@@ -311,11 +309,8 @@ describe('cloneConfiguration links the predecessor\'s plans (#2125 M4b-3)', () =
     const copy = mine[0];
     expect(copy).not.toBe(snapshot);
     expect(copy).toBeGreaterThan(second);
-    // The copy took the link's place: first link, so still the primary — by both spellings.
+    // The copy took the link's place.
     expect(mine).toEqual([copy, second]);
-    expect(await db.transaction((tx) => primaryPlanSnapshotId(tx, gymId, b))).toBe(copy);
-    const { rows } = await db.query<any>(`SELECT ${primaryPlanSnapshotSql('?', '?')} AS id`, [b, gymId]);
-    expect(Number(rows[0].id)).toBe(copy);
     expect(await fee(copy)).toBe(30);
     expect(await fee(snapshot)).toBe(20);
     // A is untouched: its own two plans, in its own order.

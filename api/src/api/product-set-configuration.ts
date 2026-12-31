@@ -39,7 +39,7 @@ import { loadPlanPromotionGrantSnapshots, loadPromotionGrantSnapshots } from './
 import { activate, MoveOutcome } from './product-sets';
 import { projectActiveProductSet } from './product-set-projection';
 import { syncPlanSnapshot } from './plan-snapshot-sync';
-import { PLAN_LINE_TABLE, primaryPlanSnapshotId } from './plan-snapshot-lines';
+import { PLAN_LINE_TABLE, planSnapshotIdsOfSet } from './plan-snapshot-lines';
 import { loadPlanSnapshotInheritance, loadPlanSnapshotScheduleKeys, loadProductSetSimulationAssignments } from './plan-snapshot-assignments';
 import { productSetHistoryIds } from './product-set-history';
 import { insertRecurringLine, ownRecurringLine, updateRecurringLine } from './recurring-line-writer';
@@ -468,6 +468,11 @@ export async function addProductSetService(tx: Tx, input: {
 type Exec = { query: typeof db.query };
 
 /**
+ * The version's own configuration: its recurring lines and Product-target Promotions, with the plan's
+ * fee, Billing & Duration, included Products and Plan Promotions when it holds **one** plan. #4881 stage
+ * 3: a version holding several states no plan here, since none of them stands for it; each is read by
+ * `loadProductSetSimulationAssignments()`.
+ *
  * `exec` is the transaction a version was written in, when it is read back
  * before that transaction commits (an assignment imported at commit); otherwise
  * the pool.
@@ -475,6 +480,9 @@ type Exec = { query: typeof db.query };
 export async function loadProductSetSimulationAssignment(
   gymId: string, productSetId: number, exec: Exec = db,
 ): Promise<SimulationAssignment | null> {
+  const planIds = await planSnapshotIdsOfSet(exec, gymId, productSetId);
+  const several = planIds.length > 1;
+  const solePlan = planIds.length === 1 ? planIds[0] : null;
   const { rows } = await exec.query(
     `SELECT ps.id, ps.owner_member_id, ps.membership_plan_id, ps.starts_at, ps.ends_at,
             ${planNameSql('mp')} AS plan_name,
@@ -485,18 +493,17 @@ export async function loadProductSetSimulationAssignment(
             ${membershipFeeUnitsSql('snap')} AS membership_fee_units,
             ${feeMemberDiscountsSql('snap')} AS fee_member_discounts
        FROM product_sets ps
-       LEFT JOIN membership_plans mp ON mp.id = ps.membership_plan_id
-       LEFT JOIN product_set_plan_snapshots psj ON psj.product_set_id = ps.id AND psj.entitlement_only = 0
-       LEFT JOIN plan_snapshots snap ON snap.id = psj.plan_snapshot_id
+       LEFT JOIN plan_snapshots snap ON snap.id = ?
+       LEFT JOIN membership_plans mp ON mp.id = IF(?, NULL, COALESCE(snap.membership_plan_id, ps.membership_plan_id))
        LEFT JOIN product_set_schedules sch ON sch.id = snap.schedule_id
       WHERE ps.id = ? AND ps.gym_id = ?`,
-    [productSetId, gymId],
+    [solePlan, several ? 1 : 0, productSetId, gymId],
   );
   const row = rows[0];
   if (!row) return null;
 
   const applications = ((await loadPromotionApplicationsForSets(gymId, [productSetId], exec)).get(productSetId) ?? [])
-    .filter((a) => a.status === 'applied');
+    .filter((a) => a.status === 'applied' && (a.productTarget || !several));
   // #3026 stage 3d-1: a Plan application's grants are its plan promotion snapshot's rows, a
   // Product-target one's the legacy application's; the two id spaces are kept apart.
   const productGrants = await loadPromotionGrantSnapshots(
@@ -509,7 +516,6 @@ export async function loadProductSetSimulationAssignment(
   const cadence = toPlanDurationCadence(row.cadence_interval, row.cadence_unit);
   const startsAt = toDateOnly(row.starts_at);
 
-  const primarySnapshot = await primaryPlanSnapshotId(exec, gymId, productSetId);
   const { rows: benefitRows } = await exec.query(
     CATEGORIES.map((category) => `
       SELECT '${category}' AS category, product_id, quantity, item_name, item_billing_frequency,
@@ -517,7 +523,7 @@ export async function loadProductSetSimulationAssignment(
              ${planLineAdjustmentColumnsSql('b')},
              ${category === 'session' ? 'frequency' : 'NULL'} AS session_frequency
         FROM ${PLAN_LINE_TABLE[category]} b WHERE b.gym_id = ? AND b.plan_snapshot_id = ?`).join(' UNION ALL '),
-    CATEGORIES.flatMap(() => [gymId, primarySnapshot ?? 0]),
+    CATEGORIES.flatMap(() => [gymId, solePlan ?? 0]),
   );
   const planBenefits: SimulationPlanBenefit[] = (benefitRows as any[]).map((b) => ({
     productId: b.product_id,

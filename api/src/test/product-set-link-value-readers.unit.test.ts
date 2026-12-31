@@ -97,8 +97,8 @@ describe('a Product Set link value is read through its anchor (#2125 M6b-42)', (
   });
 
   // #4881 stage 2 — no writer resolves the plan it changes through the set's first link any more
-  // (`solePlanSnapshotId()`). What is left is pinned and may only shrink: the readers go in stage 3, the
-  // three that keep `product_sets.membership_plan_id` and the set's dates in step in stage 4.
+  // (`solePlanSnapshotId()`). Since stage 3 no reader asks for it either. What is left is pinned and may
+  // only shrink: the writers that keep `product_sets.membership_plan_id` and the set's dates in step (stage 4).
   it('only the pinned files read the first plan of a Product Set (#4881)', () => {
     const found = sourceFiles(API_SRC)
       .filter((f) => readFileSync(f, 'utf8').split('\n')
@@ -107,9 +107,7 @@ describe('a Product Set link value is read through its anchor (#2125 M6b-42)', (
       .map((f) => f.slice(API_SRC.length + 1).replace(/\\/g, '/'))
       .sort();
     expect(found).toEqual([
-      'api/assignment-draft-set.ts', 'api/me.ts', 'api/member-membership-configuration.ts',
-      'api/membership-promotions.ts', 'api/plan-assignment-drift.ts', 'api/plan-snapshot-lines.ts',
-      'api/product-set-bridge.ts', 'api/product-set-configuration.ts', 'api/product-set-draft.ts',
+      'api/assignment-draft-set.ts', 'api/plan-snapshot-lines.ts', 'api/product-set-draft.ts',
     ]);
   });
 });

@@ -273,12 +273,12 @@ describe('how the Members App words one', () => {
 });
 
 describe('#2747 stage 2 — a plan cancelled while awaiting payment, never assigned', () => {
-  const set = { id: 7, membership_plan_id: 3, plan_name: 'Gold', starts_at: '2026-11-10', cancelled_at: new Date('2026-11-12T09:00:00Z') };
+  const set = { id: 7, plan_snapshot_id: 21, membership_plan_id: 3, plan_name: 'Gold', starts_at: '2026-11-10', cancelled_at: new Date('2026-11-12T09:00:00Z') };
 
   it('reads as a cancelled past plan that ended the day it was cancelled, keyed as a Product Set', () => {
     const [row] = withCancelledPlanSets([], [set]);
     expect(row).toEqual({
-      id: 7, product_set_id: 7, membership_plan_id: 3, plan_name: 'Gold',
+      id: 7, product_set_id: 7, plan_snapshot_id: 21, membership_plan_id: 3, plan_name: 'Gold',
       status: 'cancelled', lifecycle_status: 'cancelled', starts_at: '2026-11-10', ended_on: '2026-11-12',
     });
     expect(pastPlanStatusKey(row)).toBe('membership.status.cancelled');

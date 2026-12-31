@@ -59,7 +59,7 @@ async function draftWithFurtherPlan() {
      VALUES (?, ?, ?, 'in_cart', ?)`, [gymId, owner, planB, TODAY]);
   await db.query('UPDATE plan_snapshots SET anchor_plan_snapshot_id = id WHERE id = ?', [b]);
   await db.query('INSERT INTO product_set_plan_snapshots (product_set_id, plan_snapshot_id) VALUES (?, ?)', [draftId, b]);
-  return { owner: Number(owner), a, draftId: Number(draftId), b: Number(b), planB };
+  return { owner: Number(owner), a, aSnapshot: Number(aSnap[0].id), draftId: Number(draftId), b: Number(b), planB };
 }
 
 beforeAll(async () => {
@@ -75,14 +75,34 @@ afterAll(async () => {
 });
 
 describe('a Promotion reads the assignment of the plan it is applied to (#4471 stage 12)', () => {
-  it('the further plan is its own assignment; the first plan still continues the running one', async () => {
-    const { a, draftId, b } = await draftWithFurtherPlan();
-    const [further, first] = await db.transaction(async (tx) => [
+  it('the further plan is its own assignment; the linked plan still continues the running one', async () => {
+    const { a, aSnapshot, draftId, b } = await draftWithFurtherPlan();
+    const [further, linked] = await db.transaction(async (tx) => [
       await assignmentBeingEdited(tx, draftId, b),
-      await assignmentBeingEdited(tx, draftId),
+      await assignmentBeingEdited(tx, draftId, aSnapshot),
     ]);
     expect(further).toBe(b);
-    expect(first).toBe(a);
+    expect(linked).toBe(a);
+  });
+
+  it('answers for no plan of its own choosing when a cart holding several names none (#4881)', async () => {
+    const { draftId } = await draftWithFurtherPlan();
+    await expect(db.transaction((tx) => assignmentBeingEdited(tx, draftId))).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('a new plan is the edit of a running one only when the cart leaves exactly that one out (#4881)', async () => {
+    const { a, aSnapshot, draftId, b } = await draftWithFurtherPlan();
+    // B names no assignment yet: a plan just written into the cart.
+    await db.query('UPDATE plan_snapshots SET anchor_plan_snapshot_id = NULL WHERE id = ?', [b]);
+    const edited = () => db.transaction((tx) => assignmentBeingEdited(tx, draftId, b));
+    // Beside the running plan it replaces nothing, even when it is the first plan of the cart.
+    expect(await edited()).toBeNull();
+    await db.query('DELETE FROM product_set_plan_snapshots WHERE product_set_id = ? AND plan_snapshot_id = ?', [draftId, aSnapshot]);
+    await db.query('INSERT INTO product_set_plan_snapshots (product_set_id, plan_snapshot_id) VALUES (?, ?)', [draftId, aSnapshot]);
+    expect(await edited()).toBeNull();
+    // Without it, it takes its place.
+    await db.query('DELETE FROM product_set_plan_snapshots WHERE product_set_id = ? AND plan_snapshot_id = ?', [draftId, aSnapshot]);
+    expect(await edited()).toBe(a);
   });
 
   it('a Member with a live plan takes no New Members Only Promotion on a further plan of the cart', async () => {

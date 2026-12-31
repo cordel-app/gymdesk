@@ -7,7 +7,7 @@
 // server-side and returns when the Draft is cancelled — and the same version is
 // never listed a second time as an "in progress" entry.
 
-import type { MemberPlanRow, ProductSetRow } from './membershipConfiguration';
+import type { MemberPlanRow, ProductSetRow, VersionPlanRow } from './membershipConfiguration';
 
 const IN_FLIGHT = new Set(['in_cart', 'pending_payment']);
 /** The stored status of a plan cancelling at its period end (`api/src/domain/assignmentStatus.ts`). */
@@ -104,35 +104,39 @@ export function planImmediateCancellationAction(
  * represents yet: a plan a member chose in the Members App is a ProductSet version in
  * `pending_payment`, and its assignment is projected only when the payment activates it.
  * The Member card lists these in the Active category, labelled `Pending Payment`, from the
- * version's own stored status — nothing here changes or infers a lifecycle. A version
- * linked to an assignment (an Admin Save & Pay) is already one of the plan rows, so it is
+ * version's own stored status — nothing here changes or infers a lifecycle. A plan an
+ * assignment represents (an Admin Save & Pay) is already one of the plan rows, so it is
  * never listed twice; a version with no plan has no Membership Plan to show.
+ *
+ * #4881 stage 3: one row per such plan of the version (`added_plans`), whichever was chosen first.
+ * The amount due is the whole version's, so a row states it only when the version is that one plan.
  */
-export function pendingPaymentPlanSets(productSets: readonly ProductSetRow[]): ProductSetRow[] {
-  return productSets.filter((ps) => ps.status === 'pending_payment'
-    && ps.user_membership_id == null
-    && ps.membership_plan_id != null);
+export function pendingPaymentPlanSets(productSets: readonly ProductSetRow[]): VersionPlanRow[] {
+  return versionPlanRows(productSets, 'pending_payment');
 }
 
+const versionPlanRows = (productSets: readonly ProductSetRow[], status: string): VersionPlanRow[] =>
+  productSets.filter((ps) => ps.status === status).flatMap((ps) => (ps.added_plans ?? []).map((a) => ({
+    id: ps.id * 1_000_000 + a.plan_snapshot_id,
+    status: ps.status,
+    plan_name: a.plan_name,
+    membership_plan_id: a.membership_plan_id,
+    starts_at: a.starts_at,
+    amount_due: ps.plans.length === 1 ? ps.amount_due : null,
+    expired: ps.expired,
+    created_by: ps.created_by,
+    // #2966 stage 8: the Promotions applied to this plan, as the API reported them.
+    promotions: a.promotions ?? [],
+  })));
+
 /**
- * #2966 stage 4 — the plans staff added to a member's in-flight cart as plan snapshots only. They
- * have no assignment row, so the Member card lists them from the version's own `added_plans`,
- * labelled with the version's stored status (a Draft reads `In Cart`).
+ * #2966 stage 4 — the plans of a member's open cart held as plan snapshots only (staff added them, or
+ * the member chose them in the Members App). They have no assignment row, so the Member card lists
+ * them from the version's own `added_plans`, as `In Cart`; once the cart awaits payment they are
+ * `pendingPaymentPlanSets()`'s.
  */
-export function addedCartPlans(productSets: readonly ProductSetRow[]): Array<ProductSetRow & { id: number }> {
-  return productSets.flatMap((ps) => (ps.status === 'in_cart' || ps.status === 'pending_payment' ? ps.added_plans ?? [] : [])
-    .map((a) => ({
-      id: ps.id * 1_000_000 + a.plan_snapshot_id,
-      status: ps.status,
-      plan_name: a.plan_name,
-      membership_plan_id: a.membership_plan_id,
-      starts_at: a.starts_at,
-      amount_due: null,
-      expired: ps.expired,
-      created_by: ps.created_by,
-      // #2966 stage 8: the Promotions applied to this added plan, as the API reported them.
-      promotions: a.promotions ?? [],
-    })));
+export function addedCartPlans(productSets: readonly ProductSetRow[]): VersionPlanRow[] {
+  return versionPlanRows(productSets, 'in_cart');
 }
 
 /**

@@ -24,12 +24,13 @@ import {
 } from '@/components/formChrome';
 import { primaryBtnSmall } from '@/components/ui';
 import type { ProductSetSummary } from './membershipConfiguration';
+import type { ProductSetPlanConfigurationLike } from './productSetView';
 import { AddProductPurchase } from './AddProductPurchase';
 import { ReviewChangesModal } from './ReviewChangesModal';
-import { editableLines, planSummary, recurringState, type EditableLine } from './recurringProductsView';
+import { editableLines, planSummaries, recurringState, type EditableLine } from './recurringProductsView';
 import { cancelRequestFor, pendingCancelErrorKey } from './productsWorkflowView';
 
-interface Detail { configuration?: Parameters<typeof editableLines>[0] & Parameters<typeof planSummary>[0] }
+interface Detail { configuration?: Parameters<typeof editableLines>[0]; plans?: ProductSetPlanConfigurationLike[] }
 
 export function MemberRecurringProducts({
   memberId, current, reloadKey, canWrite, isAdmin, onChanged, reviewing, onReviewingChange,
@@ -53,7 +54,7 @@ export function MemberRecurringProducts({
   const state = recurringState(current, canWrite);
 
   const [lines, setLines] = useState<EditableLine[]>([]);
-  const [plan, setPlan] = useState<ReturnType<typeof planSummary>>(null);
+  const [plans, setPlans] = useState<ReturnType<typeof planSummaries>>([]);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,12 +65,12 @@ export function MemberRecurringProducts({
 
   const setId = current?.id ?? null;
   useEffect(() => {
-    if (setId == null) { setLines([]); setPlan(null); return; }
+    if (setId == null) { setLines([]); setPlans([]); return; }
     let cancelled = false;
     setLoading(true);
     apiFetch<Detail>(`/product-sets/${setId}`)
-      .then((d) => { if (!cancelled) { setLines(editableLines(d.configuration)); setPlan(planSummary(d.configuration)); } })
-      .catch(() => { if (!cancelled) { setLines([]); setPlan(null); } })
+      .then((d) => { if (!cancelled) { setLines(editableLines(d.configuration, d.plans)); setPlans(planSummaries(d.plans)); } })
+      .catch(() => { if (!cancelled) { setLines([]); setPlans([]); } })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -155,12 +156,13 @@ export function MemberRecurringProducts({
 
       {state.chip == null && <p style={cardHintStyle}>{t('recurring_empty')}</p>}
       {state.chip != null && loading && <p style={cardHintStyle}>{t('product_set_loading')}</p>}
-      {state.chip != null && !loading && plan && (
+      {state.chip != null && !loading && plans.map((plan, i) => (
         <CardDetailRow
+          key={i}
           label={t('recurring_plan_label')}
           value={`${plan.name}${plan.fee != null ? ` · €${plan.fee.toFixed(2)}` : ''}`}
         />
-      )}
+      ))}
       {state.chip != null && !loading && lines.length === 0 && <p style={cardHintStyle}>{t('product_set_no_products')}</p>}
 
       {adding && (
