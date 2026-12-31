@@ -34,12 +34,11 @@ export async function attachPastPlanDetails(
 ): Promise<MemberPastPlanWithDetails[]> {
   if (past.length === 0) return [];
   const assignmentIds = past.filter((p) => p.product_set_id == null).map((p) => p.id);
-  const setIds = past.filter((p) => p.product_set_id != null).map((p) => Number(p.product_set_id));
 
   // 1. Which plan snapshot each past plan is: the one that names the assignment
-  //    (the read every assignment reader uses), or a cancelled set's first link.
+  //    (the read every assignment reader uses), or the plan of a cancelled set the row names
+  //    (`plan_snapshot_id`, #4881 stage 3), never that set's first link.
   const snapshotByAssignment = new Map<number, number>();
-  const snapshotBySet = new Map<number, number>();
   if (assignmentIds.length > 0) {
     const { rows } = await db.query<any>(
       // #2125 M6b-11: grouped off the snapshots themselves rather than `user_memberships`; an
@@ -53,18 +52,9 @@ export async function attachPastPlanDetails(
     );
     for (const r of rows) if (r.plan_snapshot_id != null) snapshotByAssignment.set(Number(r.id), Number(r.plan_snapshot_id));
   }
-  if (setIds.length > 0) {
-    const { rows } = await db.query<any>(
-      `SELECT ps.id,
-              (SELECT j.plan_snapshot_id FROM product_set_plan_snapshots j
-                WHERE j.product_set_id = ps.id ORDER BY j.id LIMIT 1) AS plan_snapshot_id
-         FROM product_sets ps
-        WHERE ps.gym_id = ? AND ps.id IN (${marks(setIds.length)})`,
-      [gymId, ...setIds],
-    );
-    for (const r of rows) if (r.plan_snapshot_id != null) snapshotBySet.set(Number(r.id), Number(r.plan_snapshot_id));
-  }
-  const snapshotIds = [...new Set([...snapshotByAssignment.values(), ...snapshotBySet.values()])];
+  const snapshotOf = (p: MemberPastPlan): number | undefined =>
+    (p.product_set_id != null ? p.plan_snapshot_id : snapshotByAssignment.get(p.id));
+  const snapshotIds = [...new Set(past.map(snapshotOf).filter((id): id is number => id != null))];
 
   // 2. The plan snapshots' own agreed fee and cadence.
   const planById = new Map<number, any>();
@@ -122,9 +112,7 @@ export async function attachPastPlanDetails(
   const grants = await loadPlanPromotionGrantSnapshots(gymId, allApps.map((a: any) => Number(a.id)));
 
   return past.map((plan) => {
-    const isSet = plan.product_set_id != null;
-    const key = isSet ? Number(plan.product_set_id) : plan.id;
-    const snapshotId = (isSet ? snapshotBySet : snapshotByAssignment).get(key);
+    const snapshotId = snapshotOf(plan);
     const planRow = snapshotId != null ? planById.get(snapshotId) : null;
     const promotions = (appsBySnapshot.get(snapshotId ?? -1) ?? []).map((app) => {
       const granted: PastPlanPromotionGrant[] = (grants.get(Number(app.id)) ?? []).map((g) => ({

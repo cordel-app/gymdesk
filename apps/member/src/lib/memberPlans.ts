@@ -42,6 +42,8 @@ export interface MemberPastPlan {
   ended_on: string | null;
   /** #2747 stage 2: set when the row is a plan cancelled while awaiting payment (a Product Set). */
   product_set_id?: number;
+  /** #4881: on such a row, the plan of that Product Set it is (one set may have ended several). */
+  plan_snapshot_id?: number;
   /** #2779: the plan's Product lines and Promotions, from its snapshots. */
   details?: PastPlanDetails;
 }
@@ -300,7 +302,7 @@ export function mergePastEntries(plans: MemberPastPlan[], products: MemberPastPr
   const entries: Array<PastEntry & { end: string; order: number }> = [
     ...plans.map((plan, i) => ({
       kind: 'plan' as const, plan, order: i, end: plan.ended_on?.slice(0, 10) ?? '',
-      key: plan.product_set_id != null ? `plan-ps-${plan.product_set_id}` : `plan-${plan.id}`,
+      key: plan.product_set_id != null ? `plan-ps-${[plan.product_set_id, plan.plan_snapshot_id].filter((n) => n != null).join('-')}` : `plan-${plan.id}`,
     })),
     ...products.map((product, i) => ({
       kind: 'product' as const, product, order: plans.length + i, end: product.end_date ?? '',

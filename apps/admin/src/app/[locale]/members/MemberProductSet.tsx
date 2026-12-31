@@ -29,10 +29,12 @@ import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import type { ProductSetSummary } from './membershipConfiguration';
 import {
   productSetName,
+  productSetPlanNames,
   productSetProductCount,
   productSetStatusKey,
   splitProductSetProducts,
   type ProductSetConfigurationLike,
+  type ProductSetPlanConfigurationLike,
   type ProductSetProductLine,
 } from './productSetView';
 
@@ -60,7 +62,7 @@ export function CurrentProductSetHeader({ set }: { set: ProductSetSummary | null
   return (
     <div>
       <CardDetailRow label={t('product_set_label_name')} value={productSetName(set, t('product_set_no_plan'))} />
-      <CardDetailRow label={t('product_set_label_plan')} value={set.plan_name ?? t('product_set_no_plan')} />
+      <CardDetailRow label={t('product_set_label_plan')} value={productSetPlanNames(set) ?? t('product_set_no_plan')} />
       <CardDetailRow label={t('product_set_label_start')} value={fmtYmd(set.starts_at, gymFmt) ?? dash} />
       <CardDetailRow label={t('product_set_label_end')} value={fmtYmd(set.ends_at, gymFmt) ?? t('product_set_open_ended')} />
       <CardDetailRow label={t('product_set_label_created_at')} value={fmtYmd(set.created_at, gymFmt) ?? dash} />
@@ -94,7 +96,7 @@ function ProductLines({ lines }: { lines: ProductSetProductLine[] }) {
   );
 }
 
-interface ProductSetDetail { configuration?: ProductSetConfigurationLike | null }
+interface ProductSetDetail { configuration?: ProductSetConfigurationLike | null; plans?: ProductSetPlanConfigurationLike[] }
 
 /**
  * The version's frozen configuration and forecast, read once per version and
@@ -126,7 +128,7 @@ export function useProductSetDetail(set: ProductSetSummary | null, reloadKey: un
           apiFetch<BillingEventSimulationData>(`/product-sets/${id}/billing-event-simulation`),
         ]);
         if (cancelled) return;
-        setState({ loading: false, error: false, products: splitProductSetProducts(detail?.configuration), forecast });
+        setState({ loading: false, error: false, products: splitProductSetProducts(detail?.configuration, detail?.plans), forecast });
       } catch {
         if (!cancelled) setState((s) => ({ ...s, loading: false, error: true }));
       }
@@ -212,7 +214,11 @@ export function PastProductSets({ sets }: { sets: ProductSetSummary[] }) {
   );
 }
 
-/** The Membership Plan's own lifecycle status, kept apart from the version's (#1490). */
+/** The own lifecycle status of each Membership Plan of the version, in the order its plans are named (#1490, #4881). */
+function planStatusesLabel(set: ProductSetSummary, t: (k: string) => string): string {
+  return set.plans.length > 0 ? set.plans.map((p) => planStatusLabel(p.plan_status, t)).join(', ') : '—';
+}
+
 function planStatusLabel(status: string | null | undefined, t: (k: string) => string): string {
   if (!status) return '—';
   const key = `product_set_plan_status_${status}`;
@@ -259,11 +265,11 @@ export function CurrentProductSetCard({
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
         <div style={{ minWidth: 0, flex: 1 }}>
           <div style={cardSectionLabelStyle}>{t('product_set_card_title')}</div>
-          <CardDetailRow label={t('product_set_label_name')} value={set.plan_name ?? t('product_set_no_plan')} />
+          <CardDetailRow label={t('product_set_label_name')} value={productSetPlanNames(set) ?? t('product_set_no_plan')} />
           <CardDetailRow label={t('product_set_label_product_count')} value={loading || error ? dash : String(count)} />
           <CardDetailRow label={t('product_set_label_created_at')} value={fmtYmd(set.created_at, gymFmt) ?? dash} />
           <CardDetailRow label={t('product_set_label_created_by')} value={set.created_by ?? dash} />
-          <CardDetailRow label={t('product_set_label_plan_status')} value={planStatusLabel(set.plan_status, (k) => t(k as any))} />
+          <CardDetailRow label={t('product_set_label_plan_status')} value={planStatusesLabel(set, (k) => t(k as any))} />
         </div>
         <ContextMenu
           ariaLabel={t('product_set_card_title')}
@@ -276,10 +282,10 @@ export function CurrentProductSetCard({
 
       <div style={innerCardStyle}>
         <div style={cardSectionLabelStyle}>{t('product_set_card_plan')}</div>
-        <CardDetailRow label={t('product_set_label_plan')} value={set.plan_name ?? t('product_set_no_plan')} />
+        <CardDetailRow label={t('product_set_label_plan')} value={productSetPlanNames(set) ?? t('product_set_no_plan')} />
         <CardDetailRow label={t('product_set_label_start')} value={fmtYmd(set.starts_at, gymFmt) ?? dash} />
         <CardDetailRow label={t('product_set_label_end')} value={fmtYmd(set.ends_at, gymFmt) ?? t('product_set_open_ended')} />
-        <CardDetailRow label={t('product_set_label_plan_status')} value={planStatusLabel(set.plan_status, (k) => t(k as any))} />
+        <CardDetailRow label={t('product_set_label_plan_status')} value={planStatusesLabel(set, (k) => t(k as any))} />
       </div>
 
       <div style={innerCardStyle}>
@@ -300,7 +306,7 @@ export function CurrentProductSetCard({
         extraFooter={<ViewAuditLogButton entityType="product_set" entityId={set.id} onNavigate={() => setDetailsOpen(false)} />}
       >
         <CurrentProductSetHeader set={set} />
-        <CardDetailRow label={t('product_set_label_plan_status')} value={planStatusLabel(set.plan_status, (k) => t(k as any))} />
+        <CardDetailRow label={t('product_set_label_plan_status')} value={planStatusesLabel(set, (k) => t(k as any))} />
         <CardDetailRow label={t('product_set_label_product_count')} value={String(count)} />
         <p style={{ ...cardHintStyle, marginTop: 8 }}>{statusLabel(set)}</p>
       </CrudModal>

@@ -7,12 +7,19 @@
 
 import type { ProductSetSummary } from './membershipConfiguration';
 
-/** A frozen Membership Plan benefit line or an Additional Periodic Service, as `GET /product-sets/:id` reports it. */
-export interface ProductSetConfigurationLike {
+/** #4881 — one Membership Plan of the version with its frozen benefit lines, as `GET /product-sets/:id` reports it (`plans`). */
+export interface ProductSetPlanConfigurationLike {
+  planInstanceKey?: string | null;
+  planName?: string | null;
+  membershipFeePrice?: number | null;
   planBenefits?: Array<{
     productId: number; name: string; category: string; quantity: number; unitPrice: number;
     billingFrequency: string | null;
   }>;
+}
+
+/** What belongs to the version rather than to a plan of it: its Additional Periodic Services (`configuration`). */
+export interface ProductSetConfigurationLike {
   services?: Array<{
     id: number; productId: number; name: string; quantity: number; unitPrice: number;
     billingFrequency: string | null; startsOn: string; endsOn: string | null;
@@ -33,16 +40,25 @@ export interface ProductSetProducts {
 }
 
 /**
- * The derived label of a Product Set: `<Plan name> — #<id>`, or the caller's
+ * #4881 — how a version is named after its Membership Plans: all of them, in the order it lists them,
+ * since none of them stands for the version. `null` when it holds none.
+ */
+export function productSetPlanNames(set: Pick<ProductSetSummary, 'plans'>): string | null {
+  const names = set.plans.map((p) => p.plan_name).filter((n): n is string => !!n);
+  return names.length > 0 ? names.join(', ') : null;
+}
+
+/**
+ * The derived label of a Product Set: `<Plan names> — #<id>`, or the caller's
  * resolved "Products only" wording for a set that carries no plan. There is
  * no stored name (#1463's default), so every surface composes it here; since
  * #2125 M5d there is no version number either, so the set's own id names it.
  */
 export function productSetName(
-  set: Pick<ProductSetSummary, 'plan_name' | 'id'>,
+  set: Pick<ProductSetSummary, 'plans' | 'id'>,
   noPlanLabel: string,
 ): string {
-  return `${set.plan_name ?? noPlanLabel} — #${set.id}`;
+  return `${productSetPlanNames(set) ?? noPlanLabel} — #${set.id}`;
 }
 
 /** The `members` locale key of a status badge; unknown statuses read as the raw value's own key-less fallback (`null`). */
@@ -58,20 +74,26 @@ export function productSetStatusKey(status: string, expired: boolean): string | 
 }
 
 /**
- * One-off Products are the version's One-off and Session benefit lines (a
+ * One-off Products are the One-off and Session benefit lines (a
  * Sessions package is bought once); Recurring Products are its Period benefit
- * lines and the Additional Periodic Services attached to it.
+ * lines and the Additional Periodic Services attached to the version. Every plan
+ * of the version contributes its lines (#4881).
  */
-export function splitProductSetProducts(config: ProductSetConfigurationLike | null | undefined): ProductSetProducts {
+export function splitProductSetProducts(
+  config: ProductSetConfigurationLike | null | undefined,
+  plans: readonly ProductSetPlanConfigurationLike[] | null | undefined,
+): ProductSetProducts {
   const oneOff: ProductSetProductLine[] = [];
   const recurring: ProductSetProductLine[] = [];
-  for (const b of config?.planBenefits ?? []) {
-    const line = {
-      key: `${b.category}-${b.productId}`,
-      name: b.name, quantity: b.quantity, unitPrice: b.unitPrice, billingFrequency: b.billingFrequency,
-    };
-    (b.category === 'periodical' ? recurring : oneOff).push(line);
-  }
+  (plans ?? []).forEach((plan, i) => {
+    for (const b of plan.planBenefits ?? []) {
+      const line = {
+        key: `${plan.planInstanceKey ?? i}-${b.category}-${b.productId}`,
+        name: b.name, quantity: b.quantity, unitPrice: b.unitPrice, billingFrequency: b.billingFrequency,
+      };
+      (b.category === 'periodical' ? recurring : oneOff).push(line);
+    }
+  });
   for (const s of config?.services ?? []) {
     recurring.push({
       key: `service-${s.id}`,

@@ -106,20 +106,27 @@ describe('#2659 stage 3: a Draft lists the plans cancelling at their period end 
 });
 
 describe('#2742 pendingPaymentPlanSets', () => {
-  const set = (id: number, status: string, user_membership_id: number | null, membership_plan_id: number | null = 7) =>
-    ({ id, status, user_membership_id, membership_plan_id, plan_name: 'Gold', starts_at: '2026-11-12', amount_due: 30, expired: false, created_by: null });
-  it('lists a plan awaiting payment that no assignment represents yet', () => {
-    expect(pendingPaymentPlanSets([set(1, 'pending_payment', null)]).map((s) => s.id)).toEqual([1]);
+  const added = (plan_snapshot_id: number, plan_name: string) => ({ plan_snapshot_id, membership_plan_id: 7, plan_name, starts_at: '2026-11-12' });
+  const set = (id: number, status: string, added_plans: any[], plans = added_plans): any =>
+    ({ id, status, plans, added_plans, starts_at: '2026-11-12', amount_due: 30, expired: false, created_by: null });
+  it('lists a plan awaiting payment that no assignment represents yet, with the amount it owes', () => {
+    const rows = pendingPaymentPlanSets([set(1, 'pending_payment', [added(9, 'Gold')])]);
+    expect(rows.map((r) => [r.plan_name, r.amount_due])).toEqual([['Gold', 30]]);
   });
-  it('never lists a version an assignment row already shows, a Draft, or a set with no plan', () => {
+  it('lists every such plan of a version, whichever was chosen first, and splits no amount between them (#4881)', () => {
+    const rows = pendingPaymentPlanSets([set(1, 'pending_payment', [added(9, 'Gold'), added(10, 'Duo')])]);
+    expect(rows.map((r) => [r.plan_name, r.amount_due])).toEqual([['Gold', null], ['Duo', null]]);
+    expect(new Set(rows.map((r) => r.id)).size).toBe(2);
+  });
+  it('never lists a plan an assignment row already shows, a Draft, or a set with no plan', () => {
     expect(pendingPaymentPlanSets([
-      set(1, 'pending_payment', 42), set(2, 'draft', null), set(3, 'pending_payment', null, null),
+      set(1, 'pending_payment', [], [added(9, 'Gold')]), set(2, 'in_cart', [added(9, 'Gold')]), set(3, 'pending_payment', []),
     ])).toEqual([]);
   });
 });
 
 describe('#2966 stage 4 addedCartPlans', () => {
-  const set = (status: string, added: any[]): any => ({ id: 5, status, plan_name: 'Gold', starts_at: null, amount_due: null, expired: false, created_by: 'Ana', added_plans: added });
+  const set = (status: string, added: any[]): any => ({ id: 5, status, plans: [], starts_at: null, amount_due: null, expired: false, created_by: 'Ana', added_plans: added });
   const a = { plan_snapshot_id: 9, membership_plan_id: 3, plan_name: 'Duo', starts_at: '2026-11-21' };
   it('lists the plans an in-flight version holds only as snapshots, with the version status', () => {
     const rows = addedCartPlans([set('in_cart', [a])]);
@@ -127,12 +134,12 @@ describe('#2966 stage 4 addedCartPlans', () => {
     expect(rows[0]).toMatchObject({ status: 'in_cart', plan_name: 'Duo', membership_plan_id: 3 });
   });
   it('lists nothing for a set that is not in flight or has no added plan', () => {
-    expect(addedCartPlans([set('active', [a]), set('in_cart', [])])).toEqual([]);
+    expect(addedCartPlans([set('active', [a]), set('pending_payment', [a]), set('in_cart', [])])).toEqual([]);
   });
 });
 
 describe('#2966 stage 8 promotions on an added plan', () => {
-  const set = (added: any[]): any => ({ id: 5, status: 'in_cart', plan_name: 'Gold', starts_at: null, amount_due: null, expired: false, created_by: 'Ana', added_plans: added });
+  const set = (added: any[]): any => ({ id: 5, status: 'in_cart', plans: [], starts_at: null, amount_due: null, expired: false, created_by: 'Ana', added_plans: added });
   it('carries the added plan\'s Promotions onto its row and names them in order', () => {
     const promotions = [
       { id: 1, promotion_id: 7, promotion_name: 'Spring' },

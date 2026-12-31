@@ -9,8 +9,6 @@
  * It checks identity and the re-keyed links; the lifecycle has a single record, so nothing to compare.
  */
 
-import { primaryPlanSnapshotSql } from './plan-snapshot-lines';
-
 type Exec = { query: <T = any>(sql: string, params?: any[]) => Promise<{ rows: T[] }> };
 
 export interface DriftCheck {
@@ -83,20 +81,17 @@ export async function findPlanAssignmentDrift(exec: Exec, gymId?: string): Promi
       WHERE s.anchor_plan_snapshot_id = s.id AND s.assignment_status IS NULL${scope('s')}
       ORDER BY s.id`);
 
-  // A confirmed plan with no identity: the projection opens or continues an assignment on the
-  // primary plan of every Active Product Set holding a plan (`projectActiveProductSet()`), so that
-  // snapshot always names an anchor. One that names none is a running plan no assignment answers for.
+  // A confirmed plan with no identity: the projection opens or continues an assignment on every plan
+  // an Active Product Set holds (`projectActiveProductSet()`, #4881 stage 1), so each of them names an
+  // anchor. One that names none is a running plan no assignment answers for, whichever plan it is.
   await add('active_plan_without_anchor',
-    'An Active Product Set holding a plan whose primary plan snapshot names no assignment anchor.',
-    `SELECT ps.id AS product_set_id, ps.gym_id, ps.owner_member_id, ps.membership_plan_id,
-            ${primaryPlanSnapshotSql('ps.id', 'ps.gym_id')} AS primary_plan_snapshot_id
+    'A plan of an Active Product Set whose plan snapshot names no assignment anchor.',
+    `SELECT ps.id AS product_set_id, ps.gym_id, ps.owner_member_id, s.membership_plan_id, s.id AS plan_snapshot_id
        FROM product_sets ps
-      WHERE ps.status = 'active' AND ps.membership_plan_id IS NOT NULL${scope('ps')}
-        AND NOT EXISTS (
-          SELECT 1 FROM plan_snapshots s
-           WHERE s.id = ${primaryPlanSnapshotSql('ps.id', 'ps.gym_id')}
-             AND s.anchor_plan_snapshot_id IS NOT NULL)
-      ORDER BY ps.id`);
+       JOIN product_set_plan_snapshots j ON j.product_set_id = ps.id AND j.entitlement_only = 0
+       JOIN plan_snapshots s ON s.id = j.plan_snapshot_id
+      WHERE ps.status = 'active' AND s.anchor_plan_snapshot_id IS NULL${scope('ps')}
+      ORDER BY ps.id, s.id`);
 
   // A cancelled Draft leaves no identity: discarding a Draft deletes the snapshots only its set
   // linked (`deleteProductSetAndOwnPlanSnapshots()` → `deleteUnlinkedPlanSnapshots()`), its anchor

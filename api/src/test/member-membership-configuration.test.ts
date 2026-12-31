@@ -895,13 +895,19 @@ describe('GET /user-memberships/member/:memberId/configuration — pending payme
        VALUES (?, ?, ?, 'pending_payment', '2026-11-12', 'Pending Member')`,
       [gymId, memberId, planId],
     );
+    const { insertId: snapshotId } = await db.query(
+      `INSERT INTO plan_snapshots (gym_id, member_id, membership_plan_id, status, starts_at)
+       VALUES (?, ?, ?, 'pending_payment', '2026-11-12')`, [gymId, memberId, planId]);
+    await db.query('INSERT INTO product_set_plan_snapshots (product_set_id, plan_snapshot_id) VALUES (?, ?)', [setId, snapshotId]);
 
     const res = await getConfiguration(gymId, memberId);
     expect(res.status).toBe(200);
     // No assignment exists until the payment activates the version.
     expect(res.body.plans).toEqual([]);
     expect(res.body.product_sets).toEqual([expect.objectContaining({
-      id: setId, status: 'pending_payment', membership_plan_id: planId, user_membership_id: null,
+      id: setId, status: 'pending_payment', user_membership_id: null,
+      plans: [expect.objectContaining({ plan_snapshot_id: snapshotId, membership_plan_id: planId })],
+      added_plans: [expect.objectContaining({ plan_snapshot_id: snapshotId, membership_plan_id: planId })],
     })]);
     const { rows } = await db.query('SELECT status FROM product_sets WHERE id = ?', [setId]);
     expect(rows[0].status).toBe('pending_payment');

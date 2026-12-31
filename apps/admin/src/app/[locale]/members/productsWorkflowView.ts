@@ -7,6 +7,7 @@
 // It prices nothing and never reads the form's dirty state.
 
 import type { ProductSetSummary } from './membershipConfiguration';
+import { productSetPlanNames } from './productSetView';
 
 /**
  * The `members.ps_status_*` suffix of a ProductSet status, `null` for no
@@ -120,14 +121,15 @@ function reviewHasChanges(review: ReviewSummary | null): boolean {
 }
 
 /**
- * #3114 stage 3 — the in-flight set's title in the Summary: its own plan, else the plans the cart
+ * #3114 stage 3 — the in-flight set's title in the Summary: its own plans, else the plans the cart
  * reactivates (a cart that only reactivates a plan carries no plan of its own, and is not
  * "Products only"). `null` falls back to the Products-only wording.
  */
 export function inFlightSetTitle(
-  set: { plan_name: string | null }, review: Pick<ReviewSummary, 'plans_to_reactivate'> | null,
+  set: Pick<ProductSetSummary, 'plans'>, review: Pick<ReviewSummary, 'plans_to_reactivate'> | null,
 ): string | null {
-  if (set.plan_name) return set.plan_name;
+  const own = productSetPlanNames(set);
+  if (own) return own;
   const names = (review?.plans_to_reactivate ?? []).map((p) => p.plan_name).filter((n): n is string => !!n);
   return names.length > 0 ? names.join(', ') : null;
 }

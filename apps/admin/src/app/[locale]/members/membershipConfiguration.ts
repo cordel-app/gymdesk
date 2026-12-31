@@ -90,10 +90,10 @@ export type MemberServiceRow = AssignedPlanService & { plan_name: string | null 
 export interface ProductSetRow {
   id: number;
   status: 'in_cart' | 'pending_payment' | string;
-  plan_name: string | null;
-  /** #2742 — the assignment this version is linked to, or null (a Members App plan awaiting payment). */
+  /** #4881 — every Membership Plan the version holds; none of them stands for it. */
+  plans: ProductSetPlan[];
+  /** #2742 — an assignment this version carries, or null (a Members App plan awaiting payment). */
   user_membership_id?: number | null;
-  membership_plan_id?: number | null;
   starts_at: string | null;
   /** The initial payment Save & Pay wrote, or `null` for a Draft. */
   amount_due: number | null;
@@ -103,15 +103,41 @@ export interface ProductSetRow {
   /** #3307 stage 4 — seconds left on a Pending Payment's 24 hours (the server's clock); null otherwise. */
   payment_expires_in_seconds?: number | null;
   created_by: string | null;
+  /** #2966 stage 4 — the plans the version holds as plan snapshots only (no assignment row). */
+  added_plans?: AddedPlanRow[];
+  /** #3270 — the purchase (cart) the version belongs to: its persisted name basis and status. */
+  purchase?: PurchaseLike | null;
+}
+
+/** #4881 — one Membership Plan of a version, read off its own plan snapshot. */
+export interface ProductSetPlan {
+  plan_snapshot_id: number;
+  membership_plan_id: number | null;
+  plan_name: string | null;
+  /** #1490 — the Membership Plan's own lifecycle status (not the version's). */
+  plan_status?: string | null;
+}
+
+/**
+ * One plan listed from a version rather than from an assignment: a plan in the cart or awaiting
+ * payment (`addedCartPlans()`, `pendingPaymentPlanSets()`), or one cancelled before it was paid.
+ */
+export interface VersionPlanRow {
+  id: number;
+  status: string;
+  plan_name: string | null;
+  membership_plan_id?: number | null;
+  starts_at: string | null;
+  amount_due: number | null;
+  expired: boolean;
+  created_by: string | null;
   /** #2747 stage 2 — when a cancelled version was cancelled (date only), and by whom. */
   cancelled_at?: string | null;
   cancelled_by?: string | null;
-  /** #2966 stage 4 — further plans the version holds as plan snapshots only (no assignment row). */
-  added_plans?: AddedPlanRow[];
-  /** #2966 stage 8 — on a row built by `addedCartPlans()`: the Promotions applied to that added plan. */
+  /** #4881 — on a cancelled row, the plan of the version (`id`) it is. */
+  plan_snapshot_id?: number;
+  /** #2966 stage 8 — the Promotions applied to that plan. */
   promotions?: AddedPlanPromotion[];
-  /** #3270 — the purchase (cart) the version belongs to: its persisted name basis and status. */
-  purchase?: PurchaseLike | null;
 }
 
 export interface AddedPlanRow {
@@ -137,9 +163,8 @@ export interface AddedPlanPromotion {
 export interface ProductSetSummary {
   id: number;
   status: 'in_cart' | 'pending_payment' | 'active' | 'superseded' | string;
-  plan_name: string | null;
-  /** #1490 — the Membership Plan's own lifecycle status (not the version's). */
-  plan_status?: string | null;
+  /** #4881 — every Membership Plan the version holds; none of them stands for it. */
+  plans: ProductSetPlan[];
   starts_at: string | null;
   ends_at: string | null;
   created_at: string | null;
@@ -155,7 +180,7 @@ export interface MemberConfiguration {
   current_product_set: ProductSetSummary | null;
   past_product_sets: ProductSetSummary[];
   /** #2747 stage 2 — plans cancelled while awaiting payment, never assigned: listed under Past. */
-  cancelled_product_sets?: ProductSetRow[];
+  cancelled_product_sets?: VersionPlanRow[];
   /**
    * #3307 stage 2 — the owner's paid cart the Summary keeps showing: completed within the last hour
    * and not followed by a newer cart (decided by the API, `domain/paidCartVisibility.ts`).

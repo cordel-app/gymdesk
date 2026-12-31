@@ -1748,9 +1748,10 @@ userMembershipsRouter.post('/:id/edit-draft', requireRole('admin'), async (req, 
         : await createDraftSetFromActive(tx, {
           gymId, ownerMemberId: Number(um.member_id), activeSetId: active.id,
           editedUserMembershipId: Number(um.id), membershipPlanId: active.membership_plan_id,
-          // #4471 stage 3: the version's own dates are its first plan's; an edit of a further plan keeps them.
-          startsAt: active.primary ? dateOnly(um.starts_at)! : active.starts_at,
-          endsAt: active.primary ? dateOnly(um.ends_at) : active.ends_at,
+          // #4881 stage 3: the Draft is a copy of the version, so it keeps the version's own dates whichever
+          // plan is edited; the edited plan's dates are its snapshot copy's.
+          startsAt: active.starts_at,
+          endsAt: active.ends_at,
           actor: { name: actorText },
         });
       await recordStatusChange(tx, {

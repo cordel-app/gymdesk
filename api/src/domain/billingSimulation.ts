@@ -304,6 +304,12 @@ export interface SimulationAssignment {
   planInstanceKey?: string | null;
   startsAt: string;
   endsAt: string | null;
+  /**
+   * #4881 stage 3 — when `services` end, for a Product Set version: they are the version's, so they run
+   * until its last plan ends (`versionLinesEndAt()`), whichever plan's assignment lists them. Absent:
+   * `endsAt`.
+   */
+  servicesEndAt?: string | null;
   /** The Plan's regular price at the assignment date — before any Promotion. */
   membershipFeePrice: number | null;
   recurringInterval: number | null;
@@ -2084,6 +2090,15 @@ function buildItemStream(a: SimulationAssignment, item: BillableItem): Stream | 
  * benefits (#631 §7), so every occurrence is charged at the regular price and
  * carries no benefit explanation.
  */
+/**
+ * #4881 stage 3 — the day a version's own recurring lines end by its plans' end dates: the latest of them,
+ * `null` (open-ended) while any plan is open-ended or there is none.
+ */
+export function versionLinesEndAt(planEnds: ReadonlyArray<string | null>): string | null {
+  if (planEnds.length === 0 || planEnds.some((e) => e == null)) return null;
+  return (planEnds as string[]).reduce(maxDate);
+}
+
 function buildServiceStream(a: SimulationAssignment, service: SimulationService): Stream | null {
   const base = service.billingFrequency ? cadenceForProduct(service.billingFrequency) : null;
   if (!base) return null;
@@ -2092,9 +2107,12 @@ function buildServiceStream(a: SimulationAssignment, service: SimulationService)
   // bills from its own start date even when the plan starts later; only a line with no date of its
   // own follows the plan's.
   const start = service.startsOn || a.startsAt;
-  const end = a.endsAt != null && service.endsOn != null
-    ? minDate(a.endsAt, service.endsOn)
-    : (a.endsAt ?? service.endsOn);
+  // #4881 stage 3: a line of a version holding several plans ends with the version, not with the plan
+  // whose assignment it is listed on.
+  const contractEnd = a.servicesEndAt !== undefined ? a.servicesEndAt : a.endsAt;
+  const end = contractEnd != null && service.endsOn != null
+    ? minDate(contractEnd, service.endsOn)
+    : (contractEnd ?? service.endsOn);
   if (end != null && end < start) return null;
 
   // #1867 stage 4 — a line starting between two dates of its schedule bills a

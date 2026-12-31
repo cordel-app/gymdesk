@@ -4,8 +4,8 @@
 // represents yet (a plan a member chose in the Members App), listed in the
 // Member card's Active category with a `Pending Payment` badge.
 //
-// Presentation only: which versions are listed is `pendingPaymentPlanSets()`
-// (membershipPlansView.ts), the label is the version's own stored status, and
+// Presentation only: which plans are listed is `pendingPaymentPlanSets()`
+// (membershipPlansView.ts, one row per plan since #4881), the label is the version's own stored status, and
 // paying or cancelling stays in the Summary's `/product-sets` workflow. It is not
 // an Assigned Plan row (#1051's table): the version has no assignment until the
 // payment activates it, and then it is one of the table's rows instead.
@@ -26,15 +26,15 @@ import { listCellStyle, listNameBadgeAccentStyle, listRowDividerStyle, listSurfa
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymAmount, formatGymDateOnly } from '@/lib/gymFormat';
 import { secondaryBtnSmall } from '@/components/formChrome';
-import type { ProductSetRow } from './membershipConfiguration';
+import type { VersionPlanRow } from './membershipConfiguration';
 import { addedPlanPromotionNames } from './membershipPlansView';
 
 export function PendingPaymentPlans({ sets, spaced, status = 'pending_payment', onRemove }: {
-  sets: ProductSetRow[];
+  sets: VersionPlanRow[];
   spaced: boolean;
   status?: 'pending_payment' | 'cancelled' | 'in_cart';
   /** #2966 stage 5 — offered on an in-cart row only; the caller owns the request. */
-  onRemove?: (row: ProductSetRow) => void;
+  onRemove?: (row: VersionPlanRow) => void;
 }) {
   const t = useTranslations('members');
   const tStatus = useTranslations('status');

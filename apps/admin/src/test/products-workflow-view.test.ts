@@ -4,7 +4,8 @@ import {
 } from '@/app/[locale]/members/productsWorkflowView';
 import { displayedEndsAt } from '@/components/assignedPlan/assignedPlanProfile';
 
-const set = (status: string, expired = false) => ({ id: 1, status, plan_name: null, starts_at: null, ends_at: null, created_at: null, created_by: null, expired });
+const named = (plan_name: string, plan_snapshot_id = 1) => ({ plan_snapshot_id, membership_plan_id: plan_snapshot_id, plan_name });
+const set = (status: string, expired = false) => ({ id: 1, status, plans: [], starts_at: null, ends_at: null, created_at: null, created_by: null, expired });
 const changed = { changes: [{}], amount_due: 10 };
 
 describe('#1613 products workflow', () => {
@@ -52,12 +53,12 @@ describe('#1613 products workflow', () => {
   });
   it('reads the ProductSet\'s own status, whatever it holds (#2804)', () => {
     // An Active set with no plan and no Products (all cancelled) is Active, not None.
-    expect(psStatusKey({ ...set('active'), plan_name: null } as any)).toBe('active');
+    expect(psStatusKey({ ...set('active'), plans: [] } as any)).toBe('active');
     // A set whose only plan cancels on its end date is carried for entitlement
     // only, so it names no primary plan either: still Active.
-    expect(psStatusKey({ ...set('active'), plan_name: null, plan_status: null } as any)).toBe('active');
-    expect(psStatusKey({ ...set('active'), plan_name: 'Gold' } as any)).toBe('active');
-    expect(psStatusKey({ ...set('in_cart'), plan_name: null } as any)).toBe('in_cart');
+    expect(psStatusKey({ ...set('active'), plans: [{ plan_snapshot_id: 1, membership_plan_id: null, plan_name: null, plan_status: null }] } as any)).toBe('active');
+    expect(psStatusKey({ ...set('active'), plans: [named('Gold')] } as any)).toBe('active');
+    expect(psStatusKey({ ...set('in_cart'), plans: [] } as any)).toBe('in_cart');
   });
 });
 
@@ -172,9 +173,11 @@ describe('#3114 stage 3 — a cart that only reactivates (or cancels) a plan', (
     expect(billingMode({ current: set('in_cart'), review: cancelling, pendingOneOffs: 0 })).toBe('simulation');
   });
   it('titles the Summary with the reactivated plan rather than "Products only"', () => {
-    expect(inFlightSetTitle({ plan_name: null }, reactivating)).toBe('Gold');
-    expect(inFlightSetTitle({ plan_name: 'Own' }, reactivating)).toBe('Own');
-    expect(inFlightSetTitle({ plan_name: null }, null)).toBeNull();
+    expect(inFlightSetTitle({ plans: [] }, reactivating)).toBe('Gold');
+    expect(inFlightSetTitle({ plans: [named('Own')] }, reactivating)).toBe('Own');
+    // #4881: a set holding several plans is named after all of them.
+    expect(inFlightSetTitle({ plans: [named('Own'), named('Duo', 2)] }, null)).toBe('Own, Duo');
+    expect(inFlightSetTitle({ plans: [] }, null)).toBeNull();
   });
   it('reads open-ended in the plan list while the stored end date stays', () => {
     expect(displayedEndsAt({ ends_at: '2026-12-06', lifecycle_status: 'to_be_reactivated' })).toBeNull();
