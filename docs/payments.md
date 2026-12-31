@@ -136,6 +136,11 @@ first stretch is owed in full (matched by Product, it read as already paid and t
 *Nothing is due today*); a plan's own Product lines carry no `line_ref` and match by Product. The
 review, Save & Pay, the free activation and the Draft's initial-payment forecast group all read
 this one figure, and reading it writes nothing.
+A version **keeps** a running plan when any plan it holds is linked by its predecessor, whichever plan
+that is (#4881 stage 3); the initial Billing Event of an assignment's Save & Pay is then this same delta.
+Judged by the first plan alone, a cart that edited the first of two plans and added a Product failed to
+write that event. A version's own recurring Product lines end with its **last** plan
+(`versionLinesEndAt()`), so they keep billing when the plan listed first ends and another runs on.
 
 **A plan is assigned at its current price, never the start date's window (#3886).** The regular
 Membership Fee frozen onto a new assignment's plan snapshot (`plan_snapshots.membership_fee_price`)
