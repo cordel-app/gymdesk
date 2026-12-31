@@ -16,7 +16,7 @@ exports.up = async (knex) => {
       last_seen_at DATETIME NOT NULL DEFAULT (UTC_TIMESTAMP()),
       UNIQUE KEY gym_presence_connection_unique (gym_id, platform, user_id, connection_id),
       KEY gym_presence_last_seen_index (last_seen_at),
-      CONSTRAINT gym_presence_platform_check CHECK (platform IN ('admin_app', 'members_app')),
+      CONSTRAINT chk_gym_presence_platform CHECK (platform IN ('admin_app', 'members_app')),
       CONSTRAINT fk_gym_presence_gym FOREIGN KEY (gym_id) REFERENCES gyms (id) ON DELETE CASCADE
     )`);
 };

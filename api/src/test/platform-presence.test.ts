@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { verifyToken } from '@clerk/backend';
 import { db } from '../infra/db';
+import { unlinkClerkAccount } from '../infra/clerk-account-links';
 import { createAvailabilityReader } from '../infra/platformAvailability';
 import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
 
@@ -85,6 +86,15 @@ describe('platform presence (#4874)', () => {
     await as(ADMIN, 'put', `/presence/${conn(2)}`, gymA);
     const { rows } = await db.query('SELECT user_id FROM gym_presence WHERE gym_id = ?', [gymA]);
     expect(rows.map((r: any) => r.user_id)).toEqual([ADMIN]);
+  });
+
+  it('forgets the connections of a deleted account', async () => {
+    const gone = `presence-gone-${u}`;
+    await createTestMembership(gymA, 'front_desk', gone);
+    await as(gone, 'put', `/presence/${conn(5)}`, gymA);
+    expect((await users(gymA)).admin).toBe(1);
+    await unlinkClerkAccount(gone);
+    expect((await users(gymA)).admin).toBe(0);
   });
 
   it('is scoped to the gym: another gym neither counts nor disconnects it', async () => {
