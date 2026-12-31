@@ -8,7 +8,7 @@ import { useGym } from '@/context/GymContext';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDateTime } from '@/lib/gymFormat';
 import { secondaryBtnSmall } from '@/components/formChrome';
-import { FilterBar, FilterField, filterControlStyle, filterButtonStyle } from '@/components/FilterBar';
+import { FilterBar, FilterField, filterButtonStyle, filterControlStyle, filterPrimaryButtonStyle } from '@/components/FilterBar';
 import { LIST_DIVIDER_COLOR } from '@/components/listChrome';
 import {
   JOBS_ERROR_TEXT, JOBS_MUTED_TEXT, jobsCellStyle, jobsChevronCellStyle, jobsEmptyCellStyle, jobsExpandedBodyStyle,
@@ -200,7 +200,12 @@ export default function CordelJobsPage() {
             onChange={(e) => setFilters({ ...filters, to: e.target.value })}
           />
         </FilterField>
-        <button type="button" style={{ ...filterButtonStyle, opacity: rangeError ? 0.5 : 1 }} disabled={!!rangeError} onClick={apply}>
+        <button
+          type="button"
+          style={rangeError ? { ...filterPrimaryButtonStyle, opacity: 0.5, cursor: 'not-allowed' } : filterPrimaryButtonStyle}
+          disabled={!!rangeError}
+          onClick={apply}
+        >
           {t('apply')}
         </button>
         <button type="button" style={filterButtonStyle} onClick={clear}>{t('clear')}</button>
