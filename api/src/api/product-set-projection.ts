@@ -53,7 +53,7 @@ interface SetRow {
 interface VersionPlan {
   snapshot_id: number;
   /** The assignment the snapshot names; NULL for a plan frozen on this version and not opened yet. */
-  assignment_id: number | null;
+  anchor_id: number | null;
   membership_plan_id: number | null;
   ends_at: Date | string | null;
   /** Another Product Set links the very same snapshot: nothing about the plan changed. */
@@ -107,7 +107,7 @@ async function loadSet(tx: Tx, gymId: string, productSetId: number): Promise<Set
 /** Every plan the version bills (entitlement-only links are not its plans). */
 async function plansOfVersion(tx: Tx, gymId: string, productSetId: number): Promise<VersionPlan[]> {
   const { rows } = await tx.query<VersionPlan>(
-    `SELECT s.id AS snapshot_id, s.anchor_plan_snapshot_id AS assignment_id, s.membership_plan_id, s.ends_at,
+    `SELECT s.id AS snapshot_id, s.anchor_plan_snapshot_id AS anchor_id, s.membership_plan_id, s.ends_at,
             ${planSnapshotSharedSql('s.id', 'j.product_set_id')} AS shared,
             (s.anchor_plan_snapshot_id IS NOT NULL AND ${setOwnsAssignmentRowSql('j', 'ps')}) AS own
        FROM product_sets ps
@@ -160,8 +160,8 @@ export async function projectActiveProductSet(
   // The very snapshot another version holds (#2125 M4b-3) moves nothing at all; the version's own one
   // states the plan's end date. No plan's status is touched here: a paused plan stays paused.
   for (const plan of plans) {
-    if (plan.assignment_id == null || Number(plan.shared) === 1) continue;
-    const id = Number(plan.assignment_id);
+    if (plan.anchor_id == null || Number(plan.shared) === 1) continue;
+    const id = Number(plan.anchor_id);
     await writeAssignmentLifecycle(tx, gymId, id, { endsAt: { set: dateOnly(plan.ends_at) }, actor });
     // #2125 M6b-51c-1: the purchase time is the plan snapshot's own.
     await writeAssignmentPurchasedAt(tx, gymId, id, 'fill');
@@ -170,7 +170,7 @@ export async function projectActiveProductSet(
   // Plans frozen on this version open their own assignments. They replace what the predecessor held and
   // this version left out; a version that opens none closes nothing here, because whoever took a plan
   // out of it closes that plan on its own terms (a cancellation, a move to another payer).
-  const fresh = plans.filter((p) => p.assignment_id == null);
+  const fresh = plans.filter((p) => p.anchor_id == null);
   const replaced = new Set(fresh.length > 0 ? leftBehind : []);
   for (const plan of fresh) {
     const predecessors = await predecessorsOf(tx, gymId, plan, [...replaced], fresh.length);
@@ -255,7 +255,7 @@ export async function syncDraftAssignment(
   await syncPlanSnapshot(tx, gymId, productSetId);
   for (const plan of await plansOfVersion(tx, gymId, productSetId)) {
     if (Number(plan.own) !== 1) continue;
-    const id = Number(plan.assignment_id);
+    const id = Number(plan.anchor_id);
     await writeAssignmentLifecycle(tx, gymId, id, {
       endsAt: { set: dateOnly(plan.ends_at) },
       actor: edit?.assignmentId === id ? edit.actor : undefined,
