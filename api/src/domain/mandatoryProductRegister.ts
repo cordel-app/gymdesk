@@ -39,6 +39,10 @@
 // end passes the source is no longer current and the cell is Expired at that date. Nothing is
 // stored: the status follows the lifecycle on every read.
 //
+// #4875: a source whose start date is ahead is **upcoming**. It does not cover the member yet and
+// it has not lapsed either, so a member with nothing covering them today reads **Pending** while
+// one is ahead, whatever ended before it. A current source left unpaid is still Expired.
+//
 // #3695 stage 2: a **paid** Product a plan includes follows its own entitlement term, never an
 // earlier plan end (`planLineCoverage()`). A recurring one is covered through the end of the
 // term its latest successful payment bought (`computeValidUntil()`, #1693's inclusive rule, or
@@ -48,7 +52,7 @@
 import type { UnpaidMandatoryStatus } from './homeDashboard';
 import { computeValidUntil } from './productValidity';
 
-export type MandatoryRegisterStatus = 'active' | 'cancels_on_end_date' | 'expired' | 'missing';
+export type MandatoryRegisterStatus = 'active' | 'cancels_on_end_date' | 'pending' | 'expired' | 'missing';
 
 /** A status under which the member holds the Product today (Active, or Active until its end). */
 export function isCoveredRegisterStatus(status: MandatoryRegisterStatus): boolean {
@@ -60,6 +64,8 @@ export interface CoverageSource {
   kind: CoverageKind;
   /** The source still gives the Product today (not ended, not past its validity). */
   current: boolean;
+  /** #4875: the source has not begun (its start date is after today) and still will. Never `current`. */
+  upcoming: boolean;
   /** A due obligation of the Product on this source is not paid (`unpaidMandatoryStatus()`). */
   unpaid: UnpaidMandatoryStatus | null;
   /** When the source began (a purchase's date, a line's or plan's start), `YYYY-MM-DD`. */
@@ -156,22 +162,27 @@ export function registerCell(sources: readonly CoverageSource[]): RegisterCell {
     };
   }
   const covering = sources.filter(sourceCovers);
-  const status: MandatoryRegisterStatus = covering.length === 0 ? 'expired'
+  const unpaidSource = covering.length === 0 ? sources.find((s) => s.current && s.unpaid != null) : undefined;
+  const upcoming = covering.length === 0 && !unpaidSource ? sources.filter((s) => s.upcoming) : [];
+  const status: MandatoryRegisterStatus = upcoming.length > 0 ? 'pending'
+    : covering.length === 0 ? 'expired'
     : covering.every((c) => c.ends_on != null) ? 'cancels_on_end_date' : 'active';
 
   const lastRenewal = sources.reduce<string | null>((acc, s) => maxDate(acc, s.last_renewal), null);
-  // Covered: the coverage lasts as long as its longest covering source, and a covering source
-  // with no end makes it open-ended. Expired: the last date any source reached.
-  const expiry = covering.length > 0
-    ? (covering.some((c) => sourceEnd(c) == null) ? null : covering.reduce<string | null>((acc, c) => maxDate(acc, sourceEnd(c)), null))
+  // The coverage the row is about: what covers the member today, else (Pending) what is ahead.
+  const shown = covering.length > 0 ? covering : upcoming;
+  // It lasts as long as its longest source, and a source with no end makes it open-ended.
+  // Expired: the last date any source reached.
+  const expiry = shown.length > 0
+    ? (shown.some((c) => sourceEnd(c) == null) ? null : shown.reduce<string | null>((acc, c) => maxDate(acc, sourceEnd(c)), null))
     : sources.reduce<string | null>((acc, s) => maxDate(acc, sourceEnd(s)), null);
 
-  // The purchase of the coverage shown: the earliest covering source that recorded one,
+  // The purchase of the coverage shown: the earliest shown source that recorded one,
   // else (Expired) the most recent source that did.
   const withPurchase = (list: readonly CoverageSource[]) => list.filter((s) => s.purchase_id != null);
   const byStart = (a: CoverageSource, b: CoverageSource) => String(a.started_on ?? '').localeCompare(String(b.started_on ?? ''));
-  const purchaseSource = covering.length > 0
-    ? [...withPurchase(covering)].sort(byStart)[0]
+  const purchaseSource = shown.length > 0
+    ? [...withPurchase(shown)].sort(byStart)[0]
     : [...withPurchase(sources)].sort(byStart).reverse()[0];
 
   let latest: { id: number; date: string } | null = null;
@@ -182,7 +193,6 @@ export function registerCell(sources: readonly CoverageSource[]): RegisterCell {
   }
 
   const kinds = [...new Set(sources.map((s) => s.kind))];
-  const unpaidSource = status === 'expired' ? sources.find((s) => s.current && s.unpaid != null) : undefined;
   return {
     status,
     last_renewal: lastRenewal,
@@ -234,7 +244,7 @@ export function memberUpToDate(rows: readonly Pick<RegisterRow, 'status' | 'memb
 export interface OutOfDateProduct {
   product_id: number;
   product_name: string;
-  status: 'expired' | 'missing';
+  status: 'pending' | 'expired' | 'missing';
   payment_status: UnpaidMandatoryStatus | null;
 }
 
@@ -248,18 +258,18 @@ export interface OutOfDateMember {
 
 /**
  * #3681 stage 2: the members a register reports as not up to date (any Mandatory Product
- * Missing or Expired), each with those Products in the register's own order. A member with an
- * Expired Product leads one with only Missing ones (a lapse is news, a never-held Product is a
- * standing state), then by name and id. Decides nothing the register did not. Pure.
+ * Missing, Expired or, since #4875, Pending: not covered today), each with those Products in the register's own order. A member with an
+ * Expired Product leads one with none (a lapse is news, a never-held or not yet started Product
+ * is a standing state), then by name and id. Decides nothing the register did not. Pure.
  */
 export function outOfDateMembers(rows: readonly RegisterRow[]): OutOfDateMember[] {
   const byMember = new Map<number, OutOfDateMember>();
   for (const r of rows) {
-    if (r.status !== 'expired' && r.status !== 'missing') continue;
+    if (isCoveredRegisterStatus(r.status)) continue;
     const m = byMember.get(r.member.id) ?? {
       member_id: r.member.id, name: r.member.name, image_thumbnail_url: r.member.image_thumbnail_url ?? null, products: [],
     };
-    m.products.push({ product_id: r.product.id, product_name: r.product.name, status: r.status, payment_status: r.payment_status });
+    m.products.push({ product_id: r.product.id, product_name: r.product.name, status: r.status as OutOfDateProduct['status'], payment_status: r.payment_status });
     byMember.set(r.member.id, m);
   }
   const hasExpired = (m: OutOfDateMember) => m.products.some((p) => p.status === 'expired');

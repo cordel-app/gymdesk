@@ -5,7 +5,7 @@
  * where its two links go. It computes no status and no date.
  */
 
-export type MandatoryRegisterStatus = 'active' | 'cancels_on_end_date' | 'expired' | 'missing';
+export type MandatoryRegisterStatus = 'active' | 'cancels_on_end_date' | 'pending' | 'expired' | 'missing';
 export type CoverageKind = 'purchase' | 'recurring_line' | 'plan_line';
 
 export interface MandatoryRegisterRow {

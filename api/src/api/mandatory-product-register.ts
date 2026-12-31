@@ -243,6 +243,7 @@ async function loadPurchaseSources(gymId: string, productIds: number[], memberId
     add(Number(r.product_id), Number(r.holder_id), {
       kind: 'purchase' as CoverageKind,
       current: state === 'active' || state === 'cancelled',
+      upcoming: false, // a one-time purchase starts the day it is bought
       unpaid: null,
       started_on: purchased,
       purchase_id: r.purchase_id == null ? null : Number(r.purchase_id),
@@ -261,7 +262,10 @@ async function loadPurchaseSources(gymId: string, productIds: number[], memberId
  * member, one source per line across its versions (`line_ref`, #1865). Held by the line's
  * `assigned_member_id`, else the set's owner. Current while a version of the line is on the
  * owner's Active set, has started and has not ended; its events are those of every set linking a
- * version of the line, with a line for the Product.
+ * version of the line, with a line for the Product. #4875: a line that starts after today is
+ * *upcoming*, on the Active set or on one awaiting its first payment. The latter is a source of its
+ * own (`awaiting`), so an unpaid new version never changes what the committed line says, and it is
+ * no source at all once its start date arrives unpaid.
  */
 async function loadRecurringLineSources(gymId: string, productIds: number[], memberIds: number[] | null, today: string, add: Add) {
   const holder = memberIn('COALESCE(s.assigned_member_id, ps.owner_member_id)', memberIds);
@@ -271,16 +275,20 @@ async function loadRecurringLineSources(gymId: string, productIds: number[], mem
             MIN(s.starts_at) AS started_on, MIN(s.purchase_id) AS purchase_id,
             MAX(ps.status = 'active' AND (s.starts_at IS NULL OR s.starts_at <= ?)
                 AND (s.ends_at IS NULL OR s.ends_at >= ?)) AS current_flag,
+            MAX(ps.status IN ('active', 'pending_payment') AND s.starts_at > ?
+                AND (s.ends_at IS NULL OR s.ends_at >= s.starts_at)) AS upcoming_flag,
+            (ps.status = 'pending_payment') AS awaiting,
             SUBSTRING_INDEX(GROUP_CONCAT(COALESCE(DATE_FORMAT(s.ends_at, '%Y-%m-%d'), '')
               ORDER BY ps.id DESC SEPARATOR ','), ',', 1) AS latest_ends_on
        FROM product_periodical_snapshots s
        JOIN product_set_periodical_snapshots lnk ON lnk.product_periodical_snapshot_id = s.id
        JOIN product_sets ps ON ps.id = lnk.product_set_id AND ps.gym_id = s.gym_id
-      WHERE s.gym_id = ? AND s.source_id IS NOT NULL AND ps.status IN ('active', 'superseded')
+      WHERE s.gym_id = ? AND s.source_id IS NOT NULL 
+        AND (ps.status IN ('active', 'superseded') OR (ps.status = 'pending_payment' AND s.starts_at > ?))
         AND s.product_id IN ${inList(productIds)}
         AND ${holder.sql}
-      GROUP BY COALESCE(s.line_ref, s.id), s.product_id, COALESCE(s.assigned_member_id, ps.owner_member_id)`,
-    [today, today, gymId, ...productIds, ...holder.params],
+      GROUP BY COALESCE(s.line_ref, s.id), s.product_id, COALESCE(s.assigned_member_id, ps.owner_member_id), awaiting`,
+    [today, today, today, gymId, today, ...productIds, ...holder.params],
   );
   if (lines.length === 0) return;
   const lineKeys = [...new Set(lines.map((l) => Number(l.line_key)))];
@@ -305,6 +313,7 @@ async function loadRecurringLineSources(gymId: string, productIds: number[], mem
     add(Number(l.product_id), Number(l.holder_id), {
       kind: 'recurring_line',
       current: Number(l.current_flag) === 1,
+      upcoming: Number(l.current_flag) !== 1 && Number(l.upcoming_flag) === 1,
       unpaid: folded.unpaid,
       started_on: dateOnly(l.started_on),
       purchase_id: l.purchase_id != null ? Number(l.purchase_id) : folded.firstPurchaseId,
@@ -324,10 +333,12 @@ const PLAN_LINES_SQL = Object.values(PLAN_LINE_TABLE)
 
 /**
  * Lines a Membership Plan includes, on each assignment's current snapshot, of an assignment that
- * was contracted (never one still in a cart or awaiting its first payment). Held by the line's own
+ * was contracted (never one still in a cart, and one awaiting its first payment only while its
+ * start date is ahead, #4875). Held by the line's own
  * member (#2657), else the plan's beneficiaries, else its owner — the Home card's rule. Current
  * while the assignment entitles (`entitledAssignmentSql()`) and has started; its events are those
- * of every Product Set linking a snapshot of the assignment, with a line for the Product.
+ * of every Product Set linking a snapshot of the assignment, with a line for the Product. #4875: an
+ * assignment that starts after today and was not cancelled is *upcoming*.
  */
 async function loadPlanLineSources(
   gymId: string, productInfo: Map<number, RegisterProductInfo>, memberIds: number[] | null, today: string, add: Add,
@@ -343,15 +354,16 @@ async function loadPlanLineSources(
     `SELECT DISTINCT pa.id AS snapshot_id, pa.anchor_plan_snapshot_id AS anchor_id, pa.member_id AS owner_id,
             pa.starts_at, pa.ends_at, pa.status, pa.purchase_id, l.product_id, l.assigned_member_id,
             (${entitledAssignmentSql('pa')} AND pa.starts_at <= ?) AS current_flag,
-            (pa.starts_at <= ?) AS started_flag
+            (pa.starts_at <= ?) AS started_flag,
+            (pa.starts_at > ? AND pa.status NOT IN ('cancelled', 'expired', 'superseded')) AS upcoming_flag
        FROM plan_snapshots pa
        JOIN (${PLAN_LINES_SQL}) l ON l.plan_snapshot_id = pa.id
       WHERE pa.gym_id = ? AND pa.anchor_plan_snapshot_id IS NOT NULL
-        AND pa.status NOT IN ('in_cart', 'pending_payment')
+        AND pa.status <> 'in_cart' AND (pa.status <> 'pending_payment' OR pa.starts_at > ?)
         AND ${isCurrentAssignmentSnapshotSql('pa')}
         AND l.product_id IN ${inList(productIds)}
         AND ${holders}`,
-    [today, today, gymId, ...productIds, ...owner.params, ...assigned.params, ...ben.params],
+    [today, today, today, gymId, today, ...productIds, ...owner.params, ...assigned.params, ...ben.params],
   );
   if (lines.length === 0) return;
   const snapshotIds = [...new Set(lines.map((l) => Number(l.snapshot_id)))];
@@ -407,6 +419,7 @@ async function loadPlanLineSources(
       add(Number(l.product_id), holder, {
         kind: 'plan_line',
         current: coverage.current,
+        upcoming: Number(l.upcoming_flag) === 1,
         unpaid: folded.unpaid,
         started_on: dateOnly(l.starts_at),
         purchase_id: l.purchase_id != null ? Number(l.purchase_id) : folded.firstPurchaseId,

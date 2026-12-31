@@ -209,7 +209,7 @@ export interface HomeData {
   };
   /**
    * #3186 / #3681 stage 2: the members the Mandatory Products register reports as not up to date
-   * (a Mandatory Product Missing or Expired), with those Products. `count` is the members.
+   * (a Mandatory Product Missing, Expired or, #4875, Pending), with those Products. `count` is the members.
    */
   unpaid_mandatory_products?: {
     count: number;
@@ -218,7 +218,7 @@ export interface HomeData {
       /** #3699: the member's 256 × 256 photo; null when none (the Avatar draws initials). */
       image_thumbnail_url: string | null;
       products: {
-        product_id: number; product_name: string; status: 'missing' | 'expired';
+        product_id: number; product_name: string; status: 'missing' | 'pending' | 'expired';
         /** Why an Expired Product is not covered when a current source of it is unpaid. */
         payment_status: 'failed' | 'pending' | 'overdue' | null;
       }[];

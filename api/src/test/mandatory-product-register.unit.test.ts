@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { buildRegister, memberUpToDate, outOfDateMembers, planLineCoverage, registerCell, type CoverageSource } from '../domain/mandatoryProductRegister';
 
 const src = (over: Partial<CoverageSource> = {}): CoverageSource => ({
-  kind: 'plan_line', current: true, unpaid: null, started_on: '2026-01-01', purchase_id: null,
+  kind: 'plan_line', current: true, upcoming: false, unpaid: null, started_on: '2026-01-01', purchase_id: null,
   last_renewal: null, expiry: null, latest_event: null, ends_on: null, ...over,
 });
 
@@ -73,6 +73,29 @@ describe('registerCell lifecycle (#3695)', () => {
       () => [src({ ends_on: '2026-12-06' })]);
     expect(memberUpToDate(rows, 10)).toBe(true);
     expect(outOfDateMembers(rows)).toEqual([]);
+  });
+});
+
+describe('registerCell with a future start (#4875)', () => {
+  const ahead = (over: Partial<CoverageSource> = {}) => src({ current: false, upcoming: true, started_on: '2027-01-01', ...over });
+
+  it('a source that has not started reads Pending, whatever ended before it', () => {
+    expect(registerCell([ahead()])).toMatchObject({ status: 'pending', expiry: null, payment_status: null });
+    expect(registerCell([src({ current: false, ends_on: '2026-11-30', purchase_id: 1 }), ahead({ ends_on: '2027-06-30', purchase_id: 2 })]))
+      .toMatchObject({ status: 'pending', expiry: '2027-06-30', purchase_id: 2 });
+  });
+
+  it('what covers the member today decides first; a current unpaid source is still Expired', () => {
+    expect(registerCell([src(), ahead()]).status).toBe('active');
+    expect(registerCell([src({ ends_on: '2026-12-31' }), ahead()]).status).toBe('cancels_on_end_date');
+    expect(registerCell([src({ unpaid: 'failed' }), ahead()])).toMatchObject({ status: 'expired', payment_status: 'failed' });
+  });
+
+  it('a Pending Product is not held yet: the member is listed, after a lapsed one', () => {
+    const rows = buildRegister([{ id: 1, name: 'Insurance' }], [{ id: 10, name: 'Ana' }, { id: 11, name: 'Bea' }],
+      (_p, m) => (m === 10 ? [ahead()] : [src({ current: false })]));
+    expect(memberUpToDate(rows, 10)).toBe(false);
+    expect(outOfDateMembers(rows).map((m) => [m.name, m.products[0].status])).toEqual([['Bea', 'expired'], ['Ana', 'pending']]);
   });
 });
 
