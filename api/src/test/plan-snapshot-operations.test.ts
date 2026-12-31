@@ -198,7 +198,7 @@ describe('Link', () => {
     const before = [await describeSnapshot(snapshotId), await describeSnapshot(second)];
 
     const successor = await db.transaction(async (tx) => {
-      await addCoverage(tx, { gymId, productSetId: setId, memberId: owner, isOwner: true });
+      await addCoverage(tx, { gymId, productSetId: setId, memberId: owner, isOwner: true, planSnapshotId: snapshotId });
       const out = await activateWithEvents(tx, { gymId, productSetId: setId, today: TODAY });
       if (out.kind !== 'ok') throw new Error(out.kind);
       const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt: TODAY, actor });

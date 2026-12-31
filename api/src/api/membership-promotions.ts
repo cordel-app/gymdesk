@@ -1,4 +1,4 @@
-import { planSnapshotInheritedSql, planSnapshotSharedSql, primaryPlanSnapshotSql, promotionHolderSql } from './plan-snapshot-lines';
+import { planSnapshotInheritedSql, planSnapshotSharedSql, primaryPlanSnapshotSql, promotionHolderSql, solePlanSnapshotId } from './plan-snapshot-lines';
 import { redirectEditToProductSet } from './assignment-edit-redirect';
 import { syncPlanSnapshot } from './plan-snapshot-sync';
 import { confirmProductPromotionReferences, insertProductPromotionReference, standingLineApplications } from './product-promotion-writer';
@@ -626,7 +626,8 @@ export async function applyPromotionToProductSet(
     productTarget?: boolean; lineId?: number;
     /**
      * #2966 stage 7: the plan snapshot of a further plan staff added to the cart. The Promotion is
-     * matched on, checked against and written onto that plan alone; absent = the set's primary plan.
+     * matched on, checked against and written onto that plan alone; absent = the set's only plan
+     * (#4881 stage 2: a set holding several refuses with `409`, `solePlanSnapshotId()`).
      */
     planSnapshotId?: number;
   } = {},
@@ -654,6 +655,9 @@ export async function applyPromotionToProductSet(
     throw Object.assign(new Error('Promotion is outside its active window'), { status: 400 });
   }
 
+  // The one plan a Plan Promotion is matched on, checked against and written onto.
+  const target = opts.productTarget ? null
+    : opts.planSnapshotId ?? await solePlanSnapshotId(tx, gymId, productSetId);
   if (opts.productTarget) {
     if (promo.applies_to !== 'product') {
       throw Object.assign(new Error('Promotion is not about a Product'), { status: 400 });
@@ -674,17 +678,18 @@ export async function applyPromotionToProductSet(
     // #1863 — the plan a Draft inherited from the previous Active version is not
     // eligible; only one added in this Draft is. Enforced here, so no route can
     // bypass what the Admin hides. #2966 stage 7: a further plan is judged alone.
-    const target = opts.planSnapshotId;
+    if (target == null) {
+      throw Object.assign(new Error('This ProductSet has no Membership Plan to apply the promotion to'), { status: 400 });
+    }
     const { rows: inheritedRows } = await tx.query(
       `SELECT s.membership_plan_id,
-              (${planSnapshotInheritedSql('s', 'psj.product_set_id')}${target != null
-                ? ` OR ${planSnapshotSharedSql('s.id', 'psj.product_set_id')}` : ''}) AS is_inherited
+              (${planSnapshotInheritedSql('s', 'psj.product_set_id')}
+                OR ${planSnapshotSharedSql('s.id', 'psj.product_set_id')}) AS is_inherited
           FROM product_set_plan_snapshots psj JOIN plan_snapshots s ON s.id = psj.plan_snapshot_id
-        WHERE psj.product_set_id = ? AND s.gym_id = ? AND psj.entitlement_only = 0
-          ${target != null ? 'AND s.id = ?' : ''}`,
-      target != null ? [productSetId, gymId, target] : [productSetId, gymId],
+        WHERE psj.product_set_id = ? AND s.gym_id = ? AND psj.entitlement_only = 0 AND s.id = ?`,
+      [productSetId, gymId, target],
     );
-    if (target != null && inheritedRows.length === 0) {
+    if (inheritedRows.length === 0) {
       throw Object.assign(new Error('Plan not found on this ProductSet'), { status: 404 });
     }
     if (inheritedRows.some((r: any) => Number(r.is_inherited) === 1)) {
@@ -695,14 +700,14 @@ export async function applyPromotionToProductSet(
     }
     const { rows: matchRows } = await tx.query(
       'SELECT 1 FROM promotion_membership_plans WHERE promotion_id = ? AND membership_plan_id = ? AND gym_id = ?',
-      [promotionId, target != null ? inheritedRows[0].membership_plan_id : set.membership_plan_id, gymId],
+      [promotionId, inheritedRows[0].membership_plan_id, gymId],
     );
     if (matchRows.length === 0) {
       throw Object.assign(new Error("Promotion doesn't target this ProductSet's plan"), { status: 400 });
     }
   }
 
-  const editedUm = await assignmentBeingEdited(tx, productSetId, opts.planSnapshotId);
+  const editedUm = await assignmentBeingEdited(tx, productSetId, target);
   if (promo.only_applicable_for_new_members
       && !(editedUm != null
         ? await isNewMember(tx, gymId, Number(set.owner_member_id), editedUm)
@@ -726,15 +731,11 @@ export async function applyPromotionToProductSet(
     }
     existing = await standingLineApplications(tx, gymId, productSetId, lineId);
   } else {
-    const { primaryPlanSnapshotId } = await import('./plan-snapshot-lines');
-    const primary = opts.planSnapshotId ?? await primaryPlanSnapshotId(tx, gymId, productSetId);
-    ({ rows: existing } = primary == null
-      ? { rows: [] as any[] }
-      : await tx.query(
-        `SELECT id, promotion_id FROM plan_promotion_snapshots
-          WHERE gym_id = ? AND plan_snapshot_id = ${promotionHolderSql('?')} AND status = 'applied'`,
-        [gymId, primary],
-      ));
+    ({ rows: existing } = await tx.query(
+      `SELECT id, promotion_id FROM plan_promotion_snapshots
+        WHERE gym_id = ? AND plan_snapshot_id = ${promotionHolderSql('?')} AND status = 'applied'`,
+      [gymId, target],
+    ));
   }
   if (existing.some((r: any) => Number(r.promotion_id) === promotionId)) {
     // #2893: a Promotion is applied to a Membership Plan or to a Product, never to the ProductSet
@@ -745,21 +746,14 @@ export async function applyPromotionToProductSet(
     throw Object.assign(new Error('This promotion is not stackable with another already applied'), { status: 409 });
   }
 
-  // M4b-2: a Plan Promotion changes the plan it is applied to, so the version takes its own copy of
-  // that plan first — `syncPlanSnapshot()` writes the application onto the primary snapshot only when
-  // no other set shares it.
-  // #2966 stage 7: a further plan is the Draft's own (checked above), so there is nothing to copy.
-  if (!opts.productTarget && opts.planSnapshotId == null) {
-    const { ownPrimaryPlanSnapshot } = await import('./plan-snapshot-ownership');
-    await ownPrimaryPlanSnapshot(tx, gymId, productSetId);
-  }
+  // The plan is the Draft's own (a shared or inherited one was refused above), so there is nothing to copy.
   // #2833: a Draft records the reference to the Promotion and nothing else — no snapshot and no
   // grant snapshot rows. The Draft is priced and shown from the live Promotion, and the snapshot is
   // taken by `confirmDraftPromotionSnapshots()` in the transaction that confirms the Draft.
   // #3026 stage 3d-1: a Plan application is the plan snapshot's own row and nothing else — no
   // `user_membership_promotions` row is written for it; the application's id is that row's.
   if (!opts.productTarget) {
-    const applicationId = await insertPlanPromotionReference(tx, gymId, productSetId, promotionId, actor, opts.planSnapshotId);
+    const applicationId = await insertPlanPromotionReference(tx, gymId, productSetId, promotionId, actor, target!);
     if (applicationId == null) {
       throw Object.assign(new Error('This ProductSet has no Membership Plan to apply the promotion to'), { status: 400 });
     }

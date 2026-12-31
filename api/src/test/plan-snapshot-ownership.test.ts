@@ -131,6 +131,13 @@ describe('planSnapshotInheritedSql (#2125 M4a)', () => {
   });
 });
 
+/** The Draft with the edit addressed to one of its plans, as `reconfigureProjected()` hands it to a writer (#4881 stage 2). */
+async function editingPlan(tx: any, setId: number, planSnapshotId: number): Promise<LockedDraft> {
+  const d = await lockDraft(tx, gymId, setId);
+  if (isRefusal(d)) throw new Error(d.kind);
+  return { ...d, plan_snapshot_id: await ownPlanSnapshot(tx, gymId, setId, planSnapshotId), plan_snapshot_is_edit_copy: true };
+}
+
 describe('a Draft writer copies only the plan it edits (#2125 M4b-2)', () => {
   const share = (setId: number, snapId: number) =>
     db.query('INSERT INTO product_set_plan_snapshots (product_set_id, plan_snapshot_id) VALUES (?, ?)', [setId, snapId]);
@@ -175,7 +182,7 @@ describe('a Draft writer copies only the plan it edits (#2125 M4b-2)', () => {
     await share(b, second);
     const other = await member();
     await db.transaction(async (tx) => {
-      expect(await addCoveredMember(tx, await locked(tx, b), other)).toEqual({ ok: true });
+      expect(await addCoveredMember(tx, await editingPlan(tx, b, snapshot), other)).toEqual({ ok: true });
     });
     const mine = await linked(b);
     expect(mine).toHaveLength(2);
@@ -239,7 +246,7 @@ describe('syncPlanSnapshot and a shared plan snapshot (#2125 M4b-1)', () => {
     expect(await state(snapshot)).toEqual(before);
   });
 
-  it('moves a snapshot again once the set owns it alone', async () => {
+  it('moves the status of a snapshot again once the set owns it alone, never its dates (#4881 stage 2)', async () => {
     const { a, b, snapshot } = await twoSets();
     await db.transaction((tx) => syncPlanSnapshot(tx, gymId, a));
     const before = await state(snapshot);
@@ -251,9 +258,8 @@ describe('syncPlanSnapshot and a shared plan snapshot (#2125 M4b-1)', () => {
     expect(await linked(b)).toEqual([own]);
     const copy = await state(own);
     expect(copy.status).toBe('in_cart');
-    const { rows: setB } = await db.query<any>('SELECT starts_at FROM product_sets WHERE id = ?', [b]);
-    expect(copy.starts_at).toEqual(setB[0].starts_at);
-    expect(copy.starts_at).not.toEqual(before.starts_at);
+    // The plan's dates are its own: the set's start moved a week, the plan's did not.
+    expect(copy.starts_at).toEqual(before.starts_at);
     // The original is still A's alone and untouched.
     expect(await linked(a)).toEqual([snapshot]);
     expect(await state(snapshot)).toEqual(before);
@@ -298,9 +304,7 @@ describe('cloneConfiguration links the predecessor\'s plans (#2125 M4b-3)', () =
   it('editing the primary plan keeps it primary although its copy carries the highest id', async () => {
     const { a, b, snapshot, second } = await cloned();
     await db.transaction(async (tx) => {
-      const d = await lockDraft(tx, gymId, b);
-      if (isRefusal(d)) throw new Error(d.kind);
-      expect(await setMembershipFeePrice(tx, d, 30)).toEqual({ ok: true });
+      expect(await setMembershipFeePrice(tx, await editingPlan(tx, b, snapshot), 30)).toEqual({ ok: true });
     });
     const mine = await linkedInOrder(b);
     expect(mine).toHaveLength(2);
@@ -321,9 +325,7 @@ describe('cloneConfiguration links the predecessor\'s plans (#2125 M4b-3)', () =
   it('discarding the Draft leaves the shared snapshots to the active set and deletes only its own copy', async () => {
     const { a, b, snapshot, second } = await cloned();
     await db.transaction(async (tx) => {
-      const d = await lockDraft(tx, gymId, b);
-      if (isRefusal(d)) throw new Error(d.kind);
-      await setMembershipFeePrice(tx, d, 30);
+      await setMembershipFeePrice(tx, await editingPlan(tx, b, snapshot), 30);
     });
     const [copy] = await linkedInOrder(b);
     expect(await db.transaction((tx) => discardDraftSet(tx, gymId, b))).toBe(true);

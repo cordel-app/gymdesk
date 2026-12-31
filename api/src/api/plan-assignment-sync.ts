@@ -16,7 +16,7 @@
  * `npm run plan-assignments:validate` reports snapshots whose identity is inconsistent.
  */
 import type { Tx } from '../infra/db';
-import { isPlanSnapshotShared, planSnapshotSharedSql, primaryPlanSnapshotId } from './plan-snapshot-lines';
+import { isPlanSnapshotShared, planSnapshotSharedSql, solePlanSnapshotId } from './plan-snapshot-lines';
 import { assignmentOfLegacyIdSql } from '../domain/planAssignments';
 import { ASSIGNMENT_BENEFICIARIES } from '../domain/assignmentBeneficiaries';
 import { writeAssignmentLifecycle } from './assignment-lifecycle-writer';
@@ -92,9 +92,9 @@ async function assertSetLinksAssignment(
 }
 
 /**
- * #2125 M6b-44 — names a Product Set's primary plan snapshot after the assignment the set is linked
+ * #2125 M6b-44 — names a plan snapshot of a Product Set after the assignment the set is linked
  * to, so the assignment's anchor exists as soon as the link does. Called by every writer that links a
- * set to an assignment, once the set's primary snapshot is the one it will keep (after it
+ * set to an assignment, once that snapshot is the one the set will keep (after it
  * was frozen, cloned or owned), and before the set is synced. Until M6b-43 the snapshot sync named it
  * from `product_sets.user_membership_id`; since M6b-44 the sync reads the set's anchor, which only
  * exists once a snapshot names the assignment, so a link to an assignment no snapshot names yet (a new
@@ -129,11 +129,11 @@ async function refuseRenamingAnAnchor(exec: Exec, gymId: string, planSnapshotId:
 }
 
 /**
- * #2125 N1 — opens a new assignment on the Product Set's primary plan snapshot: the assignment's id is
+ * #2125 N1 — opens a new assignment on a plan snapshot of the Product Set: the assignment's id is
  * that snapshot's own id, which anchors itself (`anchor_plan_snapshot_id = id`) and is named with it
  * (`anchor_plan_snapshot_id`, equal to the anchor id until N2 drops the column). This is the one way
  * an assignment id comes into being; there is no allocator. The snapshot must be the set's own (a
- * fresh snapshot, or one `ownPrimaryPlanSnapshot()` copied for the set), since a snapshot another
+ * fresh snapshot, or one `ownPlanSnapshot()` copied for the set), since a snapshot another
  * Product Set links belongs to an assignment already. A Draft discarded with its set takes the
  * snapshot, and with it the id, along: an unconfirmed Draft leaves no identity behind.
  */
@@ -142,11 +142,11 @@ export async function openAssignmentOnSet(
   /**
    * #4471 stage 3 — the plan snapshot of the set to open it on: an `⋮ → Edit` of one plan of a
    * multi-plan set opens the Draft assignment on the copy of *that* plan (`ownPlanSnapshot()`),
-   * not on the set's first plan. The set's primary plan snapshot when omitted.
+   * and no other. The set's only plan when omitted (`solePlanSnapshotId()`).
    */
   planSnapshotId?: number,
 ): Promise<number> {
-  const target = planSnapshotId ?? await primaryPlanSnapshotId(exec, gymId, productSetId);
+  const target = planSnapshotId ?? await solePlanSnapshotId(exec, gymId, productSetId);
   if (target == null) throw new Error(`Product Set ${productSetId} has no plan snapshot to open an assignment on`);
   if (await isPlanSnapshotShared(exec, productSetId, target)) {
     throw new Error(`plan snapshot ${target} is shared with another Product Set; own it before opening an assignment on it`);
@@ -239,12 +239,12 @@ export async function moveCheckoutAssignments(
 
 export async function nameAssignmentSnapshot(
   exec: Exec, gymId: string, productSetId: number, userMembershipId: number,
-  /** #4471 stage 3 — the plan snapshot of the set to name; the set's primary one when omitted. */
+  /** #4471 stage 3 — the plan snapshot of the set to name; the set's only plan when omitted. */
   planSnapshotId?: number,
 ): Promise<void> {
-  const primary = planSnapshotId ?? await primaryPlanSnapshotId(exec, gymId, productSetId);
-  if (primary != null && !(await isPlanSnapshotShared(exec, productSetId, primary))) {
-    await refuseRenamingAnAnchor(exec, gymId, primary, userMembershipId);
+  const target = planSnapshotId ?? await solePlanSnapshotId(exec, gymId, productSetId);
+  if (target != null && !(await isPlanSnapshotShared(exec, productSetId, target))) {
+    await refuseRenamingAnAnchor(exec, gymId, target, userMembershipId);
     // #2125 M6b-51c-2: a snapshot that comes to name another assignment drops the facts of the one
     // it named before (a copy made for an edit carries its source's); the new assignment's writers
     // write its own afterwards (`writeAssignmentReplacement()`). The facts are reset before the name
@@ -254,8 +254,8 @@ export async function nameAssignmentSnapshot(
     await exec.query(
       `UPDATE plan_snapshots SET ${RESET_ASSIGNMENT_FACTS_SQL}, anchor_plan_snapshot_id = ?
         WHERE id = ? AND gym_id = ? AND NOT (anchor_plan_snapshot_id <=> ?)`,
-      [userMembershipId, primary, gymId, userMembershipId]);
-    await stampAssignmentIds(exec, gymId, [primary]);
+      [userMembershipId, target, gymId, userMembershipId]);
+    await stampAssignmentIds(exec, gymId, [target]);
   }
   await assertSetLinksAssignment(exec, gymId, productSetId, userMembershipId);
 }
