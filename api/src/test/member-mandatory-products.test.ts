@@ -7,6 +7,7 @@ import {
 } from './helpers';
 import { testAssignmentWrite } from './assignmentFixture';
 import { legacyProductInsert } from './legacyProductFixture';
+import { loadGymMandatoryProductRegister } from '../api/mandatory-product-register';
 
 const get = (gym: string, memberId: number) =>
   request.get(`/members/${memberId}/mandatory-products`).set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gym);
@@ -313,6 +314,66 @@ describe('GET /members/:id/mandatory-products (#3681)', () => {
         const row = cell((await get(gym, holder)).body.items, licenceId, holder);
         expect(row.status).toBe('cancels_on_end_date');
         expect(row.expiry).toBe(await dayOffset(6));
+      });
+    });
+
+    // #4875 — a coverage that starts later is Pending, and an end date is inclusive.
+    describe('future start and end-date boundary (#4875)', () => {
+      const startPlan = (setId: number, status: string, startsInDays: number) => db.query(
+        `UPDATE plan_snapshots SET status = ?, starts_at = DATE_ADD(UTC_DATE(), INTERVAL ? DAY)
+          WHERE id IN (SELECT plan_snapshot_id FROM product_set_plan_snapshots WHERE product_set_id = ?)`,
+        [status, startsInDays, setId]);
+      const recurringLine = (setId: number, startsInDays: number, endsInDays: number | null) => legacyProductInsert(
+        `INSERT INTO member_products_recurrent_snapshot
+           (gym_id, product_set_id, product_id, quantity, starts_at, ends_at, item_name, item_type, item_billing_frequency, unit_price, currency)
+         VALUES (?, ?, ?, 1, DATE_ADD(UTC_DATE(), INTERVAL ? DAY), DATE_ADD(UTC_DATE(), INTERVAL ? DAY),
+                 'Licence', 'service', 'year', 20.00, 'EUR')`, [gym, setId, licenceId, startsInDays, endsInDays]);
+      const statusOf = async (productId: number, memberId: number) =>
+        cell((await get(gym, memberId)).body.items, productId, memberId).status;
+
+      it('a plan that starts tomorrow is Pending, on the register and on Home, and Active once it starts', async () => {
+        const holder = await member('Sara Future');
+        const { setId } = await holdPlan(holder);
+        for (const status of ['active', 'pending_payment']) {
+          await startPlan(setId, status, 1);
+          expect(await statusOf(insuranceId, holder)).toBe('pending');
+        }
+        const home = await loadGymMandatoryProductRegister(gym);
+        expect(home.find((r) => r.product.id === insuranceId && r.member.id === holder)?.status).toBe('pending');
+
+        await startPlan(setId, 'active', 0);
+        expect(await statusOf(insuranceId, holder)).toBe('active');
+        // Its start arrived and it was never paid: nothing was contracted.
+        await startPlan(setId, 'pending_payment', 0);
+        expect(await statusOf(insuranceId, holder)).toBe('missing');
+        // Cancelled before it began: nothing is ahead.
+        await startPlan(setId, 'cancelled', 1);
+        expect(await statusOf(insuranceId, holder)).toBe('expired');
+      });
+
+      it('a recurring Product line that starts later is Pending, also on a set awaiting payment', async () => {
+        const owner = await member('Teo Future Line');
+        const { setId } = await holdPlan(owner);
+        await recurringLine(setId, 5, null);
+        expect(await statusOf(licenceId, owner)).toBe('pending');
+        await db.query("UPDATE product_sets SET status = 'pending_payment' WHERE id = ?", [setId]);
+        expect(await statusOf(licenceId, owner)).toBe('pending');
+      });
+
+      it('on its end date a Product is not Expired yet; the day after it is', async () => {
+        const holder = await member('Uma Last Day');
+        const { setId } = await holdPlan(holder);
+        await setPlanLifecycle(setId, 'active_cancel_at_period_end', 0);
+        expect(await statusOf(insuranceId, holder)).toBe('cancels_on_end_date');
+        await setPlanLifecycle(setId, 'active_cancel_at_period_end', -1);
+        expect(await statusOf(insuranceId, holder)).toBe('expired');
+
+        for (const [name, endsIn, status] of [['Vera Line', 0, 'cancels_on_end_date'], ['Will Line', -1, 'expired']] as const) {
+          const m = await member(name);
+          const held = await holdPlan(m);
+          await recurringLine(held.setId, -20, endsIn);
+          expect(await statusOf(licenceId, m)).toBe(status);
+        }
       });
     });
 
