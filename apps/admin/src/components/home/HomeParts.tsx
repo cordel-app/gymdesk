@@ -5,7 +5,7 @@ import { useState, type CSSProperties, type ReactNode } from 'react';
 import { cardSurfaceStyle } from '@/components/ui';
 import { cardMutedTextStyle } from '@/components/formChrome';
 import { DumbbellIcon } from '@/components/icons/NavIcons';
-import { CalendarClockIcon, UserCheckIcon, UserPlusIcon, WalletIcon } from '@/components/home/HomeIcons';
+import { CalendarClockIcon, SignalIcon, UserCheckIcon, UserPlusIcon, WalletIcon } from '@/components/home/HomeIcons';
 
 // #1367 — presentation of the Home dashboard. Pure layout: every figure, label
 // and link is handed in already resolved by the page, so nothing here
@@ -37,12 +37,12 @@ export function ToneIcon({ tone, size = 40, children }: { tone: HomeTone; size?:
   );
 }
 
-export const METRIC_ICONS: Record<'active_members' | 'new_members' | 'classes' | 'payments' | 'trainers' | 'average', { tone: HomeTone; icon: ReactNode }> = {
+export const METRIC_ICONS: Record<'active_members' | 'new_members' | 'classes' | 'payments' | 'platforms' | 'average', { tone: HomeTone; icon: ReactNode }> = {
   active_members: { tone: 'members', icon: <UserCheckIcon size={20} /> },
   new_members: { tone: 'growth', icon: <UserPlusIcon size={20} /> },
   classes: { tone: 'classes', icon: <CalendarClockIcon size={20} /> },
   payments: { tone: 'payments', icon: <WalletIcon size={20} /> },
-  trainers: { tone: 'classes', icon: <DumbbellIcon size={20} /> },
+  platforms: { tone: 'classes', icon: <SignalIcon size={20} /> },
   average: { tone: 'neutral', icon: <DumbbellIcon size={20} /> },
 };
 
@@ -99,14 +99,12 @@ export function HomeHeader({ greeting, intro, sentence, imageUrl }: { greeting: 
   );
 }
 
-export function SummaryCard({ label, value, sub, href, onClick, hint, tone, icon }: {
-  label: string; value: string; sub: string; href?: string;
-  /** #4281: the card opens something on the page (a modal) instead of navigating. */
-  onClick?: () => void;
-  hint?: string; tone: HomeTone; icon: ReactNode;
+/** The surface, accent and heading every card of Home's top row shares. */
+export function MetricCard({ label, hint, tone, icon, testId, children }: {
+  label: string; hint?: string; tone: HomeTone; icon: ReactNode; testId?: string; children: ReactNode;
 }) {
-  const body = (
-    <div className="gd-home-card" title={hint} style={{
+  return (
+    <div className="gd-home-card" title={hint} data-testid={testId} style={{
       ...cardSurfaceStyle, padding: 18, height: '100%', boxSizing: 'border-box',
       display: 'flex', flexDirection: 'column', gap: 12,
       borderTop: `3px solid ${TONE_COLOR[tone]}`,
@@ -115,9 +113,22 @@ export function SummaryCard({ label, value, sub, href, onClick, hint, tone, icon
         <ToneIcon tone={tone}>{icon}</ToneIcon>
         <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--gd-text-muted, #6b7280)' }}>{label}</div>
       </div>
+      {children}
+    </div>
+  );
+}
+
+export function SummaryCard({ label, value, sub, href, onClick, hint, tone, icon }: {
+  label: string; value: string; sub: string; href?: string;
+  /** #4281: the card opens something on the page (a modal) instead of navigating. */
+  onClick?: () => void;
+  hint?: string; tone: HomeTone; icon: ReactNode;
+}) {
+  const body = (
+    <MetricCard label={label} hint={hint} tone={tone} icon={icon}>
       <div style={{ fontSize: 32, fontWeight: 800, letterSpacing: -0.5, lineHeight: 1 }}>{value}</div>
       <div style={{ fontSize: 12, color: 'var(--gd-text-muted, #6b7280)', marginTop: 'auto' }}>{sub}</div>
-    </div>
+    </MetricCard>
   );
   if (onClick) {
     return (

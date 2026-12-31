@@ -187,7 +187,7 @@ describe('GET /dashboard/home — problem Billing Events (#1466, #4208)', () => 
 });
 
 describe('attendance KPIs (#1754)', () => {
-  it('counts only members with an attended session in each of the last four complete weeks', async () => {
+  it('averages the attended sessions of the last four complete weeks over the active members', async () => {
     const gym = await createTestGym('Home KPI');
     await createTestMembership(gym, 'admin');
     const zone = resolveTimeZone((await db.query('SELECT time_zone FROM gyms WHERE id = ?', [gym])).rows[0]?.time_zone);
@@ -224,7 +224,6 @@ describe('attendance KPIs (#1754)', () => {
 
     const res = await get(gym);
     expect(res.status).toBe(200);
-    expect(res.body.cards.attendance.top_trainers).toBe(1);
     // 4 + 3 attended sessions, over the gym's active members and 4 weeks.
     const active = res.body.cards.active_members.count;
     expect(res.body.cards.attendance.average_classes_per_member_per_week).toBeCloseTo(Math.round((7 / active / 4) * 100) / 100, 2);

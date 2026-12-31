@@ -262,8 +262,6 @@ export function completedWeekWindows(today: string, zone: string, count: number 
 }
 
 export interface AttendanceKpis {
-  /** Members who attended at least one session in every one of the weeks. */
-  top_trainers: number;
   /** Attended sessions per active member per week; 0 with no members. */
   average_classes_per_member_per_week: number;
   weeks: number;
@@ -275,23 +273,13 @@ export interface AttendanceKpis {
  * window is ignored.
  */
 export function attendanceKpis(
-  attended: { member_id: number; at: string }[],
+  attended: { at: string }[],
   weeks: UtcWindow[],
   activeMembers: number,
 ): AttendanceKpis {
-  const perMember = new Map<number, Set<number>>();
-  let total = 0;
-  for (const a of attended) {
-    const w = weeks.findIndex((x) => a.at >= x.from && a.at < x.to);
-    if (w < 0) continue;
-    total += 1;
-    if (!perMember.has(a.member_id)) perMember.set(a.member_id, new Set());
-    perMember.get(a.member_id)!.add(w);
-  }
-  const top = [...perMember.values()].filter((s) => s.size === weeks.length).length;
+  const total = attended.filter((a) => weeks.some((w) => a.at >= w.from && a.at < w.to)).length;
   const avg = activeMembers > 0 && weeks.length > 0 ? total / activeMembers / weeks.length : 0;
   return {
-    top_trainers: weeks.length > 0 ? top : 0,
     average_classes_per_member_per_week: Math.round(avg * 100) / 100,
     weeks: weeks.length,
   };

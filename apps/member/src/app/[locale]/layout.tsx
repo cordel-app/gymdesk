@@ -14,6 +14,7 @@ import { AdminBar } from '@/components/AdminBar';
 import { MemberLocalePreference } from '@/components/MemberLocalePreference';
 import { NativeShell } from '@/components/NativeShell';
 import { NativeAppState } from '@/components/NativeAppState';
+import { PresenceHeartbeat } from '@/components/PresenceHeartbeat';
 import { PullToRefresh } from '@/components/PullToRefresh';
 import { PaymentGatewayWarning } from '@/components/PaymentGatewayWarning';
 import { memberTheme, safeArea } from '@/lib/memberChrome';
@@ -109,6 +110,7 @@ export default async function LocaleLayout({
                   <ThemeProvider>
                     <NativeShell />
                     <NativeAppState />
+                    <PresenceHeartbeat />
                     <MembersBackground />
                     <AdminBar />
                     <TopBar />
