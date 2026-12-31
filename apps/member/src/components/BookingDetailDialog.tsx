@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { MemberDialog } from './MemberDialog';
 import { ActivityMetaIcon } from './ActivityMetaIcon';
+import { IntensityFlames } from './IntensityFlames';
 import { bookingDetailRows, type BookingDetailInput } from '@/lib/bookingDetail';
 import { CANCELLATION_NOTICE_TITLE_KEY, cancellationNoticeKey, type CancellableBooking } from '@/lib/bookingCancellation';
 import { memberTheme, noticeStyle, secondaryButtonStyle, destructiveButtonStyle } from '@/lib/memberChrome';
@@ -74,7 +75,9 @@ export function BookingDetailDialog({ booking, onClose, onCancel, busy = false }
         <p key={row.icon} style={styles.row}>
           <ActivityMetaIcon name={row.icon} size={16} />
           <span style={styles.label}>{t(row.labelKey)}:</span>
-          <span>{row.text ?? t(row.valueKey!, row.values)}</span>
+          {row.intensity !== undefined
+            ? <IntensityFlames level={row.intensity} label={t('event_intensity.value', { level: row.intensity })} showValue />
+            : <span>{row.text ?? t(row.valueKey!, row.values)}</span>}
         </p>
       ))}
       {noticeKey && (
