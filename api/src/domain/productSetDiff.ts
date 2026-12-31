@@ -77,7 +77,7 @@ interface KeyedPlan { key: string; plan: SimulationAssignment; source: number }
  * Plan held twice is two plans, and adding it again is a change even when name, fee and dates match.
  * An assignment carrying no instance key (a plan-less version's fallback, a hand-built one) keeps the
  * pre-#3303 identity, its Membership Plan's name and occurrence among plans of that name. The order
- * is the version's link order, so the primary plan is first.
+ * is the version's link order, for a stable list only.
  */
 function keyedPlans(side: VersionSide): KeyedPlan[] {
   const seen = new Map<string, number>();
@@ -97,18 +97,23 @@ function keyedPlans(side: VersionSide): KeyedPlan[] {
 
 interface SourcedLine { line: RecurringLine; source: number }
 
+/** Whether either side holds several plans, so a plan's lines must be told apart by plan. */
+const holdsSeveralPlans = (before: VersionSide, after: VersionSide): boolean =>
+  keyedPlans(before).length > 1 || keyedPlans(after).length > 1;
+
 /**
- * Every recurring line of a side. The primary plan's Period benefits keep their
- * pre-#2446-stage-4 key, so a single-plan version diffs exactly as it did; a
- * further plan's are keyed by that plan, since two plans may include one Product.
+ * Every recurring line of a side. When either side holds several plans (`byPlan`), each plan's
+ * Period benefits are keyed by that plan, since two plans may include one Product; with at most
+ * one plan on each side they are compared by Product alone. #4881 stage 3: never by the plan's
+ * position, or removing the first plan would report the lines of the plan that stays as changed.
  */
-function sourcedLinesOf(side: VersionSide): SourcedLine[] {
+function sourcedLinesOf(side: VersionSide, byPlan: boolean): SourcedLine[] {
   const assignments = assignmentsOf(side);
   const keys = new Map(keyedPlans(side).map((k) => [k.source, k.key]));
   const out: SourcedLine[] = [];
   assignments.forEach((a, source) => {
     for (const line of recurringLinesOf(a)) {
-      const key = source > 0 && line.key.startsWith('benefit-') ? `benefit-${keys.get(source) ?? source}-${line.productId}` : line.key;
+      const key = byPlan && line.key.startsWith('benefit-') ? `benefit-${keys.get(source) ?? source}-${line.productId}` : line.key;
       out.push({ line: { ...line, key }, source });
     }
   });
@@ -121,8 +126,9 @@ function sourcedLinesOf(side: VersionSide): SourcedLine[] {
  */
 export function diffConfigurations(before: VersionSide, after: VersionSide): ConfigurationChange[] {
   const out: ConfigurationChange[] = [];
-  const was = new Map(sourcedLinesOf(before).map((l) => [l.line.key, l.line]));
-  const now = new Map(sourcedLinesOf(after).map((l) => [l.line.key, l.line]));
+  const byPlan = holdsSeveralPlans(before, after);
+  const was = new Map(sourcedLinesOf(before, byPlan).map((l) => [l.line.key, l.line]));
+  const now = new Map(sourcedLinesOf(after, byPlan).map((l) => [l.line.key, l.line]));
 
   for (const [key, line] of now) {
     const prev = was.get(key);
@@ -244,8 +250,9 @@ export function summaryItems(before: VersionSide, after: VersionSide): SourcedSu
   for (const p of bPlans) if (!aKeys.has(p.key)) out.push(planItem(p.plan, 'cancelling', p.source));
   for (const p of aPlans) out.push(planItem(p.plan, bKeys.has(p.key) ? 'active' : 'in_cart', p.source));
 
-  const was = new Map(sourcedLinesOf(before).map((l) => [l.line.key, l]));
-  const now = new Map(sourcedLinesOf(after).map((l) => [l.line.key, l]));
+  const byPlan = holdsSeveralPlans(before, after);
+  const was = new Map(sourcedLinesOf(before, byPlan).map((l) => [l.line.key, l]));
+  const now = new Map(sourcedLinesOf(after, byPlan).map((l) => [l.line.key, l]));
   for (const [key, l] of now) out.push(lineItem(l.line, was.has(key) ? 'active' : 'in_cart', l.source));
   for (const [key, l] of was) if (!now.has(key)) out.push(lineItem(l.line, 'cancelling', l.source));
   return out;

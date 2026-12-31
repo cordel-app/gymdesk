@@ -13,7 +13,7 @@ import { RUNNING_ASSIGNMENT_STATUSES_SQL } from '../domain/assignmentStatus';
 import { splitPastBookingAttendees, type PastBookingAttendees } from '../domain/pastBookingAttendees';
 import { familyWalletOf } from './family-wallet';
 import { numberSets, setCountError } from '../domain/exerciseSetCount';
-import { CANCELLED_PLAN_SET_SQL } from './cancelled-plan-sets';
+import { CANCELLED_PLANS_JOIN_SQL, CANCELLED_PLANS_SQL } from './cancelled-plan-sets';
 import { PRIVATE_EVENT_CODE, memberCanSeeOccurrenceSql, privateOccurrenceSql } from '../domain/privateEventVisibility';
 import { isFamilyViewer, parseViewerInput } from '../domain/familyViewer';
 import { setFamilyViewer } from './family-viewer';
@@ -31,7 +31,7 @@ import { maskDocumentId } from '../domain/documentId';
 import { CartCheckoutRefused as HandOffRefused, payHandedOffPurchase, retryPurchaseCheckout } from './cart-checkout';
 import { savedMethodChoiceOfCaller, savedMethodView } from './saved-method-payment';
 import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL, OWNED_ASSIGNMENTS_FROM_SQL, OWNED_ASSIGNMENT_IS_CURRENT_SQL, OWNED_ASSIGNMENT_ROWS_SQL, assignmentOfLegacyIdSql, assignmentCoversMemberSql, entitlingAssignmentSql, productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
-import { primaryPlanSnapshotSql, promotionHolderSql } from './plan-snapshot-lines';
+import { promotionHolderSql } from './plan-snapshot-lines';
 import { localizeSnapshotPlanNames } from './plan-snapshot-names';
 import { resolveMemberProfessionalServices } from '../domain/memberProfessionalServices';
 import { payerCheckoutUrl } from './checkout-url';
@@ -2711,18 +2711,20 @@ meRouter.get('/membership', requireRole('member'), requireFeatureEnabled('member
       const { current, also_live: liveOthers, past: assignmentHistory } = splitMemberPlanHistory(mships as any[]);
       // #2747 stage 2: a plan the member chose and then cancelled while it awaited
       // its first payment never had an assignment, so the history above cannot
-      // see it; the kept `cancelled` Product Set is what it reads as instead.
+      // see it; it reads as that plan of the kept `cancelled` Product Set instead,
+      // one row per plan (#4881 stage 3).
       const { rows: cancelledSetRowsRaw } = await db.query<any>(
-        `SELECT ps.id, ps.membership_plan_id, ${planNameSql('mp')} AS plan_name, ps.starts_at, ps.cancelled_at,
-                ${primaryPlanSnapshotSql('ps.id', 'ps.gym_id')} AS current_plan_snapshot_id
+        `SELECT ps.id, cps.id AS plan_snapshot_id, cps.membership_plan_id, ${planNameSql('mp')} AS plan_name,
+                COALESCE(cps.starts_at, ps.starts_at) AS starts_at, ps.cancelled_at
            FROM product_sets ps
-           LEFT JOIN membership_plans mp ON mp.id = ps.membership_plan_id
-          WHERE ps.gym_id = ? AND ps.owner_member_id = ? AND ${CANCELLED_PLAN_SET_SQL}
-          ORDER BY ps.id DESC
+           ${CANCELLED_PLANS_JOIN_SQL}
+           LEFT JOIN membership_plans mp ON mp.id = cps.membership_plan_id
+          WHERE ps.gym_id = ? AND ps.owner_member_id = ? AND ${CANCELLED_PLANS_SQL}
+          ORDER BY ps.id DESC, cpj.id
           LIMIT ${MEMBER_PLAN_HISTORY_LIMIT}`,
         [gymId, subjectId],
       );
-      const cancelledSetRows = await localizeSnapshotPlanNames(cancelledSetRowsRaw as any[]);
+      const cancelledSetRows = await localizeSnapshotPlanNames(cancelledSetRowsRaw as any[], { snapshotKey: 'plan_snapshot_id' });
       // #2779: each past plan carries the Product lines and Promotions it was agreed
       // with, read from its snapshots only (`attachPastPlanDetails()`).
       const past_memberships = await attachPastPlanDetails(gymId, withCancelledPlanSets(assignmentHistory, cancelledSetRows));
@@ -2791,34 +2793,45 @@ meRouter.get('/membership', requireRole('member'), requireFeatureEnabled('member
       // #1325 PR 3a: a Pending Payment ProductSet is the same thing to the
       // member — a plan saved and awaiting its first payment — and its figure is
       // the initial obligation Save & Pay already wrote.
-      const { rows: setRowsRaw } = await db.query<any>(
-        `SELECT ps.id, ps.starts_at, ps.previous_product_set_id, ${planNameSql('mp')} AS plan_name, pss.id AS current_plan_snapshot_id,
+      const { rows: setRows } = await db.query<any>(
+        `SELECT ps.id, ps.starts_at, ps.previous_product_set_id,
                 (SELECT be.amount FROM billing_events be
                   WHERE be.product_set_id = ps.id AND be.event_type = 'payment_recorded' AND be.cancelled_at IS NULL
-                  ORDER BY be.id DESC LIMIT 1) AS fee,
-                COALESCE(pss.recurring_billing_interval, bp.recurring_billing_interval) AS billing_interval,
-                COALESCE(pss.recurring_billing_unit, bp.recurring_billing_unit) AS billing_unit
+                  ORDER BY be.id DESC LIMIT 1) AS fee
            FROM product_sets ps
-           LEFT JOIN membership_plans mp ON mp.id = ps.membership_plan_id
-           LEFT JOIN product_set_plan_snapshots psj ON psj.product_set_id = ps.id AND psj.entitlement_only = 0
-           LEFT JOIN plan_snapshots pss ON pss.id = psj.plan_snapshot_id
-           LEFT JOIN billing_policies bp ON bp.membership_plan_id = ps.membership_plan_id AND bp.gym_id = ps.gym_id
           WHERE ps.gym_id = ? AND ps.owner_member_id = ? AND ps.status = 'pending_payment'
           ORDER BY ps.id DESC LIMIT 1`,
         [gymId, memberId],
       );
-      const setRows = await localizeSnapshotPlanNames(setRowsRaw as any[]);
+      // #4881 stage 3: the payment is for every plan of the version, so it is named after all of them,
+      // and states a cadence only when they share one.
+      const { rows: planRowsRaw } = setRows[0] ? await db.query<any>(
+        `SELECT pss.id AS plan_snapshot_id, pss.membership_plan_id, ${planNameSql('mp')} AS plan_name,
+                COALESCE(pss.recurring_billing_interval, bp.recurring_billing_interval) AS billing_interval,
+                COALESCE(pss.recurring_billing_unit, bp.recurring_billing_unit) AS billing_unit
+           FROM product_set_plan_snapshots psj
+           JOIN plan_snapshots pss ON pss.id = psj.plan_snapshot_id AND pss.gym_id = ?
+           LEFT JOIN membership_plans mp ON mp.id = pss.membership_plan_id
+           LEFT JOIN billing_policies bp ON bp.membership_plan_id = pss.membership_plan_id AND bp.gym_id = pss.gym_id
+          WHERE psj.product_set_id = ? AND psj.entitlement_only = 0
+          ORDER BY psj.id`,
+        [gymId, Number(setRows[0].id)],
+      ) : { rows: [] };
+      const planRows = await localizeSnapshotPlanNames(planRowsRaw as any[], { snapshotKey: 'plan_snapshot_id' });
+      const planNames = planRows.map((p: any) => p.plan_name).filter((n: any): n is string => !!n);
+      const cadences = new Set(planRows.map((p: any) => `${p.billing_interval ?? ''}|${p.billing_unit ?? ''}`));
+      const cadence = cadences.size === 1 ? planRows[0] : null;
       if (setRows[0]) {
         pending_membership = {
           id: Number(setRows[0].id), starts_at: toDateOnly(setRows[0].starts_at),
-          plan_name: setRows[0].plan_name ?? null,
+          plan_name: planNames.length > 0 ? planNames.join(', ') : null,
           // #4121: a version staff handed to the Members App has no initial event until the member's
           // Pay; its figure is the one that Pay will charge (`commitCharge()`).
           membership_fee: setRows[0].fee != null
             ? Number(setRows[0].fee)
             : (await commitCharge(gymId, setRows[0])).charge?.amount ?? null,
-          billing_interval: setRows[0].billing_interval != null ? Number(setRows[0].billing_interval) : null,
-          billing_unit: setRows[0].billing_unit ?? null,
+          billing_interval: cadence?.billing_interval != null ? Number(cadence.billing_interval) : null,
+          billing_unit: cadence?.billing_unit ?? null,
           product_set_id: Number(setRows[0].id),
         } as any;
       }

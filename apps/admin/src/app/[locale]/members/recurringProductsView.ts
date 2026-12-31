@@ -112,22 +112,25 @@ export interface EditableLine {
   fromPlan: boolean;
 }
 
-/** #1988 — the plan the version carries, so the lines that come from it are explained. */
-export function planSummary(config: { planName?: string | null; membershipFeePrice?: number | null } | null | undefined):
-  { name: string; fee: number | null } | null {
-  if (!config?.planName) return null;
-  return { name: config.planName, fee: config.membershipFeePrice ?? null };
+/** #1988 — the plans the version carries (every one, #4881), so the lines that come from them are explained. */
+export function planSummaries(plans: ReadonlyArray<{ planName?: string | null; membershipFeePrice?: number | null }> | null | undefined):
+  Array<{ name: string; fee: number | null }> {
+  return (plans ?? []).flatMap((p) => (p.planName ? [{ name: p.planName, fee: p.membershipFeePrice ?? null }] : []));
 }
 
 export function editableLines(config: {
-  planBenefits?: Array<{ productId: number; name: string; category: string; quantity: number; unitPrice: number; billingFrequency: string | null }>;
   services?: Array<{ id: number; productId: number; name: string; quantity: number; unitPrice: number; billingFrequency: string | null; endsOn: string | null }>;
-} | null | undefined): EditableLine[] {
+} | null | undefined, plans: ReadonlyArray<{
+  planInstanceKey?: string | null;
+  planBenefits?: Array<{ productId: number; name: string; category: string; quantity: number; unitPrice: number; billingFrequency: string | null }>;
+}> | null | undefined): EditableLine[] {
   const out: EditableLine[] = [];
-  for (const b of config?.planBenefits ?? []) {
-    if (b.category !== 'periodical') continue;
-    out.push({ serviceId: null, key: `benefit-${b.productId}`, name: b.name, quantity: b.quantity, unitPrice: b.unitPrice, billingFrequency: b.billingFrequency, fromPlan: true });
-  }
+  (plans ?? []).forEach((plan, i) => {
+    for (const b of plan.planBenefits ?? []) {
+      if (b.category !== 'periodical') continue;
+      out.push({ serviceId: null, key: `benefit-${plan.planInstanceKey ?? i}-${b.productId}`, name: b.name, quantity: b.quantity, unitPrice: b.unitPrice, billingFrequency: b.billingFrequency, fromPlan: true });
+    }
+  });
   for (const s of config?.services ?? []) {
     if (s.endsOn != null) continue;
     out.push({ serviceId: s.id, key: `service-${s.id}`, name: s.name, quantity: s.quantity, unitPrice: s.unitPrice, billingFrequency: s.billingFrequency, fromPlan: false });

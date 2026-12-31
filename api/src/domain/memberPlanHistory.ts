@@ -75,6 +75,8 @@ export interface MemberPastPlan {
    * App); `id` is then the Product Set's id, not an assignment's.
    */
   product_set_id?: number;
+  /** #4881 stage 3: on such a row, the plan of that set it is (a set may have ended several). */
+  plan_snapshot_id?: number;
 }
 
 /** A DATE or DATETIME column as the bare `YYYY-MM-DD` every member-facing date is. */
@@ -151,24 +153,26 @@ export function splitMemberPlanHistory<T extends MemberPlanHistoryRow>(
 }
 
 /**
- * #2747 stage 2 — a Product Set cancelled while awaiting its first payment, as
- * the read projects it. Only a set that carried a Membership Plan and was never
- * linked to an assignment is one: a linked assignment is cancelled with the set
- * and already reaches the history as itself.
+ * #2747 stage 2 — a plan of a Product Set cancelled while awaiting its first payment,
+ * as the read projects it. Only a plan that never became an assignment is one: an
+ * assignment is cancelled with the set and already reaches the history as itself.
+ * #4881 stage 3: one row per plan; `id` is the set's, `plan_snapshot_id` the plan's.
  */
 export interface CancelledPlanSetRow {
   id: number;
+  plan_snapshot_id: number;
   membership_plan_id: number | null;
   plan_name: string | null;
   starts_at: unknown;
   cancelled_at: unknown;
 }
 
-/** One cancelled plan set as a Past Membership Plans row: status `cancelled`, ended the day it was cancelled. */
+/** One plan of a cancelled set as a Past Membership Plans row: status `cancelled`, ended the day it was cancelled. */
 export function toCancelledSetPastPlan(row: CancelledPlanSetRow): MemberPastPlan {
   return {
     id: Number(row.id),
     product_set_id: Number(row.id),
+    plan_snapshot_id: Number(row.plan_snapshot_id),
     membership_plan_id: row.membership_plan_id == null ? null : Number(row.membership_plan_id),
     plan_name: row.plan_name ?? null,
     status: 'cancelled',

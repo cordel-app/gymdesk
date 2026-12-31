@@ -19,7 +19,7 @@ import type { BlockingEvent } from '../domain/billingEventEditLock';
 import { scheduleOwnerOfSetSql } from '../domain/scheduleOwner';
 import { linkCancellingPlan, linkCancellingPlans } from './entitlement-plan-links';
 import { assignmentOfAnchorSql, assignmentOfLegacyIdSql, productSetCarryingAssignmentSql, productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
-import { primaryPlanSnapshotSql, solePlanSnapshotId } from './plan-snapshot-lines';
+import { solePlanSnapshotId } from './plan-snapshot-lines';
 import { removePlanPromotion } from './plan-promotion-writer';
 import { copyProductApplications, removeProductPromotion } from './product-promotion-writer';
 import { syncBillingEventStatuses } from './billing-event-persisted-status';
@@ -59,7 +59,7 @@ export async function cloneConfiguration(tx: Tx, gymId: string, fromSetId: numbe
   // Membership Plan: the Draft reuses the exact same snapshot referenced by the active Product Set").
   // It stays immutable to both sets; the first writer that edits one plan owns it for the new version
   // (`ownPlanSnapshot()`, M4b-2), which is when, and only when, a copy is made. The predecessor's order
-  // is kept so its primary plan is the new version's primary (the first link).
+  // is kept so the plans stay listed in the same order; no plan is told apart by it.
   // #4403: each one through the explicit Link operation, in the predecessor's order.
   const { rows: plans } = await tx.query<{ plan_snapshot_id: number }>(
     `SELECT psj.plan_snapshot_id FROM product_set_plan_snapshots psj JOIN plan_snapshots s ON s.id = psj.plan_snapshot_id
@@ -106,13 +106,14 @@ async function copyApplications(
 async function writePendingInitialEvent(tx: Tx, gymId: string, setId: number, actor: string | null): Promise<void> {
   const { rows } = await tx.query<any>(
     `SELECT ps.id, ps.owner_member_id, ps.starts_at, ps.previous_product_set_id,
-            EXISTS (SELECT 1 FROM product_set_plan_snapshots pj
-                     WHERE pj.product_set_id = ps.previous_product_set_id
-                       AND pj.plan_snapshot_id = ${primaryPlanSnapshotSql('ps.id', 'ps.gym_id')}) AS continues
+            EXISTS (SELECT 1 FROM product_set_plan_snapshots cj
+                      JOIN product_set_plan_snapshots pj ON pj.plan_snapshot_id = cj.plan_snapshot_id
+                     WHERE cj.product_set_id = ps.id AND cj.entitlement_only = 0
+                       AND pj.product_set_id = ps.previous_product_set_id) AS continues
        FROM product_sets ps WHERE ps.id = ? AND ps.gym_id = ?`, [setId, gymId]);
   if (!rows[0]) return;
-  // #4704: a version whose first plan is the running one is dated by that plan's start, which may be
-  // long past; it owes what it adds, from today, exactly as the cart's own Save & Pay asks.
+  // #4704: a version that keeps a running plan may be dated long in the past; it owes what it adds,
+  // from today, exactly as the cart's own Save & Pay asks. #4881 stage 3: whichever plan it keeps.
   const { startsAt, charge } = Number(rows[0].continues) === 1
     ? await commitCharge(gymId, rows[0], tx)
     : { startsAt: dateOnly(rows[0].starts_at), charge: await initialCharge(gymId, setId, dateOnly(rows[0].starts_at), tx) };
@@ -340,34 +341,27 @@ export interface ActiveSetOfAssignment {
   membership_plan_id: number | null;
   starts_at: string;
   ends_at: string | null;
-  /** Whether the assignment is the set's first plan (`product_sets.membership_plan_id`'s). */
-  primary: boolean;
 }
 
 /**
  * #2125 stage 21 / #4471 stage 3 — the Active Product Set that carries an assignment on *any* of its plans
  * (`productSetCarryingAssignmentSql()`), locked: the set an edit of that assignment is a new version of.
- * There is no primary assignment here; `primary` only says whether the assignment is the set's first
- * plan, whose dates are the version's own — read off that plan's snapshot (`primaryPlanSnapshotSql()`,
- * the plan `product_sets.membership_plan_id` names), never through a primary-assignment reader (#4471
- * stage 11).
+ * It answers the set's own values and says nothing about which of its plans the assignment is (#4881
+ * stage 3): the edited plan's dates are read off its own snapshot.
  */
 export async function activeSetCarryingAssignment(
   tx: Tx, gymId: string, userMembershipId: number,
 ): Promise<ActiveSetOfAssignment | null> {
   const { rows } = await tx.query<any>(
-    `SELECT ps.id, ps.owner_member_id, ps.membership_plan_id, ps.starts_at, ps.ends_at,
-            ((SELECT fp_s.anchor_plan_snapshot_id FROM plan_snapshots fp_s
-                WHERE fp_s.id = ${primaryPlanSnapshotSql('ps.id', 'ps.gym_id')}) <=> ?) AS is_primary
+    `SELECT ps.id, ps.owner_member_id, ps.membership_plan_id, ps.starts_at, ps.ends_at
        FROM product_sets ps
       WHERE ps.gym_id = ? AND ps.status = 'active' AND ${productSetCarryingAssignmentSql('?')}
-      ORDER BY ps.id DESC LIMIT 1 FOR UPDATE`, [userMembershipId, gymId, userMembershipId]);
+      ORDER BY ps.id DESC LIMIT 1 FOR UPDATE`, [gymId, userMembershipId]);
   if (!rows[0]) return null;
   return {
     id: Number(rows[0].id), owner_member_id: Number(rows[0].owner_member_id),
     membership_plan_id: rows[0].membership_plan_id != null ? Number(rows[0].membership_plan_id) : null,
     starts_at: dateOnly(rows[0].starts_at) as string, ends_at: rows[0].ends_at == null ? null : dateOnly(rows[0].ends_at),
-    primary: Number(rows[0].is_primary) === 1,
   };
 }
 

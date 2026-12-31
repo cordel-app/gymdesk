@@ -19,7 +19,11 @@ export const PLAN_LINE_CATEGORIES: ProductBenefitCategory[] = ['session', 'oneof
 
 type Exec = { query: Tx['query'] };
 
-/** The version's primary plan snapshot (its first link), or `null` for a plan-less version. */
+/**
+ * The version's first link, or `null` for a plan-less version. #4881: only the writers that keep
+ * `product_sets.membership_plan_id` and the set's own dates in step with it are left (stage 4 retires
+ * them with this function); no reader asks it.
+ */
 export async function primaryPlanSnapshotId(exec: Exec, gymId: string, productSetId: number): Promise<number | null> {
   const { rows } = await exec.query<{ id: number }>(
     `SELECT s.id FROM product_set_plan_snapshots psj JOIN plan_snapshots s ON s.id = psj.plan_snapshot_id
@@ -61,17 +65,6 @@ export async function solePlanSnapshotId(exec: Exec, gymId: string, productSetId
   if (ids.length > 1) throw new PlanNotNamedError();
   return ids[0] ?? null;
 }
-
-/**
- * The same answer as `primaryPlanSnapshotId()` as a scalar subselect, for a statement that reads or writes the primary snapshot
- * by id: `setExpr` is the set's id and `gymExpr` the gym (the set's own, so another gym's set answers
- * nothing). Never `MIN(plan_snapshot_id)`: after a copy-on-write the primary has the highest id.
- */
-export const primaryPlanSnapshotSql = (setExpr: string, gymExpr: string): string =>
-  `(SELECT pp_.plan_snapshot_id FROM product_set_plan_snapshots pp_
-     JOIN product_sets pset_ ON pset_.id = pp_.product_set_id
-    WHERE pp_.product_set_id = ${setExpr} AND pset_.gym_id = ${gymExpr} AND pp_.entitlement_only = 0
-    ORDER BY pp_.id LIMIT 1)`;
 
 /**
  * The plan snapshot of `userMembershipId` inside one version (#2125 stage 21): the copy that names the

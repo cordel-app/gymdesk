@@ -87,9 +87,11 @@ describe('loadProductSetSimulationAssignments', () => {
     const legacy = await loadProductSetSimulationAssignment(gymId, set.id);
     const list = await loadProductSetSimulationAssignments(gymId, set.id);
     expect(list).toHaveLength(1);
-    // #3303: the per-plan loader also names the plan instance; everything else is the version loader's.
+    // #3303: the per-plan loader also names the plan instance, and since #4881 when the version's own
+    // lines end (with its last plan); everything else is the version loader's.
     expect(typeof list[0].planInstanceKey).toBe('string');
-    expect({ ...list[0], planInstanceKey: undefined }).toEqual({ ...legacy, planInstanceKey: undefined });
+    expect(list[0].servicesEndAt).toBe(legacy!.endsAt);
+    expect({ ...list[0], planInstanceKey: undefined, servicesEndAt: undefined }).toEqual({ ...legacy, planInstanceKey: undefined });
   });
 
   it('a plan-less version answers the version-keyed assignment', async () => {
@@ -154,9 +156,11 @@ describe('a plan Promotion belongs to its plan snapshot', () => {
     const list = await loadProductSetSimulationAssignments(gymId, set.id);
     expect(list[0].promotions).toHaveLength(1);
     expect(list[0].promotions[0].membershipFeeBenefits[0]).toMatchObject({ action: 'percentage_discount', value: 10 });
-    // #3303: the per-plan loader also names the plan instance; everything else is the version loader's.
+    // #3303: the per-plan loader also names the plan instance, and since #4881 when the version's own
+    // lines end (with its last plan); everything else is the version loader's.
     expect(typeof list[0].planInstanceKey).toBe('string');
-    expect({ ...list[0], planInstanceKey: undefined }).toEqual({ ...legacy, planInstanceKey: undefined });
+    expect(list[0].servicesEndAt).toBe(legacy!.endsAt);
+    expect({ ...list[0], planInstanceKey: undefined, servicesEndAt: undefined }).toEqual({ ...legacy, planInstanceKey: undefined });
   });
 });
 

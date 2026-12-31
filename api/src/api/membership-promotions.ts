@@ -1,4 +1,4 @@
-import { planSnapshotInheritedSql, planSnapshotSharedSql, primaryPlanSnapshotSql, promotionHolderSql, solePlanSnapshotId } from './plan-snapshot-lines';
+import { planSnapshotInheritedSql, planSnapshotSharedSql, promotionHolderSql, solePlanSnapshotId } from './plan-snapshot-lines';
 import { redirectEditToProductSet } from './assignment-edit-redirect';
 import { syncPlanSnapshot } from './plan-snapshot-sync';
 import { confirmProductPromotionReferences, insertProductPromotionReference, standingLineApplications } from './product-promotion-writer';
@@ -567,36 +567,47 @@ export async function applyPromotionToMembership(
 /**
  * The assignment the plan of a version being configured is the edit of, for the New Member check (the
  * assignment the rule leaves out of the Member's history). `planSnapshotId` is the plan the edit is
- * addressed to (a further plan of a cart, #2966 stage 7); absent = the version's first plan.
+ * addressed to; absent = the version's only plan (`solePlanSnapshotId()`, #4881 stage 2).
  *
- * #4471 stage 12 — read off that plan's own snapshot, never the set's first plan: the assignment the
- * snapshot names when the version carries it (`setCarriesAssignmentRowSql()`), else the one the previous
- * version still carries under that anchor while the edit is being written (a Draft linking or copying a
- * running plan). Only the version's first plan falls back to the previous version's first plan (the
- * pairing the projection continues, `projectVersionAssignment()`); a further plan that names no
- * assignment either version carries is a new assignment, so a further plan added to a cart is never
- * read as the edit of the running first plan.
+ * #4471 stage 12 — read off that plan's own snapshot: the assignment the snapshot names when the
+ * version carries it (`setCarriesAssignmentRowSql()`), else the one the previous version still carries
+ * under that anchor while the edit is being written (a Draft linking or copying a running plan).
+ *
+ * #4881 stage 3 — a plan that names no assignment either version carries is a new plan. It is the edit of
+ * a running one only when it takes its place: the previous version carries exactly one assignment this
+ * version leaves out. With none left out it was added beside them, and with several there is no one plan
+ * it replaces. Which plan is linked first decides neither.
  */
 export async function assignmentBeingEdited(
   tx: Tx, productSetId: number, planSnapshotId?: number | null,
 ): Promise<number | null> {
-  const target = planSnapshotId != null ? '?' : primaryPlanSnapshotSql('ps.id', 'ps.gym_id');
+  const { rows: sets } = await tx.query<any>(
+    'SELECT gym_id, previous_product_set_id FROM product_sets WHERE id = ?', [productSetId]);
+  if (!sets[0]) return null;
+  const target = planSnapshotId ?? await solePlanSnapshotId(tx, sets[0].gym_id, productSetId);
+  if (target == null) return null;
   const { rows } = await tx.query<any>(
     `SELECT COALESCE(
               (SELECT t.anchor_plan_snapshot_id FROM product_set_plan_snapshots tj
                  JOIN plan_snapshots t ON t.id = tj.plan_snapshot_id
-                WHERE tj.product_set_id = ps.id AND t.id = ${target} AND t.gym_id = ps.gym_id
+                WHERE tj.product_set_id = ps.id AND t.id = ? AND t.gym_id = ps.gym_id
                   AND ${setCarriesAssignmentRowSql('tj', 'ps')}),
               (SELECT t.anchor_plan_snapshot_id FROM plan_snapshots t
-                WHERE t.id = ${target} AND t.gym_id = ps.gym_id
-                  AND ${productSetCarryingAssignmentSql('t.anchor_plan_snapshot_id', 'prev')}),
-              CASE WHEN ${target} <=> ${primaryPlanSnapshotSql('ps.id', 'ps.gym_id')}
-                   THEN (SELECT fp.anchor_plan_snapshot_id FROM plan_snapshots fp
-                          WHERE fp.id = ${primaryPlanSnapshotSql('prev.id', 'prev.gym_id')}) END) AS um
+                WHERE t.id = ? AND t.gym_id = ps.gym_id
+                  AND ${productSetCarryingAssignmentSql('t.anchor_plan_snapshot_id', 'prev')})) AS um
        FROM product_sets ps LEFT JOIN product_sets prev ON prev.id = ps.previous_product_set_id
       WHERE ps.id = ?`,
-    planSnapshotId != null ? [planSnapshotId, planSnapshotId, planSnapshotId, productSetId] : [productSetId]);
-  return rows[0]?.um != null ? Number(rows[0].um) : null;
+    [target, target, productSetId]);
+  if (rows[0]?.um != null) return Number(rows[0].um);
+  if (sets[0].previous_product_set_id == null) return null;
+  const { rows: leftOut } = await tx.query<{ um: number }>(
+    `SELECT DISTINCT p.anchor_plan_snapshot_id AS um
+       FROM product_set_plan_snapshots pj JOIN plan_snapshots p ON p.id = pj.plan_snapshot_id
+      WHERE pj.product_set_id = ? AND p.gym_id = ? AND pj.entitlement_only = 0 AND p.anchor_plan_snapshot_id IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM product_set_plan_snapshots cj JOIN plan_snapshots c ON c.id = cj.plan_snapshot_id
+                         WHERE cj.product_set_id = ? AND c.anchor_plan_snapshot_id = p.anchor_plan_snapshot_id)`,
+    [Number(sets[0].previous_product_set_id), sets[0].gym_id, productSetId]);
+  return leftOut.length === 1 ? Number(leftOut[0].um) : null;
 }
 
 /**
