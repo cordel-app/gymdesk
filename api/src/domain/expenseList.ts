@@ -18,7 +18,7 @@ export const EXPENSE_STATUSES = ['draft', 'confirmed', 'cancelled'] as const;
 export const EXPENSE_PAYMENT_STATUSES = ['unpaid', 'partially_paid', 'paid'] as const;
 /**
  * Mirrored by `chk_expense_payments_payment_method` (migration 602) and, for the method of a
- * supplier, a recurring expense and an expense, by the CHECKs of migration 612.
+ * supplier, a recurring expense and an expense, by the CHECKs of migration 613.
  */
 export const EXPENSE_PAYMENT_METHODS = ['bank_transfer', 'direct_debit', 'card', 'cash', 'other'] as const;
 
