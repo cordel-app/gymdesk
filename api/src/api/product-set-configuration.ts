@@ -1304,13 +1304,11 @@ interface ActivationInput {
    * means the system acted (the payment webhook, a run) and records `System`.
    */
   actor?: string | null;
-  /** #4471 stage 1 — the assignment the version explicitly continues (`projectActiveProductSet()`). */
-  continuesAssignmentId?: number | null;
   /**
    * #4483 stage 2 — `false` skips the projection onto an assignment. Only for a version whose
    * predecessor's plans did not end but **moved** to another member's Product Set (a family member's
-   * removal): projecting a plan-less successor would close the predecessor's first plan, which
-   * runs on in the departing member's set. Default true.
+   * removal): projecting a plan-less successor would close the predecessor's plans, which
+   * run on in the departing member's set. Default true.
    */
   project?: boolean;
 }
@@ -1350,7 +1348,7 @@ async function runActivation(tx: Tx, input: ActivationInput): Promise<Activation
   // screens still read is a projection of this version, written here and only
   // here, in the same transaction as the activation.
   if (input.project !== false) {
-    await confirmationStage('project_plan_assignments', () => projectActiveProductSet(tx, input.gymId, input.productSetId, input.actor, input.continuesAssignmentId));
+    await confirmationStage('project_plan_assignments', () => projectActiveProductSet(tx, input.gymId, input.productSetId, input.actor));
   }
   // #2659 stage 3 / #2777: the Active set carries every plan the owner is cancelling at its period
   // end, for entitlement only — whatever path activated it (a cancellation closes the plan in the

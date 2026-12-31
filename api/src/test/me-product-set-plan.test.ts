@@ -233,11 +233,12 @@ describe('POST /me/product-sets/:id/plans', () => {
       .toEqual(expect.arrayContaining([[running, 'inherited'], [chosenPlan, 'added']]));
 
     await db.transaction((tx) => activateWithEvents(tx, { gymId, productSetId: cart.id, today: TODAY }));
-    // The running plan's assignment stays active; the added plan is an active plan snapshot of the
-    // committed version (#2966's shape for a further plan), so nothing was replaced.
+    // The running plan's assignment stays active and nothing was replaced. #4881 stage 1: the added plan
+    // is an assignment of its own, like the first; before, only the set's first plan ever opened one.
     const { rows } = await db.query<any>(
       `SELECT um.membership_plan_id, um.status FROM ${TEST_ASSIGNMENTS} um WHERE um.gym_id = ? AND um.member_id = ?`, [gymId, m.id]);
-    expect(rows.filter((r: any) => r.status === 'active').map((r: any) => Number(r.membership_plan_id))).toEqual([running]);
+    expect(rows.filter((r: any) => r.status === 'active').map((r: any) => Number(r.membership_plan_id)).sort((x: number, y: number) => x - y))
+      .toEqual([running, chosenPlan].sort((x, y) => x - y));
     const { rows: snaps } = await db.query<any>(
       `SELECT s.membership_plan_id, s.status FROM product_set_plan_snapshots j JOIN plan_snapshots s ON s.id = j.plan_snapshot_id
         WHERE j.product_set_id = ? AND j.entitlement_only = 0 ORDER BY j.id`, [cart.id]);

@@ -268,7 +268,7 @@ async function moveFamilyItems(tx: Tx, input: {
   }
 
   // The new version of every source set: its configuration without the moving items.
-  const remaining: Array<{ draftId: number; continues: number | null }> = [];
+  const remaining: Array<{ draftId: number; keepsPlans: boolean }> = [];
   for (const set of sources.values()) {
     const links = linksBySet.get(set.id) ?? [];
     const moves = (l: PlanLink) => l.anchor != null && set.anchors.has(l.anchor);
@@ -298,7 +298,7 @@ async function moveFamilyItems(tx: Tx, input: {
     // The version's first plan dates it, as on every other version (`retireProjected()`).
     await tx.query('UPDATE product_sets SET membership_plan_id = ?, ends_at = ? WHERE id = ?',
       [first?.membershipPlanId ?? null, primaryMoved ? (first?.endsAt ?? null) : set.endsAt, draftId]);
-    remaining.push({ draftId, continues: first?.anchor ?? null });
+    remaining.push({ draftId, keepsPlans: kept.length > 0 });
     result.remainingProductSetIds[set.id] = draftId;
   }
 
@@ -381,12 +381,11 @@ async function moveFamilyItems(tx: Tx, input: {
   // successor supersedes the version that held them.
   refuseActivation(await activateWithEvents(tx, {
     gymId, productSetId: myDraft, today, actor: input.actor,
-    continuesAssignmentId: primaryIsMoved ? primary!.anchor : undefined,
   }));
   for (const r of remaining) {
     refuseActivation(await activateWithEvents(tx, {
       gymId, productSetId: r.draftId, today, actor: input.actor,
-      continuesAssignmentId: r.continues ?? undefined, project: r.continues != null,
+      project: r.keepsPlans,
     }));
   }
   return result;

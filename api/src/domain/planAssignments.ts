@@ -197,18 +197,13 @@ const assignmentHeldElsewhereSql = (jAlias: string, setAlias: string): string =>
          AND (${jAlias}_hs.status = 'active' OR ${jAlias}_hs.id <=> ${setAlias}.previous_product_set_id))`;
 
 /**
- * #4471 stage 1 — the assignment the Product Set `alias` opened on its primary plan itself: that plan's
- * anchor when no other Product Set holds the assignment, else NULL. For the projection, which runs as
- * the set becomes Active and must tell the version's own Draft assignment (activated in place) from a
- * predecessor's assignment the version links or copied (continued, or superseded by a new one).
+ * #4881 stage 1 — predicate: the `product_set_plan_snapshots` row `jAlias` of the Product Set `setAlias`
+ * is a plan the set opened itself: one of its plans whose assignment no running version holds
+ * (`assignmentHeldElsewhereSql()`), whatever the set's status. Asked of each plan of the set on its own,
+ * by the projection (which runs as the set becomes Active) and by the Draft sync.
  */
-export const productSetOwnPrimaryAssignmentSql = (alias = 'ps'): string =>
-  `(SELECT pso_s.anchor_plan_snapshot_id FROM product_set_plan_snapshots pso_j
-      JOIN plan_snapshots pso_s ON pso_s.id = pso_j.plan_snapshot_id
-     WHERE pso_j.product_set_id = ${alias}.id AND pso_j.entitlement_only = 0
-       AND NOT ${assignmentHeldElsewhereSql('pso_j', alias)}
-       AND pso_j.id = (SELECT MIN(pso_p.id) FROM product_set_plan_snapshots pso_p
-                        WHERE pso_p.product_set_id = ${alias}.id AND pso_p.entitlement_only = 0))`;
+export const setOwnsAssignmentRowSql = (jAlias: string, setAlias: string): string =>
+  `(${jAlias}.entitlement_only = 0 AND NOT ${assignmentHeldElsewhereSql(jAlias, setAlias)})`;
 
 /**
  * #4471 stage 3 — predicate: the Product Set `alias` carries the assignment `legacyIdExpr` names on

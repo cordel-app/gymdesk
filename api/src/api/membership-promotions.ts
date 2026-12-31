@@ -539,7 +539,7 @@ export async function applyPromotionToMembership(
       if ('kind' in applied) {
         throw Object.assign(new Error('message' in applied ? applied.message : 'Promotion could not be applied'), { status: 400 });
       }
-      await syncDraftAssignment(tx, gymId, locked.id, actor);
+      await syncDraftAssignment(tx, gymId, locked.id, { assignmentId: Number(umId), actor: actor ?? null });
       const drafted = await currentMembershipFeeInTx(tx, gymId, umId);
       if (!drafted) throw Object.assign(new Error('Fee resolution failed'), { status: 500 });
       return { user_membership_id: umId, promotion_id: promotionId, membership_fee: drafted.price };
