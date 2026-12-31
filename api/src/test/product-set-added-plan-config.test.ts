@@ -94,8 +94,9 @@ describe('editing an added plan of the cart (#2966 stage 9)', () => {
     const section = await auth(request.get(`/product-sets/${setId}/plans/${addedId}/benefits/periodical`));
     expect(section.status).toBe(200);
     expect(section.body).toEqual([expect.objectContaining({ product_id: locker, quantity: 2 })]);
-    // The set-level read is still the primary plan's, which has no such line.
-    const primarySection = await auth(request.get(`/product-sets/${setId}/benefits/periodical`));
+    // The other plan has no such line, and the set-level read, which names no plan, is refused (#4881 stage 2).
+    expect((await auth(request.get(`/product-sets/${setId}/benefits/periodical`))).status).toBe(409);
+    const primarySection = await auth(request.get(`/product-sets/${setId}/plans/${primary}/benefits/periodical`));
     expect(primarySection.body.some((l: any) => l.product_id === locker)).toBe(false);
     const { rows } = await db.query<any>('SELECT COUNT(*) AS n FROM plan_periodical_snapshots WHERE plan_snapshot_id = ? AND product_id = ?', [primary, locker]);
     expect(Number(rows[0].n)).toBe(0);

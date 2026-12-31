@@ -19,7 +19,7 @@ import type { BlockingEvent } from '../domain/billingEventEditLock';
 import { scheduleOwnerOfSetSql } from '../domain/scheduleOwner';
 import { linkCancellingPlan, linkCancellingPlans } from './entitlement-plan-links';
 import { assignmentOfAnchorSql, assignmentOfLegacyIdSql, productSetCarryingAssignmentSql, productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
-import { primaryPlanSnapshotSql } from './plan-snapshot-lines';
+import { primaryPlanSnapshotSql, solePlanSnapshotId } from './plan-snapshot-lines';
 import { removePlanPromotion } from './plan-promotion-writer';
 import { copyProductApplications, removeProductPromotion } from './product-promotion-writer';
 import { syncBillingEventStatuses } from './billing-event-persisted-status';
@@ -631,11 +631,17 @@ export function applyPromotionMutator(gymId: string, actor: string | null, promo
  */
 export function revokePromotionMutator(promotionId: number, actor: string | null) {
   return async (tx: Tx, draft: LockedDraft): Promise<{ ok: true } | DraftRefusal> => {
-    // #4471 stage 2, #4881 stage 2: the edit names the plan it revokes on (`reconfigureProjected()`), whose
-    // snapshot the version holds as its own.
+    // M4b-2: revoking changes the plan's applied Promotions, so it is done on the version's own copy of the
+    // plan. #4881 stage 2: the plan the edit names (`reconfigureProjected()`), else the version's only one.
+    let planSnapshotId = draft.plan_snapshot_id;
+    if (planSnapshotId === undefined) {
+      const sole = await solePlanSnapshotId(tx, draft.gym_id, draft.id);
+      const { ownPlanSnapshot } = await import('./plan-snapshot-ownership');
+      if (sole != null) planSnapshotId = await ownPlanSnapshot(tx, draft.gym_id, draft.id, sole);
+    }
     // #3026 stage 3d-1: a Plan application is the plan snapshot's own row, removed there first
     // (a Draft's reference deleted, a confirmed application revoked and kept).
-    const onSnapshot = await removePlanPromotion(tx, draft.gym_id, draft.id, promotionId, actor, draft.plan_snapshot_id);
+    const onSnapshot = await removePlanPromotion(tx, draft.gym_id, draft.id, promotionId, actor, planSnapshotId);
     // #3026 stage 3d-3c: a Product-target application is its line's Product snapshot row, removed there
     // by the same rule.
     const onLines = await removeProductPromotion(tx, draft.gym_id, draft.id, promotionId, actor);

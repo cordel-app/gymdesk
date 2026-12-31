@@ -4,14 +4,10 @@ import type { ProductBenefitCategory } from '../domain/productClassification';
 /**
  * #2125 stage 16 — the Products a Membership Plan includes are the **plan snapshot's own lines**
  * (`plan_session/oneoff/periodical_snapshots`, keyed by `plan_snapshot_id`); the version-keyed
- * `user_membership_session/oneoff/periodical` tables are gone. A version's editable plan — what a
- * Draft's section writers, the clone and the version-keyed loader mean by "the version's
- * benefits" — is its **primary** plan snapshot: the set's **first link** (the lowest
- * `product_set_plan_snapshots.id`), the plan the version was created with; plans added beside it
- * are linked later. Since M4b-3 a link is the identity of a plan's place in a set: a copy-on-write
- * (`ownPlanSnapshot()`) re-points the existing link at the copy instead of adding a new one, so the
- * primary keeps its place although the copy carries the highest snapshot id. Nothing ranks a set's
- * plans by `plan_snapshots.id` any more.
+ * `user_membership_session/oneoff/periodical` tables are gone. A writer names the plan snapshot whose
+ * lines it changes (#4881 stage 2, `solePlanSnapshotId()`); no plan of a set stands for the version. A
+ * copy-on-write (`ownPlanSnapshot()`) re-points the existing link at the copy instead of adding a new one,
+ * so an edited plan keeps its place in the set's list although the copy carries the highest snapshot id.
  */
 export const PLAN_LINE_TABLE: Record<ProductBenefitCategory, string> = {
   session: 'plan_session_snapshots',

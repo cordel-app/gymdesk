@@ -59,6 +59,24 @@ afterAll(async () => {
 });
 
 describe('POST /me/product-sets/:id/plans', () => {
+  it('taking off the plan added first leaves the other plan what it was (#4881 stage 2)', async () => {
+    const m = await member();
+    const draft = (await as(m.clerk, 'post', '/draft')).body;
+    const [first, second] = [await plan(40), await plan(60)];
+    const added = [];
+    for (const id of [first, second]) {
+      const res = await as(m.clerk, 'post', `/${draft.id}/plans`).send({ membership_plan_id: id });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      added.push(Number(res.body.plan_snapshot_id));
+    }
+    expect((await as(m.clerk, 'delete', `/${draft.id}/plans/${added[0]}`)).status).toBe(200);
+    const { rows } = await db.query<any>(
+      `SELECT s.id, s.membership_plan_id, ps.membership_plan_id AS set_plan FROM product_set_plan_snapshots j
+         JOIN plan_snapshots s ON s.id = j.plan_snapshot_id JOIN product_sets ps ON ps.id = j.product_set_id
+        WHERE j.product_set_id = ?`, [draft.id]);
+    expect(rows.map((r: any) => [Number(r.id), Number(r.membership_plan_id), Number(r.set_plan)])).toEqual([[added[1], second, second]]);
+  });
+
   it('puts the plan on the same Draft as the Products, and commits as one version', async () => {
     const m = await member();
     const draft = (await as(m.clerk, 'post', '/draft')).body;

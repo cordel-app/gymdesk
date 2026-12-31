@@ -568,8 +568,9 @@ export async function setBillingCadence(tx: Tx, draft: LockedDraft, body: any): 
   const unit = body?.recurring_billing_unit;
   // #1982 — the editor saves every Billing & Duration field, so a pair that is not being changed is not a
   // refusal; only an actual change is.
-  if (Number(rows[0].recurring_billing_interval) === interval
-    && (rows[0].recurring_billing_unit ?? null) === (unit ?? null)) return { ok: true };
+  const sameInterval = Number(rows[0].recurring_billing_interval) === interval;
+  const sameUnit = (rows[0].recurring_billing_unit ?? null) === (unit ?? null);
+  if (sameInterval && sameUnit) return { ok: true };
   if (draft.previous_product_set_id != null) {
     return { kind: 'invalid', message: 'recurring_billing_interval cannot be changed on a plan billed from a ProductSet; assign a new plan' };
   }
