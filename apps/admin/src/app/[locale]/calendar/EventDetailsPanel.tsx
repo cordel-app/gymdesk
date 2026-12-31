@@ -24,8 +24,9 @@ import {
 } from '@/lib/multilingualText';
 import { inputControlColors } from '@/components/formChrome';
 import { WAITLIST_MODES, type WaitlistMode } from '@/lib/waitlistModes';
+import { IntensityFlames } from '@/components/IntensityFlames';
 import { IntensitySlider } from '../activity-types/IntensitySlider';
-import { intensityText } from '../activity-types/activityProfile';
+import { eventIntensityLevel } from '@/lib/eventIntensity';
 import {
   clearActivityDefaults, isStandalone, standaloneFormError, withCenter, withCenterTrainers, withEventType, withSpace,
 } from './standaloneEventForm';
@@ -300,7 +301,9 @@ export function EventDetailsPanel({
           <CalendarEventInfoCard view={view} />
           {isStandalone(initialForm) && (
             <div style={{ fontSize: 13, display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <div><span style={{ color: '#6b7280' }}>{tAt('label_intensity')}: </span>{intensityText(initialForm.intensity_level ? Number(initialForm.intensity_level) : null, tAt('intensity_na'))}</div>
+              <div><span style={{ color: '#6b7280' }}>{tAt('label_intensity')}: </span>{eventIntensityLevel(initialForm.intensity_level) === null ? tAt('intensity_na') : (
+                <IntensityFlames level={initialForm.intensity_level} label={t('intensity_value', { level: initialForm.intensity_level })} showValue />
+              )}</div>
               <div><span style={{ color: '#6b7280' }}>{t('event_waitlist')}: </span>{t(`waitlist_mode_${initialForm.waitlist_mode}` as any)}</div>
             </div>
           )}

@@ -3,6 +3,8 @@
 import React from 'react';
 import { useTranslations } from 'next-intl';
 import { ActivityMetaIcon } from './ActivityMetaIcon';
+import { IntensityFlames } from './IntensityFlames';
+import { eventIntensityLevel } from '@/lib/eventIntensity';
 import { ImagePreviewButton } from './ImagePreview';
 import {
   memberTheme,
@@ -106,11 +108,13 @@ export interface BookingCardMeta {
   center?: string | null;
   space?: string | null;
   trainer?: string | null;
+  /** #4879 — the event's own intensity, drawn as flames. */
+  intensity?: number | null;
 }
 
 /**
  * The summary column: the time row (time, status, expand chevron), the name,
- * an optional description and the center / space / trainer lines. A blank
+ * an optional description, the center / space / trainer lines and the intensity. A blank
  * value draws no line (#981).
  */
 export function BookingCardSummary({ timeLabel, status, expanded, name, professionalService = false, description, meta, children }: {
@@ -125,6 +129,7 @@ export function BookingCardSummary({ timeLabel, status, expanded, name, professi
   children?: React.ReactNode;
 }) {
   const t = useTranslations();
+  const intensity = eventIntensityLevel(meta.intensity);
   return (
     <div style={bookingCardStyles.body}>
       <div style={bookingCardStyles.topRow}>
@@ -158,6 +163,11 @@ export function BookingCardSummary({ timeLabel, status, expanded, name, professi
           <span>{value.trim()}</span>
         </div>
       ) : null))}
+      {intensity !== null && (
+        <div style={bookingCardStyles.meta}>
+          <IntensityFlames level={intensity} label={t('event_intensity.value', { level: intensity })} />
+        </div>
+      )}
       {children}
     </div>
   );

@@ -28,6 +28,8 @@ import { MY_BOOKINGS_TAB_FLAGS, resolveFlaggedTab, visibleFlaggedTabs } from '@/
 import { CancelBookingConfirmDialog } from '@/components/CancelBookingConfirmDialog';
 import { EventServicesList, type EventService } from '@/components/EventServicesList';
 import { BookingDetailDialog } from '@/components/BookingDetailDialog';
+import { IntensityFlames } from '@/components/IntensityFlames';
+import { eventIntensityLevel } from '@/lib/eventIntensity';
 import { BookingCardImage, BookingCardSummary, bookingCardStyles } from '@/components/BookingCard';
 import { pastBookingChip, upcomingBookingChip } from '@/lib/bookingStatusChip';
 import { bookingControlsCollapsible, showBookingControls } from '@/lib/bookingCardControls';
@@ -47,6 +49,8 @@ interface Session {
   location_type?: string | null;
   center_name: string | null;
   trainer_name: string | null;
+  /** #4879 — the event's own intensity, 1–5; null when it has none. */
+  intensity_level?: number | null;
   effective_capacity: number;
   booked_count: number;
   waitlist_count?: number;
@@ -75,6 +79,8 @@ interface PastBooking {
   booking_status: 'booked' | 'pre_booked' | 'waitlisted' | 'cancelled';
   attendance_status: 'pending' | 'present' | 'absent';
   cancelled_at: string | null;
+  /** #4879 — the event's own intensity, 1–5; null when it has none. */
+  intensity_level?: number | null;
   /** #2326 — the event's own image, else the Activity's. */
   class_type_image_url?: string | null;
   class_type_description?: string | null;
@@ -447,7 +453,7 @@ export default function MemberSchedulePage() {
                     name={s.class_type_name}
                     professionalService={!!s.professional_service}
                     // #3742: an Online event names no Space; it says where it is held instead.
-                    meta={{ center: s.center_name, space: s.location_type === 'online' ? t('member_schedule.location_online') : s.space_name, trainer: s.trainer_name }}
+                    meta={{ center: s.center_name, space: s.location_type === 'online' ? t('member_schedule.location_online') : s.space_name, trainer: s.trainer_name, intensity: s.intensity_level }}
                     status={s.access_locked ? (
                       <span style={styles.pillLocked}>🔒 {t('member_schedule.plan_only')}</span>
                     ) : upcomingBookingChip(myStatus) ? (
@@ -603,6 +609,11 @@ export default function MemberSchedulePage() {
                   <span style={styles.time}>{dayLabel(item.starts_at)} · {timeOnly(item.starts_at)} – {timeOnly(item.ends_at)}</span>
                 </div>
                 <div style={styles.name}>{item.title}</div>
+                {eventIntensityLevel(item.intensity_level) !== null && (
+                  <div style={bookingCardStyles.meta}>
+                    <IntensityFlames level={item.intensity_level} label={t('event_intensity.value', { level: item.intensity_level! })} />
+                  </div>
+                )}
                 {isExpanded && (
                   <div style={styles.details}>
                     {item.family_attendees && (

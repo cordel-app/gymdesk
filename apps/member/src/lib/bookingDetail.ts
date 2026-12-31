@@ -7,6 +7,7 @@
 // is on it, so the dialog shows that count and no names.
 
 import type { ActivityMetaIconName } from '@/components/ActivityMetaIcon';
+import { eventIntensityLevel } from './eventIntensity';
 
 export interface BookingDetailInput {
   center_name?: string | null;
@@ -16,6 +17,8 @@ export interface BookingDetailInput {
   my_waitlist_position?: number | null;
   booked_count?: number | null;
   waitlist_count?: number | null;
+  /** #4879 — the event's own intensity, 1–5; null when it has none. */
+  intensity_level?: number | null;
 }
 
 export interface BookingDetailRow {
@@ -25,6 +28,8 @@ export interface BookingDetailRow {
   valueKey?: string;
   values?: Record<string, string | number>;
   text?: string;
+  /** #4879 — drawn as flames instead of text. */
+  intensity?: number;
 }
 
 function named(value: string | null | undefined): string | null {
@@ -40,6 +45,8 @@ export function bookingDetailRows(b: BookingDetailInput): BookingDetailRow[] {
   if (center) rows.push({ icon: 'center', labelKey: 'booking_detail.center', text: center });
   if (space) rows.push({ icon: 'space', labelKey: 'booking_detail.space', text: space });
   if (trainer) rows.push({ icon: 'trainer', labelKey: 'booking_detail.trainer', text: trainer });
+  const intensity = eventIntensityLevel(b.intensity_level);
+  if (intensity !== null) rows.push({ icon: 'intensity', labelKey: 'event_intensity.label', intensity });
   if (b.my_booking_status === 'booked') {
     rows.push({ icon: 'status', labelKey: 'booking_detail.status', valueKey: 'member_schedule.status_booked' });
   } else if (b.my_booking_status === 'pre_booked') {

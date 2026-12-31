@@ -5955,6 +5955,7 @@
     "details_max_capacity": "Capacidad máxima",
     "details_intensity": "Intensidad",
     "details_intensity_na": "N/D",
+    "intensity_value": "Intensidad {level} de 5",
     "details_access": "Acceso a la reserva",
     "details_access_public": "Público",
     "details_access_private": "Privado",

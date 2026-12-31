@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { CrudModal } from '@/components/CrudModal';
 import { ActivityMetaIcon, type ActivityMetaIconName } from '@/components/ActivityMetaIcon';
+import { IntensityFlames } from '@/components/IntensityFlames';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymNumber } from '@/lib/gymFormat';
 import type { EventDayDetails } from './eventDayDetails';
@@ -43,7 +44,11 @@ export function EventDayDetailsModal({ details, onClose }: { details: EventDayDe
         )}
         <DetailItem icon="capacity" label={t('details_min_capacity')} value={num(details.minCapacity)} />
         <DetailItem icon="capacity" label={t('details_max_capacity')} value={num(details.maxCapacity)} />
-        <DetailItem icon="intensity" label={t('details_intensity')} value={details.intensity == null ? t('details_intensity_na') : String(details.intensity)} />
+        <DetailItem icon="intensity" label={t('details_intensity')} value={t('details_intensity_na')}>
+          {details.intensity == null ? undefined : (
+            <IntensityFlames level={details.intensity} label={t('intensity_value', { level: details.intensity })} showValue />
+          )}
+        </DetailItem>
         <DetailItem icon="center" label={t('event_center')} value={details.online ? tCommon('location_online') : details.center} />
         <DetailItem icon="space" label={t('event_space')} value={details.online ? null : details.space} />
         <DetailItem icon="trainer" label={t('event_trainer')} value={details.trainer} />

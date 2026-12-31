@@ -28,8 +28,9 @@ import { eventPanelSurfaceStyle } from './EventPanelChrome';
 import { CalendarEventHeader, CalendarEventInfoCard, DetailRow } from './CalendarEventDetails';
 import { sessionEventView } from './calendarEventView';
 import { EventLocationRadios } from '../../../components/EventLocationRadios';
+import { IntensityFlames } from '@/components/IntensityFlames';
 import { IntensitySlider } from '../activity-types/IntensitySlider';
-import { intensityText } from '../activity-types/activityProfile';
+import { eventIntensityLevel } from '@/lib/eventIntensity';
 import { centerForLocation, spaceForLocation, toEventLocationType, type EventLocationType } from '../../../lib/eventLocation';
 
 interface ClassSession {
@@ -669,11 +670,15 @@ export function ClassSessionDetailPanel({
         showRows={!editingDetails}
         extraRows={(
           <>
-            {/* #3833 — the occurrence's own intensity, as a value. */}
+            {/* #3833 — the occurrence's own intensity; #4879 — as flames. */}
             <DetailRow
               label={tAt('label_intensity')}
-              value={intensityText(session.intensity_level, tAt('intensity_na'))}
-            />
+              value={tAt('intensity_na')}
+            >
+              {eventIntensityLevel(session.intensity_level) === null ? undefined : (
+                <IntensityFlames level={session.intensity_level} label={t('intensity_value', { level: session.intensity_level! })} showValue />
+              )}
+            </DetailRow>
             {/* §3 — the Waitlist state, visible in the read-only card rather
                 than only inside the form. `(inherited)` is a note on the
                 value, not a fourth state: the occurrence's own column is NULL

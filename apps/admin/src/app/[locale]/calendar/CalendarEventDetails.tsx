@@ -29,11 +29,11 @@ const cardStyle: React.CSSProperties = {
 };
 
 /** One `Label: value` row of the info card; an unset value reads `—`. */
-export function DetailRow({ label, value }: { label: string; value: string | null }) {
+export function DetailRow({ label, value, children }: { label: string; value: string | null; children?: ReactNode }) {
   return (
     <div style={{ fontSize: 13, marginBottom: 4 }}>
       <span style={{ color: '#6b7280' }}>{label}: </span>
-      {value?.trim() ? value : '—'}
+      {children ?? (value?.trim() ? value : '—')}
     </div>
   );
 }

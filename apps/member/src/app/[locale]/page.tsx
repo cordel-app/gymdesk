@@ -61,6 +61,8 @@ interface UpcomingBooking {
   class_type_image_url?: string | null;
   space_name: string | null;
   trainer_name: string | null;
+  /** #4879 — the event's own intensity, 1–5; null when it has none. */
+  intensity_level?: number | null;
   center_name: string | null;
   my_booking_status: 'booked' | 'pre_booked' | 'waitlisted' | 'attended' | 'no_show' | null;
   my_booking_id: number | null;
@@ -468,6 +470,7 @@ export default function HomePage() {
                     center: nextBooking.center_name,
                     space: nextBooking.location_type === 'online' ? t('member_schedule.location_online') : nextBooking.space_name,
                     trainer: nextBooking.trainer_name,
+                    intensity: nextBooking.intensity_level,
                   }}
                   status={nextBooking.my_booking_status === 'waitlisted' ? (
                     <span style={bookingCardStyles.pillWait}>{t('member_schedule.waitlist_pos', { pos: nextBooking.my_waitlist_position ?? '?' })}</span>
