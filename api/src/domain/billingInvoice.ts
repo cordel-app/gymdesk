@@ -1,6 +1,7 @@
 // #2567 stage 3 — the pure rules of a fiscal invoice: what a Full Invoice's
 // customer data must hold, how a fiscal number reads, which PDF
 // representations exist and what the diagonal stamp says. No I/O here.
+import { spreadCents } from './centAllocation';
 import type { InvoiceType, InvoicePaymentState } from './billingDocumentKeys';
 
 export const INVOICE_LANGUAGES = ['en', 'es', 'ca'] as const;
@@ -316,14 +317,8 @@ export function refundRectificationLines(
   const refundCents = cents(refundAmount);
   if (totalCents === 0 || eventLines.length === 0) return [];
   if (refundCents === totalCents) return eventLines.map((l) => ({ ...l }));
-  const shares = eventLines.map((l, i) => {
-    const exact = (cents(l.amount) * refundCents) / totalCents;
-    return { i, floor: Math.floor(exact), rest: exact - Math.floor(exact) };
-  });
-  let left = refundCents - shares.reduce((s, x) => s + x.floor, 0);
-  for (const x of [...shares].sort((a, b) => b.rest - a.rest || a.i - b.i)) {
-    if (left <= 0) break;
-    x.floor += 1; left -= 1;
-  }
-  return shares.filter((x) => x.floor !== 0).map((x) => scaled(eventLines[x.i], x.floor));
+  return spreadCents(eventLines.map((l) => cents(l.amount)), refundCents)
+    .map((share, i) => ({ share, i }))
+    .filter((x) => x.share !== 0)
+    .map((x) => scaled(eventLines[x.i], x.share));
 }

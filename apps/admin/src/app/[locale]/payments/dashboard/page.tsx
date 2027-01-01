@@ -15,7 +15,8 @@
  * from Finance → Dashboard) with a trend line over its bars. It keeps its own read
  * and its own permission — `GET /financials/dashboard/monthly-billing`, FINANCIALS
  * read and the `financials` flag — so it is drawn only for a user who could see it
- * before the move. #4453: a bar opens that month in the Billing Events list.
+ * before the move. #4912: a bar selects that month for the analysis charts below it
+ * (`PaymentsAnalytics`), whose header links to the month's Billing Events.
  *
  * #4670: a fourth card, Billed this month — the current month in the gym's time
  * zone, counted by the chart's own rule (its current bar's paid + scheduled).
@@ -41,6 +42,7 @@ import { BarChart } from '@gymdesk/charts';
 import {
   type MonthlyBillingChart, euroAxisLabel, monthlyBillingBars, monthlyBillingTrendLine,
 } from './monthlyBillingView';
+import { PaymentsAnalytics } from './PaymentsAnalytics';
 import {
   billingEventsHref, debtBarPercent, isMonthDrillable, memberDebtHref, monthDrilldownHref,
 } from './dashboardDrilldown';
@@ -94,6 +96,7 @@ export default function PaymentsDashboard() {
   const [debt, setDebt] = useState<MemberDebtRanking | null>(null);
   const [loading, setLoading] = useState(true);
   const [billing, setBilling] = useState<MonthlyBillingChart | null>(null);
+  const [month, setMonth] = useState<string | null>(null);
 
   // Same rule the sidebar applies (#439): the superadmin flag bypass only holds
   // in native capacity — while impersonating, the impersonated user's flags win.
@@ -178,6 +181,11 @@ export default function PaymentsDashboard() {
     },
   ] : [];
 
+  const monthHref = (key: string) => {
+    const row = billing?.months.find((m) => m.month === key);
+    return row && billing && isMonthDrillable(row) ? monthDrilldownHref(locale, row, billing.today) : null;
+  };
+
   const maxDebt = debt?.members[0]?.amount ?? 0;
 
   return (
@@ -229,12 +237,22 @@ export default function PaymentsDashboard() {
               valueAxisFormatter={(v) => euroAxisLabel(v, gymFmt)}
               onBarClick={(index) => {
                 const row = billing.months[index];
-                if (row && isMonthDrillable(row)) router.push(monthDrilldownHref(locale, row, billing.today));
+                if (row) setMonth(row.month);
               }}
             />
           )}
         </div>
       </>)}
+
+      {canRead && flagEnabled && !gymLoading && !flagsLoading && (
+        <PaymentsAnalytics
+          gymId={activeGymId}
+          month={month}
+          onMonthChange={setMonth}
+          monthLabel={monthLabel}
+          monthHref={monthHref}
+        />
+      )}
 
       <h2 style={{ ...sectionTitleStyle, marginTop: 24 }}>{t('member_debt')}</h2>
       <div style={cardStyle}>

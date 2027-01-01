@@ -21,8 +21,12 @@ import { MEMBER_DEBT_RANKING_LIMIT, type MemberDebtInputRow, rankMemberDebt } fr
 import { resolveTimeZone, todayInZone } from '../domain/homeDashboard';
 import { billedInMonth } from '../domain/monthlyBillingChart';
 import { loadTimelineEventInputs } from './payments-timeline';
+import { paymentsAnalyticsRouter } from './payments-analytics';
 
 export const paymentsDashboardRouter = Router();
+
+// #4912: the analysis charts — /monthly-status, /debt-aging, /revenue.
+paymentsDashboardRouter.use(paymentsAnalyticsRouter);
 
 /** #4453: one KPI card's figures — money first, the Billing Event count beside it. */
 export interface DashboardKpi {
