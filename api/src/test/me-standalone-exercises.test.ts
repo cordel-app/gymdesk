@@ -29,6 +29,8 @@ beforeAll(async () => {
   const { rows } = await db.query<{ id: number }>('SELECT id FROM members WHERE clerk_user_id = ?', [TEST_USER_ID]);
   memberId = rows[0].id;
   squatId = (await db.query(`INSERT INTO exercises (gym_id, name, status) VALUES (?, 'Standalone Squat', 'active')`, [gymId])).insertId;
+  // #4898: a log holds only the metrics its exercise is configured with.
+  await db.query(`INSERT INTO exercise_allowed_result_types (exercise_id, result_type_id) SELECT ?, id FROM result_types WHERE slug IN ('weight', 'repetitions')`, [squatId]);
   await db.query(`INSERT INTO exercises (gym_id, name, status) VALUES (?, 'Standalone Bench', 'active')`, [gymId]);
   inactiveId = (await db.query(`INSERT INTO exercises (gym_id, name, status) VALUES (?, 'Standalone Retired', 'inactive')`, [gymId])).insertId;
   otherGymExerciseId = (await db.query(`INSERT INTO exercises (gym_id, name, status) VALUES (?, 'Foreign Lift', 'active')`, [otherGymId])).insertId;

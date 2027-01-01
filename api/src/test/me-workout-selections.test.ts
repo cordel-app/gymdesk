@@ -66,6 +66,8 @@ beforeAll(async () => {
   otherMemberId = (await db.query(
     `INSERT INTO members (gym_id, name, email) VALUES (?, 'Someone Else', ?)`, [gymId, `else-${Date.now()}@test.com`])).insertId;
   exerciseId = (await db.query(`INSERT INTO exercises (gym_id, name) VALUES (?, 'Selection Squat')`, [gymId])).insertId;
+  // #4898: a log holds only the metrics its exercise is configured with.
+  await db.query(`INSERT INTO exercise_allowed_result_types (exercise_id, result_type_id) SELECT ?, id FROM result_types WHERE slug IN ('weight', 'repetitions')`, [exerciseId]);
 });
 
 // Every test starts from a fresh plan: Day 1 Push (two blocks), Day 2 Pull, Day 3 Legs.

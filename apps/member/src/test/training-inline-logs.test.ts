@@ -16,7 +16,7 @@ describe('My Training inline logs (#1297)', () => {
   });
   it('saves only through the form (#4898), never on blur, and links to My Progress instead of listing recent sets', () => {
     expect(page).not.toContain('onBlur');
-    expect(page).not.toContain('/me/exercise-logs');
+    expect(page).not.toContain('/me/exercise-logs?');
     expect(page).toContain('onViewProgress={viewProgress}');
     expect(page).toContain('<MemberProgress exerciseId={progressExercise} />');
   });
