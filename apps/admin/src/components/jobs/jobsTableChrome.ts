@@ -40,11 +40,10 @@ export const jobsDetailValueStyle: React.CSSProperties = { ...billingEventsDetai
  * A job row: every one expands, none is highlighted.
  *
  * #4533: the row keeps its collapsed background while it is expanded, on both tabs (Jobs and
- * Log history). The Billing Events chrome tints an expanded row with the recessed surface; here
- * only the expanded cell below it (`jobsExpandedCellStyle`) wears that surface, so opening or
- * closing a run never changes how its own row looks. The style therefore takes no `expanded`.
+ * Log history), as a Billing Event's row does (#4910): only the expanded cell below it
+ * (`jobsExpandedCellStyle`) wears the recessed surface.
  */
-export const jobsRowStyle: React.CSSProperties = billingEventsRowStyle({ expanded: false, expandable: true, highlighted: false });
+export const jobsRowStyle: React.CSSProperties = billingEventsRowStyle({ expandable: true, highlighted: false });
 
 /** Enter / Space on a focused row toggles it, as a click does. */
 export function onRowKey(toggle: () => void) {

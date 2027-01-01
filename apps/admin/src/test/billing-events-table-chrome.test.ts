@@ -42,16 +42,22 @@ describe('#4259 Billing Events table chrome', () => {
     expect(billingEventsMutedCellStyle.color).toContain('var(--gd-cell-muted-text');
   });
 
-  it('draws rows with the list divider and an expanded row on the recessed surface', () => {
-    const plain = billingEventsRowStyle({ expanded: false, expandable: true, highlighted: false });
+  it('draws rows with the list divider and the expansion on the recessed surface', () => {
+    const plain = billingEventsRowStyle({ expandable: true, highlighted: false });
     expect(plain.borderTop).toBe(`1px solid ${LIST_DIVIDER_COLOR}`);
     expect(plain.background).toBeUndefined();
     expect(plain.cursor).toBe('pointer');
-    const open = billingEventsRowStyle({ expanded: true, expandable: true, highlighted: false });
-    expect(open.background).toBe(listExpandedStyle.background);
     expect(billingEventsExpandedCellStyle.background).toBe(listExpandedStyle.background);
     // #3569: a linked event is still outlined.
-    expect(billingEventsRowStyle({ expanded: false, expandable: true, highlighted: true }).outline).toContain('var(--brand');
+    expect(billingEventsRowStyle({ expandable: true, highlighted: true }).outline).toContain('var(--brand');
+  });
+
+  // #4910: an expanded row used to take the recessed surface and lose its own.
+  it('styles a row the same whether it is expanded or collapsed', () => {
+    const src = tableSource();
+    const style = src.match(/style=\{billingEventsRowStyle\(\{([\s\S]*?)\}\)\}/);
+    expect(style).not.toBeNull();
+    expect(style![1]).not.toMatch(/expanded/i);
   });
 
   it('keeps no colour or inset literal of its own in the table', () => {
