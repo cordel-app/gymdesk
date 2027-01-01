@@ -21,7 +21,7 @@ export function ExerciseEntryInput({ field, placeholder, draft, onChange, onEnte
       aria-invalid={invalid || undefined}
       value={draft[field] ?? ''}
       onChange={(e) => onChange(typeInEntry(draft, field, e.target.value))}
-      onKeyDown={(e) => { if (e.key === 'Enter') onEnter(); }}
+      onKeyDown={(e) => { if (e.key === 'Enter' && !e.repeat) onEnter(); }}
       style={{
         ...inputStyle,
         // 16px: iOS zooms the page into an input with a smaller font.

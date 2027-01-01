@@ -45,13 +45,12 @@ const metric = (slug: string) => ENTRY_METRICS.find((m) => m.slug === slug);
 export const SERIES_MAX = 99;
 
 /**
- * The form's fields: the exercise's recorded metrics and nothing else. Series belongs to reps
- * (how many sets of those reps), so an exercise that records none has no Series and each entry
- * is one set.
+ * The form's fields: the exercise's recorded metrics, then Series. Series is not a metric (it is
+ * how many identical sets the entry stands for), so it is always there, alone when the exercise
+ * records none.
  */
 export function entryFields(recorded: readonly string[]): EntryField[] {
-  const fields: EntryField[] = ENTRY_METRICS.filter((m) => recorded.includes(m.slug)).map((m) => m.slug);
-  return fields.includes('repetitions') ? [...fields, 'series'] : fields;
+  return [...ENTRY_METRICS.filter((m) => recorded.includes(m.slug)).map((m) => m.slug), 'series'];
 }
 
 /** A field's label key, and the key of the unit shown beside it (reps and series need none). */
@@ -62,6 +61,13 @@ export function entryLabel(field: EntryField): { labelKey: string; unitKey: stri
 }
 
 export const emptyEntry = (): EntryDraft => ({ series: '3' });
+
+/** The form after a save: the metrics empty, the series the member last used. */
+export const nextEntry = (saved: EntryDraft): EntryDraft => ({ series: saved.series });
+
+/** How long after a save a click or Enter still belongs to it: the cleared form could be saved empty. */
+const SAVE_REPEAT_MS = 800;
+export const isRepeatOfSave = (savedAt: number | null, now: number): boolean => savedAt !== null && now - savedAt < SAVE_REPEAT_MS;
 
 /**
  * The field's keypad. The input stays `type="text"`: a number input opens iOS's
@@ -102,24 +108,21 @@ export function fieldInvalid(draft: EntryDraft, field: EntryField): boolean {
 export interface EntryBody { duration_seconds?: number; sets: [Record<string, number>] }
 
 /**
- * What saving sends, or `null` while it cannot be saved: a field holds no valid value, nothing
- * is entered, or the exercise records reps and none is given.
+ * What saving sends, or `null` while a field holds no valid value. No metric is mandatory: an
+ * empty one is left out, which the API stores as NULL.
  */
 export function entryBody(draft: EntryDraft, recorded: readonly string[]): EntryBody | null {
   const fields = entryFields(recorded);
   if (fields.some((f) => fieldInvalid(draft, f))) return null;
-  if (fields.includes('repetitions') && !draft.repetitions) return null;
-  const set: Record<string, number> = { set_count: fields.includes('series') ? Number(draft.series) : 1 };
+  const set: Record<string, number> = { set_count: Number(draft.series) };
   const body: EntryBody = { sets: [set] };
-  let entered = false;
   for (const m of ENTRY_METRICS) {
     const value = fields.includes(m.slug) ? typedValue(m, draft[m.slug]) : null;
     if (value === null || value === undefined) continue;
-    entered = true;
     if (m.field === 'duration_seconds') body.duration_seconds = value;
     else set[m.field] = value;
   }
-  return entered ? body : null;
+  return body;
 }
 
 export interface PendingSave { body: string; key: string }
@@ -136,7 +139,13 @@ export function pendingSave(previous: PendingSave | null, body: object, newKey: 
 type Value = number | string | null;
 export type LoggedEntry = { set_number: number; set_count?: number } & Partial<Record<MetricDisplay['field'], Value>>;
 export interface LastSession { logged_date: string; entries: LoggedEntry[] }
-export interface EntryForm { exercise_id: number; recorded_metrics: string[]; last_session: LastSession | null }
+export interface EntryForm {
+  exercise_id: number; recorded_metrics: string[];
+  /** The latest session strictly before the form's date. */
+  last_session: LastSession | null;
+  /** What is already recorded on the form's date, in the order it was. */
+  day_entries: LoggedEntry[];
+}
 
 /** A log's entries, its own duration shown on the first of them. */
 export function logEntries(log: { duration_seconds?: number | null; sets: LoggedEntry[] | null }): LoggedEntry[] {
@@ -173,10 +182,9 @@ export function entryValues(entry: LoggedEntry, t: Translate, gym: GymFormatSett
 
 /** One entry in a list: how many sets of which values. */
 export function entryText(entry: LoggedEntry, t: Translate, gym: GymFormatSettings = DEFAULT_GYM_FORMAT): string {
-  const values = entryValues(entry, t, gym);
-  // An exercise without reps has no sets to count.
-  if (setsIn(entry) === 1 && entry.reps == null) return values;
-  return t('training.sets_entry', { count: setsIn(entry), values });
+  const count = setsIn(entry);
+  const empty = ENTRY_METRICS.every((m) => entry[m.field] === null || entry[m.field] === undefined);
+  return empty ? t('progress.sets_count', { count }) : t('training.sets_entry', { count, values: entryValues(entry, t, gym) });
 }
 
 /** The metrics a list of entries holds any value of, in display order (the columns of a table). */

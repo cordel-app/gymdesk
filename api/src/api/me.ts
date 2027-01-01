@@ -2406,31 +2406,40 @@ meRouter.put('/exercise-logs/:id', requireRole('member'), requireFeatureEnabled(
 
 /**
  * #4898: what the Members App needs to open an exercise's entry form: the metrics the exercise is
- * configured to record, and the member's last session of that exercise (null when there is none).
+ * configured to record, the member's last session of that exercise strictly before the training
+ * date (null when there is none), and what they already recorded of it on that date. `date`
+ * defaults to the gym's today.
  */
 meRouter.get('/exercise-logs/entry-form', requireRole('member'), requireFeatureEnabled('training'), requireFeatureEnabled('member_web.my_products'), async (req: Request, res: Response, next: NextFunction) => {
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
   const exerciseId = Number(req.query.exercise);
   if (!Number.isInteger(exerciseId) || exerciseId < 1) return res.status(400).json({ error: 'exercise is required' });
+  const asked = parseNutritionPlanDate(req.query.date);
+  if (asked === null) return res.status(400).json({ error: 'date must be YYYY-MM-DD' });
   try {
     const memberId = await resolveMemberId(gymId, ctx);
     const { rows: known } = await db.query(
       'SELECT id FROM exercise_catalogue WHERE id = ? AND (gym_id = ? OR gym_id IS NULL)', [exerciseId, gymId],
     );
     if (!known[0]) return res.status(404).json({ error: 'Exercise not found' });
+    const date = asked ?? gymToday(new Date(), await gymTimeZone(gymId));
     // A skipped log is not a session (#1224).
     const mine = 'el.gym_id = ? AND el.member_id = ? AND COALESCE(el.base_exercise_id, el.exercise_id) = ? AND el.skipped = 0';
     const { rows: logs } = await db.query(
       `SELECT ${LOG_SELECT} FROM exercise_logs el
-       WHERE ${mine} AND el.logged_date = (SELECT MAX(el.logged_date) FROM exercise_logs el WHERE ${mine}) ORDER BY el.id`,
-      [gymId, memberId, exerciseId, gymId, memberId, exerciseId],
+       WHERE ${mine} AND (el.logged_date = ?
+          OR el.logged_date = (SELECT MAX(el.logged_date) FROM exercise_logs el WHERE ${mine} AND el.logged_date < ?))
+       ORDER BY el.id`,
+      [gymId, memberId, exerciseId, date, gymId, memberId, exerciseId, date],
     );
-    const day = logs.map(toLog);
+    const read = logs.map(toLog);
+    const earlier = read.filter((l) => l.logged_date < date);
     res.json({
       exercise_id: exerciseId,
       recorded_metrics: recordedMetrics(await configuredMetrics(exerciseId)),
-      last_session: day.length > 0 ? { logged_date: day[0].logged_date, entries: sessionEntries(day) } : null,
+      last_session: earlier.length > 0 ? { logged_date: earlier[0].logged_date, entries: sessionEntries(earlier) } : null,
+      day_entries: sessionEntries(read.filter((l) => l.logged_date === date)),
     });
   } catch (err: any) {
     if (err.status) return res.status(err.status).json({ error: err.message });

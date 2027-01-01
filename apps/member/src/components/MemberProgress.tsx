@@ -1,7 +1,7 @@
 'use client';
 
 import { ExerciseDetailsModal } from './ExerciseDetailsDialog';
-import { type CSSProperties, useEffect, useMemo, useState } from 'react';
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { LineChart } from '@gymdesk/charts';
 import { useApiClient } from '@/lib/apiClient';
@@ -15,7 +15,7 @@ import { exerciseVideoKind, exerciseVideoPosterUrl } from '@/lib/exerciseMedia';
 import { inputStyle, memberTheme, noticeStyle } from '@/lib/memberChrome';
 import {
   type ProgressDetail, type ProgressSummary,
-  NO_PROGRESS_FILTERS, daysNewestFirst, filterProgress, formatBestResult, formatMaxWeight,
+  NO_PROGRESS_FILTERS, daysNewestFirst, filterProgress, formatBestResult, formatMaxWeight, focusedExercise,
   gymToday, progressChartPoints, progressMuscles, resultUnitKey,
   type ProgressDateRange, type ProgressFilters,
 } from '@/lib/memberProgress';
@@ -26,8 +26,10 @@ import {
  * The summary is on the collapsed card, the chart and the daily readings open
  * with it (fetched when the card opens). #1917: the card is fully opaque (no
  * image behind the text) and the daily readings are collapsed by default.
+ * #4898: `exerciseId` (from *View progress*) opens that exercise's card and brings it into view;
+ * the tab mounts with no filter, so none can hide it.
  */
-export function MemberProgress() {
+export function MemberProgress({ exerciseId = null }: { exerciseId?: number | null }) {
   const t = useTranslations();
   const { apiFetch } = useApiClient();
   const gym = useGymFormatSettings();
@@ -35,7 +37,8 @@ export function MemberProgress() {
   const [items, setItems] = useState<ProgressSummary[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [filters, setFilters] = useState<ProgressFilters>(NO_PROGRESS_FILTERS);
-  const [openId, setOpenId] = useState<Record<number, boolean>>({});
+  const [openId, setOpenId] = useState<Record<number, boolean>>(exerciseId === null ? {} : { [exerciseId]: true });
+  const focusRef = useRef<HTMLDivElement | null>(null);
   const [videoItem, setVideoItem] = useState<ProgressSummary | null>(null);
 
   useEffect(() => {
@@ -46,6 +49,8 @@ export function MemberProgress() {
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => { if (items) focusRef.current?.scrollIntoView({ block: 'start' }); }, [items]);
 
   if (failed) return <p style={{ ...noticeStyle('error'), marginTop: 16 }}>{t('progress.error')}</p>;
   if (items === null) return <p style={styles.hint}>{t('progress.loading')}</p>;
@@ -68,6 +73,7 @@ export function MemberProgress() {
 
   return (
     <div>
+      {focusedExercise(items, exerciseId) === 'missing' && <p role="status" style={styles.hint}>{t('progress.exercise_empty')}</p>}
       <div style={styles.filters}>
         <label style={styles.filterField}>
           <span style={styles.statLabel}>{t('progress.filter_exercise')}</span>
@@ -112,7 +118,7 @@ export function MemberProgress() {
         const best = formatBestResult(item.best_result, unitKey ? t(unitKey) : null, gym);
         const thumb = item.image_thumbnail_url ?? item.image_url;
         return (
-          <div key={item.exercise_id} style={{ marginTop: 16 }}>
+          <div key={item.exercise_id} ref={item.exercise_id === exerciseId ? focusRef : undefined} style={{ marginTop: 16 }}>
             <MemberGoalCard
               title={item.exercise_name}
               summary={t('progress.summary', { days: item.days_exercised })}

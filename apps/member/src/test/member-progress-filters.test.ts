@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  NO_PROGRESS_FILTERS, filterProgress, gymToday, progressMuscles, type ProgressSummary,
+  NO_PROGRESS_FILTERS, filterProgress, focusedExercise, gymToday, progressMuscles, type ProgressSummary,
 } from '../lib/memberProgress';
 
 const item = (id: number, last: string | null, muscles: string[]): ProgressSummary => ({
@@ -38,5 +38,17 @@ describe('filterProgress (#2284)', () => {
     const now = new Date('2026-11-02T23:30:00Z');
     expect(gymToday(now, 'Europe/Madrid')).toBe('2026-11-03');
     expect(gymToday(now, 'UTC')).toBe('2026-11-02');
+  });
+});
+
+describe('focusedExercise (#4898)', () => {
+  it('finds the exercise View progress asked for by id, even among equal names', () => {
+    const twins = items.map((i) => ({ ...i, exercise_name: 'Press' }));
+    expect(focusedExercise(twins, 3)).toBe(twins[2]);
+  });
+  it('says when that exercise has no progress, and nothing when none was asked for', () => {
+    expect(focusedExercise(items, 99)).toBe('missing');
+    expect(focusedExercise([], 1)).toBe('missing');
+    expect(focusedExercise(items, null)).toBeNull();
   });
 });
