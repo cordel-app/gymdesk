@@ -203,4 +203,34 @@ describe('an explicit Replace is unchanged (#4704)', () => {
     const now = await statuses(owner);
     expect([now.get(a), now.get(Number(b.body.id))]).toEqual(['superseded', 'active']);
   });
+
+  it('on the day the running plan renews, charges the new plan and leaves that renewal as it is', async () => {
+    const { owner, a } = await running();
+    // The running plan's next obligation falls due today (on the 1st it already does).
+    const obligations = async () => (await db.query<any>(
+      `SELECT be.id, be.amount, be.cancelled_at, be.schedule_id, DATE_FORMAT(be.period_start, '%Y-%m-%d') AS period_start
+         FROM billing_events be JOIN product_sets ps ON ps.id = be.product_set_id
+        WHERE ps.gym_id = ? AND ps.owner_member_id = ? AND be.event_type = 'charge_created' ORDER BY be.billing_date, be.id`,
+      [gymId, owner])).rows;
+    const [next] = await obligations();
+    await db.query('UPDATE billing_events SET period_start = ?, billing_date = ? WHERE id = ?', [TODAY, TODAY, next.id]);
+    await db.query('UPDATE billing_event_lines SET period_start = ? WHERE billing_event_id = ?', [TODAY, next.id]);
+    const renewal = (await obligations())[0];
+    expect(renewal).toMatchObject({ id: next.id, period_start: TODAY, cancelled_at: null });
+
+    const b = await staff('post', `/user-memberships/${a}/assign-new-plan`).send({ membership_plan_id: await plan(50), starts_at: TODAY });
+    const sent = await staff('post', `/user-memberships/${b.body.id}/save-and-pay`).send({ confirm: true });
+    expect(sent.status, JSON.stringify(sent.body)).toBe(200);
+    const paid = await staff('post', `/user-memberships/${b.body.id}/record-payment`).send({});
+    expect(paid.status, JSON.stringify(paid.body)).toBeLessThan(300);
+
+    const now = await statuses(owner);
+    expect([now.get(a), now.get(Number(b.body.id))]).toEqual(['superseded', 'active']);
+    // One renewal today, the running plan's own, unchanged: the new plan's first period is its payment.
+    expect((await obligations()).filter((e: any) => e.period_start === TODAY)).toEqual([renewal]);
+    const { rows: initial } = await db.query<any>(
+      `SELECT DATE_FORMAT(be.billing_date, '%Y-%m-%d') AS date, be.status FROM billing_events be JOIN product_sets ps ON ps.id = be.product_set_id
+        WHERE ps.gym_id = ? AND ps.owner_member_id = ? AND be.event_type = 'payment_recorded'`, [gymId, owner]);
+    expect(initial).toEqual([{ date: TODAY, status: 'paid' }]);
+  });
 });
