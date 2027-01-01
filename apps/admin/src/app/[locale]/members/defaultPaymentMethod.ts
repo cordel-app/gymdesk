@@ -54,7 +54,8 @@ export function needsDefaultPaymentMethodConfirmation(persisted: string | null, 
 
 /**
  * #4897: what the confirmation says, as `members.*` locale keys: which Billing Events the change
- * reaches and, for Automated with no stored card, that nothing can be charged until there is one.
+ * reaches and, for Automated, that the next run may charge those already due or, with no stored
+ * card, that nothing can be charged until there is one.
  * Which events move is decided by the API.
  */
 export function defaultPaymentMethodConfirmation(
@@ -62,9 +63,9 @@ export function defaultPaymentMethodConfirmation(
   selected: string,
 ): { message: string; notes: string[] } {
   if (view.pays_own_events === false) return { message: 'default_payment_method_confirm_message_family', notes: [] };
-  const noCard = selected === AUTOMATED_PAYMENT_METHOD && view.has_stored_card === false;
+  const automated = view.has_stored_card === false ? 'default_payment_method_confirm_no_card' : 'default_payment_method_confirm_due';
   return {
     message: 'default_payment_method_confirm_message',
-    notes: ['default_payment_method_confirm_earlier', ...(noCard ? ['default_payment_method_confirm_no_card'] : [])],
+    notes: ['default_payment_method_confirm_resolved', ...(selected === AUTOMATED_PAYMENT_METHOD ? [automated] : [])],
   };
 }

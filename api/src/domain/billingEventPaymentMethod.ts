@@ -48,7 +48,7 @@ export const UNRESOLVED_EVENT_STATUSES: readonly PersistedBillingEventStatus[] =
 /**
  * The method a changed default gives an event, or null when the event is left alone: it is
  * resolved, it is no obligation (a purchase, a card verification) or it already has that method.
- * The date limit (today or later) is the caller's query.
+ * Its date does not matter: an unpaid event of an earlier day is still owed.
  */
 export function propagatedMethodChange(
   event: { status: string | null; event_type: string; payment_method: string | null },
