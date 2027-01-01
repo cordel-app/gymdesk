@@ -12,9 +12,10 @@ import { FilterBar, FilterField, filterButtonStyle, filterControlStyle, filterPr
 import { LIST_DIVIDER_COLOR } from '@/components/listChrome';
 import {
   JOBS_ERROR_TEXT, JOBS_MUTED_TEXT, jobsCellStyle, jobsChevronCellStyle, jobsEmptyCellStyle, jobsExpandedBodyStyle,
-  jobsExpandedCellStyle, jobsHeaderCellStyle, jobsHeaderRowStyle, jobsMutedCellStyle, jobsPageButtonStyle,
+  jobsExpandedCellStyle, jobsHeaderCellStyle, jobsHeaderRowStyle, jobsMutedCellStyle,
   jobsPaginationStyle, jobsRowStyle, jobsTableStyle, jobsTruncatedTextStyle, onRowKey,
 } from '@/components/jobs/jobsTableChrome';
+import { PageButton } from '@/components/PageButton';
 import { JOB_RUN_SUMMARY_COLUMN_COUNT, JobRunSummaryCells, JobRunSummaryHeaders, OverdueSummaryCells } from '@/components/jobs/JobRunCells';
 import {
   JOB_RUN_JOBS, JOB_RUN_STATUSES, JOB_RUNS_PAGE_SIZE, type JobRun, type JobRunFilters, type JobRunsResponse, type OverdueJob,
@@ -272,11 +273,11 @@ export default function CordelJobsPage() {
 
       {total > JOB_RUNS_PAGE_SIZE && (
         <div style={jobsPaginationStyle}>
-          <button type="button" style={jobsPageButtonStyle(offset === 0 || loading)} disabled={offset === 0 || loading}
-            onClick={() => setOffset(Math.max(0, offset - JOB_RUNS_PAGE_SIZE))}>← {t('previous')}</button>
+          <PageButton disabled={offset === 0 || loading}
+            onClick={() => setOffset(Math.max(0, offset - JOB_RUNS_PAGE_SIZE))}>← {t('previous')}</PageButton>
           <span>{t('page_of', { page, pages, total })}</span>
-          <button type="button" style={jobsPageButtonStyle(page >= pages || loading)} disabled={page >= pages || loading}
-            onClick={() => setOffset(offset + JOB_RUNS_PAGE_SIZE)}>{t('next')} →</button>
+          <PageButton disabled={page >= pages || loading}
+            onClick={() => setOffset(offset + JOB_RUNS_PAGE_SIZE)}>{t('next')} →</PageButton>
         </div>
       )}
       </>)}

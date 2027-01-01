@@ -30,6 +30,8 @@ import {
 import { buildXlsxWorkbook, XLSX_MIME } from '@/lib/xlsxWorkbook';
 import { gymSpreadsheetDateFormat, gymSpreadsheetDateTimeFormat } from '@/lib/gymFormat';
 import { secondaryBtnSmall } from '@/components/formChrome';
+import { PageButton } from '@/components/PageButton';
+import { billingEventsPaginationStyle } from './billingEventTableChrome';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -426,28 +428,16 @@ export default function BillingEventsPage() {
           />
 
           {/* Pagination */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 16, fontSize: 13, color: '#6b7280' }}>
-            <button
-              onClick={() => load(Math.max(0, offset - DEFAULT_LIMIT))}
-              disabled={offset === 0}
-              style={{ padding: '4px 10px', cursor: offset === 0 ? 'not-allowed' : 'pointer', opacity: offset === 0 ? 0.4 : 1 }}
-            >
+          <div style={billingEventsPaginationStyle}>
+            <PageButton disabled={offset === 0} onClick={() => load(Math.max(0, offset - DEFAULT_LIMIT))}>
               ← {t('billing_events_page.previous')}
-            </button>
+            </PageButton>
             <span>
               {total === 0 ? '0' : `${offset + 1}–${Math.min(offset + DEFAULT_LIMIT, total)}`} / {total}
             </span>
-            <button
-              onClick={() => load(offset + DEFAULT_LIMIT)}
-              disabled={offset + DEFAULT_LIMIT >= total}
-              style={{
-                padding: '4px 10px',
-                cursor: offset + DEFAULT_LIMIT >= total ? 'not-allowed' : 'pointer',
-                opacity: offset + DEFAULT_LIMIT >= total ? 0.4 : 1,
-              }}
-            >
+            <PageButton disabled={offset + DEFAULT_LIMIT >= total} onClick={() => load(offset + DEFAULT_LIMIT)}>
               {t('billing_events_page.next')} →
-            </button>
+            </PageButton>
           </div>
         </>
       )}
