@@ -1701,6 +1701,7 @@
     "doc_status_issued": "Issued",
     "doc_status_draft": "Draft",
     "doc_status_replaced": "Superseded",
+    "gen_blocked_cancelled": "A complete invoice cannot be generated for a cancelled billing event.",
     "gen_blocked_exists": "Already generated. Open it from the list below.",
     "gen_blocked_no_amount": "This billing event has no amount to invoice.",
     "gen_blocked_read_only": "You do not have permission to generate documents.",
