@@ -12,7 +12,8 @@ export const GUEST_REMARKS_MAX = 1000;
 
 export interface TrialGuestInput {
   eventId: number;
-  serviceId: number;
+  /** `null` on an event that offers no Professional Service; the write refuses it on any other. */
+  serviceId: number | null;
   name: string;
   phone: string | null;
   email: string | null;
@@ -42,8 +43,9 @@ export function parseTrialGuest(body: any): { ok: true; value: TrialGuestInput }
   try {
     const eventId = posInt(body?.class_session_id);
     if (eventId === null) throw new Invalid('class_session_id must be a positive integer');
-    const serviceId = posInt(body?.professional_service_id);
-    if (serviceId === null) throw new Invalid('professional_service_id is required: select the Professional Service first');
+    const rawService = body?.professional_service_id;
+    const serviceId = rawService == null ? null : posInt(rawService);
+    if (rawService != null && serviceId === null) throw new Invalid('professional_service_id must be a positive integer');
     const name = text(body, 'guest_name', GUEST_NAME_MAX);
     if (!name) throw new Invalid('guest_name is required');
     const phone = text(body, 'guest_phone', GUEST_PHONE_MAX);

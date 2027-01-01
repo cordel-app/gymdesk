@@ -259,8 +259,10 @@ export function ClassSessionDetailPanel({
   const [newEndsAt, setNewEndsAt] = useState('');
   const [savingTime, setSavingTime] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  // `quiet` refreshes what is on screen without the Loading state, which would unmount
+  // the participants section and lose a selection still being made there (#4877).
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     try {
       const [s] = await Promise.all([
         apiFetch<ClassSession>(`/class-sessions/${sessionId}`),
@@ -896,7 +898,7 @@ export function ClassSessionDetailPanel({
         serviceOffer={serviceOffer}
         isCancelled={isCancelled}
         canWrite={canWrite}
-        onMutated={() => { onMutated(); void load(); }}
+        onMutated={() => { onMutated(); void load(true); }}
       />
 
       {/* #1391 — a role that cannot edit the Calendar (a Nutritionist) can

@@ -98,6 +98,8 @@ describe('POST /bookings/trial-guests — access and validation', () => {
       { guest_email: 'nobody' }, { guest_phone: '1'.repeat(41) }, { guest_remarks: 'x'.repeat(1001) },
     ]) expect((await add(ev, bad)).status, JSON.stringify(bad)).toBe(400);
     expect((await add(ev, { professional_service_id: notOffered })).body.code).toBe('service_not_offered');
+    expect((await add(ev, { professional_service_id: null })).body.code).toBe('professional_service_required');
+    expect((await add(ev, { professional_service_id: 'x' })).status).toBe(400);
     const past = await event({ startsAt: DateTime.utc().minus({ minutes: 5 }).toISO()! });
     expect((await add(past)).body.code).toBe('session_started');
     expect((await add(await event({ status: 'cancelled' }))).status).toBe(400);
@@ -154,6 +156,38 @@ describe('a Trial Guest on an event', () => {
     const replace = await request.post('/bookings').set(headers())
       .send({ member_id: m, class_session_id: ev, replaces_booking_id: guest.id });
     expect(replace.body.code).toBe('guest_not_replaceable');
+  });
+});
+
+describe('an event that offers no Professional Service', () => {
+  // A guest there takes a place of the event itself: nothing is chosen or stored.
+  async function plainEvent(maxCapacity: number | null): Promise<number> {
+    const start = DateTime.utc().plus({ hours: 48 });
+    const { insertId: type } = await db.query(
+      "INSERT INTO activity_types (gym_id, name, max_capacity, waitlist_mode, status, public_event) VALUES (?, ?, ?, 'open', 'active', 0)",
+      [gymId, `Open class ${uniq()}`, maxCapacity]);
+    const { insertId } = await db.query(
+      `INSERT INTO calendar_events (gym_id, center_id, title, activity_type_id, starts_at, ends_at, status)
+       VALUES (?, ?, 'Open class', ?, ?, ?, 'scheduled')`,
+      [gymId, centerId, type, start.toFormat('yyyy-MM-dd HH:mm:ss'), start.plus({ hours: 1 }).toFormat('yyyy-MM-dd HH:mm:ss')]);
+    return insertId;
+  }
+
+  it('takes a guest without a service, up to the capacity of the event', async () => {
+    const ev = await plainEvent(1);
+    const res = await add(ev, { professional_service_id: null, guest_remarks: REMARKS });
+    expect(res.status).toBe(201);
+    expect(await list(ev)).toMatchObject([{ is_guest: 1, member_name: 'Ada Guest', professional_service_id: null, guest_remarks: REMARKS }]);
+    const second = await add(ev, { professional_service_id: undefined, guest_name: 'Second' });
+    expect(second.status).toBe(409);
+    expect(second.body.code).toBe('session_full');
+    // Removing the guest gives the place back.
+    expect((await request.delete(`/bookings/${res.body.id}`).set(headers())).status).toBe(204);
+    expect((await add(ev, { professional_service_id: null })).status).toBe(201);
+  });
+
+  it('still refuses a service the event does not offer', async () => {
+    expect((await add(await plainEvent(5))).body.code).toBe('service_not_offered');
   });
 });
 
