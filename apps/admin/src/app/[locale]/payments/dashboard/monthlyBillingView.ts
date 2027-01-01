@@ -8,7 +8,6 @@
 import type { ChartBar, ChartBarLine } from '@gymdesk/charts';
 import { type GymFormatSettings, formatGymAmount, formatGymNumber } from '@/lib/gymFormat';
 import { monthTickLabel } from '@/lib/monthAxis';
-import { isMonthDrillable } from './dashboardDrilldown';
 
 export interface MonthlyBillingRow {
   month: string;
@@ -27,7 +26,8 @@ export interface MonthlyBillingChart {
 
 /**
  * One bar per month, in the API's order; a month billing nothing draws an empty bar with no label.
- * #4453: a bar is clickable when the Billing Events list can show what it adds up (`isMonthDrillable()`).
+ * #4912: every bar is clickable, and a click selects its month for the charts below; the month's Billing
+ * Events open from the link beside the selected month (`isMonthDrillable()`).
  */
 export function monthlyBillingBars(chart: MonthlyBillingChart, s: GymFormatSettings): ChartBar[] {
   return chart.months.map((m) => {
@@ -38,7 +38,7 @@ export function monthlyBillingBars(chart: MonthlyBillingChart, s: GymFormatSetti
       value: m.total,
       valueLabel: m.total > 0 ? formatGymAmount(m.total, s) : '',
       label: category,
-      clickable: isMonthDrillable(m),
+      clickable: true,
     };
   });
 }

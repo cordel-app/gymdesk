@@ -30,7 +30,7 @@ export function monthDrilldownStatuses(row: MonthlyBillingRow, today: string): s
 }
 
 /**
- * A bar opens the list only when the list can show what it adds up: a month that
+ * A month links to the list only when the list can show what its bar adds up: a month that
  * holds only forecast (obligations not persisted yet) has no Billing Event to show.
  */
 export function isMonthDrillable(row: MonthlyBillingRow): boolean {

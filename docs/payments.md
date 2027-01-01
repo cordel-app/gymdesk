@@ -2511,6 +2511,7 @@ Stated in full in `docs/constraints/billing-and-payments.md` and `docs/constrain
 | One row per run with counters and status | `billing_run_log` (#780) |
 | Staff ledger with a `failed` filter, and per-event transactions | Payments → Billing Events |
 | Money cards: scheduled next month, failed / overdue, collected last month | `GET /payments/dashboard/summary` (#674, #4453) |
+| Billing Events of a month by status, debt by age, net money collected by method and by type | `GET /payments/dashboard/monthly-status`, `/debt-aging`, `/revenue` (#4912) |
 | Per-member badge | `GET /members` → `payment_status` |
 | When each nightly run last **completed**, and whether that is overdue | `GET /health/runs` (#782) — unauthenticated, read by two Grafana Cloud alert rules (below, #872) |
 | Users being answered **HTTP 429** by the API, and Clerk's Backend API rate-limiting the API | Two Grafana Cloud rules in folder **Gymdesk**, group `api-availability` (every 1 min, created 2026-10-11 by hand like the freshness ones): *users are getting 429 from the API* (`warning`, Loki `sum(count_over_time({service_name="fitness-api"} \|~ "statusCode\\\\?\":429" [5m])) or vector(0)` > 0) and *Clerk is rate-limiting the API* (`critical`, `\|= "ClerkAPIResponseError: Too Many Requests"` > 0). Both `No data → OK`, `keep_firing_for 10m`, routed to `gymdesk-dev`. |

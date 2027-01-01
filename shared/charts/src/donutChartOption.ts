@@ -19,6 +19,15 @@ export interface ChartSlice {
   value: number;
   /** The tooltip's value line — say `12 (30 %)`. */
   valueLabel?: string;
+  /** #4912 — a palette index, so a slice keeps its colour whichever slices are drawn. Defaults to its position. */
+  colorIndex?: number;
+  /** #4912 — painted in the muted text colour instead: the *Other* of a breakdown with more slices than the palette. */
+  muted?: boolean;
+}
+
+/** The slice's colour, for a page drawing its own legend beside the ring. */
+export function sliceColor(theme: ChartTheme, slice: Pick<ChartSlice, 'colorIndex' | 'muted'>, index = 0): string {
+  return slice.muted ? theme.textMuted : seriesColor(theme, slice.colorIndex ?? index);
 }
 
 export interface DonutChartInput {
@@ -58,7 +67,7 @@ export function donutChartOption(input: DonutChartInput, theme: ChartTheme): Cha
           name: slice.name,
           value: slice.value,
           valueLabel: slice.valueLabel,
-          itemStyle: { color: seriesColor(theme, index) },
+          itemStyle: { color: sliceColor(theme, slice, index) },
         })),
       },
     ],
