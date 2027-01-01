@@ -53,6 +53,11 @@ export const billingEventsEmptyCellStyle: React.CSSProperties = {
   ...listCellStyle, padding: '24px 16px', textAlign: 'center', color: BILLING_EVENTS_MUTED_TEXT,
 };
 
+/** The pagination bar under the table: its count in the muted text colour (#4917). */
+export const billingEventsPaginationStyle: React.CSSProperties = {
+  display: 'flex', alignItems: 'center', gap: 12, marginTop: 16, fontSize: 13, color: BILLING_EVENTS_MUTED_TEXT,
+};
+
 /**
  * A row: the list's row divider. #4910: it takes no `expanded`, because a row looks
  * the same open or closed; only the expansion below it

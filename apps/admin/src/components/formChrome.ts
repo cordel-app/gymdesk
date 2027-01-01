@@ -353,6 +353,25 @@ export const CHOICE_CARD_CSS = `
 `;
 
 /**
+ * #4917 — the states of a table's Previous / Next (`PageButton`), in the same
+ * Link colour. The Secondary Button's background is one colour in every state
+ * (#4054), so only the border and the ring change; a disabled button has none.
+ */
+export const PAGE_BUTTON_CSS = `
+.gd-page-btn:hover:not(:disabled), .gd-page-btn:focus-visible {
+  border-color: var(--gd-link, #2563eb) !important;
+}
+.gd-page-btn:focus-visible {
+  outline: var(--gd-focus-ring-width, 2px) solid var(--gd-link, #2563eb);
+  outline-offset: 0;
+}
+.gd-page-btn:active:not(:disabled) {
+  border-color: var(--gd-link, #2563eb) !important;
+  box-shadow: inset 0 0 0 1px var(--gd-link, #2563eb);
+}
+`;
+
+/**
  * A read-only value in the box its input occupies.
  *
  * The transparent border and the matching horizontal padding are the point:
