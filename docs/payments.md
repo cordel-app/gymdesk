@@ -2797,7 +2797,8 @@ billing run collects it with that value only. Decisions taken: the **payer's** d
 event with no method is marked **Failed** with nothing attempted, as one with no stored card is (#3597),
 and is skipped afterwards; an Overdue one stays Overdue. Migration 619 fills the events that were
 `scheduled` (past-due ones included) and only those: an event that was already failed, overdue or
-pending keeps NULL, so the run does not retry it and staff collect it (Retry Payment, Pay now).
+pending keeps NULL, so the run does not retry it and staff collect it (Retry Payment, Pay now),
+unless a change of the payer's default gives it a method (12a-ter).
 
 **12b. Pay now (#3442).** The `⋮` of a **Failed**, **Pending payment** or **Scheduled** event that
 nothing has paid offers **Pay now** (`can_pay_now`). Its modal reads `GET
