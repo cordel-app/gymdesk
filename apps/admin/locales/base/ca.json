@@ -6127,7 +6127,7 @@
     "translations_close": "Tanca",
     "ps_select_service_label": "Servei Professional",
     "ps_select_service_placeholder": "Selecciona un Servei Professional…",
-    "ps_select_service_first": "Selecciona primer el Servei Professional i després afegeix els Membres.",
+    "ps_select_service_first": "Selecciona primer el Servei Professional i després afegeix els Membres o un convidat de prova.",
     "ps_service_fixed": "Les reserves d'aquest esdeveniment ja fan servir aquest servei, així que els nous assistents s'hi afegeixen.",
     "ps_family_search": "Cerca un membre de la família…",
     "ps_family_hint": "Es mostra tota la família: activa els Membres que hi assistiran.",
@@ -6167,6 +6167,7 @@
     "guest_saved": "Convidat de prova afegit",
     "guest_save_error": "No s'ha pogut afegir el convidat de prova.",
     "guest_no_places": "No queden places d'aquest Servei Professional en aquest esdeveniment.",
+    "guest_event_full": "No queden places en aquest esdeveniment.",
     "guest_remove_title": "Treure el convidat de prova?",
     "guest_remove_hint": "S'esborraran les seves dades de contacte i les observacions.",
     "guest_keep": "Mantenir el convidat"

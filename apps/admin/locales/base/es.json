@@ -6100,7 +6100,7 @@
     "translations_close": "Cerrar",
     "ps_select_service_label": "Servicio Profesional",
     "ps_select_service_placeholder": "Selecciona un Servicio Profesional…",
-    "ps_select_service_first": "Selecciona primero el Servicio Profesional y después añade los Miembros.",
+    "ps_select_service_first": "Selecciona primero el Servicio Profesional y después añade los Miembros o un invitado de prueba.",
     "ps_service_fixed": "Las reservas de este evento ya usan este servicio, así que los nuevos asistentes se añaden a él.",
     "ps_family_search": "Busca un miembro de la familia…",
     "ps_family_hint": "Se muestra toda la familia: activa los Miembros que asistirán.",
@@ -6140,6 +6140,7 @@
     "guest_saved": "Invitado de prueba añadido",
     "guest_save_error": "No se ha podido añadir el invitado de prueba.",
     "guest_no_places": "No quedan plazas de este Servicio Profesional en este evento.",
+    "guest_event_full": "No quedan plazas en este evento.",
     "guest_remove_title": "¿Quitar el invitado de prueba?",
     "guest_remove_hint": "Se borrarán sus datos de contacto y sus observaciones.",
     "guest_keep": "Mantener invitado"

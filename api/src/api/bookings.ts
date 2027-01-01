@@ -618,7 +618,7 @@ bookingsRouter.post('/batch', requireModuleWrite('MEMBERS'), async (req, res, ne
 
 /**
  * #4877 — add a Trial Guest (a person who is not a Member) to a future event, on
- * one of its Professional Services (`api/trial-guests.ts`).
+ * one of its Professional Services when it offers any (`api/trial-guests.ts`).
  */
 bookingsRouter.post('/trial-guests', requireModuleWrite('MEMBERS'), async (req, res, next) => {
   const ctx = getTenantContext(req);

@@ -16,6 +16,7 @@ import { holdsPlace, isPreBooked, type BookingEntitlementState } from '@/lib/boo
 import { SERVICE_SELECTION_CODE, OVERRIDABLE_ACCESS_CODES, serviceOptionsFrom, type ServiceOption } from '@/lib/bookingAdd';
 import { serviceInUse, type OfferedService } from '@/lib/participantSave';
 import type { WaitlistMode } from '@/lib/waitlistModes';
+import { AddTrialGuestButton, TrialGuestForm } from './TrialGuestForm';
 import { TrialGuestChip, TrialGuestRemarks } from '@/components/TrialGuest';
 import { MemberSearchInput, type MemberResult } from './MemberSearchInput';
 import { ServiceParticipantsEditor } from './ServiceParticipantsEditor';
@@ -178,6 +179,8 @@ export function EventParticipantsSection({
   const [addConfirmMsg, setAddConfirmMsg] = useState<string | null>(null);
   const [addOverCapacity, setAddOverCapacity] = useState(false);
   const [adding, setAdding] = useState(false);
+  // #4877: the Trial Guest form of an event that offers no Professional Service.
+  const [addingGuest, setAddingGuest] = useState(false);
   // #481: staff-override confirm for an access-hook rejection (eligibility/entitlement).
   const [accessOverrideError, setAccessOverrideError] = useState<{ code: string; message: string; services: ServiceOption[] } | null>(null);
   // #1986: the Professional Service staff pick inline when several qualify
@@ -430,7 +433,7 @@ export function EventParticipantsSection({
       )}
       {canWrite && !isCancelled && addMode !== 'enroll' && (
         <button
-          onClick={() => { setAddMode('enroll'); setSelectedMember(null); setAddConfirmMsg(null); setAddOverCapacity(false); }}
+          onClick={() => { setAddMode('enroll'); setAddingGuest(false); setSelectedMember(null); setAddConfirmMsg(null); setAddOverCapacity(false); }}
           style={{ ...btnBase, ...primaryActionColors, marginTop: 10, width: '100%' }}
         >
           + Add member
@@ -445,13 +448,23 @@ export function EventParticipantsSection({
           fixedService={serviceInUse(serviceOffer, enrolled)}
           bookedMemberIds={[...enrolled, ...waitlist].flatMap((b) => b.member_id ?? [])}
           allowGuest={!hasStarted}
-          onSaved={async () => { setAddMode('none'); await load(); }}
+          onSaved={async (keepOpen) => { if (!keepOpen) setAddMode('none'); await load(); }}
           onCancel={() => setAddMode('none')}
         />
       )}
-      {canWrite && !isCancelled && addMode === 'enroll' && serviceOffer.length === 0 && (
+      {canWrite && !isCancelled && addMode === 'enroll' && serviceOffer.length === 0 && addingGuest && (
+        <div style={{ marginTop: 10 }}>
+          <TrialGuestForm
+            sessionId={session.id} serviceId={null} saveLabel={t('ps_save')}
+            onSaved={async () => { setAddMode('none'); await load(); }}
+            onCancel={() => setAddingGuest(false)}
+          />
+        </div>
+      )}
+      {canWrite && !isCancelled && addMode === 'enroll' && serviceOffer.length === 0 && !addingGuest && (
         <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
           <MemberSearchInput onSelect={(m) => handleMemberSelect('enroll', m)} disabled={adding} />
+          {!hasStarted && <AddTrialGuestButton onClick={() => setAddingGuest(true)} disabled={adding} />}
           {selectedMember && (
             <div style={{ fontSize: 13 }}>
               {addConfirmMsg ? (
