@@ -28,7 +28,7 @@ const t = (k: string) => {
 function row(over: Partial<BillingEventExportRow> = {}): BillingEventExportRow {
   return {
     id: 42, member_name: 'Kid Export', payer_name: 'Ana Export', name: 'Kids Plan · March',
-    payment_method_name: 'Card', attempt_count: 2, billing_date: '2026-03-10',
+    payment_method_name: 'Card', retry_count: 2, max_retries: 6, billing_date: '2026-03-10',
     last_transaction_at: '2026-03-10T08:15:00.000Z', created_at: '2026-03-01T23:30:00.000Z',
     amount: '45.50', actual_amount: '0.00', event_type: 'payment_recorded', status: 'failed',
     normalized_payment_status: 'failed',
@@ -75,7 +75,7 @@ describe('billingEventExportSheet (#4668)', () => {
       'Last Payment Transaction', 'Created', 'Amount', 'Actual Amount', 'Status', 'Normalized payment status', 'Payer',
     ]);
     expect(sheet.rows).toEqual([]);
-    expect(sheet.formats).toEqual(['int', null, null, null, 'int', 'date', 'datetime', 'datetime', 'eur', 'eur', null, null, null]);
+    expect(sheet.formats).toEqual(['int', null, null, null, null, 'date', 'datetime', 'datetime', 'eur', 'eur', null, null, null]);
   });
 
   it('every header key exists in en, es and ca', () => {
@@ -91,7 +91,7 @@ describe('billingEventExportSheet (#4668)', () => {
   it('writes numbers, dates and amounts as values, and keeps the Member and the payer apart', () => {
     const cells = billingEventExportCells(row(), { t, fmt: DEFAULT_GYM_FORMAT });
     expect(cells).toEqual([
-      42, 'Kid Export', 'Kids Plan · March', 'Card', 2,
+      42, 'Kid Export', 'Kids Plan · March', 'Card', '2/6',
       gymSpreadsheetDateOnly('2026-03-10'),
       gymSpreadsheetDateTime('2026-03-10T08:15:00.000Z', DEFAULT_GYM_FORMAT),
       gymSpreadsheetDateTime('2026-03-01T23:30:00.000Z', DEFAULT_GYM_FORMAT),
@@ -101,11 +101,11 @@ describe('billingEventExportSheet (#4668)', () => {
 
   it('leaves what it cannot word blank, and names no payer when none is recorded', () => {
     const cells = billingEventExportCells(row({
-      payer_name: null, name: null, plan_name: null, payment_method_name: null, attempt_count: null,
+      payer_name: null, name: null, plan_name: null, payment_method_name: null, max_retries: null,
       last_transaction_at: null, amount: null, actual_amount: null, status: null,
       normalized_payment_status: 'something_new',
     }), { t, fmt: DEFAULT_GYM_FORMAT });
-    expect(cells).toEqual([42, 'Kid Export', '', '', 0, gymSpreadsheetDateOnly('2026-03-10'), null,
+    expect(cells).toEqual([42, 'Kid Export', '', '', '—', gymSpreadsheetDateOnly('2026-03-10'), null,
       gymSpreadsheetDateTime('2026-03-01T23:30:00.000Z', DEFAULT_GYM_FORMAT), null, null, '', '', 'Not recorded']);
   });
 

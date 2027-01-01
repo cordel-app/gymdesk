@@ -27,7 +27,7 @@ vi.mock('../payments', async (importOriginal) => {
   };
 });
 
-import { cleanupTestGyms, createTestGym, createTestMembership, request, TEST_AUTH_HEADER } from './helpers';
+import { cleanupTestGyms, createTestGym, createTestMembership, fillWindowFromTomorrow, request, TEST_AUTH_HEADER } from './helpers';
 import { withMemberPay } from './memberPay';
 import { syncBillingEventStatuses } from '../api/billing-event-persisted-status';
 
@@ -96,6 +96,7 @@ async function memberWithPlan(): Promise<{ memberId: number; umId: number }> {
   const first = await withMemberPay(await auth(request.post(`/product-sets/${set.body.id}/save-and-pay`)).send({}));
   expect(first.status, JSON.stringify(first.body)).toBeLessThan(300);
   expect((await pay(first.body.payment_request_id)).status).toBe(200);
+  await fillWindowFromTomorrow(gymId, Number(set.body.id));
   const { rows } = await db.query<any>(
     `SELECT s.anchor_plan_snapshot_id AS um FROM product_set_plan_snapshots j JOIN plan_snapshots s ON s.id = j.plan_snapshot_id
       WHERE j.product_set_id = ? ORDER BY s.id LIMIT 1`, [set.body.id]);

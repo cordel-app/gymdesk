@@ -1245,19 +1245,19 @@ Per due event, under the event's row lock, exactly one of these:
 | Outcome | Provider called | `billing_events` | `payment_requests` |
 |---|---|---|---|
 | **Refused by the charge guard** (an earlier attempt settled, is in flight, has an unknown outcome or was refunded) | no | untouched | untouched; logged for reconciliation |
-| **Already attempted today**, or `MAX_FAILED_DAYS` (2) failed days reached | no | untouched | untouched |
+| **The next retry is not due**, none is left (#4906, B6), or staff or a payment link already attempted it today | no | untouched | untouched |
 | **Waived** (`amount = 0`) | no | `status = 'waived'`, `event_type = 'waived_billing'` | one `completed` row, `method 'waive'` |
-| **No stored card** (payer on Automated) | no | **Failed** (#3597): `status = 'failed'`, `event_type = 'failed_billing'`; one already Failed is left untouched (skipped). It never counts towards a pause (#785) and is charged by a later run once a card is stored | nothing written — both payment status fields stay NULL |
+| **No stored card** (payer on Automated) | no | **Failed** (#3597): `status = 'failed'`, `event_type = 'failed_billing'`; one already Failed is left untouched (skipped). It uses up no retry (#4906) and is charged by a later run once a card is stored | nothing written — both payment status fields stay NULL |
 | **The event has no payment method** (`billing_events.payment_method` is NULL, #4904; a non-zero amount) | no | **Failed**, exactly as with no stored card; one already Failed or Overdue is left untouched (skipped). The payer's default is never used in its place | nothing written — both payment status fields stay NULL |
-| **The event's payment method is not Automated** (`billing_events.payment_method`, #4904, is `members_app`, `cash` or `card`; a non-zero amount) | no | **Overdue** (#3566): `overdue_at` set once (the event keeps its type, `charge_created` or `failed_billing`, and its persisted status reads `overdue`), for staff or a payment link to collect. Decided after the charge guard, so an event with a pending or unknown attempt is left alone, and before the per-day cadence, since marking is not an attempt | nothing written — both payment status fields stay NULL |
+| **The event's payment method is not Automated** (`billing_events.payment_method`, #4904, is `members_app`, `cash` or `card`; a non-zero amount) | no | **Overdue** (#3566): `overdue_at` set once (the event keeps its type, `charge_created` or `failed_billing`, and its persisted status reads `overdue`), for staff or a payment link to collect. Decided after the charge guard, so an event with a pending or unknown attempt is left alone, and before the retry schedule, since marking is not an attempt | nothing written — both payment status fields stay NULL |
 | **Success** | yes | `status = 'paid'`, `event_type = 'recurring_payment'` | the attempt row, written **before** the call, closed `completed` with the raw `provider_status` (NULL when the answer named none, #3289) |
 | **Rejected** | yes, declined | `event_type = 'failed_billing'` | the attempt closed `failed`, with `failure_code`/`failure_message` and the raw status |
 | **In flight** (`PENDING_PROCESSING`, …) | yes | unchanged | the attempt stays `pending` with the raw status — the webhook settles it |
 | **Provider error** (threw / never answered) | attempted | unchanged | the attempt stays `pending` with **no** provider status: an unknown outcome, never a failure |
 
 **Counting (#3597).** Every status transition above (Overdue, Failed, waived, paid, an attempt left
-in flight) counts as an updated item; only an event left as it was (refused by the guard, already
-attempted today, past its failed days, already Overdue, already Failed with no card) counts as
+in flight) counts as an updated item; only an event left as it was (refused by the guard, next
+retry not due, no retries left, already Overdue, already Failed with no card) counts as
 `skipped`. The run answers `skipped` and stores it in `billing_run_log.skipped` (migration 501),
 and the Job Runs page reads Updated Items as `processed - skipped` (`jobRunMetrics()`).
 
@@ -1363,32 +1363,51 @@ A settled charge also allocates a receipt number, **after** the charge transacti
 committed and in one of its own, with any failure logged and swallowed (see
 [Receipts](#receipts)).
 
-### B6. Dunning — a rejection escalates, it does not repeat (#785, on the event since #1325 PR 3)
+### B6. Dunning — six retries on a fixed schedule, then a pause (#4906, #785)
 
-- One attempt per UTC day on the same Billing Event: a rejection on a date the event was
-  already attempted on is not retried, so the retry is the **next run day** — which is also
-  why #781's 10:00 attempt becomes the day's real run whenever the 06:00 one crashed.
-- After `MAX_FAILED_DAYS = 2` distinct failed days the automatic retries stop, and every
-  assignment the ProductSet carries — its first plan and any further one alike, since the
-  event is the whole set's money (#4471 stage 4) — is **paused**: `pauseAfterFailedDays()` runs inside the
-  transaction that closes the failed attempt, decides from the attempt rows under the lock
-  (never from a stored counter — `user_memberships.failed_attempts` / `last_failed_at` are
-  dropped by migration 252) and writes `recordStatusChange(… 'active' → 'paused', source
-  'system')`, which since A4 is an **audit row** (`user_membership` / `status_change`),
-  not a ledger row.
+`api/src/domain/billingRetryPolicy.ts` holds the schedule and `decideDueEvent()` applies it, for
+the scheduled run, a manual one and a Sandbox alike.
+
+| Attempt | When | Shown as |
+|---|---|---|
+| Initial | the first run on or after the billing date | `0/6` |
+| Retry 1 | at once, in the same run | `1/6` |
+| Retries 2, 3, 4 | 1 day after the attempt before | `2/6`, `3/6`, `4/6` |
+| Retry 5 | 4 days after retry 4 | `5/6` |
+| Retry 6 | 7 days after retry 5 | `6/6` |
+
+- Days are UTC calendar days since the attempt before was made, so a run a few minutes earlier
+  than yesterday's does not lose a day. A missed run makes a retry late, never twice.
+- Retry 1 is made only after a definite rejection, and is decided again under the event's row lock.
+  When the initial attempt was in flight and its rejection arrives by webhook, retry 1 is made by the next run.
+- Only the run's own provider attempts count. A staff Retry, Pay now or payment link uses up no
+  retry, and the run leaves the event alone for the rest of the day it was made on.
+- When retry 6 is rejected, every assignment the ProductSet carries — its first plan and any
+  further one alike, since the event is the whole set's money (#4471 stage 4) — is **paused**:
+  `pauseAfterLastRetry()` runs inside the transaction that closes the attempt and writes
+  `recordStatusChange(… 'active' → 'paused', source 'system')`, an **audit row**. The run never
+  charges that event again.
+- Migration 620 stamps `auto_retry_stopped_at` on the failed events the previous rule (two failed
+  days) had given up on, and the run never retries them. Staff collect them.
 - Only a **provider rejection** counts. An unknown outcome (the provider threw, timed out or
   answered in flight) leaves an attempt with no definite status, which the charge guard then
   refuses to charge again until it is reconciled; a missing card attempts nothing (the event is
-  marked Failed with no payment row, #3597, and counts no failed day).
+  marked Failed with no payment row, #3597, and uses up no retry).
 - The surfaces that still show the pair (`failed_attempts`, `last_failed_at` on an assignment)
   derive it from the ledger: `domain/derivedBilling.ts` counts the failed provider attempts of
   the latest unresolved failed event by distinct UTC date.
 - Reactivation stays **explicit**: settling the event never flips `paused → active`; staff use
   `POST /user-memberships/:id/reactivate`.
 
+> **Decisions (2026-12-31, #4906)** — change them here if they turn out wrong:
+> - **The pause moves with the last retry.** It always meant "the run has given up on this charge",
+>   so a member keeps access while retries remain, about two weeks instead of one day.
+> - **Events already given up on are not charged again** by the deploy of the new schedule.
+> - **A staff attempt does not use up an automatic retry.**
+
 ### B7. Failure handling by the staff (#640)
 
-There is **no automatic retry inside a run**. The two actions live on a failed Billing
+The only automatic retry inside a run is retry 1 (B6). The two actions live on a failed Billing
 Event and are implemented in `api/src/domain/billingEventPayments.ts`:
 
 | | `POST /payments/billing-events/:id/retry` | `POST /payments/billing-events/:id/manual-payment` |
@@ -1431,7 +1450,7 @@ not counted (#4761, `domain/unresolvedPayment.ts`), though that list, the ledger
 
 > **Decisions (2026-09-27, #779)** — change them here if they turn out wrong:
 > - **Count events, not memberships.** The badge then matches the row count of the list it
->   opens. Since #785 one assignment contributes at most two before the run pauses it.
+>   opens. One event is one entry however many times it is retried (#4906).
 > - **Recurring charges only.** A rejected or expired *first* payment writes no Billing
 >   Event (A5 inserts `payment_recorded` only on `completed`), so it is not counted, and
 >   the member usually retries it themselves. Surfacing failed checkouts would be its own
@@ -2166,7 +2185,7 @@ and a master key of their own.
   of that charge: MONEI is not called and no attempt is written. Pay now, the staff cart, Save & Pay
   and the member's saved card answer `503 payment_token_unreadable`; Retry answers 503. The
   nightly run counts the event in `failed` (and `tokenUnreadable`) and leaves it as it was, so it
-  never counts as a failed day, pauses nothing and is charged on the next run that can read the card.
+  uses up no retry, pauses nothing and is charged on the next run that can read the card.
 - *Rolling back:* an API image from before #4860 cannot read a `v2:` card and charges nothing with it;
   one from before #4688 would send the encrypted value to MONEI, so never deploy one. Migration 610's
   `down` refuses while a card uses its gym's key.

@@ -98,12 +98,13 @@ describe('nightly run (#3571)', () => {
     await executeDueScheduledEvents({ today: TODAY });
 
     const created = (await auditRows(eventId)).filter((r) => r.action === 'payment_attempt_created');
-    expect(created).toHaveLength(2);
-    const [first, second] = created.map((r) => r.new_values);
+    expect(created).toHaveLength(3); // the initial attempt, retry 1 at once and retry 2 a day later (#4906)
+    const [first, second, third] = created.map((r) => r.new_values);
     expect(first.payment_request_id).not.toBe(second.payment_request_id);
     expect(second).toMatchObject({ attempt: 2, prior_attempt_id: first.payment_request_id });
+    expect(third).toMatchObject({ attempt: 3, prior_attempt_id: second.payment_request_id });
     const outcomes = (await auditRows(eventId)).filter((r) => r.action === 'payment_outcome_changed');
-    expect(outcomes).toHaveLength(2);
+    expect(outcomes).toHaveLength(3);
     expect(outcomes[1].new_values).toMatchObject({ payment_status: 'failed', billing_event_status: 'failed' });
   });
 });

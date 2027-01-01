@@ -5,7 +5,7 @@ import { billingEventComparator, type SortableBillingEventRow } from '../domain/
 
 function row(id: number, patch: Partial<SortableBillingEventRow> = {}): SortableBillingEventRow {
   return {
-    id, member_name: null, name: null, plan_name: null, payment_method_name: null, attempt_count: 0,
+    id, member_name: null, name: null, plan_name: null, payment_method_name: null, retry_count: 0,
     billing_date: '2026-01-01', last_transaction_at: null, created_at: null, amount: null,
     status: null, normalized_payment_status: null, actor: null, actor_is_job: false, ...patch,
   };

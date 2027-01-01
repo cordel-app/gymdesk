@@ -139,7 +139,7 @@ describe('each plan of an Active set reads the set\'s billing (#4471 stage 4)', 
   });
 });
 
-describe('the pause after failed days (#4471 stage 4)', () => {
+describe('the pause after the last automatic retry (#4471 stage 4, #4906)', () => {
   it('pauses every plan the set carries, each with its own audit row', async () => {
     const { owner, a, b, setId } = await twoPlanActiveSet();
     await db.query(
@@ -151,10 +151,12 @@ describe('the pause after failed days (#4471 stage 4)', () => {
     provider.next = { success: false, providerRef: 'r1', providerStatus: 'FAILED', errorCode: 'E', errorMessage: 'declined' };
 
     await executeDueScheduledEvents({ today: TODAY, gymId });
-    expect(await statuses(a, b)).toEqual(['active', 'active']); // one failed day: not yet
-
-    await db.query('UPDATE payment_requests SET created_at = DATE_SUB(created_at, INTERVAL 1 DAY) WHERE billing_event_id = ?', [eventId]);
-    await executeDueScheduledEvents({ today: TODAY, gymId });
+    // Retry 1 ran at once; retries 2 to 6 follow, the longest wait being 7 days.
+    for (let retry = 2; retry <= 6; retry += 1) {
+      expect(await statuses(a, b)).toEqual(['active', 'active']);
+      await db.query('UPDATE payment_requests SET created_at = DATE_SUB(created_at, INTERVAL 7 DAY) WHERE billing_event_id = ?', [eventId]);
+      await executeDueScheduledEvents({ today: TODAY, gymId });
+    }
     expect(await statuses(a, b)).toEqual(['paused', 'paused']);
     const { rows: audit } = await db.query<any>(
       `SELECT entity_id FROM audit_logs WHERE gym_id = ? AND entity_type = 'user_membership'

@@ -35,6 +35,7 @@ import {
   UNPAID_MANDATORY_PRODUCT_LIMIT,
   type HomeTask, type ProblemBillingEventRow, type UtcWindow,
 } from '../domain/homeDashboard';
+import { runAttemptCountSql } from '../domain/billingRetryPolicy';
 import { memberPaymentStatusSql } from '../domain/memberPaymentStatus';
 import { notZeroAmountFailureSql } from '../domain/unresolvedPayment';
 import { PAYMENT_PROBLEM_STATUSES } from '../domain/memberAccessRights';
@@ -183,7 +184,7 @@ async function loadPayments(gymId: string, day: UtcWindow) {
 async function loadProblemBillingEvents(gymId: string) {
   const { rows: candidates } = await db.query<ProblemBillingEventRow & { member_name: string; payer_member_id: number }>(
     `SELECT be.id AS billing_event_id, be.member_id, be.event_type, be.status,
-            be.billing_date, be.created_at, be.attempt_count, be.amount,
+            be.billing_date, be.created_at, ${runAttemptCountSql('be')} AS run_attempts, be.amount,
             m.name AS member_name, ${recordedPayerSql('be')} AS payer_member_id
        FROM billing_events be
        JOIN members m ON m.id = be.member_id AND m.gym_id = be.gym_id AND m.deleted_at IS NULL

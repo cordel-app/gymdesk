@@ -584,7 +584,7 @@ hardening:
 - [ ] **A `production` GitHub environment** for the scheduled and deploy workflows (#784).
       The workflows are parametrised; the environment itself and the one-line switch are
       the owner steps in §1.
-- [ ] **Bounded automatic retry, then pause** on a rejected recurring charge (#785). See
+- [ ] **Bounded automatic retry, then pause** on a rejected recurring charge (#785; six retries since #4906, `docs/payments.md` B6). See
       the `#640` follow-up item in §5.
 - [ ] **The runs go through the admin app now, so three things are owed on each
       environment** (#1086). `.github/workflows/billing-run.yml` and

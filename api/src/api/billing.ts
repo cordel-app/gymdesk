@@ -43,11 +43,12 @@ function checkInternalSecret(req: Request, res: Response): boolean {
  *
  * Auth: X-Internal-Secret header (INTERNAL_JOBS_SECRET env var).
  *
- * #785 — a rejected charge escalates, it does not repeat: one attempt per UTC
- * day on the same event, and the second failed day pauses the assignment the
- * ProductSet projects (`recordStatusChange`, `active → paused`, `source =
- * 'system'`). Only a provider rejection counts — an unknown outcome and a
- * missing card do not (`scheduled-event-execution.ts`).
+ * #4906 — a rejected charge is retried up to six times on a fixed schedule
+ * (`domain/billingRetryPolicy.ts`), the first retry in this same run, and the last
+ * one failing pauses the assignments the ProductSet carries (#785,
+ * `recordStatusChange`, `active → paused`, `source = 'system'`). An unknown
+ * outcome and a missing card are never retried as a rejection
+ * (`scheduled-event-execution.ts`).
  *
  * #780 — the run guard is a calendar rule, not a rolling window:
  *   - a run that already **completed** today (UTC) answers
@@ -96,8 +97,8 @@ billingRouter.post('/run', async (req: Request, res: Response) => {
   let succeeded = 0;
   let failed = 0;
   let waived = 0;
-  // #785: how many assignments this run escalated to `paused` after a second
-  // failed day. Reported beside the other counters (the workflow reads the four
+  // #785, #4906: how many events' last automatic retry failed and paused their
+  // assignments. Reported beside the other counters (the workflow reads the four
   // named ones by name, so an extra field is additive) but deliberately *not*
   // written to `billing_run_log`: the pause is an audit row, which is where it
   // is explicable from.
@@ -171,7 +172,7 @@ billingRouter.post('/run', async (req: Request, res: Response) => {
     // ProductSet version whose obligations are already in the ledger, so there
     // is no second schedule to walk. The counters keep their names and meaning
     // because `.github/workflows/billing-run.yml` parses them (#778), and
-    // `paused` is #785's escalation moved onto the event's own failed days.
+    // `paused` is #785's escalation moved onto the event's own attempts.
     const today = new Date().toISOString().slice(0, 10);
     const s = await executeDueScheduledEvents({ today, log: req.log });
     processed = s.processed;
