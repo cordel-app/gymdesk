@@ -1,14 +1,14 @@
 'use client';
 
 import { ExerciseDetailsModal } from './ExerciseDetailsDialog';
-import { type CSSProperties, useEffect, useMemo, useState } from 'react';
+import { type CSSProperties, useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { LineChart } from '@gymdesk/charts';
 import { useApiClient } from '@/lib/apiClient';
 import { entryLabel, formatMetric, metricsIn, setRange, setsIn, type LoggedEntry } from '@/lib/exerciseLogEntry';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { useMuscleName } from '@/lib/useMuscleNames';
 import { formatGymDayMonth } from '@/lib/gymFormat';
+import { ExerciseAnalysisPanel } from '@/components/ExerciseAnalysisPanel';
 import { MemberGoalCard } from '@/components/MemberGoalCard';
 import { ExerciseVideoViewer } from '@/components/ExerciseMediaViewer';
 import { exerciseVideoKind, exerciseVideoPosterUrl } from '@/lib/exerciseMedia';
@@ -16,15 +16,15 @@ import { inputStyle, memberTheme, noticeStyle } from '@/lib/memberChrome';
 import {
   type ProgressDetail, type ProgressSummary,
   NO_PROGRESS_FILTERS, daysNewestFirst, filterProgress, formatBestResult, formatMaxWeight,
-  gymToday, progressChartPoints, progressMuscles, resultUnitKey,
+  gymToday, progressMuscles, resultUnitKey,
   type ProgressDateRange, type ProgressFilters,
 } from '@/lib/memberProgress';
 
 /**
  * #1224 — the **My Progress** tab: one collapsible card per exercise the member
  * has logged. Every figure is the API's (`/me/progress`); this file draws.
- * The summary is on the collapsed card, the chart and the daily readings open
- * with it (fetched when the card opens). #1917: the card is fully opaque (no
+ * The summary is on the collapsed card; the charts and records (#4914) and the
+ * daily readings open with it (fetched when the card opens). #1917: the card is fully opaque (no
  * image behind the text) and the daily readings are collapsed by default.
  */
 export function MemberProgress() {
@@ -126,8 +126,9 @@ export function MemberProgress() {
             >
               <div style={styles.stats}>
                 <Stat label={t('progress.days_exercised')} value={String(item.days_exercised)} />
-                <Stat label={t('progress.max_weight')} value={formatMaxWeight(item.max_weight, t('progress.unit_kg'), gym)} />
+                {item.max_weight !== null && <Stat label={t('progress.max_weight')} value={formatMaxWeight(item.max_weight, t('progress.unit_kg'), gym)} />}
                 <Stat label={t('progress.best_result')} value={best} />
+                {item.total_volume != null && <Stat label={t('progress.total_volume')} value={formatMaxWeight(item.total_volume, t('progress.unit_kg'), gym)} />}
               </div>
               <ExerciseDetail item={item} />
             </MemberGoalCard>
@@ -174,23 +175,13 @@ function ExerciseDetail({ item }: { item: ProgressSummary }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item.exercise_id]);
 
-  const unitKey = resultUnitKey(item.result_kind?.slug);
-  const unit = unitKey ? t(unitKey) : null;
-  const points = useMemo(() => (detail ? progressChartPoints(detail.days, unit, gym) : []), [detail, unit, gym]);
   if (!detail) return null;
   // #4898 — one column per metric the readings hold.
   const columns = metricsIn(detail.days.flatMap((day): LoggedEntry[] => day.entries ?? day.sets));
 
   return (
     <div style={styles.detail}>
-      {points.some((p) => p.y !== null) && (
-        <LineChart
-          points={points}
-          height={200}
-          ariaLabel={t('progress.chart_aria', { name: item.exercise_name })}
-          axisLabelFormatter={(value) => formatGymDayMonth(new Date(value).toISOString().slice(0, 10), gym)}
-        />
-      )}
+      {detail.analysis && <ExerciseAnalysisPanel name={item.exercise_name} analysis={detail.analysis} />}
       <button type="button" onClick={() => setReadingsOpen((v) => !v)} aria-expanded={readingsOpen} style={styles.readingsToggle}>
         <span style={styles.statLabel}>{t('progress.history')}</span>
         <span aria-hidden="true" style={styles.caret}>{readingsOpen ? '▾' : '▸'}</span>

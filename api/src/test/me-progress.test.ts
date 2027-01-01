@@ -27,7 +27,7 @@ async function member(gid: string, name: string, clerk: string | null): Promise<
 }
 
 /** A log on a (possibly deleted) plan's workout exercise, with its sets. */
-async function logOn(gid: string, mid: number, exId: number, date: string, sets: Array<[number, number]>, planStatus = 'active') {
+async function logOn(gid: string, mid: number, exId: number, date: string, sets: Array<[number | null, number | null, number?]>, planStatus = 'active') {
   const { insertId: planId } = await db.query(
     `INSERT INTO member_training_plans (gym_id, member_id, name, status, start_date) VALUES (?, ?, 'P', ?, CURRENT_DATE)`,
     [gid, mid, planStatus],
@@ -43,8 +43,8 @@ async function logOn(gid: string, mid: number, exId: number, date: string, sets:
     [gid, mid, weId, exId, date]);
   for (let i = 0; i < sets.length; i++) {
     await db.query(
-      'INSERT INTO exercise_log_sets (gym_id, exercise_log_id, set_number, weight, reps) VALUES (?, ?, ?, ?, ?)',
-      [gid, logId, i + 1, sets[i][0], sets[i][1]]);
+      'INSERT INTO exercise_log_sets (gym_id, exercise_log_id, set_number, weight, reps, set_count) VALUES (?, ?, ?, ?, ?, ?)',
+      [gid, logId, i + 1, sets[i][0], sets[i][1], sets[i][2] ?? 1]);
   }
 }
 
@@ -126,5 +126,63 @@ describe('GET /me/progress/exercises/:exerciseId (#1224)', () => {
 
   it('rejects a malformed id', async () => {
     await asMember(request.get('/me/progress/exercises/abc')).expect(400);
+  });
+});
+
+describe('My Progress analysis (#4914)', () => {
+  async function exerciseRecording(name: string, slugs: string[]): Promise<number> {
+    const { insertId } = await db.query('INSERT INTO exercises (gym_id, name) VALUES (?, ?)', [gymId, name]);
+    await db.query(
+      `INSERT INTO exercise_allowed_result_types (exercise_id, result_type_id)
+       SELECT ?, id FROM result_types WHERE slug IN (${slugs.map(() => '?').join(',')})`, [insertId, ...slugs]);
+    return insertId;
+  }
+  const summaryOf = async (id: number) =>
+    (await asMember(request.get('/me/progress/exercises')).expect(200)).body.find((e: any) => e.exercise_id === id);
+
+  it('adds up every entry of a day once, and leaves incomplete sets out of the volume', async () => {
+    const id = await exerciseRecording('Analysis Bench', ['weight', 'repetitions']);
+    await logOn(gymId, memberId, id, '2026-11-02', [[60, 10, 3]]);
+    await logOn(gymId, memberId, id, '2026-11-02', [[62.5, 8]]);
+    await logOn(gymId, memberId, id, '2026-11-09', [[60, 12], [70, null, 2]]);
+    await logOn(gymId, memberId, id, '2026-11-16', [[65, null]]);
+
+    const { body } = await asMember(request.get(`/me/progress/exercises/${id}`)).expect(200);
+    expect(body.analysis).toEqual({
+      views: ['weight', 'reps', 'volume'],
+      weight: [
+        { logged_date: '2026-11-02', value: 62.5 }, { logged_date: '2026-11-09', value: 70 }, { logged_date: '2026-11-16', value: 65 },
+      ],
+      reps_by_weight: [
+        { weight: 62.5, points: [{ logged_date: '2026-11-02', value: 8 }] },
+        { weight: 60, points: [{ logged_date: '2026-11-02', value: 10 }, { logged_date: '2026-11-09', value: 12 }] },
+      ],
+      volume: [
+        { logged_date: '2026-11-02', value: 2300, incomplete: false }, { logged_date: '2026-11-09', value: 720, incomplete: true },
+      ],
+      duration: [],
+      sets_without_volume: 3,
+      records: {
+        max_weight: { logged_date: '2026-11-09', value: 70 },
+        reps_by_weight: [
+          { weight: 62.5, logged_date: '2026-11-02', value: 8 }, { weight: 60, logged_date: '2026-11-09', value: 12 },
+        ],
+        max_session_volume: { logged_date: '2026-11-02', value: 2300 },
+      },
+    });
+    // The original records stay in the daily readings.
+    expect(body.days[0].entries).toHaveLength(2);
+    expect(await summaryOf(id)).toMatchObject({ max_weight: 70, total_volume: 3020 });
+  });
+
+  it('shows no weight figure for an exercise that does not record weight', async () => {
+    const id = await exerciseRecording('Analysis Push-up', ['repetitions']);
+    await logOn(gymId, memberId, id, '2026-11-02', [[20, 15]]);
+    const { body } = await asMember(request.get(`/me/progress/exercises/${id}`)).expect(200);
+    expect(body.analysis.views).toEqual(['reps']);
+    expect(body.analysis.records).toEqual({
+      max_weight: null, max_session_volume: null, reps_by_weight: [{ weight: null, logged_date: '2026-11-02', value: 15 }],
+    });
+    expect(await summaryOf(id)).toMatchObject({ max_weight: null, total_volume: null });
   });
 });

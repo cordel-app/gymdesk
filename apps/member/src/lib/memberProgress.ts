@@ -1,12 +1,12 @@
 // #1224 — **My Progress**: everything the progress tab decides, with no JSX.
 //
 // The page renders, this module decides: which locale key names a result type,
-// how a best result reads, what the chart plots. The figures themselves are the
+// how a best result reads. The charts are `exerciseAnalysis.ts`'s. The figures themselves are the
 // API's (`domain/exerciseProgress.ts`) — nothing here computes a best result,
 // a day count or a maximum.
-import type { ChartPoint } from '@gymdesk/charts';
+import type { ExerciseAnalysis } from './exerciseAnalysis';
 import type { LoggedEntry } from './exerciseLogEntry';
-import { DEFAULT_GYM_FORMAT, formatGymDayMonth, formatGymNumber, type GymFormatSettings } from './gymFormat';
+import { DEFAULT_GYM_FORMAT, formatGymNumber, type GymFormatSettings } from './gymFormat';
 
 /** `set_count`: how many identical sets the entry stands for (#4720). */
 export interface ProgressSet { set_number: number; set_count?: number; weight: number | null; reps: number | null }
@@ -28,7 +28,10 @@ export interface ProgressSummary {
   category?: string | null;
   equipment?: string | null;
   days_exercised: number;
+  /** Null too when the exercise does not record weight (#4914). */
   max_weight: number | null;
+  /** #4914 — null when no set holds both weight and reps. */
+  total_volume?: number | null;
   result_kind: { id: number; slug: string } | null;
   best_result: { slug: 'weight' | 'repetitions' | 'duration'; value: number } | null;
 }
@@ -45,6 +48,8 @@ export interface ProgressDay {
 
 export interface ProgressDetail extends Omit<ProgressSummary, 'image_url' | 'image_thumbnail_url' | 'video_url' | 'video_thumbnail_url' | 'last_logged_date' | 'muscles' | 'primary_muscles'> {
   days: ProgressDay[];
+  /** #4914 — absent only from an API older than this app. */
+  analysis?: ExerciseAnalysis;
 }
 
 /** The unit a best result is shown with: a locale key, or `null` for a bare number. */
@@ -68,17 +73,6 @@ export function formatBestResult(
 
 export function formatMaxWeight(value: number | null, unit: string, gym: GymFormatSettings = DEFAULT_GYM_FORMAT): string {
   return value === null ? '—' : `${formatGymNumber(value, gym)} ${unit}`;
-}
-
-/** One chart point per day, in the exercise's own result type; a day with no value is a gap. */
-export function progressChartPoints(days: ProgressDay[], unit: string | null, gym: GymFormatSettings = DEFAULT_GYM_FORMAT): ChartPoint[] {
-  return days.map((d) => ({
-    x: Date.parse(`${d.logged_date}T00:00:00Z`),
-    y: d.value,
-    group: 0,
-    label: formatGymDayMonth(d.logged_date, gym),
-    valueLabel: d.value === null ? undefined : (unit ? `${formatGymNumber(d.value, gym)} ${unit}` : formatGymNumber(d.value, gym)),
-  }));
 }
 
 /** Newest first, for the table under the chart. */
