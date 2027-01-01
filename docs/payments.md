@@ -2780,13 +2780,15 @@ the plan carries the choice to the new event of the same date.
 
 **12a-ter. Change of the Default Payment Method (#4897).** `PUT /members/:id/default-payment-method`,
 after the Profile's confirmation, also writes the new method on the Billing Events the member pays that
-are `scheduled`, `failed`, `overdue` or `pending` and dated today (UTC) or later, in one transaction with
+are `scheduled`, `failed`, `overdue` or `pending`, whatever their date, in one transaction with
 the audit entries of the member and of each event; it answers `billing_events_updated`. Nothing is
 charged and no payment request changes. Decisions taken: the **payer's** default is the one that counts,
 so a Family Owner's change reaches the events they pay and a child's reaches none of them; a `pending`
 event's attempt goes on as it is, and the method decides the next one if it fails; the change overrides a
 method chosen for one event (#4896); Automated stays saveable with no stored card (#3497), and the
-confirmation warns about it; an earlier unpaid event is not written, so it keeps the method it has.
+confirmation warns about it; an unpaid event of an earlier date is moved too, because it is still owed
+and the run reads only the event's own method (#4904). So an Overdue event moved to Automated can be
+charged by the next run, under that run's usual rules, and the confirmation says so.
 
 **12a-quater. The method of a new event (#4904).** Every Billing Event is written with
 `payment_method` = its payer's Default Payment Method at that moment (`methodForNewEvent()`), and the

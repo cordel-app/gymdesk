@@ -1,6 +1,7 @@
 /**
  * #4897 — a changed Default Payment Method reaches the Billing Events that member pays and that
- * are not resolved yet, dated today or later. Called only by
+ * are not resolved yet, whatever their date: a failed or overdue one is normally dated before today
+ * and is still owed, and the billing run reads the event's own method only (#4904). Called only by
  * `PUT /members/:id/default-payment-method`, inside its transaction: the member, every event and
  * every audit entry commit together or not at all. It writes `billing_events.payment_method` and
  * nothing else: no amount, date or status, no payment request, no provider call.
@@ -13,7 +14,7 @@ import type { Request } from 'express';
 import { db, type Tx } from '../infra/db';
 import { recordAuditIn } from '../infra/audit';
 import { EVENT_LIST_DATE_SQL } from '../domain/billingEventListFilters';
-import { propagatedMethodChange } from '../domain/billingEventPaymentMethod';
+import { UNRESOLVED_EVENT_STATUSES, propagatedMethodChange } from '../domain/billingEventPaymentMethod';
 import { syncBillingEventStatuses } from './billing-event-persisted-status';
 import { eventPayerSql } from './payer-resolution';
 
@@ -25,11 +26,13 @@ export async function propagateDefaultPaymentMethod(tx: Tx, req: Request, input:
   gymId: string; memberId: number; previous: string | null; next: string | null; actor: string | null;
 }): Promise<number> {
   // Read outside the transaction, whose snapshot must start only once the events are locked.
-  // Today is the UTC date the billing run compares; the date is the one the list shows.
+  // An earlier event is a candidate by its stored status, so a member's settled history is not
+  // locked; one dated today (UTC) or later always is, and its status is re-derived below.
   const { rows: candidates } = await db.query<{ id: number }>(
     `SELECT be.id FROM billing_events be
-      WHERE be.gym_id = ? AND ${EVENT_LIST_DATE_SQL} >= UTC_DATE() AND ${eventPayerSql('be')} = ?
-      ORDER BY be.id`, [input.gymId, input.memberId]);
+      WHERE be.gym_id = ? AND ${eventPayerSql('be')} = ?
+        AND (${EVENT_LIST_DATE_SQL} >= UTC_DATE() OR be.status IN (${UNRESOLVED_EVENT_STATUSES.map(() => '?').join(', ')}))
+      ORDER BY be.id`, [input.gymId, input.memberId, ...UNRESOLVED_EVENT_STATUSES]);
   if (candidates.length === 0) return 0;
   const ids = candidates.map((c) => Number(c.id));
   const marks = ids.map(() => '?').join(', ');

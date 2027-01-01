@@ -19,7 +19,7 @@ import { DEFAULT_METHOD_CHANGE_CONTEXT, propagateDefaultPaymentMethod } from './
  * #3497 — a Member's Default Payment Method. Mounted at
  * /members/:memberId/default-payment-method (mergeParams: true), beside the
  * member's centers. The one writer of `members.default_payment_method`. A change
- * also moves the unresolved Billing Events the member pays, dated today or later,
+ * also moves the unresolved Billing Events the member pays, whatever their date,
  * to the new method, in the same transaction (#4897,
  * `member-default-method-propagation.ts`). It writes no payment request and no
  * stored card, and starts, retries or captures no payment.

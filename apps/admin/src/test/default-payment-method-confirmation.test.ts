@@ -6,14 +6,17 @@ const say = (pays: boolean, card: boolean, selected: string) =>
   defaultPaymentMethodConfirmation({ pays_own_events: pays, has_stored_card: card }, selected);
 
 describe('defaultPaymentMethodConfirmation', () => {
-  it('names the events that move, and the earlier ones that do not', () => {
+  it('names the events that move and the ones that do not, and says Automated may charge those already due', () => {
+    const message = 'default_payment_method_confirm_message';
+    expect(say(true, true, 'cash')).toEqual({ message, notes: ['default_payment_method_confirm_resolved'] });
     expect(say(true, true, 'automated')).toEqual({
-      message: 'default_payment_method_confirm_message', notes: ['default_payment_method_confirm_earlier'],
+      message, notes: ['default_payment_method_confirm_resolved', 'default_payment_method_confirm_due'],
     });
   });
 
   it('warns about a missing card for Automated only', () => {
     expect(say(true, false, 'automated').notes).toContain('default_payment_method_confirm_no_card');
+    expect(say(true, false, 'automated').notes).not.toContain('default_payment_method_confirm_due');
     expect(say(true, false, 'cash').notes).not.toContain('default_payment_method_confirm_no_card');
   });
 
