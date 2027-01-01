@@ -33,6 +33,6 @@ export {
 export {
   type BarChartInput, type ChartBar, type ChartBarGroup, type ChartBarLine, barChartOption,
 } from './barChartOption';
-export { type ChartSlice, type DonutChartInput, donutChartOption } from './donutChartOption';
+export { type ChartSlice, type DonutChartInput, donutChartOption, sliceColor } from './donutChartOption';
 export { type ChartPoint, type ChartPointSymbol, type ChartSeries, segmentPoints } from './series';
 export { type EChartsInstance, type EChartsModule, loadECharts } from './echartsRuntime';

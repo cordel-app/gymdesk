@@ -51,6 +51,14 @@ export function dayWindow(date: string, zone: string): UtcWindow {
   return toWindow(start, start.plus({ days: 1 }));
 }
 
+/** #4912: the gym-local calendar days `from`..`to`, both included, as one UTC window. */
+export function rangeWindow(from: string, to: string, zone: string): UtcWindow {
+  return toWindow(
+    DateTime.fromISO(from, { zone }).startOf('day'),
+    DateTime.fromISO(to, { zone }).startOf('day').plus({ days: 1 }),
+  );
+}
+
 /**
  * #4281: the `days` gym-local calendar days ending with `today` (today included),
  * as one UTC window — the New members card's "latest 30 days".

@@ -44,8 +44,11 @@ describe('monthly bar drill-down', () => {
   it('is not drillable when only forecast, which the list cannot show, makes up the month', () => {
     expect(isMonthDrillable(row('2027-06', 0, 0, 80))).toBe(false);
     expect(isMonthDrillable(row('2027-06', 0, 1, 80))).toBe(true);
+  });
+
+  it('lets every bar select its month, a forecast-only one included (#4912)', () => {
     const bars = monthlyBillingBars({ today: '2026-12-15', months: [row('2026-12', 5, 0, 0), row('2027-06', 0, 0, 80)] }, DEFAULT_GYM_FORMAT);
-    expect(bars.map((b) => b.clickable)).toEqual([true, false]);
+    expect(bars.map((b) => b.clickable)).toEqual([true, true]);
   });
 });
 

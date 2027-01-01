@@ -4,7 +4,7 @@ import {
   billingEventsCellStyle, billingEventsChevronCellStyle, billingEventsDetailLabelStyle,
   billingEventsDetailValueStyle, billingEventsEmptyCellStyle, billingEventsExpandedBodyStyle,
   billingEventsExpandedCellStyle, billingEventsHeaderCellStyle, billingEventsHeaderRowStyle,
-  billingEventsMutedCellStyle, billingEventsRowStyle, billingEventsTableStyle,
+  billingEventsMutedCellStyle, billingEventsPaginationStyle, billingEventsRowStyle, billingEventsTableStyle,
 } from '@/app/[locale]/payments/billing-events/billingEventTableChrome';
 
 // #4489 — Cordel → Jobs wears the Billing Events table chrome (#4259 / #4359):
@@ -54,13 +54,7 @@ export function onRowKey(toggle: () => void) {
 }
 
 /** The pagination bar under the table: the Billing Events one. */
-export const jobsPaginationStyle: React.CSSProperties = {
-  display: 'flex', alignItems: 'center', gap: 12, marginTop: 16, fontSize: 13, color: JOBS_MUTED_TEXT,
-};
-
-export function jobsPageButtonStyle(disabled: boolean): React.CSSProperties {
-  return { padding: '4px 10px', cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.4 : 1 };
-}
+export const jobsPaginationStyle = billingEventsPaginationStyle;
 
 /**
  * #4534: every Jobs and Log history row stays on one line. A text cell's content sits in a
