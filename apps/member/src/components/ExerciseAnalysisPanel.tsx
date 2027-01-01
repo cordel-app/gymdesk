@@ -30,13 +30,14 @@ export function ExerciseAnalysisPanel({ name, analysis }: { name: string; analys
   const points = useMemo(() => (view ? viewPoints(analysis, view, weightIndex) : []), [analysis, view, weightIndex]);
   const chartPoints = useMemo(() => sessionChartPoints(points, unit, note, gym), [points, unit, note, gym]);
   const axisLabel = useCallback((ms: number) => axisDay(ms, gym), [gym]);
-  const axisValue = useCallback((value: number) => formatGymNumber(value, gym), [gym]);
+  const axisValue = useCallback((value: number) => (view === 'reps' && !Number.isInteger(value) ? '' : formatGymNumber(value, gym)), [gym, view]);
 
   if (!view) return <p style={styles.note}>{t('progress.no_views')}</p>;
 
   const kg = t('progress.unit_kg');
   const weightName = (weight: number | null) => (weight === null ? t('progress.no_weight') : valueText(weight, kg, gym));
   const groups = analysis.reps_by_weight;
+  const noWeights = view === 'reps' && groups.length === 1 && groups[0].weight === null;
 
   return (
     <>
@@ -55,7 +56,7 @@ export function ExerciseAnalysisPanel({ name, analysis }: { name: string; analys
         ))}
       </div>
       <div role="tabpanel" aria-label={t(`progress.view_${view}`)} style={styles.panel}>
-        <p style={styles.note}>{t(`progress.view_${view}_hint`)}</p>
+        <p style={styles.note}>{t(noWeights ? 'progress.view_reps_hint_no_weight' : `progress.view_${view}_hint`)}</p>
         {view === 'reps' && groups.length > 1 && (
           <label style={styles.field}>
             <span style={styles.label}>{t('progress.weight_used')}</span>

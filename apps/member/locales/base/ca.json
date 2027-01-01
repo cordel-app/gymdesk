@@ -1312,6 +1312,7 @@
     "view_duration": "Durada",
     "view_weight_hint": "Pes màxim de cada sessió.",
     "view_reps_hint": "Màxim de repeticions en una sèrie de cada sessió, sempre amb el mateix pes.",
+    "view_reps_hint_no_weight": "Màxim de repeticions en una sèrie de cada sessió.",
     "view_volume_hint": "Pes × repeticions de totes les sèries, sumat per sessió.",
     "view_duration_hint": "Temps més llarg registrat en cada sessió.",
     "weight_used": "Pes utilitzat",

@@ -1312,6 +1312,7 @@
     "view_duration": "Duration",
     "view_weight_hint": "Heaviest weight of each session.",
     "view_reps_hint": "Most reps in one set of each session, always at the same weight.",
+    "view_reps_hint_no_weight": "Most reps in one set of each session.",
     "view_volume_hint": "Weight × reps of every set, added up per session.",
     "view_duration_hint": "Longest time recorded in each session.",
     "weight_used": "Weight used",
