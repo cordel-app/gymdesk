@@ -27,7 +27,7 @@ function parts(value: Date | string, timeZone: string, hour12: boolean) {
   const out: Record<string, string> = {};
   for (const p of new Intl.DateTimeFormat('en-GB', {
     timeZone, hourCycle: hour12 ? 'h12' : 'h23',
-    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
   }).formatToParts(d)) out[p.type] = p.value;
   return out;
 }
@@ -40,17 +40,17 @@ export function formatGymDate(value: Date | string, s: GymFormatSettings = DEFAU
   return `${p.day}/${p.month}/${p.year}`;
 }
 
-export function formatGymTime(value: Date | string, s: GymFormatSettings = DEFAULT_GYM_FORMAT): string {
+export function formatGymTime(value: Date | string, s: GymFormatSettings = DEFAULT_GYM_FORMAT, withSeconds = false): string {
   const p = parts(value, s.time_zone, s.time_format === '12h');
   if (!p) return '—';
-  return s.time_format === '12h'
-    ? `${p.hour}:${p.minute} ${(p.dayPeriod ?? '').toUpperCase()}`.trim()
-    : `${p.hour}:${p.minute}`;
+  const time = `${p.hour}:${p.minute}${withSeconds ? `:${p.second}` : ''}`;
+  return s.time_format === '12h' ? `${time} ${(p.dayPeriod ?? '').toUpperCase()}`.trim() : time;
 }
 
-export function formatGymDateTime(value: Date | string, s: GymFormatSettings = DEFAULT_GYM_FORMAT): string {
+/** `withSeconds` (#4911): a technical timestamp, such as a Payment Transaction's creation. */
+export function formatGymDateTime(value: Date | string, s: GymFormatSettings = DEFAULT_GYM_FORMAT, withSeconds = false): string {
   const date = formatGymDate(value, s);
-  return date === '—' ? date : `${date} ${formatGymTime(value, s)}`;
+  return date === '—' ? date : `${date} ${formatGymTime(value, s, withSeconds)}`;
 }
 
 /**

@@ -479,7 +479,7 @@ export function ExpandedRow({
                 const response = transactionResponseCells(tx);
                 return (
                 <tr key={tx.id} style={{ borderBottom: billingEventsInnerDivider }}>
-                  <td style={{ ...cell, whiteSpace: 'nowrap' }}>{fmtDate(tx.created_at, gymFmt)}</td>
+                  <td style={{ ...cell, whiteSpace: 'nowrap' }}>{formatGymDateTime(tx.created_at, gymFmt, true)}</td>
                   <td style={{ ...cell, whiteSpace: 'nowrap' }}>{fmtDateTime(tx.updated_at ?? tx.created_at, gymFmt)}</td>
                   <td style={cell}>
                     {tx.transaction_type === 'refund' && (
