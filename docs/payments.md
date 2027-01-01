@@ -1358,6 +1358,8 @@ representation, and it cannot be rectified or have its record cancelled — the 
 is the one that stands and is corrected. Decisions taken: the oldest standing simplified invoice
 is replaced; the link is stored with VeriFactu off too; a simplified invoice already rectified or
 cancelled no longer stands, so a complete invoice for that event is an ordinary F1.
+A complete invoice is never issued for a **Cancelled** Billing Event (#4918): the issue route
+answers `409` from the status read under the event's row lock, and the `⋮` action is disabled.
 
 A settled charge also allocates a receipt number, **after** the charge transaction has
 committed and in one of its own, with any failure logged and swallowed (see

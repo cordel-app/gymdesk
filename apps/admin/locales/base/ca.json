@@ -1702,6 +1702,7 @@
     "doc_status_issued": "Emès",
     "doc_status_draft": "Esborrany",
     "doc_status_replaced": "Substituïda",
+    "gen_blocked_cancelled": "No es pot generar una factura completa d'un esdeveniment de facturació cancel·lat.",
     "gen_blocked_exists": "Ja està generat. Obre'l des de la llista de sota.",
     "gen_blocked_no_amount": "Aquest esdeveniment de facturació no té import per facturar.",
     "gen_blocked_read_only": "No tens permís per generar documents.",

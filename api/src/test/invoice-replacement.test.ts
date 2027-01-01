@@ -155,3 +155,50 @@ describe('#2648 stage 7 — a complete invoice replaces the simplified one', () 
     expect((await request.get(`/payments/billing-events/${ev}/invoices`).set(auth(gymOff))).status).toBe(404);
   });
 });
+
+describe('#4918 — no complete invoice for a cancelled Billing Event', () => {
+  const invoiceCount = async (ev: number) =>
+    Number((await db.query<any>('SELECT COUNT(*) AS n FROM invoices WHERE billing_event_id = ?', [ev])).rows[0].n);
+  const cancel = async (ev: number) => {
+    const r = await request.post(`/payments/billing-events/${ev}/cancel`).set(auth(gymOff)).send({});
+    expect(r.status).toBe(200);
+  };
+
+  it('refuses a cancelled event and issues nothing', async () => {
+    const ev = await makeEvent(gymOff);
+    await cancel(ev);
+    const r = await issue(gymOff, ev, { invoice_type: 'full', ...customer });
+    expect(r.status).toBe(409);
+    expect(r.body.error).toMatch(/cancelled/i);
+    expect(await invoiceCount(ev)).toBe(0);
+  });
+
+  it('refuses it too when the event already held a complete invoice, which is kept', async () => {
+    const ev = await makeEvent(gymOff);
+    expect((await issue(gymOff, ev, { invoice_type: 'full', ...customer })).status).toBe(201);
+    await cancel(ev);
+    expect((await issue(gymOff, ev, { invoice_type: 'full', ...customer })).status).toBe(409);
+    expect(await invoiceCount(ev)).toBe(1);
+  });
+
+  it('decides on the status persisted when it issues, not the one the request started with', async () => {
+    const ev = await makeEvent(gymOff);
+    let pending!: Promise<{ status: number }>;
+    // Cancel under the event's row lock while the request is already waiting for it.
+    await db.transaction(async (tx) => {
+      await tx.query('SELECT id FROM billing_events WHERE id = ? FOR UPDATE', [ev]);
+      pending = issue(gymOff, ev, { invoice_type: 'full', ...customer }).then((r) => r);
+      await new Promise((r) => setTimeout(r, 500));
+      await tx.query("UPDATE billing_events SET cancelled_at = UTC_TIMESTAMP(), status = 'cancelled' WHERE id = ?", [ev]);
+    });
+    expect((await pending).status).toBe(409);
+    expect(await invoiceCount(ev)).toBe(0);
+  });
+
+  it.each(['scheduled', 'pending', 'failed', 'overdue', 'paid', 'waived', 'expired_24h'])(
+    'still issues it for a %s event', async (status) => {
+      const ev = await makeEvent(gymOff);
+      await db.query('UPDATE billing_events SET status = ? WHERE id = ?', [status, ev]);
+      expect((await issue(gymOff, ev, { invoice_type: 'full', ...customer })).status).toBe(201);
+    });
+});

@@ -1701,6 +1701,7 @@
     "doc_status_issued": "Emitido",
     "doc_status_draft": "Borrador",
     "doc_status_replaced": "Sustituida",
+    "gen_blocked_cancelled": "No se puede generar una factura completa de un evento de facturación cancelado.",
     "gen_blocked_exists": "Ya está generado. Ábrelo desde la lista de abajo.",
     "gen_blocked_no_amount": "Este evento de facturación no tiene importe que facturar.",
     "gen_blocked_read_only": "No tienes permiso para generar documentos.",

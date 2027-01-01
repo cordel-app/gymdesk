@@ -9,6 +9,7 @@ import { getTenantContext, requireModuleWrite, requireModuleAccess, requireRole 
 import { recordAudit } from '../infra/audit';
 import { resolveRequestActor } from '../domain/auditActor';
 import { isPaymentCollected, RECEIPTABLE_EVENT_TYPES } from '../domain/billingEventStatus';
+import { persistedStatusOf } from '../domain/billingEventPersistedStatus';
 import {
   buildBillingDocumentKey, invoiceKeyColumn, INVOICE_TYPES, type InvoiceType, type InvoicePaymentState,
 } from '../domain/billingDocumentKeys';
@@ -309,6 +310,7 @@ billingInvoicesRouter.get('/billing-events/:id/invoices', requireModuleAccess('P
 
 // POST /billing-events/:id/invoices — { invoice_type, customer_* (full only) }.
 // Idempotent per event and type: a second call returns the issued one.
+// #4918: a complete invoice is refused (409) while the event is Cancelled.
 billingInvoicesRouter.post('/billing-events/:id/invoices', requireModuleWrite('PAYMENTS'), async (req, res, next) => {
   try {
     const tctx = getTenantContext(req);
@@ -332,7 +334,10 @@ billingInvoicesRouter.post('/billing-events/:id/invoices', requireModuleWrite('P
     const actor = resolveRequestActor(tctx);
     let created = false;
     const invoiceId = await db.transaction(async (tx) => {
-      await tx.query('SELECT id FROM billing_events WHERE id = ? AND gym_id = ? FOR UPDATE', [eventId, gymId]);
+      const { rows: locked } = await tx.query<{ status: string | null }>(
+        'SELECT status FROM billing_events WHERE id = ? AND gym_id = ? FOR UPDATE', [eventId, gymId]);
+      // #4918: read under the row lock, so a cancellation that committed meanwhile is seen.
+      if (type === 'full' && persistedStatusOf(locked[0]?.status) === 'cancelled') return null;
       const { rows } = await tx.query<any>(
         `SELECT id FROM invoices WHERE gym_id = ? AND billing_event_id = ? AND invoice_type = ?
             AND related_invoice_id IS NULL AND status = 'issued'`, [gymId, eventId, type]);
@@ -353,6 +358,9 @@ billingInvoicesRouter.post('/billing-events/:id/invoices', requireModuleWrite('P
       }
       return issueInvoice(tx, gymId, ev, type, customer, actor, replacesId);
     });
+    if (invoiceId == null) {
+      return res.status(409).json({ error: 'A complete invoice cannot be generated for a cancelled billing event' });
+    }
 
     const { rows: invRows } = await db.query<any>('SELECT * FROM invoices WHERE id = ? AND gym_id = ?', [invoiceId, gymId]);
     const inv = invRows[0];
