@@ -1,6 +1,7 @@
 import { chargeGuard, type EarlierAttempt } from './chargeGuard';
 import { chargesAutomatically } from './memberDefaultPaymentMethod';
 import { isBillingRunSelectable } from './billingEventPersistedStatus';
+import { MAX_AUTOMATIC_RETRIES, nextAutomaticAttempt } from './billingRetryPolicy';
 
 /**
  * #3808 stage 9: what the nightly billing run does with one due Billing Event,
@@ -8,8 +9,8 @@ import { isBillingRunSelectable } from './billingEventPersistedStatus';
  * (over the same rows read without a lock). Pure: it reads the event as it stands,
  * its payment method, its earlier attempts and the payer's card, and says
  * which branch `executeDueScheduledEvents()` takes. The order is the run's own:
- * still due → charge guard → Overdue (#3566) → one attempt per day → at most
- * `maxFailedDays` failed days (#785) → a zero amount is waived → no stored card
+ * still due → charge guard → Overdue (#3566) → no attempt of anyone else's today →
+ * the retry schedule (#4906, `billingRetryPolicy.ts`) → a zero amount is waived → no stored card
  * marks Failed (#3597), as does an event with no payment method (#4904) → a card that cannot be decrypted is an error that changes
  * nothing (#4688) → charge.
  */
@@ -22,12 +23,15 @@ export interface DecisionEvent {
   event_type: string;
   amount: number;
   overdue_at: Date | string | null;
+  /** #4906: the previous rule had given up on the event before the schedule existed (migration 620). */
+  auto_retry_stopped_at?: Date | string | null;
 }
 
 export interface DecisionAttempt extends EarlierAttempt {
-  attempt_day: string;
-  /** Whether the attempt was made today (UTC). */
-  today: boolean;
+  /** Who made it (`payment_requests.source`): only `billing_run` attempts follow the retry schedule. */
+  source: string | null;
+  /** Whole UTC calendar days since the attempt was made: 0 is today. */
+  days_ago: number;
 }
 
 export interface DecisionPayer {
@@ -42,7 +46,8 @@ export type BillingRunSkipReason =
   | 'charge_guard'
   | 'already_overdue'
   | 'attempted_today'
-  | 'max_failed_days'
+  | 'retry_not_due'
+  | 'retries_exhausted'
   | 'already_failed_no_card'
   | 'already_failed_no_method';
 
@@ -53,13 +58,13 @@ export type BillingRunDecision =
   | { kind: 'no_token' }
   | { kind: 'no_method' }
   | { kind: 'token_unreadable' }
-  | { kind: 'charge' };
+  /** `retry` 0 is the initial attempt; 1 to 6 the automatic retry it is (#4906). */
+  | { kind: 'charge'; retry: number };
 
 export function decideDueEvent(
   ev: DecisionEvent | null,
   attempts: readonly DecisionAttempt[],
   payer: DecisionPayer,
-  maxFailedDays: number,
 ): BillingRunDecision {
   if (!ev || !isBillingRunSelectable(ev.status)) return { kind: 'skip', reason: 'not_due' };
   const guard = chargeGuard(attempts.map((a) => ({
@@ -74,15 +79,22 @@ export function decideDueEvent(
   if (ev.amount !== 0 && !chargesAutomatically(ev.payment_method)) {
     return ev.overdue_at != null ? { kind: 'skip', reason: 'already_overdue' } : { kind: 'overdue' };
   }
-  if (attempts.some((a) => a.today)) return { kind: 'skip', reason: 'attempted_today' };
-  const failedDays = new Set(attempts.filter((a) => a.method === 'provider').map((a) => a.attempt_day));
-  if (failedDays.size >= maxFailedDays) return { kind: 'skip', reason: 'max_failed_days' };
+  // The run's own attempts follow the schedule; any other one (a staff Retry, a payment
+  // link) keeps the run off the event for the rest of that day, and uses up no retry.
+  const own = attempts.filter((a) => a.source === 'billing_run' && a.method === 'provider');
+  if (attempts.some((a) => a.days_ago <= 0 && !own.includes(a))) return { kind: 'skip', reason: 'attempted_today' };
+  if (ev.auto_retry_stopped_at != null) return { kind: 'skip', reason: 'retries_exhausted' };
+  const next = nextAutomaticAttempt(own.length, Math.min(...own.map((a) => a.days_ago)));
+  if (next.kind === 'exhausted') return { kind: 'skip', reason: 'retries_exhausted' };
+  if (next.kind === 'not_due') {
+    return { kind: 'skip', reason: 'retry_not_due', detail: `retry ${next.retry}/${MAX_AUTOMATIC_RETRIES} in ${next.inDays} day(s)` };
+  }
   if (ev.amount === 0) return { kind: 'waive' };
   if (!payer.has_card) {
     return ev.event_type === 'failed_billing' ? { kind: 'skip', reason: 'already_failed_no_card' } : { kind: 'no_token' };
   }
   if (!payer.card_readable) return { kind: 'token_unreadable' };
-  return { kind: 'charge' };
+  return { kind: 'charge', retry: next.kind === 'retry' ? next.retry : 0 };
 }
 
 const SKIP_MESSAGES: Record<BillingRunSkipReason, string> = {
@@ -90,7 +102,8 @@ const SKIP_MESSAGES: Record<BillingRunSkipReason, string> = {
   charge_guard: 'Skipped: an earlier attempt is settled, in flight, unknown or refunded (needs reconciliation)',
   already_overdue: 'Skipped: already Overdue (it is not collected automatically)',
   attempted_today: 'Skipped: already attempted today',
-  max_failed_days: 'Skipped: the charge already failed on the maximum number of days',
+  retry_not_due: 'Skipped: the next automatic retry is not due yet',
+  retries_exhausted: 'Skipped: no automatic retries left',
   already_failed_no_card: 'Skipped: already Failed, the payer still has no stored card',
   already_failed_no_method: 'Skipped: already Failed, the Billing Event has no payment method',
 };

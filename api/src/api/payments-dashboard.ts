@@ -229,7 +229,7 @@ paymentsDashboardRouter.get('/member-debt', async (req, res, next) => {
   try {
     const { rows } = await db.query<MemberDebtInputRow>(
       `SELECT be.id AS billing_event_id, be.member_id, be.event_type, be.status,
-              be.billing_date, be.created_at, be.attempt_count, be.amount,
+              be.billing_date, be.created_at, be.amount,
               m.name AS member_name, m.phone AS member_phone,
               COALESCE(m.image_thumbnail_url, m.image_url) AS member_image_url
          FROM billing_events be

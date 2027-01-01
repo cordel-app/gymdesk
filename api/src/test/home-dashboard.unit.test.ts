@@ -78,7 +78,7 @@ describe('route wiring', () => {
 describe('problemBillingEventStatus (#4208)', () => {
   const base = {
     billing_event_id: 1, member_id: 1, event_type: 'recurring_payment', status: 'failed' as string | null,
-    billing_date: '2026-11-20', created_at: '2026-11-01T00:00:00Z', attempt_count: 1, amount: '10.00',
+    billing_date: '2026-11-20', created_at: '2026-11-01T00:00:00Z', run_attempts: 1, amount: '10.00',
   };
   it('lists an event whose own persisted status is overdue or failed, with that status', () => {
     expect(problemBillingEventStatus({ ...base, status: 'failed' })).toBe('failed');
@@ -100,7 +100,7 @@ describe('listProblemBillingEvents (#4208)', () => {
   it('keeps one entry per event, a member with several included, oldest due first', () => {
     const row = (id: number, member: number | null, amount: string | number, due: string, status: string | null = 'failed') => ({
       billing_event_id: id, member_id: member, event_type: 'recurring_payment', status,
-      billing_date: due, created_at: due, attempt_count: 2, amount,
+      billing_date: due, created_at: due, run_attempts: 3, amount,
     });
     const list = listProblemBillingEvents([
       row(10, 2, '10.10', '2026-10-05'),
@@ -111,9 +111,9 @@ describe('listProblemBillingEvents (#4208)', () => {
       row(14, null, 99, '2026-09-01'),
     ]);
     expect(list).toEqual([
-      { billing_event_id: 12, member_id: 2, status: 'failed', billing_date: '2026-09-20', attempt_count: 2, amount: 5.2 },
-      { billing_event_id: 11, member_id: 1, status: 'overdue', billing_date: '2026-10-01', attempt_count: 2, amount: 20 },
-      { billing_event_id: 10, member_id: 2, status: 'failed', billing_date: '2026-10-05', attempt_count: 2, amount: 10.1 },
+      { billing_event_id: 12, member_id: 2, status: 'failed', billing_date: '2026-09-20', retry_count: 2, max_retries: 6, amount: 5.2 },
+      { billing_event_id: 11, member_id: 1, status: 'overdue', billing_date: '2026-10-01', retry_count: 2, max_retries: 6, amount: 20 },
+      { billing_event_id: 10, member_id: 2, status: 'failed', billing_date: '2026-10-05', retry_count: 2, max_retries: 6, amount: 10.1 },
     ]);
   });
 });

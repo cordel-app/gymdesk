@@ -10,6 +10,7 @@ import { DateTime } from 'luxon';
 import { canAccess, type AppModule, type AppRole, type RoleSet } from '../infra/permissions';
 import { DEFAULT_GYM_LOCALIZATION, isValidTimeZone } from './gymLocalization';
 import { isNonObligationEvent } from './billingEventStatus';
+import { retryProgress } from './billingRetryPolicy';
 import { isZeroAmountFailure } from './unresolvedPayment';
 
 export interface UtcWindow {
@@ -145,7 +146,8 @@ export interface ProblemBillingEventRow {
   status: string | null;
   billing_date: string | Date | null;
   created_at: string | Date;
-  attempt_count: number | string | null;
+  /** #4906: the billing run's own attempts (`runAttemptCountSql()`). */
+  run_attempts?: number | string | null;
   amount: number | string | null;
 }
 
@@ -155,7 +157,9 @@ export interface ProblemBillingEvent {
   status: ProblemBillingEventStatus;
   /** `YYYY-MM-DD`: the event's `billing_date`, else the day it was written. */
   billing_date: string;
-  attempt_count: number;
+  /** #4906: automatic retries made, of `max_retries` (null: never retried automatically). */
+  retry_count: number;
+  max_retries: number | null;
   amount: number;
 }
 
@@ -191,7 +195,7 @@ export function listProblemBillingEvents(rows: ProblemBillingEventRow[]): Proble
       member_id: Number(r.member_id),
       status,
       billing_date: (dateOnly(r.billing_date) ?? dateOnly(r.created_at)) as string,
-      attempt_count: Number(r.attempt_count ?? 0),
+      ...retryProgress(r.event_type, r.run_attempts),
       amount: Math.round(Number(r.amount ?? 0) * 100) / 100,
     });
   }

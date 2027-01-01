@@ -337,8 +337,9 @@ describe('POST /billing/run', () => {
     expect(events[0].event_type).toBe('failed_billing');
     const { rows: txs } = await db.query<any>(
       'SELECT status, failure_code, failure_message FROM payment_requests WHERE billing_event_id = ?', [eventId]);
-    expect(txs).toHaveLength(1);
-    expect(txs[0]).toMatchObject({ status: 'failed', failure_code: 'E101', failure_message: 'Card declined' });
+    // The initial attempt and its immediate first retry (#4906), each with its own reason.
+    expect(txs).toHaveLength(2);
+    for (const tx of txs) expect(tx).toMatchObject({ status: 'failed', failure_code: 'E101', failure_message: 'Card declined' });
   });
 
   it('#3597: attempts nothing for a due event with no stored card, and marks it Failed', async () => {

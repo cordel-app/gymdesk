@@ -133,6 +133,8 @@ describe('GET /dashboard/home — problem Billing Events (#1466, #4208)', () => 
       [gym, memberId, eventId, status],
     );
     const failed = await event({ amount: '20.00', due: 'DATE_SUB(UTC_DATE(), INTERVAL 5 DAY)', attempts: 2 });
+    // The initial attempt and one automatic retry.
+    await attempt(failed, 'failed');
     await attempt(failed, 'failed');
     const overdue = await event({ amount: '15.00', due: 'DATE_SUB(UTC_DATE(), INTERVAL 3 DAY)', scheduled: 1, overdue: true });
     const failedAgain = await event({ amount: '12.50', due: 'DATE_SUB(UTC_DATE(), INTERVAL 1 DAY)', type: 'failed_billing' });
@@ -162,7 +164,8 @@ describe('GET /dashboard/home — problem Billing Events (#1466, #4208)', () => 
       [failedAgain, Number(memberId), 'Events Member', 'failed', 12.5],
     ]);
     expect(section.events[0].billing_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    expect(section.events[0].attempt_count).toBe(2);
+    expect(section.events[0]).toMatchObject({ retry_count: 1, max_retries: 6 });
+    expect(section.events[1]).toMatchObject({ retry_count: 0, max_retries: 6 });
 
     // The label is the one the Billing Events area shows for each event.
     for (const e of section.events) {

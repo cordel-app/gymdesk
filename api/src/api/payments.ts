@@ -52,6 +52,7 @@ import { payNowAutomated, payNowFlags, payNowHandOff, payNowManual, payNowState 
 import { payNowFlowFor, payNowMethodAvailability } from '../domain/billingEventPayNow';
 import { purchaseCartExpiredSql } from '../domain/cartExpiry';
 import { getRequestLocale } from '../infra/locale';
+import { MAX_AUTOMATIC_RETRIES, retryProgress, runAttemptCountSql, runAttemptPositions } from '../domain/billingRetryPolicy';
 import { isDueScheduledObligation, persistedStatusOf, shownBillingEventStatus } from '../domain/billingEventPersistedStatus';
 import { paymentCoverage, refundCoverage, type PaymentCoverage } from '../domain/memberPaymentView';
 import { parseManualPaymentMethod } from '../domain/paymentAttemptMethod';
@@ -463,6 +464,9 @@ type BillingEventRow = {
   can_change_payment_method: boolean;
   /** #2480: `billing_events.attempt_count`, the authoritative total. */
   attempt_count: number;
+  /** #4906: the Attempts display, `retry_count/max_retries` (`retryProgress()`). */
+  retry_count: number;
+  max_retries: number | null;
   cancelled_at: string | null;
   can_cancel: boolean;
   can_refund: boolean;
@@ -539,6 +543,7 @@ async function loadBillingEventList(req: Request, q: BillingEventListQuery): Pro
     expired_at: Date | null;
     expires_at: Date | null;
     attempt_count: number | string | null;
+    run_attempts: number | string;
     payment_method_name: string | null;
     receipt_number: string | null;
     has_full_invoice: number | boolean;
@@ -568,6 +573,7 @@ async function loadBillingEventList(req: Request, q: BillingEventListQuery): Pro
             be.status AS persisted_status,
             (be.product_set_id IS NOT NULL) AS from_product_set,
             be.cancelled_at, be.expired_at, be.expires_at, be.attempt_count,
+            ${runAttemptCountSql('be')} AS run_attempts,
             -- #4896: the method chosen for an event awaiting collection, else the latest attempt's snapshot.
             COALESCE(${chosenMethodNameSql('be')}, (SELECT pr.payment_method_name FROM payment_requests pr
               WHERE pr.billing_event_id = be.id AND pr.payment_method_name IS NOT NULL
@@ -653,6 +659,7 @@ async function loadBillingEventList(req: Request, q: BillingEventListQuery): Pro
       currency: r.currency,
       payment_method_name: r.payment_method_name ?? null,
       attempt_count: Number(r.attempt_count ?? 0),
+      ...retryProgress(r.event_type, r.run_attempts),
       cancelled_at: r.cancelled_at ? new Date(r.cancelled_at).toISOString() : null,
       // #3865: the checkout's 24-hour deadline (NULL: an event that never expires this way).
       expires_at: r.expires_at ? new Date(r.expires_at).toISOString() : null,
@@ -769,8 +776,8 @@ export interface FailedPaymentsAttention {
  * purchases, card verifications and, since #4761, the failed payments of 0, which
  * owe nothing: that list is the ledger and still shows them.
  *
- * Events, not memberships: since #785 one assignment contributes at most two before the
- * run pauses it. A rejected *first* payment writes no Billing Event (the
+ * Events, not memberships: an event is one entry however many times the run retries
+ * it (#4906). A rejected *first* payment writes no Billing Event (the
  * webhook inserts `payment_recorded` only on `completed`), so it is not counted.
  */
 /**
@@ -889,8 +896,12 @@ paymentsRouter.get('/billing-events/:id/transactions', async (req, res, next) =>
        ORDER BY pr.created_at DESC, pr.id DESC`,
       [gymId, billingEventId, billingEventId, gymId],
     );
+    // #4906: the billing run's own attempts, as the Attempts of the event counts them.
+    const retries = runAttemptPositions(rows);
     res.json({ items: rows.map((r: any) => ({
       ...r,
+      retry_number: retries.get(Number(r.id)) ?? null,
+      max_retries: retries.has(Number(r.id)) ? MAX_AUTOMATIC_RETRIES : null,
       normalized_payment_status: normalizePaymentStatus(r.provider_status),
       // #4122: a provider transaction may be read back from the provider on demand.
       can_refresh_status: isRefreshableTransaction(r),
@@ -923,7 +934,7 @@ paymentsRouter.get('/billing-events/:id', async (req, res, next) => {
               be.receipt_number, be.receipt_issued_at,
               be.modified_at, be.modified_by,
               be.cancelled_at, be.cancelled_by, be.expired_at, be.expires_at, be.attempt_count,
-              be.billing_date, be.status AS persisted_status,
+              ${runAttemptCountSql('be')} AS run_attempts, be.billing_date, be.status AS persisted_status,
               COALESCE(${chosenMethodNameSql('be')}, (SELECT pr.payment_method_name FROM payment_requests pr
                 WHERE pr.billing_event_id = be.id AND pr.payment_method_name IS NOT NULL
                 ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1)) AS payment_method_name,
@@ -1019,6 +1030,7 @@ paymentsRouter.get('/billing-events/:id', async (req, res, next) => {
       normalized_payment_status: normalizePaymentStatus(ev.latest_provider_status),
       payment_method_name: ev.payment_method_name ?? null,
       attempt_count: Number(ev.attempt_count ?? 0),
+      ...retryProgress(ev.event_type, ev.run_attempts),
       cancelled_at: ev.cancelled_at ? new Date(ev.cancelled_at).toISOString() : null,
       expires_at: ev.expires_at ? new Date(ev.expires_at).toISOString() : null,
       cancelled_by: auditActorField(ev.cancelled_by),

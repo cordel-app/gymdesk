@@ -14,6 +14,7 @@ import { ClassCommunicationModal } from '../calendar/ClassCommunicationModal';
 import { MassCommunicationModal } from './MassCommunicationModal';
 import { ReminderDetailsModal, ReminderDueWarning, ReminderFormModal, useReminderDueText } from '@/components/home/ReminderModals';
 import { CommunicationIcon } from '@/components/communicationIcons';
+import { retryProgressLabel } from '@/lib/retryProgress';
 import type { StaffReminder } from '@/lib/staffReminders';
 import { MembershipTrendsModal } from '@/components/home/MembershipTrendsModal';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
@@ -349,7 +350,7 @@ export default function HomePage() {
                           aria-label={t('pending_event_open', { id: e.billing_event_id })}
                           style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 12, color: 'inherit', textDecoration: 'none' }}>
                           <span style={mutedTextStyle}>#{e.billing_event_id} · {t('pending_event_due', { date: formatGymDateOnly(e.billing_date, fmt) })}</span>
-                          <span style={mutedTextStyle}>{t('pending_event_attempts', { count: e.attempt_count })}</span>
+                          {e.max_retries != null && <span style={mutedTextStyle}>{t('pending_event_attempts', { progress: retryProgressLabel(e) })}</span>}
                         </Link>
                       </div>
                       <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{formatGymAmount(e.amount, fmt)}</strong>

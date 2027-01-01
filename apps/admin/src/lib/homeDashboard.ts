@@ -204,7 +204,7 @@ export interface HomeData {
       billing_event_id: number; member_id: number; member_name: string | null;
       /** #4645: who pays the event — the Member whose Payments tab lists it. */
       payer_member_id?: number;
-      status: 'overdue' | 'failed'; billing_date: string; attempt_count: number; amount: number;
+      status: 'overdue' | 'failed'; billing_date: string; retry_count: number; max_retries: number | null; amount: number;
     }[];
   };
   /**

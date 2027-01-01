@@ -134,11 +134,12 @@ describe('Billing Run standard job metrics (#4522)', () => {
     const { rows } = await db.query<any>('SELECT details FROM job_run_log WHERE id = ?', [String(first.body.latest_run.id).replace(/^\D+/, '')]);
     const details = typeof rows[0].details === 'string' ? JSON.parse(rows[0].details) : rows[0].details;
     expect(details).toMatchObject({ processed: 5, succeeded: 1, waived: 1, overdue: 1, failed: 2, skipped: 0 });
-    expect(provider.calls).toHaveLength(2);
+    // The paid one, and the rejected one with its immediate first retry (#4906).
+    expect(provider.calls).toHaveLength(3);
     expect(paid).toHaveLength(1);
     expect(waived.length + overdue.length + noCard.length).toBe(3);
 
-    // The second run of the day: the rejected one (attempted today), the no-card one (already
+    // The second run of the day: the rejected one (its next retry is tomorrow's), the no-card one (already
     // Failed) and the Overdue one (already Overdue) are candidates left as they were.
     const second = await run();
     const m2 = second.body.latest_run.metrics;
@@ -172,5 +173,35 @@ describe('Billing Run standard job metrics (#4522)', () => {
     expect(jobs.status).toBe(200);
     const latest = jobs.body.items.find((r: any) => r.id === `billing_run_log:${logId}`);
     expect(latest.metrics).toEqual(m);
+  });
+
+  it('#4906: scheduled and manual runs follow the retry schedule, and every Attempts value reads it', async () => {
+    const [id] = await events(gymMixed, await member(gymMixed), TODAY, 1);
+    provider.reject = new Set([id]);
+    const run = (trigger?: string) => {
+      const r = request.post('/billing/run').set('X-Internal-Secret', process.env.INTERNAL_JOBS_SECRET as string);
+      return (trigger ? r.set('x-job-trigger', trigger) : r).send({});
+    };
+    const read = async () => {
+      const get = (path: string) => auth(request.get(path)).set('x-gym-id', gymMixed);
+      const list = (await get(`/payments/billing-events?id=${id}`)).body.items.find((e: any) => e.id === id);
+      const detail = (await get(`/payments/billing-events/${id}`)).body;
+      const txs = (await get(`/payments/billing-events/${id}/transactions`)).body.items;
+      expect([detail.retry_count, detail.max_retries]).toEqual([list.retry_count, list.max_retries]);
+      return { shown: `${list.retry_count}/${list.max_retries}`, txs: txs.map((t: any) => t.retry_number).sort() };
+    };
+    expect(await read()).toEqual({ shown: '0/6', txs: [] });
+
+    await db.query('DELETE FROM billing_run_log WHERE run_date = UTC_DATE()');
+    expect((await run()).body.skipped_reason).toBeUndefined();
+    expect(await read()).toEqual({ shown: '1/6', txs: [0, 1] });
+
+    // A manual run the same day is not refused, and makes no further retry.
+    expect((await run('manual')).status).toBe(200);
+    expect(await read()).toEqual({ shown: '1/6', txs: [0, 1] });
+
+    await db.query('UPDATE payment_requests SET created_at = DATE_SUB(created_at, INTERVAL 1 DAY) WHERE billing_event_id = ?', [id]);
+    expect((await run('manual')).status).toBe(200);
+    expect(await read()).toEqual({ shown: '2/6', txs: [0, 1, 2] });
   });
 });

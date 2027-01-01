@@ -44,7 +44,8 @@ export interface SortableBillingEventRow {
   name: string | null;
   plan_name: string | null;
   payment_method_name: string | null;
-  attempt_count: number;
+  /** #4906: the retries the Attempts column shows. */
+  retry_count: number;
   billing_date: string;
   last_transaction_at: string | null;
   created_at: string | null;
@@ -83,7 +84,7 @@ function sortValue(row: SortableBillingEventRow, key: BillingEventSortKey): Sort
     // The name the list shows (`billingEventDisplayName()`).
     case 'event_name': return text(row.name ?? row.plan_name);
     case 'payment_method': return text(row.payment_method_name);
-    case 'attempts': return row.attempt_count;
+    case 'attempts': return row.retry_count;
     // ISO strings compare in time order.
     case 'billing_date': return row.billing_date || null;
     case 'last_transaction': return row.last_transaction_at;

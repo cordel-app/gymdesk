@@ -5,6 +5,8 @@ import { cleanupTestGyms, createTestGym, legacyAssignmentQuery, linkTestSetToAss
 
 const provider = vi.hoisted(() => ({
   next: { success: true, providerRef: 'ref', providerStatus: 'SUCCEEDED' } as any,
+  /** Answers given before `next`, one per call. */
+  queue: [] as any[],
   throws: false as boolean | string,
   calls: [] as Array<{ orderId: string; amount: number; description?: string; paymentToken?: string }>,
 }));
@@ -14,7 +16,7 @@ vi.mock('../payments', async (importOriginal) => ({
     executeRecurring: async (p: { orderId: string; amount: number; description?: string }) => {
       provider.calls.push(p);
       if (provider.throws) throw new Error(typeof provider.throws === 'string' ? provider.throws : 'timeout');
-      return provider.next;
+      return provider.queue.shift() ?? provider.next;
     },
   }),
 }));
@@ -22,6 +24,10 @@ vi.mock('../payments', async (importOriginal) => ({
 import { executeDueScheduledEvents, simulateDueScheduledEvents } from '../api/scheduled-event-execution';
 import { onScheduleSql } from '../domain/billingEventPersistedStatus';
 import { encryptStoredCardOf, makeStoredCardUnreadable } from './paymentTokenFixture';
+
+import createKnex from 'knex';
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const migration620 = require('../infra/migrations/620_billing_events_auto_retry_stopped.js');
 
 let gymId: string;
 const TODAY = new Date().toISOString().slice(0, 10);
@@ -54,11 +60,16 @@ async function attempts(id: number) {
   return rows;
 }
 
+/** Moves the event's attempts into the past, as if that many days had gone by. */
+async function ageAttempts(id: number, days: number) {
+  await db.query('UPDATE payment_requests SET created_at = DATE_SUB(created_at, INTERVAL ? DAY) WHERE billing_event_id = ?', [days, id]);
+}
+
 beforeAll(async () => {
   gymId = await createTestGym('Scheduled exec gym');
   await db.query("INSERT IGNORE INTO charge_types (code, name, is_system) VALUES ('membership_fee','Membership Fee',1)").catch(() => {});
 });
-afterEach(() => { provider.next = { success: true, providerRef: 'ref', providerStatus: 'SUCCEEDED' }; provider.throws = false; provider.calls = []; });
+afterEach(() => { provider.next = { success: true, providerRef: 'ref', providerStatus: 'SUCCEEDED' }; provider.queue = []; provider.throws = false; provider.calls = []; });
 afterAll(async () => {
   await db.query('DELETE FROM payment_requests WHERE gym_id = ?', [gymId]);
   await db.query('DELETE FROM billing_events WHERE gym_id = ?', [gymId]);
@@ -213,7 +224,7 @@ describe('executing persisted Billing Events (#1325 PR 2c)', () => {
       provider.calls = [];
       await executeDueScheduledEvents({ today: TODAY });
       expect(provider.calls.length).toBe(0);
-      expect((await attempts(eventId)).length).toBe(1);
+      expect((await attempts(eventId)).length).toBe(2); // the initial attempt and retry 1
       expect((await overdueRow(eventId)).overdue_at).not.toBeNull();
     });
 
@@ -333,30 +344,129 @@ describe('executing persisted Billing Events (#1325 PR 2c)', () => {
     expect((await attempts(ko.eventId))[0]).toMatchObject({ status: 'failed', provider_status: null });
   });
 
-  it('a rejection becomes failed_billing, retried on a later day, then stops after two failed days', async () => {
-    provider.next = { success: false, providerRef: 'r1', providerStatus: 'FAILED', errorCode: 'E', errorMessage: 'declined' };
-    const { eventId } = await setup();
-    await executeDueScheduledEvents({ today: TODAY });
-    expect((await event(eventId)).event_type).toBe('failed_billing');
+  describe('#4906: the automatic retry schedule', () => {
+    const DECLINED = { success: false, providerRef: 'r1', providerStatus: 'FAILED', errorCode: 'E', errorMessage: 'declined' };
+    const count = async (id: number) => (await attempts(id)).length;
+    const run = () => executeDueScheduledEvents({ today: TODAY });
 
-    // Same day: no second attempt.
-    await executeDueScheduledEvents({ today: TODAY });
-    expect((await attempts(eventId)).length).toBe(1);
+    it('retries at once, then after 1, 1, 1, 4 and 7 days, and never again', async () => {
+      provider.next = DECLINED;
+      const { eventId } = await setup();
+      await run();
+      // The initial attempt and retry 1, in the same run.
+      expect((await attempts(eventId)).map((a: any) => [a.attempt, a.status])).toEqual([[1, 'failed'], [2, 'failed']]);
+      expect(await event(eventId)).toMatchObject({ event_type: 'failed_billing', status: 'failed' });
+      await run();
+      expect(await count(eventId)).toBe(2);
 
-    // Next day: one more attempt.
-    await db.query('UPDATE payment_requests SET created_at = DATE_SUB(created_at, INTERVAL 1 DAY) WHERE billing_event_id = ?', [eventId]);
-    await executeDueScheduledEvents({ today: TODAY });
-    expect((await attempts(eventId)).map((a: any) => a.attempt)).toEqual([1, 2]);
+      let expected = 2;
+      for (const days of [1, 1, 1, 4, 7]) {
+        if (days > 1) {
+          await ageAttempts(eventId, days - 1);
+          await run();
+          expect(await count(eventId)).toBe(expected); // the day before: not yet
+          await ageAttempts(eventId, 1);
+        } else {
+          await ageAttempts(eventId, days);
+        }
+        await run();
+        expected += 1;
+        expect(await count(eventId)).toBe(expected);
+        await run(); // the same day again
+        expect(await count(eventId)).toBe(expected);
+      }
+      expect(expected).toBe(7); // the initial attempt and six retries
 
-    // Two failed days: the automatic retries stop.
-    await db.query('UPDATE payment_requests SET created_at = DATE_SUB(created_at, INTERVAL 1 DAY) WHERE billing_event_id = ? AND attempt = 2', [eventId]);
-    await db.query('UPDATE payment_requests SET created_at = DATE_SUB(created_at, INTERVAL 2 DAY) WHERE billing_event_id = ? AND attempt = 1', [eventId]);
-    const before = provider.calls.length;
-    await executeDueScheduledEvents({ today: TODAY });
-    expect(provider.calls.length).toBe(before);
+      await ageAttempts(eventId, 60);
+      const calls = provider.calls.length;
+      await run();
+      expect(provider.calls.length).toBe(calls);
+      expect(await event(eventId)).toMatchObject({ status: 'failed' });
+    });
+
+    it('a first retry the provider accepts settles the event, which counts once', async () => {
+      await run();
+      provider.queue = [DECLINED];
+      const { eventId } = await setup({ amount: 71 });
+      const s = await run();
+      expect(s).toMatchObject({ succeeded: 1, failed: 0, receiptsIssued: 1 });
+      expect(s.processed).toBe(s.skipped + s.succeeded);
+      expect((await attempts(eventId)).map((a: any) => a.status)).toEqual(['failed', 'completed']);
+      expect(await event(eventId)).toMatchObject({ status: 'paid', event_type: 'recurring_payment' });
+    });
+
+    it('does not retry at once an attempt that is in flight or never answered', async () => {
+      provider.next = { success: false, providerRef: 'r', providerStatus: 'PENDING_PROCESSING' };
+      const inFlight = await setup();
+      await run();
+      expect(await count(inFlight.eventId)).toBe(1);
+      provider.throws = true;
+      const unknown = await setup();
+      await run();
+      await ageAttempts(unknown.eventId, 30);
+      await run();
+      expect(await count(unknown.eventId)).toBe(1);
+    });
+
+    it('two overlapping runs never make the same retry twice', async () => {
+      provider.next = DECLINED;
+      const { eventId } = await setup();
+      await Promise.all([run(), run()]);
+      expect(await count(eventId)).toBeLessThanOrEqual(2);
+      await run(); // completes retry 1 if the overlap left it for later
+      expect(await count(eventId)).toBe(2);
+      await ageAttempts(eventId, 1);
+      await Promise.all([run(), run()]);
+      expect((await attempts(eventId)).map((a: any) => a.status)).toEqual(['failed', 'failed', 'failed']);
+    });
+
+    it('migration 620 stops exactly the due events tried on two days, also when only its backfill is left', async () => {
+      const NEXT_WEEK = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+      const tried = async (daysAgo: number[], over: { type?: string; source?: string; date?: string; cancelled?: boolean } = {}) => {
+        const { eventId, memberId } = await setup({ date: over.date ?? YESTERDAY });
+        for (const d of daysAgo) {
+          await db.query(
+            `INSERT INTO payment_requests (gym_id, member_id, amount, currency, billing_event_id, status, provider, provider_order, source, method, created_at)
+             VALUES (?, ?, 25, 'EUR', ?, 'failed', 'monei', ?, ?, 'provider', UTC_TIMESTAMP() - INTERVAL ? DAY)`,
+            [gymId, memberId, eventId, `M620-${eventId}-${d}-${Math.random().toString(36).slice(2, 6)}`, over.source ?? 'billing_run', d]);
+        }
+        await db.query('UPDATE billing_events SET event_type = ?, cancelled_at = ? WHERE id = ?',
+          [over.type ?? 'failed_billing', over.cancelled ? new Date() : null, eventId]);
+        return eventId;
+      };
+      const stopped = [
+        await tried([5, 4]),
+        await tried([5, 4], { type: 'charge_created' }), // failed by webhook: never retyped
+        await tried([5, 4], { type: 'charge_created', source: 'admin' }),
+      ];
+      const following = [
+        await tried([4]), await tried([4, 4]), await tried([5, 4], { cancelled: true }),
+        await tried([5, 4], { type: 'recurring_payment' }), await tried([5, 4], { type: 'charge_created', source: 'admin', date: NEXT_WEEK }),
+      ];
+      // The column exists already here, as after a run that failed between the ALTER and the backfill.
+      const knex = createKnex({ client: 'mysql2', connection: process.env.DATABASE_URL });
+      try { await migration620.up(knex); } finally { await knex.destroy(); }
+      const { rows } = await db.query<any>(
+        'SELECT id FROM billing_events WHERE gym_id = ? AND auto_retry_stopped_at IS NOT NULL', [gymId]);
+      const marked = rows.map((r: any) => Number(r.id));
+      expect(marked).toEqual(expect.arrayContaining(stopped));
+      expect(marked.filter((id: number) => following.includes(id))).toEqual([]);
+      await run();
+      for (const id of stopped) expect(await count(id)).toBe(2);
+    });
+
+    it('never retries an event the previous rule had given up on (migration 620)', async () => {
+      provider.next = DECLINED;
+      const { eventId } = await setup();
+      await run();
+      await ageAttempts(eventId, 5);
+      await db.query('UPDATE billing_events SET auto_retry_stopped_at = UTC_TIMESTAMP() WHERE id = ?', [eventId]);
+      await run();
+      expect(await count(eventId)).toBe(2);
+    });
   });
 
-  it('pauses the projected assignment after MAX_FAILED_DAYS failed days, with an audit row (#785)', async () => {
+  it('pauses the projected assignment when the sixth retry fails, not before, with an audit row (#785, #4906)', async () => {
     provider.next = { success: false, providerRef: 'r1', providerStatus: 'FAILED', errorCode: 'E', errorMessage: 'declined' };
     const { eventId, memberId } = await setup();
     const { rows: ps } = await db.query<any>('SELECT product_set_id FROM billing_events WHERE id = ?', [eventId]);
@@ -369,9 +479,15 @@ describe('executing persisted Billing Events (#1325 PR 2c)', () => {
 
     await executeDueScheduledEvents({ today: TODAY });
     let status = (await db.query<any>(`SELECT status FROM ${TEST_ASSIGNMENTS} um WHERE id = ?`, [um.insertId])).rows[0].status;
-    expect(status).toBe('active'); // one failed day: not yet
+    expect(status).toBe('active');
+    for (let retry = 2; retry <= 5; retry += 1) {
+      await ageAttempts(eventId, 7);
+      expect((await executeDueScheduledEvents({ today: TODAY })).paused).toBe(0);
+    }
+    status = (await db.query<any>(`SELECT status FROM ${TEST_ASSIGNMENTS} um WHERE id = ?`, [um.insertId])).rows[0].status;
+    expect(status).toBe('active'); // five retries failed: not yet
 
-    await db.query('UPDATE payment_requests SET created_at = DATE_SUB(created_at, INTERVAL 1 DAY) WHERE billing_event_id = ?', [eventId]);
+    await ageAttempts(eventId, 7);
     const s = await executeDueScheduledEvents({ today: TODAY });
     expect(s.paused).toBe(1);
     status = (await db.query<any>(`SELECT status FROM ${TEST_ASSIGNMENTS} um WHERE id = ?`, [um.insertId])).rows[0].status;
@@ -423,7 +539,7 @@ describe('#3816 stage 2: the run selects by persisted Billing Event status', () 
     provider.next = { success: false, providerRef: 'r', providerStatus: 'FAILED' };
     await executeDueScheduledEvents({ today: TODAY });
     expect(await statusOf(eventId)).toBe('failed');
-    expect((await attempts(eventId)).map((a: any) => a.status)).toEqual(['expired', 'failed']);
+    expect((await attempts(eventId)).map((a: any) => a.status)).toEqual(['expired', 'failed', 'failed']);
   });
 
   it('an expired attempt on a still-scheduled obligation leaves it chargeable', async () => {
