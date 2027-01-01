@@ -24,15 +24,13 @@ describe('#4489 Jobs table chrome', () => {
     expect(jobsHeaderCellStyle).toBe(billingEventsHeaderCellStyle);
     expect(jobsCellStyle).toBe(billingEventsCellStyle);
     expect(jobsExpandedCellStyle).toBe(billingEventsExpandedCellStyle);
-    expect(jobsRowStyle).toEqual(billingEventsRowStyle({ expanded: false, expandable: true, highlighted: false }));
+    expect(jobsRowStyle).toEqual(billingEventsRowStyle({ expandable: true, highlighted: false }));
   });
 
   // #4533: expanding a run must not change its own row's background, on either tab; only the
   // expanded cell below it wears the recessed surface.
   it('keeps a row\'s collapsed background while it is expanded', () => {
-    const collapsedBackground = billingEventsRowStyle({ expanded: false, expandable: true, highlighted: false }).background;
-    expect(jobsRowStyle.background).toBe(collapsedBackground);
-    expect(jobsRowStyle.background).not.toBe(billingEventsRowStyle({ expanded: true, expandable: true, highlighted: false }).background);
+    expect(jobsRowStyle.background).toBeUndefined();
     expect(jobsExpandedCellStyle.background).toBeDefined();
   });
 

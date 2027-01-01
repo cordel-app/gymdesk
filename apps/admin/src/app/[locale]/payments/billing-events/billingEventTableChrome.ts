@@ -54,13 +54,13 @@ export const billingEventsEmptyCellStyle: React.CSSProperties = {
 };
 
 /**
- * A row: the list's row divider. An expanded row keeps the recessed surface its
- * expansion sits on, so the two read as one block.
+ * A row: the list's row divider. #4910: it takes no `expanded`, because a row looks
+ * the same open or closed; only the expansion below it
+ * (`billingEventsExpandedCellStyle`) sits on the recessed surface.
  */
-export function billingEventsRowStyle(opts: { expanded: boolean; expandable: boolean; highlighted: boolean }): React.CSSProperties {
+export function billingEventsRowStyle(opts: { expandable: boolean; highlighted: boolean }): React.CSSProperties {
   return {
     ...listRowDividerStyle,
-    ...(opts.expanded ? { background: listExpandedStyle.background } : {}),
     ...(opts.expandable ? { cursor: 'pointer' } : {}),
     // #3569: the event a link opened the table at.
     ...(opts.highlighted ? { outline: '2px solid var(--brand, #6c63ff)', outlineOffset: -2 } : {}),

@@ -199,7 +199,6 @@ export function BillingEventsTable<R extends BillingEventsTableRow>({
                   id={row.id != null ? `billing-event-${row.id}` : undefined}
                   data-highlighted={highlightedId != null && row.id === highlightedId ? 'true' : undefined}
                   style={billingEventsRowStyle({
-                    expanded: isExpanded,
                     expandable: isExpandable,
                     highlighted: highlightedId != null && row.id === highlightedId,
                   })}
