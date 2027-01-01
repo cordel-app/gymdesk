@@ -14,8 +14,10 @@ describe('My Training inline logs (#1297)', () => {
     expect(page).toContain("disabled={pending || level === 'done'}");
     expect(page).toContain("t('training.done')");
   });
-  it('saves only through the form (#4898), never on blur, and lists the latest 5 logs of the exercise', () => {
+  it('saves only through the form (#4898), never on blur, and links to My Progress instead of listing recent sets', () => {
     expect(page).not.toContain('onBlur');
-    expect(page).toContain('limit=${INLINE_LOG_LIMIT}');
+    expect(page).not.toContain('/me/exercise-logs');
+    expect(page).toContain('onViewProgress={viewProgress}');
+    expect(page).toContain('<MemberProgress exerciseId={progressExercise} />');
   });
 });

@@ -25,7 +25,9 @@ async function addExercise(name: string, slugs: string[]) {
 }
 const save = (addedId: number, body: object) =>
   as(request.post('/me/exercise-logs')).send({ standalone_exercise_id: addedId, logged_date: DAY, ...body });
-const form = (exerciseId: number, gid = gymId) => as(request.get(`/me/exercise-logs/entry-form?exercise=${exerciseId}`), gid);
+/** The entry form of `date`: by default the day after DAY, so what the tests save on DAY is an earlier session. */
+const form = (exerciseId: number, gid = gymId, date = '2026-10-22') =>
+  as(request.get(`/me/exercise-logs/entry-form?exercise=${exerciseId}&date=${date}`), gid);
 const logCount = async (exerciseId: number) =>
   Number((await db.query('SELECT COUNT(*) AS n FROM exercise_logs WHERE exercise_id = ?', [exerciseId])).rows[0].n);
 const pastLog = async (member: number, exerciseId: number, date: string, weight: number, reps: number | null, skipped = 0) => {
@@ -74,6 +76,32 @@ describe('recorded metrics of an exercise log (#4898)', () => {
     expect((await as(request.get(`/me/progress/exercises/${exerciseId}`))).body.days[0].entries).toEqual([entry]);
     const day = await as(request.get(`/me/standalone-exercises?date=${DAY}`));
     expect(day.body.find((i: any) => i.id === addedId).logs[0]).toMatchObject({ duration_seconds: 495, sets: [set] });
+  });
+
+  it('no metric is mandatory: a partial and a fully empty entry are stored as NULL, never 0', async () => {
+    const { exerciseId, addedId } = await addExercise('Optional', ['weight', 'repetitions', 'duration']);
+    const partial = await save(addedId, { sets: [{ weight: 40, set_count: 4 }] });
+    expect(partial.status).toBe(201);
+    expect(partial.body.sets[0]).toMatchObject({ weight: 40, reps: null, set_count: 4 });
+    const empty = await save(addedId, { sets: [{ set_count: 2 }] });
+    expect(empty.status).toBe(201);
+    expect(empty.body.duration_seconds).toBeNull();
+    const { rows } = await db.query('SELECT weight, reps, rpe, set_count FROM exercise_log_sets WHERE exercise_log_id = ?', [empty.body.id]);
+    expect(rows).toEqual([{ weight: null, reps: null, rpe: null, set_count: 2 }]);
+    expect((await form(exerciseId)).body.last_session.entries).toEqual([
+      { set_number: 1, set_count: 4, weight: 40, reps: null }, { set_number: 5, set_count: 2, weight: null, reps: null },
+    ]);
+    const progress = await as(request.get(`/me/progress/exercises/${exerciseId}`));
+    expect(progress.body).toMatchObject({ days_exercised: 1, max_weight: 40 });
+  });
+
+  it('an exercise with no metric configured records its series alone', async () => {
+    const { exerciseId, addedId } = await addExercise('Series Only', []);
+    expect((await form(exerciseId)).body.recorded_metrics).toEqual([]);
+    expect((await save(addedId, { sets: [{ set_count: 3, weight: 10 }] })).status).toBe(400);
+    const res = await save(addedId, { sets: [{ set_count: 3 }] });
+    expect(res.status).toBe(201);
+    expect(res.body.sets[0]).toMatchObject({ set_count: 3, weight: null, reps: null });
   });
 
   it('refuses a value outside its range', async () => {
@@ -135,6 +163,36 @@ describe('the last session of an exercise (#4898)', () => {
       logged_date: '2026-10-08',
       entries: [{ set_number: 1, set_count: 1, weight: 45, reps: 10 }, { set_number: 2, set_count: 1, weight: 50, reps: 8 }],
     });
+  });
+
+  it('is strictly earlier than the training date, whose own entries are listed apart', async () => {
+    const { exerciseId, addedId } = await addExercise('Two Days', ['weight', 'repetitions']);
+    expect((await save(addedId, { sets: [{ weight: 50, reps: 10, set_count: 3 }] })).status).toBe(201);
+    const onlyToday = (await form(exerciseId, gymId, DAY)).body;
+    expect(onlyToday.last_session).toBeNull();
+    expect(onlyToday.day_entries).toEqual([{ set_number: 1, set_count: 3, weight: 50, reps: 10 }]);
+
+    await pastLog(memberId, exerciseId, '2026-10-20', 45, 8);
+    await pastLog(memberId, exerciseId, '2026-10-23', 70, 1);
+    const yesterday = { logged_date: '2026-10-20', entries: [{ set_number: 1, set_count: 1, weight: 45, reps: 8 }] };
+    expect((await form(exerciseId, gymId, DAY)).body.last_session).toEqual(yesterday);
+    expect((await save(addedId, { sets: [{ weight: 55, reps: 6, set_count: 2 }] })).status).toBe(201);
+    const after = (await form(exerciseId, gymId, DAY)).body;
+    expect(after.last_session).toEqual(yesterday);
+    expect(after.day_entries).toEqual([
+      { set_number: 1, set_count: 3, weight: 50, reps: 10 }, { set_number: 4, set_count: 2, weight: 55, reps: 6 },
+    ]);
+  });
+
+  it('without a date is read against the gym\'s today, and a bad date is refused', async () => {
+    const { exerciseId } = await addExercise('Undated', ['weight']);
+    const gymDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid' }).format(new Date());
+    await db.query('UPDATE gyms SET time_zone = ? WHERE id = ?', ['Europe/Madrid', gymId]);
+    await pastLog(memberId, exerciseId, gymDate, 30, null);
+    const res = await as(request.get(`/me/exercise-logs/entry-form?exercise=${exerciseId}`));
+    expect(res.body.last_session).toBeNull();
+    expect(res.body.day_entries).toHaveLength(1);
+    for (const bad of ['tomorrow', '2026-02-31']) expect((await form(exerciseId, gymId, bad)).status).toBe(400);
   });
 
   it('is refused without a session, for a bad id and for another gym\'s exercise', async () => {
