@@ -570,6 +570,14 @@ async function writeInitialEvent(tx: Tx, input: InitialEventInput): Promise<numb
           AND NOT EXISTS (SELECT 1 FROM payment_requests pr
                            WHERE pr.billing_event_id = be.id AND pr.status = 'completed')`,
       [input.gymId, scheduleId, input.startsAt]);
+    // A plan replaced on the day it renews keeps that renewal (`replaceFutureScheduledEvents()`), and
+    // with it the period on the shared schedule. The new version's payment then claims no period, as a
+    // replacing version paid from the cart never does (`initialCharge()`'s `scheduleKey`).
+    const { rows: held } = await tx.query(
+      `SELECT id FROM billing_events
+        WHERE gym_id = ? AND schedule_id = ? AND period_start = ? AND product_set_id <> ? LIMIT 1 FOR UPDATE`,
+      [input.gymId, scheduleId, input.startsAt, input.productSetId]);
+    if (held.length > 0) scheduleId = null;
   }
   const billingDate = input.charge.billingDate ?? input.startsAt;
   const payerId = await payerForNewEvent(tx, input.gymId, input.memberId);

@@ -22,7 +22,7 @@ vi.mock('../payments', async (importOriginal) => {
   };
 });
 
-import { cleanupTestGyms, createTestGym, createTestMembership, request, TEST_AUTH_HEADER } from './helpers';
+import { cleanupTestGyms, createTestGym, createTestMembership, fillWindowFromTomorrow, request, TEST_AUTH_HEADER } from './helpers';
 import { withMemberPay } from './memberPay';
 import { executeDueScheduledEvents } from '../api/scheduled-event-execution';
 import { materialiseScheduledEvents } from '../api/product-set-configuration';
@@ -198,6 +198,7 @@ describe('a recurring Product with its own future start', () => {
     expect((await post(`/product-sets/${setId}/pay`, { method: 'cash' })).status).toBe(201);
 
     // The plan's next period falls on the same date and is still charged; the Product's is not.
+    await fillWindowFromTomorrow(gymId, setId);
     const [first, second] = await scheduled(setId);
     expect(first).toMatchObject({ date: START, amount: 40, status: 'scheduled' });
     expect(second).toMatchObject({ date: NEXT, amount: 70 });

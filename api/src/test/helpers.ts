@@ -1306,6 +1306,17 @@ export async function prepayFutureLines(gymId: string, setId: number): Promise<v
   }
 }
 
+/**
+ * The obligations tomorrow's window maintenance leaves. On the 1st, a monthly plan's own period today is
+ * one of the two dates the window keeps, so a test that needs two *future* obligations asks for tomorrow's
+ * window; on any other day it is already there and nothing is added.
+ */
+export async function fillWindowFromTomorrow(gymId: string, productSetId: number): Promise<void> {
+  const { materialiseScheduledEvents } = await import('../api/product-set-configuration');
+  const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+  await db.transaction((tx) => materialiseScheduledEvents(tx, { gymId, productSetId, today: tomorrow }));
+}
+
 /** A start date already due that is off the monthly calendar: today, or yesterday on the 1st. */
 export function dueOffCalendarStart(today: Date = new Date()): string {
   const d = new Date(today);
