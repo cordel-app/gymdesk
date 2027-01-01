@@ -551,7 +551,7 @@ export function useBillingEventActions<R extends BillingEventHeaderRow>(opts: {
     if (row.id != null) {
       const docInput = {
         canWrite, canIssueReceipt: !!row.can_issue_receipt, receiptNumber: row.receipt_number ?? null,
-        amount: row.amount, hasFullInvoice: !!row.has_full_invoice,
+        amount: row.amount, hasFullInvoice: !!row.has_full_invoice, status: row.status,
       };
       const fullBlock = menuFullInvoiceBlock(docInput);
       const blockTitle = (b: string | null) => b === 'gen_blocked_read_only'

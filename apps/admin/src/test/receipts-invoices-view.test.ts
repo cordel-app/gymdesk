@@ -18,7 +18,7 @@ function invoice(over: Partial<InvoiceRow>): InvoiceRow {
   };
 }
 
-const base = { canWrite: true, canIssueReceipt: true, receiptNumber: null as string | null, amount: '50.00' as string | null, hasFullInvoice: false };
+const base = { canWrite: true, canIssueReceipt: true, receiptNumber: null as string | null, amount: '50.00' as string | null, hasFullInvoice: false, status: 'paid' as string | null };
 
 describe('Receipts & Invoices section', () => {
   it('is named Receipts & Invoices', () => {
@@ -29,7 +29,7 @@ describe('Receipts & Invoices section', () => {
     const keys = [
       'receipt_pending', 'receipt_pending_hint', 'generate_full_invoice', 'invoices_empty',
       ...DOCUMENT_KINDS.map((k) => documentTypeKey(k)), documentStatusKey('issued')!, documentStatusKey('draft')!, documentStatusKey('replaced')!,
-      'gen_blocked_exists', 'gen_blocked_no_amount', 'gen_blocked_read_only',
+      'gen_blocked_cancelled', 'gen_blocked_exists', 'gen_blocked_no_amount', 'gen_blocked_read_only',
       'full_inv_name_required', 'full_inv_tax_id_required', 'full_inv_address_required',
       'col_doc_type', 'col_doc_status', 'doc_view',
     ];
@@ -95,6 +95,14 @@ describe('Receipts & Invoices section', () => {
     expect(menuFullInvoiceBlock({ ...base, amount: '0.00' })).toBe('gen_blocked_no_amount');
     expect(menuFullInvoiceBlock({ ...base, amount: null })).toBe('gen_blocked_no_amount');
     expect(menuFullInvoiceBlock({ ...base, canWrite: false })).toBe('gen_blocked_read_only');
+  });
+
+  it('blocks the complete invoice of a Cancelled event, and of no other status (#4918)', () => {
+    expect(menuFullInvoiceBlock({ ...base, status: 'cancelled' })).toBe('gen_blocked_cancelled');
+    expect(menuFullInvoiceBlock({ ...base, status: 'cancelled', hasFullInvoice: true })).toBe('gen_blocked_cancelled');
+    for (const status of ['scheduled', 'pending', 'failed', 'overdue', 'paid', 'waived', 'expired_24h', 'refunded', 'partially_refunded', null]) {
+      expect(menuFullInvoiceBlock({ ...base, status }), String(status)).toBeNull();
+    }
   });
 
   it('requires the three customer fields of a full invoice', () => {

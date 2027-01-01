@@ -169,7 +169,7 @@ export function documentStatusKey(status: string): string | null {
 }
 
 /** Why the ⋮ menu's Generate Complete Invoice is disabled, as a `billing_events_page` key. */
-export type GenerateBlock = 'gen_blocked_exists' | 'gen_blocked_no_amount' | 'gen_blocked_read_only';
+export type GenerateBlock = 'gen_blocked_cancelled' | 'gen_blocked_exists' | 'gen_blocked_no_amount' | 'gen_blocked_read_only';
 
 export interface MenuDocumentInput {
   canWrite: boolean;
@@ -180,6 +180,8 @@ export interface MenuDocumentInput {
   amount: string | null;
   /** The API's `has_full_invoice`. */
   hasFullInvoice: boolean;
+  /** The Billing Event's status, as the API answers it. */
+  status: string | null;
 }
 
 /**
@@ -206,10 +208,12 @@ export function receiptPending(input: { canIssueReceipt: boolean; receiptNumber:
  * #2648 stage 6 — whether the ⋮ menu's Generate Complete Invoice is offered.
  * There is no simplified-invoice action (the system issues it) and, since
  * #3548, no receipt action either (`menuReceiptState()`). A complete invoice is
- * offered paid or not, once per event.
+ * offered paid or not, once per event, and never for a Cancelled one (#4918; the
+ * API refuses it too).
  */
 export function menuFullInvoiceBlock(input: MenuDocumentInput): GenerateBlock | null {
   const amount = parseFloat(input.amount ?? '');
+  if (input.status === 'cancelled') return 'gen_blocked_cancelled';
   if (input.hasFullInvoice) return 'gen_blocked_exists';
   if (!(amount > 0)) return 'gen_blocked_no_amount';
   if (!input.canWrite) return 'gen_blocked_read_only';
