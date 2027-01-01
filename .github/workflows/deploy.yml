@@ -433,3 +433,12 @@ jobs:
               podman exec fitness-api node ociAuthCheck.cjs || \
                 echo "::warning title=OCI authentication failed::The API is running, but the container could not authenticate against OCI. See the line above."
             fi
+
+            # #4842 — move the Member and Staff photos still stored under an earlier
+            # address format. After the restart, so no older code can store another
+            # one. With nothing left to move it only lists and ends. `--no-keys`: an
+            # old key carries a person's full name and this log is public. A photo it
+            # cannot move keeps its old address and still loads, so a failure is a
+            # warning, and the next deploy tries again.
+            timeout 1800 podman exec fitness-api node dist/scripts/migrate-person-photo-keys.js --execute --no-keys || \
+              echo "::warning title=Photo migration incomplete::Some Member or Staff photos could not be moved to the current address format, or an old file could not be deleted. The lines above give the counts and the ids; the next API deploy retries the photos that did not move."
