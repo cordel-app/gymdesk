@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { db } from '../infra/db';
 import { cleanupTestGyms, createTestGym } from './helpers';
 import { migratePersonPhotoKeys } from '../api/person-photo-key-migration';
+import { LOCK_NAME, main } from '../scripts/migrate-person-photo-keys';
 
 const bucket = vi.hoisted(() => new Map<string, { body: string; modified: Date }>());
 const hooks = vi.hoisted(() => ({ before: async (_type: string, _key: string): Promise<void> => {} }));
@@ -269,5 +270,67 @@ describe('migratePersonPhotoKeys', () => {
     hooks.before = async () => {};
     expect((await run({ execute: true, deleteOrphans: true })).orphansDeleted).toBe(1);
     expect(bucket.has(memberKey())).toBe(false);
+  });
+});
+
+// #4842 — the command every API deploy runs.
+describe('migrate-person-photo-keys --execute --no-keys', () => {
+  async function runCommand(...args: string[]) {
+    const lines: string[] = [];
+    const record = (...parts: unknown[]) => { lines.push(parts.map(String).join(' ')); };
+    const out = vi.spyOn(console, 'log').mockImplementation(record);
+    const err = vi.spyOn(console, 'error').mockImplementation(record);
+    const before = process.exitCode;
+    process.exitCode = undefined;
+    try {
+      await main([...args, `--gym=${gymId}`]);
+      return { log: lines.join('\n'), exitCode: process.exitCode };
+    } finally {
+      process.exitCode = before;
+      out.mockRestore();
+      err.mockRestore();
+    }
+  }
+  const deployRun = () => runCommand('--execute', '--no-keys');
+
+  it('moves the photos, and the next deploy finds nothing to do', async () => {
+    const first = await deployRun();
+    expect(first.exitCode).toBeUndefined();
+    expect(first.log).toContain('2 moved');
+    expect((await keysOf('members', memberId)).image).toMatch(new RegExp(`-MaPe-${UUID}\\.webp$`));
+    expect((await deployRun()).log).toContain('0 to move, 0 moved, 2 already current');
+  });
+
+  it('names nobody when a photo fails, an old object stays or an orphan is found', async () => {
+    store(`${prefix}/members/${memberId}-Old-Name.webp`, 'left behind');
+    hooks.before = async (type, key) => {
+      if (type === 'copy' && key.includes('/members/')) throw new Error(`refused ${memberKey()}`);
+      if (type === 'delete') throw new Error(`refused ${key}`);
+    };
+    const { log, exitCode } = await deployRun();
+    expect(exitCode).toBe(1);
+    expect(log).toContain(`FAILED (copy) member ${memberId}`);
+    // The Staff photo moved; its two old objects stayed and count as orphans too.
+    expect(log).toMatch(/2 objects left, 3 orphans \(0 deleted\)/);
+    expect(log).not.toMatch(/Maria|Perez|Ana|Lopez|Old-Name/);
+    // By hand, without the flag, the same run does name the objects.
+    expect((await runCommand('--execute')).log).toContain('Old-Name');
+  });
+
+  it('names nobody when the whole run stops', async () => {
+    hooks.before = async (type) => { if (type === 'list') throw new Error(`refused ${memberKey()}`); };
+    const { log, exitCode } = await deployRun();
+    expect(exitCode).toBe(1);
+    expect(log).toContain('The run stopped');
+    expect(log).not.toMatch(/Maria|Perez/);
+  });
+
+  it('does nothing while another run is moving the photos', async () => {
+    await db.withNamedLock(LOCK_NAME, 0, async () => {
+      const { log, exitCode } = await deployRun();
+      expect(log).toContain('nothing was done');
+      expect(exitCode).toBeUndefined();
+    });
+    expect((await keysOf('members', memberId)).image).toBe(memberKey());
   });
 });
