@@ -243,7 +243,8 @@ most two letters of the First Name and two of the Last Name, `18-OsSe-{uuid}.web
 (#4782): the address never carries the full name. A replacement or a
 removal deletes the previous objects, after the row has moved, and a **rename** moves
 nothing. `staff/` uses `{staff_id}-{token}`, 32 random hexadecimal characters and no
-initials (`api/src/domain/staffImages.ts`). Photos stored under an earlier format are moved by `npm run photos:migrate-keys`. Gym root only: there is no
+initials (`api/src/domain/staffImages.ts`). Photos stored under an earlier format are moved by every API deploy
+(`photos:migrate-keys`, #4842). Gym root only: there is no
 `cordel/members/`. A soft-deleted Member keeps the objects (Members have a Recycle
 Bin restore).
 `members/` is appended last to the gym's
