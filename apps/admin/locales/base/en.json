@@ -6113,7 +6113,7 @@
     "translations_close": "Close",
     "ps_select_service_label": "Professional Service",
     "ps_select_service_placeholder": "Select a Professional Service…",
-    "ps_select_service_first": "Select the Professional Service first, then add the Members.",
+    "ps_select_service_first": "Select the Professional Service first, then add the Members or a trial guest.",
     "ps_service_fixed": "This event's bookings already use this service, so new attendees are added to it.",
     "ps_family_search": "Search a member of the family…",
     "ps_family_hint": "The whole family is listed: switch on the Members who will attend.",
@@ -6153,6 +6153,7 @@
     "guest_saved": "Trial guest added",
     "guest_save_error": "The trial guest could not be added.",
     "guest_no_places": "There are no places left for this Professional Service on this event.",
+    "guest_event_full": "There are no places left on this event.",
     "guest_remove_title": "Remove trial guest?",
     "guest_remove_hint": "Their contact details and remarks will be deleted.",
     "guest_keep": "Keep guest"
