@@ -1,5 +1,5 @@
 // #4897: a confirmed change of a Member's Default Payment Method reaches the Billing Events they pay
-// that are unresolved and dated today or later: all of them or none, each with its audit entry.
+// that are unresolved, whatever their date: all of them or none, each with its audit entry.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 // The one thing a real request cannot produce: an audit entry that fails after some events moved.
@@ -15,6 +15,18 @@ vi.mock('../infra/audit', async (importOriginal) => {
   };
 });
 
+const provider = vi.hoisted(() => ({ orders: [] as string[] }));
+vi.mock('../payments', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../payments')>()),
+  getPaymentProvider: () => ({
+    executeRecurring: async (p: { orderId: string }) => {
+      provider.orders.push(p.orderId);
+      return { success: true, providerRef: 'ref', providerStatus: 'SUCCEEDED' };
+    },
+  }),
+}));
+
+import { executeDueScheduledEvents } from '../api/scheduled-event-execution';
 import { db } from '../infra/db';
 import { TEST_AUTH_HEADER, cleanupTestGyms, createTestFamily, createTestGym, createTestMembership, request } from './helpers';
 
@@ -71,7 +83,7 @@ const audits = async (type: string, id: number) => (await db.query<any>(
   .map((r) => ({ action: r.action, actor: r.actor_user_id, at: r.created_at, previous: json(r.previous_values), next: json(r.new_values) }));
 
 describe('PUT /members/:id/default-payment-method and the Billing Events (#4897)', () => {
-  it('moves every unresolved event from today on, changes nothing else, and audits the member and each event', async () => {
+  it('moves every unresolved event, changes nothing else, and audits the member and each event', async () => {
     const memberId = await createMember();
     const future = await createEvent(memberId);
     const ownChoice = await createEvent(memberId, { method: 'card' });
@@ -117,7 +129,7 @@ describe('PUT /members/:id/default-payment-method and the Billing Events (#4897)
     });
   });
 
-  it('leaves alone resolved, cancelled and expired events, purchases, card verifications, earlier events and other members', async () => {
+  it('leaves alone resolved, cancelled and expired events, purchases, card verifications and other members', async () => {
     const memberId = await createMember();
     const paid = await createEvent(memberId);
     await attempt(paid, 'completed');
@@ -130,17 +142,67 @@ describe('PUT /members/:id/default-payment-method and the Billing Events (#4897)
     await attempt(purchase, 'failed');
     const verification = await createEvent(memberId, { type: 'card_verification' });
     await attempt(verification, 'pending');
-    const earlierFailed = await createEvent(memberId, { day: -1, type: 'failed_billing' });
-    const earlierChosen = await createEvent(memberId, { day: -3, method: 'card' });
+    const earlierPaid = await createEvent(memberId, { day: -3 });
+    await attempt(earlierPaid, 'completed');
+    const earlierWaived = await createEvent(memberId, { day: -3, type: 'waived_billing' });
     const somebodyElse = await createEvent(await createMember());
 
     const res = await put(memberId, 'cash');
     expect(res.body.billing_events_updated).toBe(0);
-    for (const id of [paid, waived, cancelled, expired, purchase, verification, earlierFailed, somebodyElse]) {
+    for (const id of [paid, waived, cancelled, expired, purchase, verification, earlierPaid, earlierWaived, somebodyElse]) {
       expect(await method(id)).toBeNull();
       expect(await audits('billing_event', id)).toEqual([]);
     }
-    expect(await method(earlierChosen)).toBe('card');
+  });
+
+  it('moves the unpaid events of earlier dates too, a rejected charge included', async () => {
+    const memberId = await createMember();
+    const failed = await createEvent(memberId, { day: -2, type: 'failed_billing', method: 'automated' });
+    await attempt(failed, 'failed');
+    const overdue = await createEvent(memberId, { day: -35, method: 'members_app' });
+    await db.query('UPDATE billing_events SET overdue_at = UTC_TIMESTAMP() WHERE id = ?', [overdue]);
+    const due = await createEvent(memberId, { day: -1, method: 'automated' });
+    const pending = await createEvent(memberId, { day: -1, method: 'automated' });
+    await attempt(pending, 'pending');
+    const events = [failed, overdue, due, pending];
+    const before = await Promise.all(events.map(row));
+    const requestsBefore = (await db.query<any>('SELECT * FROM payment_requests WHERE member_id = ? ORDER BY id', [memberId])).rows;
+
+    const res = await put(memberId, 'cash');
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.billing_events_updated).toBe(4);
+    for (const [i, id] of events.entries()) {
+      const after = await row(id);
+      expect(after.payment_method).toBe('cash');
+      expect(after.status).toBe(['failed', 'overdue', 'scheduled', 'pending'][i]);
+      expect([after.amount, after.billing_date, after.event_type]).toEqual([before[i].amount, before[i].billing_date, before[i].event_type]);
+      expect(await audits('billing_event', id)).toEqual([expect.objectContaining({
+        action: 'change_payment_method', previous: { payment_method: before[i].payment_method },
+        next: expect.objectContaining({ payment_method: 'cash', changed_by: 'member_default_payment_method' }),
+      })]);
+    }
+    expect((await db.query<any>('SELECT * FROM payment_requests WHERE member_id = ? ORDER BY id', [memberId])).rows).toEqual(requestsBefore);
+  });
+
+  it('the next billing run collects earlier unpaid events with the new method', async () => {
+    const run = () => executeDueScheduledEvents({ today: isoDay(0), gymId });
+    const toCard = await createMember();
+    await db.query('UPDATE members SET default_payment_method = ? WHERE id = ?', ['cash', toCard]);
+    await db.query(
+      `INSERT INTO payment_methods (gym_id, member_id, provider, payment_token, sequence_id) VALUES (?, ?, 'monei', 'tok', 'seq')`, [gymId, toCard]);
+    const overdue = await createEvent(toCard, { day: -5, method: 'cash' });
+    const toCash = await createMember();
+    const failed = await createEvent(toCash, { day: -5, method: 'automated' });
+    await run();
+    expect([(await row(overdue)).status, (await row(failed)).status]).toEqual(['overdue', 'failed']);
+
+    expect((await put(toCard, 'automated')).body.billing_events_updated).toBe(1);
+    expect((await put(toCash, 'cash')).body.billing_events_updated).toBe(1);
+    expect(provider.orders).toEqual([]); // the change itself charges nothing
+    await run();
+    expect([(await row(overdue)).status, (await row(failed)).status]).toEqual(['paid', 'overdue']);
+    expect(provider.orders.filter((o) => o.includes(`-${overdue}-`))).toHaveLength(1);
+    expect(provider.orders.filter((o) => o.includes(`-${failed}-`))).toEqual([]);
   });
 
   it('writes nothing on an event that already has the new method, nor when the method does not change', async () => {
