@@ -1878,7 +1878,25 @@ or fully discounted period) is dropped and holds no slot, and `selectGlobalWindo
 on them; the engine's horizon is doubled (`MAX_WINDOW_SCAN_CYCLES` = 64 cycles at most, inside the
 engine's 36-month cap) until two such dates are found or the contract has none left. A monthly fee
 and a four-weekly locker therefore hold two dates *between them*; a later date of either waits until
-the window advances. A prorated first stretch is a stub, not a cycle, and is persisted beside the
+the window advances.
+
+**Only a `scheduled` event holds a slot (#4920).** Each planned obligation is classified by the events
+already holding it (`obligationState()`), and the plan is widened by exactly the slots still missing
+(`nextWindowCycles()`) until two dates hold, or will hold, a `scheduled` event:
+
+| The obligation's event | Written again? | Holds a slot? |
+|---|---|---|
+| none | yes | yes |
+| `scheduled` | no | yes |
+| `paid`, `waived` (settled; a pre-paid one is written as `paid`, #4696) | no | no |
+| `failed`, `overdue`, `pending` (a debt, still collected on its own event) | no | no |
+| `cancelled` (staff gave the period up, #4099) | no | no |
+| an initial event whose checkout closed unpaid (`expired_24h`, or cancelled with no attempt paid or unresolved) | yes: it billed nothing, so its period is released | yes |
+
+An obligation dated today counts while it is `scheduled`; once the day's billing run has attempted it,
+the next maintenance schedules the date after.
+
+A prorated first stretch is a stub, not a cycle, and is persisted beside the
 two (#2125 stage 9); a one-off is persisted as before.
 
 **Consolidation.** All the positive obligations that fall on one kept date — whatever schedule owns
@@ -1896,11 +1914,17 @@ The window is filled on activation (`activateWithEvents()`, i.e. on payment conf
 commit) and replenished by `POST /billing/maintain-window` (`INTERNAL_JOBS_SECRET`,
 `maintainBillingWindow()` in `api/src/api/billing-window-maintenance.ts`): every `active` set, one
 transaction each under its row lock, the same writer, so an obligation already persisted for its
-`(schedule, period)` — attempted, paid or not — is never touched, and `UNIQUE (schedule_id,
+`(schedule, period)` — attempted, paid or not — is never rewritten, and `UNIQUE (schedule_id,
 period_start)` is the backstop for a concurrent call. It charges nothing and writes no payment
 request. It answers `{ run_date, product_sets_examined, product_sets_updated, events_created,
 obligations_examined, lines_consolidated, zero_value_skipped, already_covered, failures, …, metrics }`,
-and `500` when any set failed (the others are still done; a retry is safe). It claims
+and `500` when any set failed (the others are still done; a retry is safe). Each entry of `product_sets`
+says how many `scheduled` events the set holds (`scheduled_events`), what was not counted
+(`held_by_status`), the passes it took (`attempts`) and why it is below target (`reason`:
+`fewer_future_obligations`, `window_not_persisted`, `recoverable_error`, `error`). A set stopped by a
+lock, a lost connection or a concurrent writer, or left incomplete, is tried again once the others are
+done (`MAX_WINDOW_PASSES` passes in all, none started after 150 s); `product_sets_retried` and
+`product_sets_recovered` count them (#4920). It claims
 no run-log slot (it is idempotent) and records a `job_run_log` row as `billing_window_maintenance`.
 Its standard `metrics` (#4531) count **Billing Events**, never Product Sets: `created` an event
 inserted (in a Sandbox, one that would be), `skipped` an existing event found already holding a
