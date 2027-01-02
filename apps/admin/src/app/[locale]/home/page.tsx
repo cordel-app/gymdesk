@@ -14,22 +14,20 @@ import { ClassCommunicationModal } from '../calendar/ClassCommunicationModal';
 import { MassCommunicationModal } from './MassCommunicationModal';
 import { ReminderDetailsModal, ReminderDueWarning, ReminderFormModal, useReminderDueText } from '@/components/home/ReminderModals';
 import { CommunicationIcon } from '@/components/communicationIcons';
-import { retryProgressLabel } from '@/lib/retryProgress';
 import type { StaffReminder } from '@/lib/staffReminders';
 import { MembershipTrendsModal } from '@/components/home/MembershipTrendsModal';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { useModuleAccess } from '@/lib/useModuleAccess';
-import { formatGymAmount, formatGymDate, formatGymDateOnly, formatGymNumber, formatGymTime } from '@/lib/gymFormat';
+import { formatGymAmount, formatGymDate, formatGymNumber, formatGymTime } from '@/lib/gymFormat';
 import { primaryBtnSmall } from '@/components/ui';
 import {
   Avatar, CountBadge, HomeHeader, HomeTone, METRIC_ICONS, Panel, SummaryCard, ToneIcon, cardsGrid, homeCardsGrid, homeFocusCss, linkStyle, rowStyle as row,
 } from '@/components/home/HomeParts';
+import { PendingBillingEventRow } from '@/components/home/PendingBillingEventRow';
 import { PlatformStatusCard } from '@/components/home/PlatformStatusCard';
 import { StatusBadge } from '@/components/StatusBadge';
 import { TrialGuestChip, TrialGuestRemarks } from '@/components/TrialGuest';
 import { mandatoryStatusKey, mandatoryStatusTone } from '../members/mandatoryProductsView';
-import { billingEventStatusLabelKey } from '../payments/billing-events/billingEventStatusLabel';
-import { BILLING_EVENTS_ERROR_TEXT } from '../payments/billing-events/billingEventTableChrome';
 import { InlineStyle } from '@/components/InlineStyle';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { useToast } from '@/components/Toast';
@@ -44,7 +42,7 @@ import {
 } from '@/lib/homeCardOrder';
 import { deliveredOverTotal, deliveryBadgeStatus, deliveryStatusLabelKey, isDeliveryStatus, merchandiseOriginLabelKey } from '@/lib/merchandiseDelivery';
 import {
-  HomeData, type HomeMerchandiseRow, homeMerchandiseRows, TASK_ACTION_KEY, canStartClass, withoutWelcomedMember, editClassHref, memberHref, orderedTasks, pendingBillingEventsText, pendingEventHref, quickActionHref, taskHref, taskSampleHref, taskSampleLabel,
+  HomeData, type HomeMerchandiseRow, homeMerchandiseRows, TASK_ACTION_KEY, canStartClass, withoutWelcomedMember, editClassHref, memberHref, orderedTasks, pendingBillingEventsText, quickActionHref, taskHref, taskSampleHref, taskSampleLabel,
   type HomeTaskKey, type QuickActionKey,
 } from '@/lib/homeDashboard';
 
@@ -85,7 +83,6 @@ const TASK_TONE: Record<HomeTaskKey, HomeTone> = {
 export default function HomePage() {
   const t = useTranslations('home');
   const tm = useTranslations('members');
-  const tr = useTranslations();
   const locale = useLocale();
   const { apiFetch } = useApiClient();
   const { activeGymId, activeGym, isSuperadmin } = useGym();
@@ -340,30 +337,9 @@ export default function HomePage() {
                 )}
                 {pendingBillingEventsText(data.problem_billing_events.count, data.problem_billing_events.events.length).empty ? (
                   <p style={{ ...mutedTextStyle, margin: 0 }}>{t('pending_empty')}</p>
-                ) : data.problem_billing_events.events.map((e) => {
-                  // #4208: each problem Billing Event on its own, labelled as the Billing Events area labels it.
-                  const statusKey = billingEventStatusLabelKey({ status: e.status, event_type: '' });
-                  return (
-                    <div key={e.billing_event_id} className="gd-home-row" style={{ ...row, flexWrap: 'wrap' }} data-testid={`home-pending-event-${e.billing_event_id}`}>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <Link href={memberHref(e.member_id, locale, 'profile')} style={{ color: 'inherit', fontWeight: 600 }}>{e.member_name ?? `#${e.member_id}`}</Link>
-                        <Link href={pendingEventHref(e.payer_member_id ?? e.member_id, e.billing_event_id, locale)}
-                          aria-label={t('pending_event_open', { id: e.billing_event_id })}
-                          style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 12, color: 'inherit', textDecoration: 'none' }}>
-                          <span style={mutedTextStyle}>#{e.billing_event_id} · {t('pending_event_due', { date: formatGymDateOnly(e.billing_date, fmt) })}</span>
-                          {e.max_retries != null && <span style={mutedTextStyle}>{t('pending_event_attempts', { progress: retryProgressLabel(e) })}</span>}
-                        </Link>
-                        {/* #4915: outside the link, whose aria-label would hide it; it wraps, so a long one is read in full. */}
-                        {e.failure_message && (
-                          <div style={{ marginTop: 2, fontSize: 12, color: BILLING_EVENTS_ERROR_TEXT, overflowWrap: 'anywhere' }}
-                            data-testid={`home-pending-event-failure-${e.billing_event_id}`}>{e.failure_message}</div>
-                        )}
-                      </div>
-                      <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{formatGymAmount(e.amount, fmt)}</strong>
-                      {statusKey && <StatusBadge status={e.status} label={tr(statusKey as any)} />}
-                    </div>
-                  );
-                })}
+                ) : data.problem_billing_events.events.map((e) => (
+                  <PendingBillingEventRow key={e.billing_event_id} event={e} locale={locale} fmt={fmt} />
+                ))}
               </Panel>
       );
       case 'unpaid_mandatory': return data.unpaid_mandatory_products && (

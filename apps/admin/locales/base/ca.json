@@ -7375,7 +7375,7 @@
     "pending_view_all": "Veure els {count} a Pagaments",
     "pending_event_due": "Venç el {date}",
     "pending_event_attempts": "Intents: {progress}",
-    "pending_event_open": "Obrir l'esdeveniment de facturació #{id} als Pagaments del membre",
+    "pending_event_open": "Obrir l'esdeveniment de facturació #{id}",
     "card_new_members_hint": "Membres registrats en els últims {days} dies, a la zona horària del gimnàs. Fes clic per veure l'evolució mensual.",
     "banner_kicker": "Resum",
     "banner_title": "El teu gimnàs d'un cop d'ull",

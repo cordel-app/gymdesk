@@ -49,7 +49,7 @@ export const METRIC_ICONS: Record<'active_members' | 'new_members' | 'classes' |
 export const homeFocusCss = `
 .gd-home-card{transition:box-shadow .15s ease,transform .15s ease,border-color .15s ease}
 a.gd-home-card:hover,a.gd-home-card:focus-visible{box-shadow:0 4px 14px rgba(0,0,0,.10);transform:translateY(-1px)}
-a.gd-home-card:focus-visible,.gd-home-link:focus-visible{outline:2px solid var(--gd-link,#2563eb);outline-offset:2px}
+a.gd-home-card:focus-visible,a.gd-home-row:focus-visible,.gd-home-link:focus-visible{outline:2px solid var(--gd-link,#2563eb);outline-offset:2px}
 .gd-home-row{transition:background .12s ease}
 .gd-home-row:hover{background:color-mix(in srgb, var(--gd-text-muted,#6b7280) 7%, transparent)}
 @media (prefers-reduced-motion: reduce){.gd-home-card{transition:none}a.gd-home-card:hover{transform:none}}
