@@ -196,9 +196,34 @@ async function loadProblemBillingEvents(gymId: string) {
   // #4645: the event is listed on its payer's Payments tab, so its link opens that card.
   const payers = new Map(candidates.map((r) => [Number(r.billing_event_id), Number(r.payer_member_id)]));
   const all = listProblemBillingEvents(candidates);
-  const events = all.slice(0, PROBLEM_BILLING_EVENT_LIMIT)
-    .map((e) => ({ ...e, member_name: names.get(e.member_id) ?? null, payer_member_id: payers.get(e.billing_event_id) ?? e.member_id }));
+  const listed = all.slice(0, PROBLEM_BILLING_EVENT_LIMIT);
+  const failures = await loadLatestFailureMessages(gymId, listed.map((e) => e.billing_event_id));
+  const events = listed.map((e) => ({
+    ...e, member_name: names.get(e.member_id) ?? null, payer_member_id: payers.get(e.billing_event_id) ?? e.member_id,
+    failure_message: failures.get(e.billing_event_id) ?? null,
+  }));
   return { count: all.length, events };
+}
+
+/**
+ * #4915: why the latest Payment Transaction of each listed event failed, as the provider
+ * said it (`payment_requests.failure_message`). One read for all of them. An event is absent
+ * when that transaction has no message or completed; an earlier one's is never used instead.
+ */
+async function loadLatestFailureMessages(gymId: string, eventIds: number[]): Promise<Map<number, string>> {
+  if (eventIds.length === 0) return new Map();
+  const { rows } = await db.query<{ billing_event_id: number; status: string; failure_message: string | null }>(
+    `SELECT pr.billing_event_id, pr.status, pr.failure_message
+       FROM payment_requests pr
+      WHERE pr.gym_id = ? AND pr.billing_event_id IN (${eventIds.map(() => '?').join(', ')})
+        AND pr.id = (SELECT latest.id FROM payment_requests latest
+                      WHERE latest.billing_event_id = pr.billing_event_id
+                      ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1)`,
+    [gymId, ...eventIds],
+  );
+  return new Map(rows
+    .filter((r) => r.status !== 'completed' && r.failure_message?.trim())
+    .map((r) => [Number(r.billing_event_id), r.failure_message!.trim()]));
 }
 
 /**

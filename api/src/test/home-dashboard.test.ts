@@ -180,6 +180,51 @@ describe('GET /dashboard/home — problem Billing Events (#1466, #4208)', () => 
     expect(other.body.problem_billing_events.count).toBe(0);
   });
 
+  it('carries the error message of the latest Payment Transaction of each event (#4915)', async () => {
+    const gym = await createTestGym('Home Failure Message');
+    await createTestMembership(gym, 'admin');
+    const member = async (g: string, name: string) => Number((await db.query(
+      'INSERT INTO members (gym_id, name, email) VALUES (?, ?, ?)', [g, name, `${name}-${Date.now()}@example.com`],
+    )).insertId);
+    const failedEvent = async (g: string, memberId: number) => Number((await db.query(
+      `INSERT INTO billing_events (gym_id, product_set_id, member_id, event_type, amount, source, billing_date)
+       VALUES (?, ?, ?, 'failed_billing', 20, 'system', UTC_DATE())`,
+      [g, await ensureTestProductSet(g, memberId), memberId],
+    )).insertId);
+    const attempt = (g: string, memberId: number, eventId: number, hoursAgo: number, message: string | null) => db.query(
+      `INSERT INTO payment_requests (gym_id, member_id, billing_event_id, amount, status, source, failure_code, failure_message, created_at)
+       VALUES (?, ?, ?, 20, 'failed', 'billing_run', 'E202', ?, DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? HOUR))`,
+      [g, memberId, eventId, message, hoursAgo],
+    );
+    const messages = async (g: string) => new Map<number, string | null>(
+      (await get(g)).body.problem_billing_events.events.map((e: any) => [e.billing_event_id, e.failure_message]),
+    );
+
+    const m = await member(gym, 'declined');
+    // The newest attempt is written first: the time decides, not the id.
+    const declined = await failedEvent(gym, m);
+    await attempt(gym, m, declined, 1, 'Transaction declined by the issuing bank');
+    await attempt(gym, m, declined, 48, 'Insufficient funds');
+    // The latest attempt has no message: the earlier one's is not reused.
+    const silent = await failedEvent(gym, m);
+    await attempt(gym, m, silent, 48, 'Insufficient funds');
+    await attempt(gym, m, silent, 1, null);
+    const blank = await failedEvent(gym, m);
+    await attempt(gym, m, blank, 1, '  ');
+    const neverAttempted = await failedEvent(gym, m);
+
+    const otherGym = await createTestGym('Home Failure Message B');
+    await createTestMembership(otherGym, 'admin');
+    const otherMember = await member(otherGym, 'other');
+    const otherEvent = await failedEvent(otherGym, otherMember);
+    await attempt(otherGym, otherMember, otherEvent, 1, 'Card expired');
+
+    expect(await messages(gym)).toEqual(new Map([
+      [declined, 'Transaction declined by the issuing bank'], [silent, null], [blank, null], [neverAttempted, null],
+    ]));
+    expect(await messages(otherGym)).toEqual(new Map([[otherEvent, 'Card expired']]));
+  });
+
   it('is absent for a role that cannot read payments', async () => {
     const gym = await createTestGym('Home Pending Role');
     await createTestMembership(gym, 'trainer_performance');
