@@ -37,7 +37,7 @@ interface StandaloneExercise {
  * It decides nothing about eligibility: the API validates the exercise and the
  * day, and a duplicate answers 409.
  */
-export function StandaloneExercises({ date }: { date: string }) {
+export function StandaloneExercises({ date, onViewProgress }: { date: string; onViewProgress?: (exerciseId: number) => void }) {
   const t = useTranslations('training');
   const tAll = useTranslations();
   const gym = useGymFormatSettings();
@@ -120,7 +120,7 @@ export function StandaloneExercises({ date }: { date: string }) {
             )}
           </ExerciseCardSummary>
           <ExerciseRegister key={date} exerciseId={item.exercise_id} target={{ standalone_exercise_id: item.id }} date={date}
-                            open={open === item.id} onOpenChange={(next) => setOpen(next ? item.id : null)} onSaved={load} />
+                            open={open === item.id} onOpenChange={(next) => setOpen(next ? item.id : null)} onSaved={load} onViewProgress={onViewProgress} />
         </div>
         ))}
       />

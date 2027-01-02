@@ -11,8 +11,6 @@ import { ExerciseCardSummary } from '@/components/ExerciseCardSummary';
 import { TrainingSummaryCards } from '@/components/TrainingSummaryCards';
 import { TrainingStatusLegend, DAY_STATUS_COLOR } from '@/components/TrainingStatusLegend';
 import { ExerciseRegister } from '@/components/ExerciseRegister';
-import { entryText, logEntries, type LoggedEntry } from '@/lib/exerciseLogEntry';
-import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { BlockExerciseCarousel } from '@/components/BlockExerciseCarousel';
 import { StandaloneExercises } from '@/components/StandaloneExercises';
 import { WorkoutThumbnail } from '@/components/WorkoutThumbnail';
@@ -91,15 +89,6 @@ interface TrainingPlan {
   workouts: Workout[] | null;
 }
 
-interface ExerciseLog {
-  id: number; logged_date: string; duration_seconds?: number | null;
-  sets: (LoggedEntry & { id: number })[] | null;
-}
-
-/** #1297: how many existing logs are listed under the entry form. */
-const INLINE_LOG_LIMIT = 5;
-
-
 /** A calendar date's weekday (and day), in the app's language. */
 function dayText(locale: string, date: string, options: Intl.DateTimeFormatOptions): string {
   return new Intl.DateTimeFormat(locale, { ...options, timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
@@ -153,8 +142,6 @@ export default function TrainingPage() {
   const [expandedExercise, setExpandedExercise] = useState<number | null>(null);
   const [detailsExercise, setDetailsExercise] = useState<BlockExercise | null>(null);
   const [videoExercise, setVideoExercise] = useState<BlockExercise | null>(null);
-  const [logs, setLogs] = useState<Record<number, ExerciseLog[]>>({});
-  const gym = useGymFormatSettings();
   const [savingLog, setSavingLog] = useState(false);
   const [allBlockLogs, setAllBlockLogs] = useState<DayBlockLog[]>([]);
   const [pending, setPending] = useState(false);
@@ -170,6 +157,11 @@ export default function TrainingPage() {
     (key) => supportMode || isFeatureEnabled(featureFlags, key));
   const tab = resolveFlaggedTab(selectedTab, visibleTabs);
   const planVisible = visibleTabs.includes('plan');
+  // #4898: *View progress* on an exercise's form opens My Progress on that exercise.
+  const [progressExercise, setProgressExercise] = useState<number | null>(null);
+  const viewProgress = visibleTabs.includes('progress')
+    ? (exerciseId: number) => { setProgressExercise(exerciseId); setTab('progress'); }
+    : undefined;
 
   async function loadPlans() {
     if (!planVisible) { setLoading(false); return; }
@@ -223,20 +215,8 @@ export default function TrainingPage() {
     if (delta !== 0) setSelectedDate((d) => stepWeek(d, delta, today));
   }
 
-  async function loadLogs(we: BlockExercise) {
-    try {
-      const rows = await apiFetch<ExerciseLog[]>(`/me/exercise-logs?exercise=${we.exercise_id}&limit=${INLINE_LOG_LIMIT}`);
-      setLogs((prev) => ({ ...prev, [we.id]: rows }));
-    } catch (err: any) { setMessage(err.message ?? t('common.error')); }
-  }
-
   // An entry belongs to the day it was opened on: another day closes the form.
   useEffect(() => { setExpandedExercise(null); }, [selectedDate]);
-
-  function toggleExercise(we: BlockExercise, open: boolean) {
-    setExpandedExercise(open ? we.id : null);
-    if (open) loadLogs(we);
-  }
 
   // #3494: Fully Done / Partially Done. The API keeps one completion per block and date, so a
   // repeated click or a switch between the two replaces the level; the logs here follow it,
@@ -314,7 +294,7 @@ export default function TrainingPage() {
             type="button"
             role="tab"
             aria-selected={tab === id}
-            onClick={() => setTab(id)}
+            onClick={() => { setProgressExercise(null); setTab(id); }}
             style={{ ...styles.tab, ...(tab === id ? styles.tabActive : null) }}
           >
             {t(id === 'plan' ? 'training.tab_plan' : 'training.tab_progress')}
@@ -322,7 +302,7 @@ export default function TrainingPage() {
         ))}
       </div>
 
-      {tab === null ? null : tab === 'progress' ? <MemberProgress /> : (<>
+      {tab === null ? null : tab === 'progress' ? <MemberProgress exerciseId={progressExercise} /> : (<>
       {message && <div style={styles.message}>{message}</div>}
 
       <TrainingSummaryCards cards={[
@@ -460,27 +440,11 @@ export default function TrainingPage() {
                       </span>
                     </ExerciseCardSummary>
                     <ExerciseRegister key={selectedDate} exerciseId={we.exercise_id} target={{ workout_exercise_id: we.id }} date={selectedDate}
-                                      open={expandedExercise === we.id} onOpenChange={(open) => toggleExercise(we, open)}
+                                      open={expandedExercise === we.id} onOpenChange={(open) => setExpandedExercise(open ? we.id : null)}
                                       onSavingChange={setSavingLog}
                                       // #4719: a recorded exercise fixes the day's numbered workout.
-                                      onSaved={async () => { if (numbered.plans.length > 0) await loadProgress(requestedDate.current); }}>
-                      {(logs[we.id] ?? []).length > 0 && (
-                        <table style={styles.logTable}>
-                          <caption style={styles.logCaption}>{t('training.history')}</caption>
-                          <tbody>
-                            {(logs[we.id] ?? []).map((log) => (
-                              <tr key={log.id}>
-                                <td style={styles.logTd}>
-                                  {String(log.logged_date).slice(0, 10)}
-                                  {String(log.logged_date).slice(0, 10) === today && <span style={styles.newChip}>{t('training.new_chip')}</span>}
-                                </td>
-                                <td style={styles.logTd}>{logEntries(log).map((entry) => entryText(entry, t, gym)).join(' · ') || '—'}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      )}
-                    </ExerciseRegister>
+                                      onSaved={async () => { if (numbered.plans.length > 0) await loadProgress(requestedDate.current); }}
+                                      onViewProgress={viewProgress} />
                   </div>
                   ))}
                 />
@@ -529,7 +493,7 @@ export default function TrainingPage() {
           </div>
         ))
       )}
-      <StandaloneExercises date={selectedDate} />
+      <StandaloneExercises date={selectedDate} onViewProgress={viewProgress} />
       {detailsExercise && (
         <ExerciseDetailsDialog exercise={detailsExercise} description={detailsExercise.exercise_description ?? null} onClose={() => setDetailsExercise(null)} />
       )}
@@ -581,10 +545,6 @@ const styles: Record<string, React.CSSProperties> = {
   },
   exerciseCard: { marginTop: 8, padding: 0, overflow: 'hidden', borderRadius: 12, border: `1px solid ${memberTheme.separator}`, background: memberTheme.contentSurface },
   doneChip: { fontSize: 11, fontWeight: 600, borderRadius: 999, padding: '2px 8px', color: memberTheme.statusSuccess, background: `color-mix(in srgb, ${memberTheme.statusSuccess} 12%, ${memberTheme.surface})` },
-  newChip: { marginLeft: 6, fontSize: 10, fontWeight: 600, borderRadius: 999, padding: '1px 6px', color: memberTheme.title2, background: `color-mix(in srgb, ${memberTheme.title2} 12%, ${memberTheme.surface})` },
-  logCaption: { textAlign: 'left', fontSize: 11, fontWeight: 600, color: memberTheme.textMuted, padding: '2px 4px' },
-  logTable: { width: '100%', marginTop: 14, borderCollapse: 'collapse', fontSize: 13, color: memberTheme.text },
-  logTd: { padding: '4px', borderTop: `1px solid ${memberTheme.separator}` },
   exerciseMeta: { fontSize: 12, color: memberTheme.textMuted },
   miniInput: { ...inputStyle, width: 56, minWidth: 0, boxSizing: 'border-box', padding: '6px 8px', borderRadius: 4, fontSize: 14 },
   blockDoneRow: { display: 'flex', gap: 8, alignItems: 'center', marginTop: 10, flexWrap: 'wrap' },

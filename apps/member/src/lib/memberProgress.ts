@@ -110,6 +110,15 @@ export function filterProgress(
   });
 }
 
+/**
+ * #4898 — *View progress*: the exercise My Progress opens on, matched by id. `'missing'` when the
+ * member has no progress of it yet; `null` when none was asked for.
+ */
+export function focusedExercise(items: ProgressSummary[], exerciseId: number | null): ProgressSummary | 'missing' | null {
+  if (exerciseId === null) return null;
+  return items.find((i) => i.exercise_id === exerciseId) ?? 'missing';
+}
+
 /** The muscles present in the member's own list, sorted by slug. */
 export function progressMuscles(items: ProgressSummary[]): string[] {
   return [...new Set(items.flatMap((i) => i.muscles ?? []))].sort();

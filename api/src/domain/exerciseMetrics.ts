@@ -32,33 +32,27 @@ export const EXERCISE_METRICS: readonly ExerciseMetric[] = [
 
 export const SET_METRICS = EXERCISE_METRICS.filter((m) => m.on === 'set');
 
-/** An exercise with no metric configured records what it always did. */
-const UNCONFIGURED: readonly string[] = ['weight', 'repetitions'];
-
-/** The metrics a member records for an exercise, in display order. */
+/** The metrics a member records for an exercise, in display order; none when none is configured. */
 export function recordedMetrics(configured: readonly string[]): string[] {
-  const slugs = EXERCISE_METRICS.map((m) => m.slug);
-  const known = slugs.filter((s) => configured.includes(s));
-  return known.length > 0 ? known : slugs.filter((s) => UNCONFIGURED.includes(s));
+  return EXERCISE_METRICS.map((m) => m.slug).filter((s) => configured.includes(s));
 }
 
 const given = (v: unknown): boolean => v !== undefined && v !== null;
 
 /**
  * The 400 message for a log's metric values, or `null` when all are acceptable: each belongs to
- * a metric the exercise records and is within its range. An exercise with nothing configured
- * restricts nothing.
+ * a metric the exercise records and is within its range. No metric is mandatory: an empty one is
+ * NULL, never 0, and a log may hold none at all.
  */
 export function metricValueError(
   body: { duration_seconds?: unknown; sets?: unknown },
   configured: readonly string[],
 ): string | null {
-  const restricted = EXERCISE_METRICS.some((m) => configured.includes(m.slug));
   const sets: any[] = Array.isArray(body.sets) ? body.sets : [];
   for (const m of EXERCISE_METRICS) {
     const values = (m.on === 'log' ? [body] : sets).map((row: any) => row?.[m.field]).filter(given);
     if (values.length === 0) continue;
-    if (restricted && !configured.includes(m.slug)) return `This exercise does not record ${m.slug}.`;
+    if (!configured.includes(m.slug)) return `This exercise does not record ${m.slug}.`;
     for (const v of values) {
       // A number, or a decimal string as an older caller may send: what MySQL would store as is.
       const n = typeof v === 'number' || (typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v)) ? Number(v) : NaN;

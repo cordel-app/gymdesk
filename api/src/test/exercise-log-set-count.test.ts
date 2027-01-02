@@ -14,6 +14,8 @@ const as = (req: any) => req.set('Authorization', TEST_AUTH_HEADER).set('x-gym-i
 /** A fresh exercise added to DAY, so every test reads only its own records. */
 async function addExercise(name: string) {
   const exerciseId = (await db.query(`INSERT INTO exercises (gym_id, name, status) VALUES (?, ?, 'active')`, [gymId, name])).insertId as number;
+  // #4898: a log holds only the metrics its exercise is configured with.
+  await db.query(`INSERT INTO exercise_allowed_result_types (exercise_id, result_type_id) SELECT ?, id FROM result_types WHERE slug IN ('weight', 'repetitions')`, [exerciseId]);
   const res = await as(request.post('/me/standalone-exercises')).send({ exercise_id: exerciseId, date: DAY });
   expect(res.status).toBe(201);
   const { rows } = await db.query('SELECT id FROM member_standalone_exercises WHERE member_id = ? AND exercise_id = ?', [memberId, exerciseId]);

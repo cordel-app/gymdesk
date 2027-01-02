@@ -12,7 +12,7 @@ const register = readFileSync(join(SRC, 'components', 'ExerciseRegister.tsx'), '
 
 describe('My Training — Add Exercise (#1916)', () => {
   it('renders the section for the selected day', () => {
-    expect(page).toContain('<StandaloneExercises date={selectedDate} />');
+    expect(page).toContain('<StandaloneExercises date={selectedDate} onViewProgress={viewProgress} />');
   });
   it('offers Register, never Mark done, and logs through the exercise-log model', () => {
     expect(section).not.toContain('mark_done');

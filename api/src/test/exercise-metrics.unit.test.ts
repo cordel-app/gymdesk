@@ -9,8 +9,8 @@ describe('recordedMetrics', () => {
     expect(recordedMetrics(['rest_time', 'distance', 'repetitions', 'duration', 'pace', 'speed', 'calories', 'weight', 'rpe']))
       .toEqual(['weight', 'repetitions', 'distance', 'duration', 'pace', 'speed', 'calories', 'rpe', 'rest_time']);
   });
-  it('is weight and reps for an exercise with nothing configured', () => {
-    expect(recordedMetrics([])).toEqual(['weight', 'repetitions']);
+  it('is none for an exercise with nothing configured: the form offers its series alone', () => {
+    expect(recordedMetrics([])).toEqual([]);
   });
 });
 
@@ -19,7 +19,12 @@ describe('metricValueError', () => {
     expect(metricValueError({ sets: [{ weight: 50, reps: 10 }] }, ['weight'])).toContain('repetitions');
     expect(metricValueError({ sets: [{ weight: 50, reps: null }] }, ['weight'])).toBeNull();
     expect(metricValueError({ duration_seconds: 60, sets: [] }, ['weight'])).toContain('duration');
-    expect(metricValueError({ duration_seconds: 60, sets: [{ weight: 5, reps: 5, rpe: 8 }] }, [])).toBeNull();
+    expect(metricValueError({ sets: [{ weight: 5 }] }, [])).toContain('weight');
+  });
+  it('makes no metric mandatory', () => {
+    expect(metricValueError({ sets: [{ weight: 50 }] }, ['weight', 'repetitions'])).toBeNull();
+    expect(metricValueError({ sets: [{ set_count: 3 }] }, ['weight', 'repetitions'])).toBeNull();
+    expect(metricValueError({ sets: [{ set_count: 3 }] }, [])).toBeNull();
   });
   it.each([
     ['distance', { distance_meters: -1 }], ['distance', { distance_meters: 1_000_000 }], ['calories', { calories: 1.5 }],
