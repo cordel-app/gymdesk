@@ -42,6 +42,54 @@ export function selectGlobalWindow(buckets: readonly WindowBucket[], cycles: num
   return { kept, dates, short: dates.length < cycles };
 }
 
+/** #4920 — a Billing Event already holding a planned obligation. */
+export interface ObligationHolder {
+  id: number;
+  /** `billing_events.status`. */
+  status: string | null;
+  /** A checkout closed (expired or cancelled) without being paid: it billed nothing. */
+  unpaidCheckout: boolean;
+}
+
+/**
+ * #4920 — `unpaidCheckout` over a `billing_events` alias: an initial event whose checkout was closed
+ * (expired after 24 hours, or cancelled) with no attempt paid or still unresolved. It billed nothing,
+ * so it holds no period, as `ensureInitialEvent()` already decides for a new checkout.
+ */
+export function unpaidCheckoutSql(alias = 'be'): string {
+  return `(${alias}.event_type = 'payment_recorded' AND ${alias}.cancelled_at IS NOT NULL
+        AND EXISTS (SELECT 1 FROM payment_requests pr_u WHERE pr_u.billing_event_id = ${alias}.id)
+        AND NOT EXISTS (SELECT 1 FROM payment_requests pr_u WHERE pr_u.billing_event_id = ${alias}.id
+                         AND pr_u.status IN ('completed', 'pending')))`;
+}
+
+/**
+ * #4920 — what the events holding an obligation make of it:
+ *   - `scheduled`: one of them is still `scheduled`, so it holds a slot of the window;
+ *   - `held`: only events in another status. It was settled (paid, waived, cancelled) or is a debt
+ *     still to collect (failed, overdue, pending), so it is never written again, and it is no
+ *     future scheduled charge either, so it holds no slot;
+ *   - `missing`: nothing holds it (an unpaid closed checkout does not), so it is written.
+ */
+export function obligationState(holders: readonly ObligationHolder[]): 'scheduled' | 'held' | 'missing' {
+  const real = holders.filter((h) => !h.unpaidCheckout);
+  if (real.length === 0) return 'missing';
+  return real.some((h) => h.status === 'scheduled') ? 'scheduled' : 'held';
+}
+
+/**
+ * #4920 — how many dates to plan next so the window reaches `target` scheduled ones, or `null` when
+ * it is done: the target is met, the contract has no more dates, or the scan cap was reached. It
+ * widens by exactly what is missing, and each date gives at most one slot, so it never overshoots.
+ */
+export function nextWindowCycles(input: {
+  target: number; slots: number; cycles: number; plannedDates: number; maxCycles: number;
+}): number | null {
+  const { target, slots, cycles, plannedDates, maxCycles } = input;
+  if (slots >= target || plannedDates < cycles || cycles >= maxCycles) return null;
+  return Math.min(cycles + target - slots, maxCycles);
+}
+
 /**
  * The schedule a consolidated event is filed under (`billing_events.schedule_id`): the plan's own
  * schedule when it has a line on the date, else the oldest schedule (lowest id). Deterministic, so

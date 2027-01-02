@@ -19,6 +19,7 @@ import { feeMemberDiscountsSql, parseFeeMemberDiscounts } from '../domain/feeMem
 import { loadLivePromotionGrants } from './assigned-plan-snapshot';
 import { toMembershipFeeDurationUnit } from '../domain/membershipFeeBenefitWindow';
 import { planNameSql } from '../domain/planDisplayName';
+import { unpaidCheckoutSql } from '../domain/billingWindow';
 
 /**
  * #2125 stage 6 — the engine's input for a ProductSet version that holds **N** Membership
@@ -250,13 +251,14 @@ async function planRowAssignment(
  * #3507 — `coveredDates` are the periods of the plan's schedule that already hold an obligation
  * (`billing_events.schedule_id` / `period_start`, or a line's since #3445 stage 2): exactly the
  * periods `materialiseScheduledEvents()` leaves alone when the reactivation is committed, so the
- * forecast drops those and nothing else. It used to drop every date up to the plan's old end
+ * forecast drops those and nothing else. Each says whether its event is still `scheduled`, the only
+ * status that uses up a slot of the window (#4920). It used to drop every date up to the plan's old end
  * date (`previous_end_date`), which both hid periods the commit does generate and, for a plan
  * paid further ahead than the forecast's two cycles, hid the reactivated plan altogether.
  */
 export async function loadPendingReactivationAssignments(
   gymId: string, productSetId: number, exec: Exec = db,
-): Promise<Array<{ assignment: SimulationAssignment; coveredDates: string[] }>> {
+): Promise<Array<{ assignment: SimulationAssignment; coveredDates: CoveredDate[] }>> {
   const { rows } = await exec.query(
     `${PLAN_ROW_SELECT}
        JOIN product_sets ps ON ps.id = psj.product_set_id
@@ -265,7 +267,7 @@ export async function loadPendingReactivationAssignments(
       ORDER BY psj.id`,
     [gymId, productSetId],
   );
-  const out: Array<{ assignment: SimulationAssignment; coveredDates: string[] }> = [];
+  const out: Array<{ assignment: SimulationAssignment; coveredDates: CoveredDate[] }> = [];
   for (const row of rows as any[]) {
     const assignment = await planRowAssignment(exec, gymId, row, 1, null, []);
     out.push({
@@ -276,18 +278,23 @@ export async function loadPendingReactivationAssignments(
   return out;
 }
 
+/** A period that already holds an obligation, and whether its event is still `scheduled` (#4920). */
+export interface CoveredDate { date: string; scheduled: boolean }
+
 /** The periods of one schedule that already hold an obligation, on the event row or on a line. */
-async function scheduleCoveredDates(exec: Exec, gymId: string, scheduleId: number): Promise<string[]> {
+async function scheduleCoveredDates(exec: Exec, gymId: string, scheduleId: number): Promise<CoveredDate[]> {
   const { rows } = await exec.query(
-    `SELECT DATE_FORMAT(period_start, '%Y-%m-%d') AS d FROM billing_events
-      WHERE gym_id = ? AND schedule_id = ? AND period_start IS NOT NULL
+    `SELECT DATE_FORMAT(be.period_start, '%Y-%m-%d') AS d, be.status FROM billing_events be
+      WHERE be.gym_id = ? AND be.schedule_id = ? AND be.period_start IS NOT NULL AND NOT ${unpaidCheckoutSql('be')}
      UNION
-     SELECT DATE_FORMAT(bl.period_start, '%Y-%m-%d') AS d FROM billing_event_lines bl
+     SELECT DATE_FORMAT(bl.period_start, '%Y-%m-%d') AS d, be.status FROM billing_event_lines bl
        JOIN billing_events be ON be.id = bl.billing_event_id
-      WHERE be.gym_id = ? AND bl.schedule_id = ? AND bl.period_start IS NOT NULL`,
+      WHERE be.gym_id = ? AND bl.schedule_id = ? AND bl.period_start IS NOT NULL AND NOT ${unpaidCheckoutSql('be')}`,
     [gymId, scheduleId, gymId, scheduleId],
   );
-  return (rows as any[]).map((r) => String(r.d));
+  const scheduled = new Map<string, boolean>();
+  for (const r of rows as any[]) scheduled.set(String(r.d), (scheduled.get(String(r.d)) ?? false) || r.status === 'scheduled');
+  return [...scheduled].map(([date, isScheduled]) => ({ date, scheduled: isScheduled }));
 }
 
 /**

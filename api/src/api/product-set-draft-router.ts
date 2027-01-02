@@ -11,7 +11,8 @@ import { refuseWhilePurchasePending } from './pending-purchase-guard';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
 import { computeAssignmentBillingEventSimulation, sharedCycleHorizon } from '../domain/assignmentBillingEventSimulation';
-import { versionLinesEndAt } from '../domain/billingSimulation';
+import { advanceBillingDate } from '../domain/billingDate';
+import { versionLinesEndAt, type SimulationAssignment } from '../domain/billingSimulation';
 import { emptyBillingEventSimulation } from '../domain/billingEventSimulation';
 import { composeDraftSimulation, toBillingEventLine, type DraftSimulationInput } from '../domain/draftBillingSimulation';
 import { commitCharge } from './product-set-checkout';
@@ -22,7 +23,7 @@ import { judgeMemberBeneficiaries } from './member-plan-beneficiaries';
 import { resolveDeclinedBenefits } from './declined-plan-benefits';
 import { loadOptionalPlanOffers } from './optional-plan-offers';
 import { applyPromotionToProductSet, validatePromotionSelection } from './membership-promotions';
-import { loadPendingReactivationAssignments, loadProductSetSimulationAssignments } from './plan-snapshot-assignments';
+import { type CoveredDate, loadPendingReactivationAssignments, loadProductSetSimulationAssignments } from './plan-snapshot-assignments';
 import { pendingCancellationEndDates } from './plan-pending-cancellation';
 import { loadPlanSnapshotConfiguration } from './assigned-plan-snapshot';
 import { mergeBillingEventForecasts } from './me-billing-forecast';
@@ -376,22 +377,23 @@ productSetDraftRouter.delete('/promotions/:applicationId', requireModuleWrite('P
  * nothing is re-priced.
  *
  * The commit persists the rolling window (`materialiseScheduledEvents()`): the next
- * `MAX_COVERED_CYCLES` positive billing dates from today, a date whose period already holds an
- * obligation using up its slot. So on a billing date (a monthly plan on the 1st) the period paid
- * today is one of the two, and the forecast lists only the dates of that window it generates.
+ * `MAX_COVERED_CYCLES` positive billing dates from today whose event is `scheduled` (#4920). A date
+ * whose period is still scheduled uses up its slot; one held in any other status (the period paid
+ * today, on a billing date) does not, and the forecast lists only the dates of that window it generates.
  */
 export function withoutCoveredDates<T extends {
   dates: Array<{ date: string; total: number; lines?: ReadonlyArray<{ proration?: unknown }> }>; total: number;
 }>(
-  sim: T, coveredDates: string[], cycles: number = MAX_COVERED_CYCLES,
+  sim: T, coveredDates: readonly CoveredDate[], cycles: number = MAX_COVERED_CYCLES,
 ): T {
   if (coveredDates.length === 0) return sim;
-  const covered = new Set(coveredDates);
+  const covered = new Set(coveredDates.map((c) => c.date));
+  const held = new Set(coveredDates.filter((c) => !c.scheduled).map((c) => c.date));
   // A prorated first stretch (every line prorated) is a stub, never a cycle of the schedule: like
   // `selectGlobalWindow()` it holds no slot of the window, so a plan that started between two
   // schedule dates still forecasts the two regular dates the commit generates.
   const isStub = (d: T['dates'][number]) => (d.lines?.length ?? 0) > 0 && d.lines!.every((l) => l.proration);
-  const windowDates = sim.dates.filter((d) => d.total > 0 && !isStub(d)).map((d) => d.date).sort().slice(0, cycles);
+  const windowDates = sim.dates.filter((d) => d.total > 0 && !isStub(d) && !held.has(d.date)).map((d) => d.date).sort().slice(0, cycles);
   const window = new Set(windowDates);
   const last = windowDates[windowDates.length - 1];
   const dates = sim.dates.filter((d) => !covered.has(d.date)
@@ -429,11 +431,22 @@ export async function productSetForecast(gymId: string, id: number) {
   // periods that already hold an obligation are never generated again (#3507).
   const reactivating = await loadPendingReactivationAssignments(gymId, id);
   const sharedHorizonUntil = sharedCycleHorizon([...assignments, ...reactivating.map((r) => r.assignment)]);
+  // #4920: a future period held in another status gives its slot to a later date, which the commit
+  // generates: the plan is projected a whole window past the last one (`withoutCoveredDates()` caps it).
+  const today = new Date().toISOString().slice(0, 10);
+  const horizonFor = (a: SimulationAssignment, coveredDates: readonly CoveredDate[]): string | null => {
+    const lastHeld = coveredDates.filter((c) => !c.scheduled && c.date >= today).map((c) => c.date).sort().at(-1);
+    if (lastHeld == null || a.recurringInterval == null || a.recurringUnit == null) return sharedHorizonUntil;
+    const past = advanceBillingDate(lastHeld, MAX_COVERED_CYCLES * a.recurringInterval, a.recurringUnit);
+    return sharedHorizonUntil != null && sharedHorizonUntil > past ? sharedHorizonUntil : past;
+  };
   return mergeBillingEventForecasts([
     ...assignments.map((assignment) =>
       computeAssignmentBillingEventSimulation({ assignment, dynamicHorizon: true, sharedHorizonUntil })),
     ...reactivating.map(({ assignment, coveredDates }) => withoutCoveredDates(
-      computeAssignmentBillingEventSimulation({ assignment, dynamicHorizon: true, sharedHorizonUntil }), coveredDates)),
+      computeAssignmentBillingEventSimulation({
+        assignment, dynamicHorizon: true, sharedHorizonUntil: horizonFor(assignment, coveredDates),
+      }), coveredDates)),
   ]);
 }
 
