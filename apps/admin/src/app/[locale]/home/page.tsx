@@ -29,6 +29,7 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { TrialGuestChip, TrialGuestRemarks } from '@/components/TrialGuest';
 import { mandatoryStatusKey, mandatoryStatusTone } from '../members/mandatoryProductsView';
 import { billingEventStatusLabelKey } from '../payments/billing-events/billingEventStatusLabel';
+import { BILLING_EVENTS_ERROR_TEXT } from '../payments/billing-events/billingEventTableChrome';
 import { InlineStyle } from '@/components/InlineStyle';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { useToast } from '@/components/Toast';
@@ -352,6 +353,11 @@ export default function HomePage() {
                           <span style={mutedTextStyle}>#{e.billing_event_id} · {t('pending_event_due', { date: formatGymDateOnly(e.billing_date, fmt) })}</span>
                           {e.max_retries != null && <span style={mutedTextStyle}>{t('pending_event_attempts', { progress: retryProgressLabel(e) })}</span>}
                         </Link>
+                        {/* #4915: outside the link, whose aria-label would hide it; it wraps, so a long one is read in full. */}
+                        {e.failure_message && (
+                          <div style={{ marginTop: 2, fontSize: 12, color: BILLING_EVENTS_ERROR_TEXT, overflowWrap: 'anywhere' }}
+                            data-testid={`home-pending-event-failure-${e.billing_event_id}`}>{e.failure_message}</div>
+                        )}
                       </div>
                       <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{formatGymAmount(e.amount, fmt)}</strong>
                       {statusKey && <StatusBadge status={e.status} label={tr(statusKey as any)} />}
