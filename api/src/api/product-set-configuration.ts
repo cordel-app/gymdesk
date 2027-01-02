@@ -1270,9 +1270,9 @@ export async function materialiseScheduledEvents(tx: Tx, input: {
     // the event itself stays as history.
     if (!simulate && scheduleId != null && o.holders.length > 0) {
       await tx.query(
-        `UPDATE billing_events SET schedule_id = NULL
+        `UPDATE billing_events SET schedule_id = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ?
           WHERE gym_id = ? AND schedule_id = ? AND period_start = ? AND id IN (${o.holders.map(() => '?').join(',')})`,
-        [gymId, scheduleId, event.date, ...o.holders.map((h) => h.id)]);
+        [actor, gymId, scheduleId, event.date, ...o.holders.map((h) => h.id)]);
     }
     if (scheduleId == null) {
       await insertEvent(null, event.date, event.periodEnd, lines);
