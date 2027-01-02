@@ -40,7 +40,7 @@ export interface ChargeLineLike {
   /** #2883 — the Pre-paid periods a Membership Fee line covers, and their cadence; absent elsewhere. */
   prepaid_periods?: number | null;
   prepaid_cadence?: { interval: number; unit: string } | null;
-  /** #2970 — the prorated stretch and the full prepaid periods of a Membership Fee's first charge. */
+  /** #2970 — the prorated stretch and the full prepaid periods of a first charge (#4916: a Product's stretch too). */
   fee_split?: FeeChargeSplit | null;
   /** #3960 stage 2 — the prepaid periods a Promotion's Pay Beforehand lump collects, grouped by price. */
   prepaid_breakdown?: PrepaidBreakdownGroup[] | null;
@@ -176,6 +176,17 @@ export function lineProration(l: Pick<ChargeLineLike, 'prorated_days' | 'period_
 }
 
 /**
+ * #4916 — the proration a line **states**: `lineProration()`, else the stretch of a fee whose one line
+ * also holds a Pre-paid lump (a plan starting later, #4696). Display only: such a line's regular price
+ * is the lump's, so its prices are never scaled by this.
+ */
+function statedProration(l: Pick<ChargeLineLike, 'prorated_days' | 'period_days' | 'fee_split'>):
+  { days: number; period_days: number } | null {
+  return lineProration(l) ?? (l.fee_split?.prorated
+    ? lineProration({ fee_split: { prorated: l.fee_split.prorated, prepaid: null } }) : null);
+}
+
+/**
  * #3360 — the regular price a line's charge is measured against, VAT included: the engine's
  * regular price of the line (`unit × quantity`, #2890), scaled to the stretch a prorated first
  * charge covers (`lineProration()`). Proration is the period the charge is for, never a discount,
@@ -278,7 +289,7 @@ export interface InitialPaymentLine {
    * price, Plan Free / Bonus period). VAT included, per fee. `null` otherwise.
    */
   prepaid_breakdown: PrepaidBreakdownGroup[] | null;
-  /** #3165 stage 2 — the partial first period this line's charge was prorated to (`lineProration()`). */
+  /** #3165 stage 2 — the partial first period this line's charge was prorated to (`statedProration()`). */
   proration: { days: number; period_days: number } | null;
   /**
    * #3645 — on a Session Benefit line whose quantity sums several renewals in the cycle: the
@@ -439,7 +450,7 @@ export function initialPaymentBreakdown(lines: ChargeLineLike[], amountDue: numb
       prepaid_cadence: l.prepaid_periods != null && l.prepaid_periods > 0 ? l.prepaid_cadence ?? null : null,
       fee_split: l.fee_split ?? null,
       prepaid_breakdown: l.prepaid_breakdown && l.prepaid_breakdown.length > 0 ? l.prepaid_breakdown : null,
-      proration,
+      proration: statedProration(l),
       session_allowance: l.session_allowance
         && l.session_allowance.per_renewal * l.session_allowance.renewals === quantity ? l.session_allowance : null,
       source: l.source ?? null,

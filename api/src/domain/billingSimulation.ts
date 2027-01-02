@@ -599,6 +599,7 @@ export interface SimulationLine {
    * Duration: the two parts kept apart (the stretch with its days and dates, the N full periods
    * with their coverage and amount). Both amounts are VAT-inclusive, sum to the line's
    * `actual_charge`, and are read off the engine's own resolution — never priced again.
+   * #4916 — a recurring Product's prorated first charge carries its stretch here too (`prepaid` null).
    */
   fee_split?: FeeChargeSplit | null;
   /** #2657 stage 3 — the member a Plan line held per member is for; absent otherwise. */
@@ -1210,7 +1211,7 @@ function hasPromotionalEffect(promo: AppliedPromotionForBilling): boolean {
  * and whether a Promotion still governs it (which is not the same thing — a
  * paid promotional period can charge the regular price).
  */
-/** #2970 — the parts of a Membership Fee's first charge: a prorated stretch and N full prepaid periods. */
+/** #2970 — the parts of a first charge: a prorated stretch and, on a Membership Fee, N full prepaid periods. */
 export interface FeeChargeSplit {
   /** `null` only on the prepayment line `splitPrepaidMembershipFees()` makes of a split fee (#3440). */
   prorated: { days: number; period_days: number; start: string; end: string; amount: number } | null;
@@ -1750,6 +1751,18 @@ function feeChargeSplit(
   };
 }
 
+/** #4916 — a recurring Product's prorated first charge, in the fee's own shape: its dates, days and amount. */
+function productChargeSplit(
+  start: string, joinDate: string, proration: { proratedDays: number; periodDays: number }, amount: number,
+): FeeChargeSplit {
+  return {
+    prorated: {
+      days: proration.proratedDays, period_days: proration.periodDays, start, end: dayBefore(joinDate), amount,
+    },
+    prepaid: null,
+  };
+}
+
 /* ── Billable Products ─────────────────────────────────────────────── */
 
 /** One Promotion grant, kept with the Promotion that granted it. */
@@ -2069,8 +2082,10 @@ function buildItemStream(a: SimulationAssignment, item: BillableItem): Stream | 
       actual_charge: resolved.amount,
       price_may_change: date >= advanceBillingDate(a.startsAt, 1, 'year'),
       prepaid_periods: null,
-      ...(proration && date === a.startsAt
-        ? { proration: { prorated_days: proration.proratedDays, period_days: proration.periodDays } } : {}),
+      ...(proration && joinDate && date === a.startsAt ? {
+        proration: { prorated_days: proration.proratedDays, period_days: proration.periodDays },
+        fee_split: productChargeSplit(a.startsAt, joinDate, proration, resolved.amount),
+      } : {}),
       ...memberOf(item),
     }),
   };
@@ -2180,6 +2195,8 @@ function buildServiceStream(a: SimulationAssignment, service: SimulationService)
       prepaid_periods: null,
       proration: proration && date === start
         ? { prorated_days: proration.proratedDays, period_days: proration.periodDays } : null,
+      ...(proration && joinDate && date === start
+        ? { fee_split: productChargeSplit(start, joinDate, proration, resolved.amount) } : {}),
       ...(service.lineRef != null ? { line_ref: Number(service.lineRef) } : {}),
     }),
   };

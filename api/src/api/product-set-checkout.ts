@@ -215,12 +215,16 @@ export async function initialCharge(
           if (quantity <= had) return [];
           if (had === 0) return [l];
           const ratio = (quantity - had) / quantity;
+          const charge = Math.round(Number(l.actual_charge) * ratio * 100) / 100;
           return [{
             ...l,
             quantity: quantity - had,
+            // #4916: a Product's prorated stretch is its whole charge, so it is the added units' too.
+            ...(l.fee_split?.prorated
+              ? { fee_split: { ...l.fee_split, prorated: { ...l.fee_split.prorated, amount: charge } } } : {}),
             // #3645: the added units are no longer the cycle's renewals, so no breakdown applies.
             session_allowance: null,
-            actual_charge: Math.round(Number(l.actual_charge) * ratio * 100) / 100,
+            actual_charge: charge,
             // #3360: the regular price is the added units' too, so "before discounts" and the
             // discount describe the units charged, not the whole line.
             regular_price: Math.round(Number(l.regular_price) * ratio * 100) / 100,

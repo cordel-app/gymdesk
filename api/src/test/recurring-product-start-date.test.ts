@@ -190,12 +190,54 @@ describe('#4861 a start date in the future', () => {
     const [line] = r.initial_payment.lines;
     expect(String(line.effective_date).slice(0, 10)).toBe(START);
     expect(Number(line.scheduled_amount)).toBe(stubFrom15(30, 1));
+    // #4916: the line states its prorated period as a plan's does, at the amount it will charge.
+    const monthDays = Number(monthDay(2, 0).slice(8, 10));
+    expect(line.fee_split).toEqual({
+      prorated: { start: START, end: monthDay(2, 0), days: monthDays - 14, period_days: monthDays, amount: stubFrom15(30, 1) },
+      prepaid: null,
+    });
+    expect(line.proration).toEqual({ days: monthDays - 14, period_days: monthDays });
 
     const done = await auth(request.post(`/product-sets/${setId}/activate`)).send({});
     expect(done.status).toBe(200);
     const rows = await billed(m, p);
     expect(rows[0]).toMatchObject({ event_type: 'charge_created', billing_date: START, amount: stubFrom15(30, 1) });
     expect(rows.slice(1).every((x: any) => x.billing_date >= monthDay(2, 1) && x.billing_date.endsWith('-01') && x.amount === 30)).toBe(true);
+  });
+});
+
+describe('#4916 what the Initial Payment states of a proration', () => {
+  const START = monthDay(1, 15);
+  const monthDays = Number(monthDay(2, 0).slice(8, 10));
+  const stretch = { days: monthDays - 14, period_days: monthDays };
+  const lineOf = async (setId: number) => (await review(setId)).initial_payment.lines[0];
+
+  it('states none for a Product that starts on a billing date', async () => {
+    const res = await add(await member(), { product_id: await product('month', 30), starts_at: monthDay(1, 1) });
+    const line = await lineOf(res.body.product_set_id);
+    expect(Number(line.scheduled_amount)).toBe(30);
+    expect([line.proration, line.fee_split]).toEqual([null, null]);
+  });
+
+  it('states it beside a Product\'s discount, at the discounted amount', async () => {
+    const res = await add(await member(), { product_id: await product('month', 30), starts_at: START, direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 50 });
+    expect(res.status).toBe(201);
+    const line = await lineOf(res.body.product_set_id);
+    expect(line.fee_split.prorated).toMatchObject({ ...stretch, amount: stubFrom15(15, 1) });
+    expect(line.proration).toEqual(stretch);
+    expect(line.reasons).toHaveLength(1);
+  });
+
+  it('states it on a plan that starts later and also collects prepaid periods, moving no amount', async () => {
+    const planId = await plan(40);
+    await db.query('UPDATE membership_plans SET paid_periods = 2, pay_beforehand_periods = 2 WHERE id = ?', [planId]);
+    const created = await auth(request.post('/product-sets')).send({ member_id: await member(), membership_plan_id: planId, starts_at: START });
+    expect(created.status).toBe(201);
+    const line = await lineOf(created.body.id);
+    expect(line.fee_split.prepaid).toMatchObject({ periods: 2, amount: 80 });
+    expect(line.proration).toEqual(stretch);
+    expect(line.base_price).toBe(cents(stubFrom15(40, 1) + 80));
+    expect(Number(line.scheduled_amount)).toBe(cents(stubFrom15(40, 1) + 80));
   });
 });
 
