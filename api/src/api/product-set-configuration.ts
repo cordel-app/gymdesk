@@ -31,7 +31,9 @@ import { BillingEventLineRow, linesMatchTotal, linesTotal, lineFromSimulation, l
 import { calendarAnchorOnOrBefore } from '../domain/calendarSchedule';
 import { findScheduleWithIdentity } from '../domain/scheduleConsolidation';
 import { scheduleOwnerOfSetSql } from '../domain/scheduleOwner';
-import { primaryScheduleIndex, selectGlobalWindow } from '../domain/billingWindow';
+import {
+  nextWindowCycles, obligationState, primaryScheduleIndex, selectGlobalWindow, unpaidCheckoutSql, type ObligationHolder,
+} from '../domain/billingWindow';
 import {
   PLAN_SCHEDULE_KEY, allocateSchedule, billsOnOwnCalendar, cadenceForFrequency, sameCadence,
   type Cadence, type CadenceUnit, type ExistingSchedule,
@@ -631,8 +633,9 @@ export async function loadProductSetSimulationAssignment(
 /* ── Generating the persisted obligations ────────────────────────────────── */
 
 /**
- * Coverage cap at commit time (Q1): two cycles. In the rolling window (#3445 stage 2) that is two
- * distinct positive billing dates per Product Set across all its schedules; elsewhere, per schedule.
+ * Coverage cap at commit time (Q1): two cycles. In the rolling window (#3445 stage 2, #4920) that is
+ * two distinct billing dates holding a `scheduled` Billing Event per Product Set, across all its
+ * schedules; elsewhere, per schedule.
  */
 export const MAX_COVERED_CYCLES = 2;
 
@@ -780,7 +783,7 @@ export async function planScheduledEvents(
       if (e.scheduleKey === null) return true;
       // #2125 stage 9: the prorated stub of a plan joining mid-cycle is a stretch, not a cycle of
       // the schedule, so it must not use up the cover the schedule's regular dates need.
-      if (e.lines.length > 0 && e.lines.every((l) => l.proration)) return true;
+      if (isProratedStub(e)) return true;
       // #3445: in the rolling window a cycle that owes nothing is never persisted, so it holds no slot.
       if (opts.positiveOnly && plannedEventAmount(e) <= 0) return false;
       const n = (perKey.get(e.scheduleKey) ?? 0) + 1;
@@ -797,16 +800,20 @@ export async function planScheduledEvents(
   // engine's own 36-month safety cap bounds each widening). A wider horizon that finds nothing new
   // is not a stop: the engine's horizon may already end on the first regular charge, so the next
   // doubling is the one that reaches past it.
-  const isStub = (e: PlannedEvent) => e.lines.length > 0 && e.lines.every((l) => l.proration);
   let engineCycles = cycles;
   for (;;) {
     const all = project(engineCycles);
     const selection = selectGlobalWindow(all.map((e) => ({
-      scheduleKey: e.scheduleKey, date: e.date, amount: plannedEventAmount(e), stub: isStub(e),
+      scheduleKey: e.scheduleKey, date: e.date, amount: plannedEventAmount(e), stub: isProratedStub(e),
     })), cycles);
     if (!selection.short || engineCycles >= MAX_WINDOW_SCAN_CYCLES) return selection.kept.map((i) => all[i]);
     engineCycles = Math.min(engineCycles * 2, MAX_WINDOW_SCAN_CYCLES);
   }
+}
+
+/** #2125 stage 9: a prorated first stretch, never a cycle of its schedule: it holds no slot of the window. */
+function isProratedStub(e: PlannedEvent): boolean {
+  return e.lines.length > 0 && e.lines.every((l) => l.proration);
 }
 
 /** #3445: what a planned event would charge, from the engine's own lines (as persisted). */
@@ -992,11 +999,17 @@ export interface MaterialiseResult {
   /** Obligations already persisted, or already paid by the version's initial payment. */
   already_covered: number;
   /**
-   * #3444 — the distinct positive scheduled dates the window planned (persisted now, already
-   * persisted or paid up front), ascending. Fewer than the target means the contract owes fewer
-   * future obligations within the horizon: a legitimate shortfall.
+   * #3444, #4920 — the distinct dates that must hold a `scheduled` Billing Event after this call
+   * (one already does, or this call writes it), ascending. A date whose obligations are all held in
+   * another status (paid, failed, cancelled…) is not one: the window goes past it. Fewer than the
+   * target means the contract owes fewer future obligations: a legitimate shortfall.
    */
   window_dates: string[];
+  /**
+   * #4920 — the planned obligations an event in another status holds, by that status: they are not
+   * written again and hold no slot, which is why the window reached past them.
+   */
+  held_by_status: Record<string, number>;
   /**
    * #3808 stage 3 — the euros of the events inserted (or, with `simulate`, of the events that
    * would be inserted). The Billing Window Maintenance report's Amount.
@@ -1007,7 +1020,9 @@ export interface MaterialiseResult {
 /**
  * Persists the version's future obligations as scheduled Billing Events with
  * their lines. Since #3445 stage 2 the window is the Product Set's (`planScheduledEvents()`'
- * `positiveOnly`): the next two distinct positive billing dates across every schedule, and the
+ * `positiveOnly`): the next two distinct positive billing dates across every schedule whose
+ * event is, or will be, `scheduled` (#4920: an obligation already paid, waived, failed, overdue,
+ * pending or cancelled is left exactly as it is and the window goes on to the next date), and the
  * obligations of different schedules that fall on one date are consolidated into ONE event,
  * filed under one schedule (`primaryScheduleIndex()`) while every line keeps its own schedule and
  * period (`billing_event_lines.schedule_id` / `period_start` / `period_end`). Idempotent: an
@@ -1034,16 +1049,12 @@ export async function materialiseScheduledEvents(tx: Tx, input: {
 }): Promise<MaterialiseResult> {
   const { gymId, productSetId } = input;
   const outcomes = input.eventOutcomes;
-  const cover = (rows: unknown[]) => {
-    for (const r of rows) outcomes?.covered.add(Number((r as { id: number }).id));
-  };
   const result: MaterialiseResult = {
     created: 0, obligations_examined: 0, lines_consolidated: 0, zero_value_skipped: 0, already_covered: 0,
-    window_dates: [], created_amount: 0,
+    window_dates: [], held_by_status: {}, created_amount: 0,
   };
   const simulate = input.simulate === true;
   const lock = simulate ? '' : ' FOR UPDATE';
-  const windowDates = new Set<string>();
   const { rows: setRows } = await tx.query<{ owner_member_id: number; previous_product_set_id: number | null }>(
     'SELECT owner_member_id, previous_product_set_id FROM product_sets WHERE id = ? AND gym_id = ?',
     [productSetId, gymId]);
@@ -1058,8 +1069,6 @@ export async function materialiseScheduledEvents(tx: Tx, input: {
   const today = input.afterPayment === true && deferring[0] && deferring[0].created_on < input.today
     ? deferring[0].created_on : input.today;
 
-  const planned = await dropPaidFirstCycle(tx, gymId, productSetId, setRows[0].previous_product_set_id, today,
-    await planScheduledEvents(gymId, productSetId, today, input.cycles, tx, { positiveOnly: true }));
   const scheduleIds = new Map<string, number>();
   const { rows: schedules } = await tx.query<{ id: number; schedule_key: string }>(
     `SELECT id, schedule_key FROM product_set_schedules WHERE ${scheduleOwnerOfSetSql()}`, [productSetId]);
@@ -1111,46 +1120,33 @@ export async function materialiseScheduledEvents(tx: Tx, input: {
     result.created_amount = Math.round((result.created_amount + amount) * 100) / 100;
   };
 
-  // The obligations still owed, per date (scheduled) or as their own event (one-off).
-  const byDate = new Map<string, Array<{ scheduleKey: string | null; scheduleId: number; periodEnd: string | null; lines: BillingEventLineRow[] }>>();
-  // #4696: what an initial payment already settled of these obligations, decided over all of them at once.
-  const settled = await loadSettledObligations(tx, gymId, setRows[0].owner_member_id, today);
-  const drawn = settleObligations(planned.flatMap((event) => event.lines.map((l) => ({
-    date: event.date, line: lineFromSimulation(l),
-    key: obligationKey({
-      kind: l.kind, productId: l.product_id, assignedMemberId: l.assigned_member_id ?? null, lineRef: l.line_ref ?? null,
-    }),
-  }))), settled);
-  let next = 0;
-  for (const event of planned) {
-    const scheduleId = event.scheduleKey ? scheduleIds.get(event.scheduleKey) ?? null : null;
-    result.obligations_examined += 1;
-    const lines: BillingEventLineRow[] = drawn.slice(next, next += event.lines.length)
-      .filter((l): l is BillingEventLineRow => l != null)
-      .map((l) => ({
-        ...l,
-        ...(scheduleId != null ? { schedule_id: scheduleId, period_start: event.date, period_end: event.periodEnd } : {}),
-      }));
-    const amount = linesTotal(lines);
-    // #2106: an actual obligation that owes nothing (a free period, a fully
-    // discounted cycle) is never persisted. The simulations keep their €0 rows:
-    // they do not come through here.
-    // #4696: one an initial payment collected early is: it records the prepayment.
-    if (amount <= 0 && !lines.some((l) => l.prepaid_by_line_id != null)) { result.zero_value_skipped += 1; continue; }
-    if (scheduleId != null) windowDates.add(event.date);
+  /** The Billing Events already holding a planned obligation, with the status that decides what they count as. */
+  const holdersOf = async (event: PlannedEvent, scheduleId: number | null): Promise<ObligationHolder[]> => {
+    const columns = `be.id, be.status, ${unpaidCheckoutSql('be')} AS unpaid_checkout`;
+    const read = async (sql: string, params: unknown[]): Promise<ObligationHolder[]> =>
+      (await tx.query<{ id: number; status: string | null; unpaid_checkout: number }>(sql, params)).rows
+        .map((r) => ({ id: Number(r.id), status: r.status, unpaidCheckout: Number(r.unpaid_checkout) === 1 }));
 
-    const existing: unknown[] = scheduleId != null
-      ? (await tx.query(
-        `SELECT id FROM billing_events WHERE schedule_id = ? AND period_start = ?${lock}`, [scheduleId, event.date])).rows
-        .concat((await tx.query(
-          // #3445 stage 2: an obligation consolidated into an event filed under another schedule.
-          `SELECT be.id FROM billing_event_lines bl JOIN billing_events be ON be.id = bl.billing_event_id
-            WHERE bl.schedule_id = ? AND bl.period_start = ?${lock}`, [scheduleId, event.date])).rows)
-      : (await tx.query(
-        `SELECT id FROM billing_events
-          WHERE product_set_id = ? AND schedule_id IS NULL AND billing_date = ? AND event_type = 'charge_created'${lock}`,
-        [productSetId, event.date])).rows;
-    if (existing.length > 0) { cover(existing); result.already_covered += 1; continue; }
+    const existing = scheduleId != null
+      ? [
+        ...await read(
+          `SELECT ${columns} FROM billing_events be WHERE be.schedule_id = ? AND be.period_start = ?${lock}`,
+          [scheduleId, event.date]),
+        // #3445 stage 2: an obligation consolidated into an event filed under another schedule.
+        ...await read(
+          `SELECT ${columns} FROM billing_event_lines bl JOIN billing_events be ON be.id = bl.billing_event_id
+            WHERE bl.schedule_id = ? AND bl.period_start = ?${lock}`, [scheduleId, event.date]),
+      ]
+      : await read(
+        `SELECT ${columns} FROM billing_events be
+          WHERE be.product_set_id = ? AND be.schedule_id IS NULL AND be.billing_date = ?
+            AND be.event_type = 'charge_created'${lock}`,
+        [productSetId, event.date]);
+    if (existing.some((h) => !h.unpaidCheckout)) return existing;
+
+    const productIds = event.lines.map((l) => l.product_id).filter((id): id is number => id != null);
+    if (productIds.length === 0) return existing;
+    const products = productIds.map(() => '?').join(',');
 
     // #4100: a one-off obligation (no schedule, e.g. a plan's Registration Fee) an earlier version of
     // this Product Set history already holds is not new: the predecessor's initial payment settled it
@@ -1158,38 +1154,126 @@ export async function materialiseScheduledEvents(tx: Tx, input: {
     // it. A version boundary must not make it look new, so it is matched across the history by its
     // Product and its date, as a scheduled period is matched across the owner's schedules above.
     if (scheduleId == null && history.length > 0) {
-      const productIds = event.lines.map((l) => l.product_id).filter((id): id is number => id != null);
-      if (productIds.length > 0) {
-        const { rows: held } = await tx.query(
-          `SELECT be.id FROM billing_events be
-             JOIN billing_event_lines bl ON bl.billing_event_id = be.id
-            WHERE be.gym_id = ? AND be.product_set_id IN (${history.map(() => '?').join(',')})
-              AND be.event_type IN ('payment_recorded', 'charge_created') AND be.cancelled_at IS NULL
-              AND (be.billing_date = ? OR be.period_start = ?)
-              AND bl.product_id IN (${productIds.map(() => '?').join(',')})
-            LIMIT 1${lock}`,
-          [gymId, ...history, event.date, event.date, ...productIds]);
-        if (held.length > 0) { cover(held); result.already_covered += 1; continue; }
-      }
+      const held = await read(
+        `SELECT ${columns} FROM billing_events be
+           JOIN billing_event_lines bl ON bl.billing_event_id = be.id
+          WHERE be.gym_id = ? AND be.product_set_id IN (${history.map(() => '?').join(',')})
+            AND be.event_type IN ('payment_recorded', 'charge_created') AND be.cancelled_at IS NULL
+            AND (be.billing_date = ? OR be.period_start = ?)
+            AND bl.product_id IN (${products})
+          LIMIT 1${lock}`,
+        [gymId, ...history, event.date, event.date, ...productIds]);
+      if (held.length > 0) return held;
     }
 
     // #1521: a period the version's initial payment already covers is not an
     // obligation again. The initial event only carries a schedule for the plan's
     // own key, so a recurring line paid up front is recognised by its lines:
     // the same Product, on the same date, in a payment already recorded.
-    const productIds = event.lines.map((l) => l.product_id).filter((id): id is number => id != null);
-    if (!event.lines.some((l) => l.kind === 'membership_fee') && productIds.length > 0) {
-      const { rows: paidUp } = await tx.query(
-        `SELECT be.id FROM billing_events be
+    if (!event.lines.some((l) => l.kind === 'membership_fee')) {
+      const paidUp = await read(
+        `SELECT ${columns} FROM billing_events be
            JOIN billing_event_lines bl ON bl.billing_event_id = be.id
           WHERE be.gym_id = ? AND be.product_set_id = ? AND be.event_type = 'payment_recorded'
             AND be.billing_date = ? AND be.cancelled_at IS NULL
-            AND bl.product_id IN (${productIds.map(() => '?').join(',')})
+            AND bl.product_id IN (${products})
           LIMIT 1`,
         [gymId, productSetId, event.date, ...productIds]);
-      if (paidUp.length > 0) { cover(paidUp); result.already_covered += 1; continue; }
+      if (paidUp.length > 0) return paidUp;
     }
+    return existing;
+  };
 
+  // #4696: what an initial payment already settled of these obligations.
+  const settled = await loadSettledObligations(tx, gymId, setRows[0].owner_member_id, today);
+  interface Obligation {
+    event: PlannedEvent; scheduleId: number | null; lines: BillingEventLineRow[]; amount: number;
+    owes: boolean; holders: ObligationHolder[]; state: 'scheduled' | 'held' | 'missing';
+  }
+  const heldBy = new Map<string, ObligationHolder[]>();
+  /** The window of `cycles` dates, each obligation with what it still owes and who holds it. Writes nothing. */
+  const examine = async (cycles: number): Promise<{ obligations: Obligation[]; plannedDates: number }> => {
+    const window = await planScheduledEvents(gymId, productSetId, today, cycles, tx, { positiveOnly: true });
+    const planned = await dropPaidFirstCycle(
+      tx, gymId, productSetId, setRows[0].previous_product_set_id, today, window);
+    // Decided over all of them at once (#4696).
+    const drawn = settleObligations(planned.flatMap((event) => event.lines.map((l) => ({
+      date: event.date, line: lineFromSimulation(l),
+      key: obligationKey({
+        kind: l.kind, productId: l.product_id, assignedMemberId: l.assigned_member_id ?? null, lineRef: l.line_ref ?? null,
+      }),
+    }))), settled);
+    const obligations: Obligation[] = [];
+    let next = 0;
+    for (const event of planned) {
+      const scheduleId = event.scheduleKey ? scheduleIds.get(event.scheduleKey) ?? null : null;
+      const lines: BillingEventLineRow[] = drawn.slice(next, next += event.lines.length)
+        .filter((l): l is BillingEventLineRow => l != null)
+        .map((l) => ({
+          ...l,
+          ...(scheduleId != null ? { schedule_id: scheduleId, period_start: event.date, period_end: event.periodEnd } : {}),
+        }));
+      const amount = linesTotal(lines);
+      // #2106: an actual obligation that owes nothing (a free period, a fully
+      // discounted cycle) is never persisted. The simulations keep their €0 rows:
+      // they do not come through here.
+      // #4696: one an initial payment collected early is: it records the prepayment.
+      const owes = amount > 0 || lines.some((l) => l.prepaid_by_line_id != null);
+      let holders: ObligationHolder[] = [];
+      if (owes) {
+        const key = `${event.scheduleKey ?? '~'}|${event.date}`;
+        holders = heldBy.get(key) ?? await holdersOf(event, scheduleId);
+        heldBy.set(key, holders);
+      }
+      obligations.push({ event, scheduleId, lines, amount, owes, holders, state: obligationState(holders) });
+    }
+    return {
+      obligations,
+      plannedDates: new Set(window.filter((e) => e.scheduleKey !== null && !isProratedStub(e)).map((e) => e.date)).size,
+    };
+  };
+  /** An obligation whose event is, or is about to be, `scheduled`: one fully pre-paid is written as paid (#4696). */
+  const willBeScheduled = (o: Obligation) =>
+    o.owes && o.scheduleId != null && (o.state === 'scheduled' || (o.state === 'missing' && o.amount > 0));
+
+  // #4920: the target is `scheduled` events, so a date held in any other status gives its slot to the next one.
+  const target = input.cycles ?? MAX_COVERED_CYCLES;
+  let cycles = target;
+  let examined = await examine(cycles);
+  for (;;) {
+    const slots = new Set(examined.obligations
+      .filter((o) => willBeScheduled(o) && !isProratedStub(o.event)).map((o) => o.event.date)).size;
+    const wider = nextWindowCycles({
+      target, slots, cycles, plannedDates: examined.plannedDates, maxCycles: MAX_WINDOW_SCAN_CYCLES,
+    });
+    if (wider == null) break;
+    cycles = wider;
+    examined = await examine(cycles);
+  }
+
+  // The obligations still owed, per date (scheduled) or as their own event (one-off).
+  const byDate = new Map<string, Array<{ scheduleKey: string | null; scheduleId: number; periodEnd: string | null; lines: BillingEventLineRow[] }>>();
+  for (const o of examined.obligations) {
+    const { event, scheduleId, lines } = o;
+    result.obligations_examined += 1;
+    if (!o.owes) { result.zero_value_skipped += 1; continue; }
+    if (o.state !== 'missing') {
+      for (const h of o.holders) if (!h.unpaidCheckout) outcomes?.covered.add(h.id);
+      result.already_covered += 1;
+      if (o.state === 'held') {
+        const status = o.holders.find((h) => !h.unpaidCheckout)?.status ?? 'none';
+        result.held_by_status[status] = (result.held_by_status[status] ?? 0) + 1;
+      }
+      continue;
+    }
+    // #4920: an unpaid checkout filed under this period releases it (`UNIQUE (schedule_id, period_start)`);
+    // the event itself stays as history.
+    if (!simulate && scheduleId != null && o.holders.length > 0) {
+      await tx.query(
+        `UPDATE billing_events SET schedule_id = NULL
+          WHERE gym_id = ? AND schedule_id = ? AND period_start = ? AND id IN (${o.holders.map(() => '?').join(',')})`,
+        [gymId, scheduleId, event.date, ...o.holders.map((h) => h.id)]);
+    }
     if (scheduleId == null) {
       await insertEvent(null, event.date, event.periodEnd, lines);
       continue;
@@ -1205,7 +1289,7 @@ export async function materialiseScheduledEvents(tx: Tx, input: {
     result.lines_consolidated += groups.length - 1;
     await insertEvent(primary.scheduleId, date, primary.periodEnd, lines);
   }
-  result.window_dates = [...windowDates].sort();
+  result.window_dates = [...new Set(examined.obligations.filter(willBeScheduled).map((o) => o.event.date))].sort();
   return result;
 }
 

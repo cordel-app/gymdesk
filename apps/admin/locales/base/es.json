@@ -7687,7 +7687,7 @@
     "job_desc_plan_allowance_renewals": "Renueva los consumos incluidos de los planes de membresía al llegar su fecha de renovación.",
     "job_desc_booking_reminders": "Envía a los miembros un recordatorio poco antes de su clase reservada.",
     "job_desc_assignment_lifecycle": "Pasa a Cancelado los planes de membresía cancelados al final de su periodo una vez pasada su fecha de fin.",
-    "job_desc_billing_window_maintenance": "Mantiene persistidos los dos próximos Eventos de Facturación futuros con importe de cada calendario recurrente de cada Product Set activo, saltando los ciclos sin cargo. Nunca cobra.",
+    "job_desc_billing_window_maintenance": "Mantiene programados dos Eventos de Facturación futuros para cada Product Set activo, entre todos sus calendarios recurrentes, saltando los ciclos sin cargo. Nunca cobra.",
     "job_desc_alerts_retention_cleanup": "Elimina definitivamente las alertas de los miembros con más de 30 días, leídas o no.",
     "job_desc_payment_transaction_reconcile": "Cada 15 minutos, consulta a MONEI el estado actual de los pagos y reembolsos pendientes y los actualiza.",
     "job_desc_calendar_event_cleanup": "Guarda el estado final de los eventos del calendario ya terminados (Completado si alguien tenía reserva, Sin usar si no) y elimina definitivamente los eventos que terminaron hace más de dos años.",

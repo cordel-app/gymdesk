@@ -22,5 +22,7 @@ describe('windowTargetStatus (#3444)', () => {
     expect(status(1, 2, 1)).toBe('incomplete');
     expect(status(0, 1)).toBe('incomplete');
     expect(status(1, 3)).toBe('incomplete');
+    // The two cycles beside a prorated stub: one of the three missing is not hidden by the other two.
+    expect(status(2, 3)).toBe('incomplete');
   });
 });

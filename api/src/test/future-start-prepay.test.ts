@@ -273,7 +273,10 @@ describe('Pre-pay', () => {
     expect(initial).toMatchObject({ amount: '40.00', date: TODAY });
     expect(await startOf(setId)).toBe(START);
     const events = await scheduled(setId);
-    expect(events).toMatchObject([{ date: START, amount: 0, status: 'paid' }, { date: NEXT, amount: 40, status: 'scheduled' }]);
+    // #4920: the pre-paid one is paid, so it does not stand for one of the window's two scheduled events.
+    expect(events).toMatchObject([
+      { date: START, amount: 0, status: 'paid' }, { date: NEXT, amount: 40, status: 'scheduled' }, { amount: 40, status: 'scheduled' },
+    ]);
     const { rows: pr } = await db.query<any>('SELECT completed_at FROM payment_requests WHERE id = ?', [pay.body.payment_request_id]);
     const line = (await detail(events[0].id)).lines[0];
     expect(line).toMatchObject({ prepaid_amount: '40.00', prepaid_by_event_id: Number(initial.id), prepaid_at: new Date(pr[0].completed_at).toISOString() });

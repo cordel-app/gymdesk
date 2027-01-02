@@ -253,6 +253,32 @@ describe('the pending In Cart view of a reactivation (#3114 stage 3)', () => {
     expect(forecast).toEqual(await futureDates(memberId));
   });
 
+  it('forecasts past a future period already paid, as the commit does (#4920)', async () => {
+    const { memberId, umId } = await paidAheadCancellingPlan();
+    const { rows: [next] } = await db.query<any>(
+      `SELECT s.schedule_id, DATE_FORMAT(DATE_ADD(LAST_DAY(UTC_DATE()), INTERVAL 1 DAY), '%Y-%m-%d') AS day, psj.product_set_id
+         FROM plan_snapshots s JOIN product_set_plan_snapshots psj ON psj.plan_snapshot_id = s.id
+        WHERE s.gym_id = ? AND s.anchor_plan_snapshot_id = ? ORDER BY psj.id DESC LIMIT 1`, [gymId, umId]);
+    await db.query(
+      `DELETE FROM billing_events WHERE gym_id = ? AND schedule_id = ? AND period_start = ?`, [gymId, next.schedule_id, next.day]);
+    const { insertId } = await db.query(
+      `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, schedule_id, period_start, billing_date)
+       VALUES (?, ?, 'charge_created', 'system', 10, ?, ?, ?, ?)`,
+      [gymId, memberId, next.product_set_id, next.schedule_id, next.day, next.day]);
+    await db.query(
+      `INSERT INTO payment_requests (gym_id, member_id, amount, status, source, billing_event_id, method)
+       VALUES (?, ?, 10, 'completed', 'billing_run', ?, 'provider')`, [gymId, memberId, insertId]);
+
+    const mark = await authed(request.post(`/user-memberships/${umId}/mark-reactivate`));
+    expect(mark.status).toBe(200);
+    const sim = await authed(request.get(`/product-sets/${mark.body.product_set_id}/billing-event-simulation`));
+    const forecast = (sim.body.dates as Array<{ date: string; total: number }>).filter((d) => d.total > 0).map((d) => d.date);
+    expect((await authed(request.post(`/product-sets/${mark.body.product_set_id}/activate`))).status).toBeLessThan(300);
+    const after = (await futureDates(memberId)).filter((d) => d > next.day);
+    expect(after).toHaveLength(2);
+    expect(forecast.filter((d) => d >= next.day)).toEqual(after);
+  });
+
   it('a stale end date left on the marked plan does not hide it from the forecast (#3507)', async () => {
     const { umId } = await cancellingPlan();
     const mark = await authed(request.post(`/user-memberships/${umId}/mark-reactivate`));
