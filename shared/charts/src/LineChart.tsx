@@ -24,7 +24,7 @@ import { type ChartPoint, type ChartSeries, segmentPoints } from './series';
  * plus a component of this shape (`README.md`).
  */
 export function LineChart({
-  points, series, height, ariaLabel, reference, area, zoom = true,
+  points, series, height, ariaLabel, reference, area, pointsOnly, zoom = true,
   xAxisType, axisLabelFormatter, style, onPointClick, selectedX, legend, xMarker, xBand, xMinInterval, legendPosition, yRange, xRange, valueAxisFormatter, xAxisGroups,
 }: {
   /** One series' points. Ignored when `series` is given. */
@@ -34,6 +34,8 @@ export function LineChart({
   ariaLabel?: string;
   reference?: LineChartInput['reference'];
   area?: boolean;
+  /** #4914 — the points alone, with no line between them. */
+  pointsOnly?: boolean;
   /** Pinch and drag. On by default — a reading history outgrows its box. */
   zoom?: boolean;
   xAxisType?: LineChartInput['xAxisType'];
@@ -56,12 +58,12 @@ export function LineChart({
 
   const build = useCallback(
     (theme: ChartTheme) => lineChartOption(
-      { series: resolved, reference, area, zoom, xAxisType, axisLabelFormatter, selectedX, legend, xMarker, xBand, xMinInterval, legendPosition, yRange, xRange, valueAxisFormatter, xAxisGroups },
+      { series: resolved, reference, area, pointsOnly, zoom, xAxisType, axisLabelFormatter, selectedX, legend, xMarker, xBand, xMinInterval, legendPosition, yRange, xRange, valueAxisFormatter, xAxisGroups },
       theme,
     ),
     // The series are rebuilt on every render by the caller's own memoisation, so
     // the option is keyed on their content rather than on their identity.
-    [JSON.stringify(resolved), reference?.value, reference?.label, area, zoom, xAxisType, axisLabelFormatter, selectedX, JSON.stringify(legend), xMarker?.value, xMarker?.label, xBand?.from, xBand?.to, xBand?.label, xMinInterval, legendPosition, JSON.stringify(yRange), JSON.stringify(xRange), valueAxisFormatter, JSON.stringify(xAxisGroups)],
+    [JSON.stringify(resolved), reference?.value, reference?.label, area, pointsOnly, zoom, xAxisType, axisLabelFormatter, selectedX, JSON.stringify(legend), xMarker?.value, xMarker?.label, xBand?.from, xBand?.to, xBand?.label, xMinInterval, legendPosition, JSON.stringify(yRange), JSON.stringify(xRange), valueAxisFormatter, JSON.stringify(xAxisGroups)],
   );
 
   return <EChartCanvas build={build} height={height} ariaLabel={ariaLabel} style={style} onPointClick={onPointClick} />;

@@ -217,6 +217,12 @@ describe('the line chart option', () => {
     expect(option({ zoom: false }).dataZoom).toBeUndefined();
   });
 
+  it('draws the points with no line between them when asked (#4914)', () => {
+    const [series] = option({ pointsOnly: true }).series;
+    expect(series.lineStyle.width).toBe(0);
+    expect(series.symbolSize).toBeGreaterThan(0);
+  });
+
   it('fills only when asked, which is what an area chart is', () => {
     expect(option().series[0].areaStyle).toBeUndefined();
     expect(option({ area: true }).series[0].areaStyle.color).toBe(THEME.series[0]);

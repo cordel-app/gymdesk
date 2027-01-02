@@ -8,9 +8,10 @@ import { localizedExerciseNameExpr } from '../domain/exerciseTranslations';
 import { localizedDescriptionExprs } from '../domain/exerciseDescriptionTranslations';
 import { effectiveImageThumbnailUrlSql, effectiveImageUrlSql, effectiveVideoPosterSql, effectiveVideoUrlSql, imageSexForGender } from '../domain/effectiveExerciseImage';
 import {
-  defaultResultType, performedLogs, progressDays, sessionEntries, summarizeExercise,
+  defaultResultType, performedLogs, progressDays, sessionEntries,
   type AllowedResultType, type ProgressLog,
 } from '../domain/exerciseProgress';
+import { analyzeExercise, summarizeForMember } from '../domain/exerciseAnalysis';
 import { SET_METRICS } from '../domain/exerciseMetrics';
 import { setMetricPairsSql } from './exercise-log-entry';
 import { resolveMemberId } from './me';
@@ -18,7 +19,8 @@ import { resolveMemberId } from './me';
 /**
  * #1224 — the Members App's **My Progress** tab, mounted at `/me/progress`.
  *
- * Every figure is derived on read by `domain/exerciseProgress.ts` from the
+ * Every figure is derived on read by `domain/exerciseProgress.ts` and
+ * `domain/exerciseAnalysis.ts` (#4914) from the
  * member's `exercise_logs` (with `exercise_log_sets` read-only for weight and
  * reps); nothing is stored. The history belongs to the member and the exercise,
  * never to a plan, so no plan status is consulted. The member is never named by
@@ -126,7 +128,7 @@ meProgressRouter.get('/exercises', async (req: Request, res: Response, next: Nex
         muscles: ((json(ex.muscles) ?? []) as string[]).slice().sort(),
         // #2379 — the principal subset, so a viewer lists it apart from the secondary muscles.
         primary_muscles: ((json(ex.primary_muscles) ?? []) as string[]).slice().sort(),
-        ...summarizeExercise(byExercise.get(Number(ex.id)) ?? [], allowed),
+        ...summarizeForMember(byExercise.get(Number(ex.id)) ?? [], allowed),
       };
     }).filter((ex: any) => ex.days_exercised > 0)
       .sort((a: any, b: any) => String(a.exercise_name).localeCompare(String(b.exercise_name)));
@@ -158,7 +160,9 @@ meProgressRouter.get('/exercises/:exerciseId', async (req: Request, res: Respons
     res.json({
       exercise_id: exerciseId,
       exercise_name: exRows[0].exercise_name,
-      ...summarizeExercise(logs, allowed),
+      ...summarizeForMember(logs, allowed),
+      // #4914 — the views, and the records, the detail lets the member choose between.
+      analysis: analyzeExercise(logs, allowed),
       // #4898 — `entries`: everything each day recorded, whichever metrics the exercise has now.
       days: progressDays(logs, defaultResultType(allowed)).map((d) => ({
         ...d, entries: sessionEntries(performedLogs(logs).filter((l) => l.logged_date === d.logged_date)),

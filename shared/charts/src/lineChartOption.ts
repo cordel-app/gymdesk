@@ -44,6 +44,11 @@ export interface LineChartInput {
   reference?: ReferenceLine | null;
   /** Fills under the line. An area chart is a line chart with this set. */
   area?: boolean;
+  /**
+   * #4914 — draws the points alone, with no line between them: for records that say nothing
+   * about what happened in between (a member's training sessions).
+   */
+  pointsOnly?: boolean;
   /** §16's interaction half: pinch and drag on touch, wheel-free on desktop. */
   zoom?: boolean;
   /** Formats an axis tick. The page's, so the dates stay localized. */
@@ -212,7 +217,7 @@ export function lineChartOption(input: LineChartInput, theme: ChartTheme): Chart
       showSymbol: true,
       symbol: 'circle',
       symbolSize: SYMBOL_SIZE,
-      lineStyle: { width: LINE_WIDTH, color, type: entry.dashed ? 'dashed' : 'solid' },
+      lineStyle: { width: input.pointsOnly ? 0 : LINE_WIDTH, color, type: entry.dashed ? 'dashed' : 'solid' },
       itemStyle: { color, borderColor: theme.surface, borderWidth: 1 },
       areaStyle: input.area ? { color, opacity: 0.12 } : undefined,
       emphasis: { scale: 1.4, focus: 'none' },
