@@ -120,11 +120,11 @@ export function taskSampleLabel(s: { name: string; detail?: string | null; sessi
 }
 
 /**
- * #3569: a Billing Event listed on Home's pending payments card opens the
- * Member's Payments tab at that event (`billing_event`, read by `MemberPayments`).
+ * #4922: a Billing Event listed on Home opens that event, expanded, on the Billing
+ * Events page (`?id=`), never the member's record.
  */
-export function pendingEventHref(memberId: number, billingEventId: number, locale: string): string {
-  return `${memberHref(memberId, locale, 'payments')}&billing_event=${billingEventId}`;
+export function pendingEventHref(billingEventId: number, locale: string): string {
+  return `/${locale}/payments/billing-events?id=${billingEventId}`;
 }
 
 export const TASK_ACTION_KEY: Record<HomeTaskKey, 'action_review' | 'action_welcome' | 'action_view'> = {
@@ -177,6 +177,14 @@ export function withoutWelcomedMember(tasks: HomeTask[], memberId: number): Home
   });
 }
 
+/** #4208: one Billing Event of Home's "Billing events that need attention" card. */
+export interface HomeProblemBillingEvent {
+  billing_event_id: number; member_id: number; member_name: string | null;
+  status: 'overdue' | 'failed'; billing_date: string; retry_count: number; max_retries: number | null; amount: number;
+  /** #4915: the provider's message on the event's latest Payment Transaction; null when it has none. */
+  failure_message?: string | null;
+}
+
 export interface HomeData {
   /** #2171: a random gym exercise image for the welcome banner, null when none. */
   welcome_image_url?: string | null;
@@ -200,14 +208,7 @@ export interface HomeData {
    */
   problem_billing_events?: {
     count: number;
-    events: {
-      billing_event_id: number; member_id: number; member_name: string | null;
-      /** #4645: who pays the event — the Member whose Payments tab lists it. */
-      payer_member_id?: number;
-      status: 'overdue' | 'failed'; billing_date: string; retry_count: number; max_retries: number | null; amount: number;
-      /** #4915: the provider's message on the event's latest Payment Transaction; null when it has none. */
-      failure_message?: string | null;
-    }[];
+    events: HomeProblemBillingEvent[];
   };
   /**
    * #3186 / #3681 stage 2: the members the Mandatory Products register reports as not up to date

@@ -56,8 +56,8 @@ describe('tasks', () => {
     expect(taskHref('events_without_space', 'ca')).toBe('/ca/calendar');
     expect(memberHref(7, 'en')).toBe('/en/members?member=7&tab=products_services');
   });
-  it('opens a pending Billing Event on the member\'s Payments tab (#3569)', () => {
-    expect(pendingEventHref(7, 42, 'es')).toBe('/es/members?member=7&tab=payments&billing_event=42');
+  it('opens a pending Billing Event on the Billing Events page (#4922)', () => {
+    expect(pendingEventHref(42, 'es')).toBe('/es/payments/billing-events?id=42');
   });
 });
 
